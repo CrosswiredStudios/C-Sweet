@@ -2,6 +2,14 @@
 
 ## Waking a runtime
 
+With PostgreSQL migration `20261218170000_WakePlatformEventDispatcher`, a committed
+insert or requeue of a due platform event signals `AgentPlatformEventListener` on
+`csweet_platform_event_ready`. `AgentPlatformEventDispatcher` re-reads the outbox,
+routes to authorized subscribers and requests another pass after a full page with
+successful publication. One pending signal covers a burst. The two-second scan
+still picks up delayed retries, missed notifications and pre-upgrade rows.
+Coordination turns already go directly to the inbox.
+
 Apply the Headquarters migration `20261214221000_WakeAgentScheduler` for PostgreSQL.
 `AgentScheduleListener` listens on `csweet_agent_ready`. A committed insert or requeue of
 due, unexpired work or a runtime releasing capacity signals `AgentScheduleWorker`. One pending
@@ -9,12 +17,33 @@ signal is enough because the worker reads the durable queue again. The five-seco
 scan handles delayed work, missing notifications and upgrades. Long runtime operations can
 still delay the next pass. A signal neither reserves a slot nor grants a lease.
 
-`AgentWorkPriority.Rank` orders both runtime demand and inbox pickup. Configuration comes
-first, followed by execution, coordination, decision and sprint work. Waiting two minutes
-promotes older demand. Under capacity pressure, `AgentRuntimeManager` prefers an unrelated
-idle runtime for teardown. Recent work, ongoing coordination and work due in the next 15
-seconds can protect a runtime against ordinary demand for up to 45 seconds. Urgent work can
-use that capacity sooner. The existing idle, lease and shutdown checks still apply.
+`AgentWorkPriority.Rank` orders both runtime demand and inbox pickup. Execution,
+coordination, decision and sprint handoffs precede attention, project health and management
+review events. After two minutes ordinary events move ahead of new normal work.
+They join handoffs after five minutes to limit starvation. Personal task availability
+and non-event work still join handoffs after two minutes. Age comes from the work's
+availability time so a new event cannot inherit an old review's wait. Reviews keep their lower priority
+even when the runtime has waited longer or previously triggered a capacity release.
+A mixed inbox takes its highest eligible priority. Configuration updates retain precedence
+in the inbox. Existing leases continue.
+
+`AgentRuntimeManager.RuntimeDemand` includes recoverable leases. Only the inbox may
+settle them. If a lost ticket is being requeued, the next claim ranks the recovered
+ticket before a pending review. A restart needs no queue rewrite.
+
+`AgentRuntimeManager.ReleaseIdleRuntimeAsync` checks handoff protection under the
+claim lock. Work other than a review protects its runtime for 45 seconds after completion.
+Both parties to an active or summarizing coordination session have the same protection
+after an update. A valid non-review follow-up due within 15 seconds also keeps its runtime.
+The waiting agent's age and urgency cannot shorten those windows. The scheduler may still
+release an unrelated idle runtime. See the [Prism Cascade run](../../run-reviews/qwen-games-prism-cascade-1b2fd3ae-2026-12-17.md).
+
+After that grace, `AwaitingCoordinationReply` checks the session's current work ID.
+While the other participant has a due or leased, unexpired turn, the scheduler
+prefers to release unrelated idle VMs first. A review-only queue cannot evict
+the waiting participant before its normal idle deadline. Other work, including
+the peer's own turn, can still take the last slot. See the
+[Brickwave observation](../../run-reviews/qwen-games-brickwave-83057197-2026-12-18.md).
 
 `CurrentActivityService` distinguishes pending work, a starting runtime and a runtime
 waiting for capacity. These labels describe a queue, not an execution lease.

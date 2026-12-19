@@ -13,7 +13,43 @@ receive recommendations immediately and are offered setup during a later hiring 
 installing a replacement starts fresh, while upgrading the same installation preserves policy.
 
 Modes are **Choose candidates yourself**, **Recommend candidates**, and **Automatic hiring**.
-Automatic levels are **Approved packages**, **Within limits**, and **Broad delegation**.
+Chief 2.22.0 asks for a maximum access risk when the owner chooses automatic hiring.
+**Minimal** covers basic internal access. **Low** adds project content and coordination.
+**Medium** adds project repositories, isolated compute and public internet access.
+**High** includes sensitive financial data, credentials and infrastructure administration.
+Medium is the recommended choice. Only an authenticated owner answer activates it.
+
+### Security risk enforcement
+
+`AgentAccessPolicy` in `CSweet.Infrastructure/Agents` owns exact capability and subscription
+ratings, web grant rules and sensitive combinations. The highest applicable rating governs.
+Unknown rights and unclassified provider bindings require review even at High. Role names,
+publisher claims, provided tool risk labels, catalog summaries and model responses cannot
+authorize a hire. Review new broker operations and add exact keys with tests before allowing
+them through automatic risk thresholds.
+
+`HiringService.RequireCandidateWithinDelegationAsync` reads package metadata and the
+installation or proposed grants at selection and commit. A team plan must satisfy both
+its approval-time and current limits. Budget, setup, account and operation approvals still
+apply. The non-secret model configuration fallback is available to risk-based delegation.
+`SelectCandidateCoreAsync` prefers eligible candidates inside the limit. When all otherwise
+eligible choices need review, the Chief gets `RecommendCandidates` for that opening.
+`AssessCandidatesAsync` saves the candidate, reason and review state in the existing plan.
+`WithHiringModesAsync` displays the recommendation after a restart. A direct automatic
+submission cannot bypass it. Approving one hire leaves the saved threshold unchanged.
+
+Marketplace profiles show requested access after the manifest loads. Installed Agents shows
+definition defaults and compares the updated package request before confirmation. Individual
+installation grants may be narrower. Existing update controls for execution and network access
+remain in force. The badge cannot itself grant access.
+
+### Compatibility
+
+Publish SDK and Testing 5.60.0, deploy Headquarters, then upgrade the Chief through
+Installed Agents. Existing owner policies, pending cards and historical approvals retain
+their original meaning. Owners can select a threshold in Chief hiring settings and explicitly
+apply the saved policy to an existing approved team plan. Existing custom choices remain
+**Approved packages**, **Within limits**, and **Broad delegation**.
 Within limits requires explicit per-hire and total costs, currency, capability keys, and
 network entries. Empty permission lists authorize none. Broad delegation allows eligible
 packages' requested grants for the Chief's own leadership recommendations and approved
@@ -68,11 +104,12 @@ hiring setup are complete. `ManagementReviewScheduler` applies the same check wh
 dispatching queued automatic briefings. Explicit manual requests remain available.
 
 `ChiefOfStaffAgent.HiringPolicy.cs` asks one existing executive-decision widget at a time,
-after Chief profile setup and before company focus. The sequence is mode, automatic level
-if relevant, bounded costs/permissions if relevant, then publisher preference. Explicit
-publisher preferences supplied with an answer carry forward without another question.
-An ambiguous automatic request prompts for the level; incomplete setup executes in
-recommendation mode. An explicit skip completes setup with the defaults and resumes focus.
+after Chief profile setup and before company focus. New onboarding asks about hiring mode,
+then the security threshold only for automatic hiring. `HiringRiskChoice` shares consent text
+between the Chief and Headquarters. The platform verifies the saved owner decision, including
+its label and disclosure. Publisher preferences default to Prefer first-party and remain
+editable in settings. Previously issued cost, permission and publisher questions still work.
+Incomplete setup executes in recommendation mode. An explicit skip resumes focus in that mode.
 Decision keys bind installation, stage, revision, and retry; replayed answers do not increment
 policy revision again.
 
@@ -204,7 +241,7 @@ another hiring callback. See [Chief work cards](employee-audit-timeline.md#chief
 ## Shared hiring UI and marketplace context
 
 `HiringRecommendationResponse.AutomaticHiringEnabled` reflects both the live owner policy
-and the role's approved-plan delegation. Automatic cards show **Automatic hiring** and
+and the role's approved-plan delegation, with a candidate-specific exception for risk review. Automatic cards show **Automatic hiring** and
 `AutomaticHiringControl` instead of **Hire** or **Browse Candidates**. A no-suitable-agent
 exception retains its Marketplace fallback.
 

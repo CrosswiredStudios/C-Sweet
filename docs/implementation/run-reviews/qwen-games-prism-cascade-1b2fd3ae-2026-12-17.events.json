@@ -1,0 +1,296 @@
+{
+  "organization": "1b2fd3ae-ac18-4c49-ae3d-aa4bdbed0ecf",
+  "project": "0172d29b-9e58-4b5b-9f82-6b0ba7599a16",
+  "events": [
+    {
+      "id": "sprint-1",
+      "observedAt": "2026-12-17T21:45:00.463893Z",
+      "from": "Delivery team",
+      "to": "Gabriel Reyes",
+      "purpose": "Accept first increment",
+      "result": "Sprint 1 completed",
+      "nextOwner": "Gabriel Reyes",
+      "source": "WorkSprints 1a4af8df-410d-4ffd-b6e0-224f3c5a46f7"
+    },
+    {
+      "id": "next-story",
+      "observedAt": "2026-12-17T21:46:49.171960Z",
+      "from": "Gabriel Reyes",
+      "to": "Victor Lin",
+      "purpose": "Refine roadmap-epic-1.story-2",
+      "result": "Invitation recorded at ordinal 0",
+      "nextOwner": "Victor Lin",
+      "source": "AgentCoordinationTurns f914af87-d007-48c5-9f65-075898eef526"
+    },
+    {
+      "id": "adrian-release",
+      "observedAt": "2026-12-17T21:55:19.371999Z",
+      "from": "Headquarters",
+      "to": "Office",
+      "purpose": "Release Adrian's idle runtime for waiting work",
+      "result": "Assignment cancelled after Victor encountered the Office limit",
+      "nextOwner": "Headquarters",
+      "source": "ExecutionWorkloadAssignments b9922a99-ad01-4241-b72f-0a44b64d1b40"
+    },
+    {
+      "id": "evelyn-review",
+      "observedAt": "2026-12-17T21:55:19.636773Z",
+      "from": "Headquarters",
+      "to": "Evelyn Brooks",
+      "purpose": "Start an attention review",
+      "result": "New assignment submitted while Victor remained queued",
+      "nextOwner": "Headquarters",
+      "source": "ExecutionWorkloadAssignments 1602b5b2-19ef-405f-9343-d624890ba615"
+    },
+    {
+      "id": "naomi-release",
+      "observedAt": "2026-12-17T21:55:48.101592Z",
+      "from": "Headquarters",
+      "to": "Office",
+      "purpose": "Release Naomi's idle runtime for waiting work",
+      "result": "Assignment cancelled after Victor encountered the Office limit",
+      "nextOwner": "Headquarters",
+      "source": "ExecutionWorkloadAssignments bfcaaa61-4f2d-46ad-886e-9343bec2d8db"
+    },
+    {
+      "id": "gabriel-review",
+      "observedAt": "2026-12-17T21:55:48.350777Z",
+      "from": "Headquarters",
+      "to": "Gabriel Reyes",
+      "purpose": "Start an attention review",
+      "result": "New assignment submitted while Victor remained queued",
+      "nextOwner": "Headquarters",
+      "source": "ExecutionWorkloadAssignments f11d97ec-c581-4247-801a-0c5e2153e901"
+    },
+    {
+      "id": "pending-turn",
+      "observedAt": "2026-12-17T22:09:47.475232Z",
+      "from": "Headquarters",
+      "to": "Victor Lin",
+      "purpose": "Deliver the original technical planning turn",
+      "result": "Pending with zero claims after 46 capacity waits",
+      "nextOwner": "Headquarters",
+      "source": "AgentWorkItems 1fa20c1b-b8c8-4587-9eb2-8a253b5cb732 and AgentRuntimeInstances dd565ae0-c8bd-46a5-bc5b-10a68dda898e"
+    },
+    {
+      "id": "original-claim",
+      "observedAt": "2026-12-17T22:19:21.296623Z",
+      "from": "Headquarters",
+      "to": "Victor Lin",
+      "purpose": "Deliver the retained invitation after restart",
+      "result": "One lease on the original work item",
+      "nextOwner": "Victor Lin",
+      "source": "AgentWorkAttempts 025b6bc7-1b30-4209-a7a5-936c074423ce"
+    },
+    {
+      "id": "specialist-reply",
+      "observedAt": "2026-12-17T22:22:12.058492Z",
+      "from": "Victor Lin",
+      "to": "Gabriel Reyes",
+      "purpose": "Return the next Story proposal",
+      "result": "One accepted turn at ordinal 1",
+      "nextOwner": "Gabriel Reyes",
+      "source": "AgentCoordinationTurns 61e5a984-e5d3-4ece-be66-4c277dca02f3"
+    },
+    {
+      "id": "producer-confirmation",
+      "observedAt": "2026-12-17T22:28:41.049545Z",
+      "from": "Gabriel Reyes",
+      "to": "Victor Lin",
+      "purpose": "Respond to the Story proposal",
+      "result": "Ordinal 2 recorded",
+      "nextOwner": "Gabriel Reyes",
+      "source": "AgentCoordinationTurns 6674b493-0fa8-431a-b1b7-9eb08d6e0a80"
+    },
+    {
+      "id": "second-sprint",
+      "observedAt": "2026-12-17T22:33:38.296998Z",
+      "from": "Gabriel Reyes",
+      "to": "Delivery team",
+      "purpose": "Start Production Sprint 2",
+      "result": "Active",
+      "nextOwner": "Headquarters",
+      "source": "WorkSprints 1e3e0a04-24ac-401c-9c1c-48592d3ab37b"
+    },
+    {
+      "id": "engineer-released",
+      "observedAt": "2026-12-17T22:33:38.586707Z",
+      "from": "Headquarters",
+      "to": "Hana Mori",
+      "purpose": "Allocate capacity for an older review",
+      "result": "Adrian's runtime entered Stopping",
+      "nextOwner": "Headquarters",
+      "source": "AgentRuntimeInstances eec1b0ad-48fe-49ed-a2c2-2d960a21a6fe"
+    },
+    {
+      "id": "foundation-dispatch",
+      "observedAt": "2026-12-17T22:33:39.164213Z",
+      "from": "Headquarters",
+      "to": "Adrian Silva",
+      "purpose": "Dispatch ticket 16",
+      "result": "Pending after Adrian's prior runtime began stopping",
+      "nextOwner": "Headquarters",
+      "source": "AgentWorkItems 4ea02e10-f934-4af0-bbdb-61a9aab1ad0e"
+    },
+    {
+      "id": "engineer-requeued",
+      "observedAt": "2026-12-17T22:34:30.863102Z",
+      "from": "Headquarters",
+      "to": "Adrian Silva",
+      "purpose": "Recover the pending coding request",
+      "result": "Replacement runtime queued",
+      "nextOwner": "Headquarters",
+      "source": "AgentRuntimeInstances ca98445d-b224-4ba6-a7a7-ccc07d1b9aa7"
+    },
+    {
+      "id": "engineer-handoff",
+      "observedAt": "2026-12-17T22:40:08.240561Z",
+      "from": "Headquarters",
+      "to": "Adrian Silva",
+      "purpose": "Release an idle VM for the queued engineer",
+      "result": "Evelyn's shutdown and Adrian's queue preference recorded together",
+      "nextOwner": "Office",
+      "source": "AgentRuntimeEvents for ca98445d-b224-4ba6-a7a7-ccc07d1b9aa7"
+    },
+    {
+      "id": "engineer-claim",
+      "observedAt": "2026-12-17T22:41:11.071042Z",
+      "from": "Headquarters",
+      "to": "Adrian Silva",
+      "purpose": "Execute the TypeScript and Vite foundation ticket",
+      "result": "Original work leased once and ticket 16 Running",
+      "nextOwner": "Adrian Silva",
+      "source": "AgentWorkAttempts 63bb3780-9c13-4e48-94e1-7e4ece8a4ea4"
+    },
+    {
+      "id": "workspace-checkpoint",
+      "observedAt": "2026-12-17T22:41:15.235848Z",
+      "from": "Adrian Silva",
+      "to": "Headquarters",
+      "purpose": "Prepare the assignment workspace",
+      "result": "Ready workspace recorded a build checkpoint",
+      "nextOwner": "Adrian Silva",
+      "source": "SourceControlWorkspaces 580e3efd-61dc-4dd3-a2c6-d26f66c80de2"
+    },
+    {
+      "id": "foundation-published",
+      "observedAt": "2026-12-17T22:51:19.386749Z",
+      "from": "Adrian Silva",
+      "to": "Victor Lin",
+      "purpose": "Submit ticket 16 for technical review",
+      "result": "One execution completed with code-published. Headquarters dispatched technical review.",
+      "nextOwner": "Victor Lin",
+      "source": "WorkExecutionAttempts for 4ea02e10-f934-4af0-bbdb-61a9aab1ad0e and AgentWorkItems a431d5cf-b2d7-4a8e-97d6-6acf360d862f"
+    },
+    {
+      "id": "foundation-reviewed",
+      "observedAt": "2026-12-17T22:58:58.851961Z",
+      "from": "Victor Lin",
+      "to": "Headquarters",
+      "purpose": "Review ticket 16",
+      "result": "Approved the candidate on the first review attempt.",
+      "nextOwner": "Headquarters",
+      "source": "WorkExecutionAttempts for a431d5cf-b2d7-4a8e-97d6-6acf360d862f"
+    },
+    {
+      "id": "foundation-merged",
+      "observedAt": "2026-12-17T22:58:59.739602Z",
+      "from": "Headquarters",
+      "to": "Rohan Desai",
+      "purpose": "Reserve exact-commit QA for ticket 16",
+      "result": "Integrated e4c83a97085c and queued one build. QA has no execution lease yet.",
+      "nextOwner": "Build pipeline",
+      "source": "PipelineRun 01a2863a-f1e8-7250-a8d8-6584e37a1d5e"
+    },
+    {
+      "id": "foundation-packages",
+      "observedAt": "2026-12-17T23:04:30.653401Z",
+      "from": "Project owner",
+      "to": "Build pipeline",
+      "purpose": "Authorize pinned npm dependencies",
+      "result": "Approval revision 1 recorded 84 packages.",
+      "nextOwner": "Build pipeline",
+      "source": "ComputeProjectPackages for project 0172d29b-9e58-4b5b-9f82-6b0ba7599a16"
+    },
+    {
+      "id": "foundation-restore-blocked",
+      "observedAt": "2026-12-17T23:06:47.474071Z",
+      "from": "Build pipeline",
+      "to": "Project owner",
+      "purpose": "Retry the approved build",
+      "result": "The run was blocked on provider capacity. Its linked build reported npm-approval-required. The reservation stayed queued.",
+      "nextOwner": "Project owner",
+      "source": "DeliveryBuilds 8f550083-60ac-4761-9097-7a085c775981"
+    },
+    {
+      "id": "producer-priority",
+      "observedAt": "2026-12-17T23:13:09.609420Z",
+      "from": "Headquarters",
+      "to": "Gabriel Reyes",
+      "purpose": "Deliver project work ahead of older routine reviews",
+      "result": "Gabriel claimed the 15:12 work before reviews waiting since 15:07 and 15:08.",
+      "nextOwner": "Gabriel Reyes",
+      "source": "AgentWorkItems a27322c8-4b00-4aa3-b7d7-f6dc29205ef8"
+    },
+    {
+      "id": "producer-handoff",
+      "observedAt": "2026-12-17T23:17:00.585993Z",
+      "from": "Gabriel Reyes",
+      "to": "Victor Lin",
+      "purpose": "Request a coordination turn",
+      "result": "The producer completed the follow-up after the decision on the same runtime.",
+      "nextOwner": "Victor Lin",
+      "source": "AgentWorkItems 3317a1f1-ad15-4cf9-9e86-51cbd9a83691 and 6e2ba768-0451-404b-9d9d-83726d762f2a"
+    },
+    {
+      "id": "technical-coordination",
+      "observedAt": "2026-12-17T23:18:48.630605Z",
+      "from": "Victor Lin",
+      "to": "Gabriel Reyes",
+      "purpose": "Respond to the coordination request",
+      "result": "Victor claimed coordination before his older review, completed the turn and returned the next turn to Gabriel.",
+      "nextOwner": "Gabriel Reyes",
+      "source": "AgentWorkItems 6e2ba768-0451-404b-9d9d-83726d762f2a and 99d31161-7427-4642-b1b8-c9252bb42471"
+    },
+    {
+      "id": "planning-coordination-completed",
+      "observedAt": "2026-12-17T23:20:32.018715Z",
+      "from": "Gabriel Reyes",
+      "to": "Production planning",
+      "purpose": "Finish the returning coordination turn",
+      "result": "Gabriel claimed the response ahead of an older review. The session completed with a specialist proposal and his follow-up task became available.",
+      "nextOwner": "Gabriel Reyes",
+      "source": "AgentCoordinationSessions 7620d739-cfba-4b1b-adc2-fa1bab0d24a6 and AgentWorkItems 99d31161-7427-4642-b1b8-c9252bb42471"
+    },
+    {
+      "id": "foundation-build-retry-2",
+      "observedAt": "2026-12-18T03:45:37.093107Z",
+      "from": "Headquarters",
+      "to": "Node TypeScript provider",
+      "purpose": "Retry the QA build for e4c83a97085c",
+      "result": "One replacement build was created before the 19:47 Debug restart. The trigger is unconfirmed.",
+      "nextOwner": "Build pipeline",
+      "source": "DeliveryBuilds ad163dc2-5cd8-4f42-9496-9cdf7c301973"
+    },
+    {
+      "id": "foundation-lint-failed",
+      "observedAt": "2026-12-18T03:46:14.907869Z",
+      "from": "Node TypeScript provider",
+      "to": "Headquarters",
+      "purpose": "Restore locked packages and run the Phaser build checks",
+      "result": "Offline installation succeeded using the original 84 pins. The lint script was missing. No QA attempt was started.",
+      "nextOwner": "Project owner review",
+      "source": "DeliveryBuilds ad163dc2-5cd8-4f42-9496-9cdf7c301973 and WorkStageExecutions fa6d588e-dc9f-4f8b-9550-02061a901a1d"
+    },
+    {
+      "id": "organization-deleted",
+      "observedAt": "2026-12-18T04:06:39.931415Z",
+      "from": "Headquarters",
+      "to": "Audit log",
+      "purpose": "Record completed organization deletion",
+      "result": "Qwen Games was deleted. The failed run remained with a released reservation. Its QA stage, pipeline and assigned engineer installation were gone.",
+      "nextOwner": "None",
+      "source": "AuditEvents 3662ad3b-a4fe-47bc-88ab-06d6e4f6cbea"
+    }
+  ]
+}

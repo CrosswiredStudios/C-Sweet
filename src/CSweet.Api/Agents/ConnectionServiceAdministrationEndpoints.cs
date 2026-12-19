@@ -41,7 +41,13 @@ public static class ConnectionServiceAdministrationEndpoints
         });
         static Guid Actor(HttpContext http) => (Guid)http.Items["connection-service-actor"]!;
         group.MapGet("/selection", (ConnectionServiceSelectionStore store) => store.Current());
-        group.MapPut("/selection", (HttpContext http, SaveConnectionServiceChoice request, ConnectionServiceSelectionStore store, CancellationToken ct) => store.Save(Actor(http), request, ct));
+        group.MapPut("/selection", async (HttpContext http, SaveConnectionServiceChoice request, ConnectionServiceSelectionStore store,
+            CSweet.Api.Auth.InstallationLinkSignal linkChanged, CancellationToken ct) =>
+        {
+            var choice = await store.Save(Actor(http), request, ct);
+            linkChanged.Notify();
+            return choice;
+        });
         group.MapPost("/probe", (ConnectionServiceSelectionStore store, CancellationToken ct) => store.Probe(ct));
         group.MapGet("/phone-setup", ConnectionPhoneSetupEndpoint.Read);
         group.MapPost("/owner/prepare", (HttpContext http, ConnectionServiceOwnerGateway gateway, CancellationToken ct) => gateway.Prepare(Actor(http), ct));

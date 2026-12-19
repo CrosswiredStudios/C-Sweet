@@ -528,8 +528,9 @@ public sealed class AgentDefinitionService(
     private static AgentDefinitionResponse ToResponse(AgentDefinition definition, AgentPackageVersion package)
     {
         var build = package.BuildJobs.OrderByDescending(x => x.Attempt).FirstOrDefault();
-        var catalog = AgentConfigurationRules.DeserializeManifest(package.ManifestJson).Catalog;
-        return new AgentDefinitionResponse(
+        var manifest = AgentConfigurationRules.DeserializeManifest(package.ManifestJson);
+        var catalog = manifest.Catalog;
+        var response = new AgentDefinitionResponse(
             definition.Id, package.Id, package.AgentId, package.AgentName, package.Version, package.PublisherName,
             package.CommitSha, definition.Status.ToString(), definition.IsAvailableForHire,
             definition.DefaultActivationMode.ToString(), definition.DefaultTickFrequencySeconds,
@@ -546,6 +547,11 @@ public sealed class AgentDefinitionService(
             DefaultRequiredCapabilities = JsonSerializer.Deserialize<string[]>(definition.DefaultRequiredCapabilitiesJson, JsonOptions) ?? [],
             DefaultEventSubscriptions = JsonSerializer.Deserialize<string[]>(definition.DefaultEventSubscriptionsJson, JsonOptions) ?? [],
             DefaultNetworkAccess = JsonSerializer.Deserialize<string[]>(definition.DefaultNetworkAccessJson, JsonOptions) ?? []
+        };
+        return response with
+        {
+            AccessRisk = Agents.AgentAccessPolicy.Summary(Agents.AgentAccessPolicy.Assess(manifest,
+                response.DefaultRequiredCapabilities, response.DefaultEventSubscriptions, response.DefaultNetworkAccess))
         };
     }
 

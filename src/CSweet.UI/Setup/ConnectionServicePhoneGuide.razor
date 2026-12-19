@@ -13,12 +13,6 @@
         {
             <MudLink Href="/settings/c-sweet">@L["Linking.PageTitle"]</MudLink>
         }
-        @if (_result.State == "HostedRouteRequired")
-        {
-            <pre dir="ltr">MobileRelay__Enabled=true
-MobileRelay__Origin=&lt;relay origin&gt;
-MobileRelay__RouteId=&lt;route ID&gt;</pre>
-        }
         @if (_result.State == "Configured")
         {
             <code>@_result.RelayOrigin</code>
@@ -45,7 +39,7 @@ MobileRelay__RouteId=@_result.RouteId</pre>
     private string StatusKey => _result?.State switch {
         "LinkingDisabled" => "ConnectionGuide.LinkDisabled",
         "LinkRequired" => "ConnectionGuide.LinkRequired",
-        "HostedRouteRequired" => "ConnectionGuide.HostedRoute",
+        "Connecting" => "ConnectionGuide.HostedRoute",
         "Configured" => "ConnectionGuide.PhoneConfigured",
         "SetupRequired" => "ConnectionGuide.PhoneRoute",
         _ => "ConnectionGuide.PhoneError"

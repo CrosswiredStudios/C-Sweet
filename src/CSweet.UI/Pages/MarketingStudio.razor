@@ -263,10 +263,18 @@
                 else if (tab=="Content")
                 {
                     <section><div class="row"><h2 class="grow">@(draft.Id==default?"New post":"Edit post")</h2>
-                        <button class="primary" aria-expanded="@products" @onclick="()=>products=!products">
+                        <button class="primary" aria-expanded="@products" @onclick="()=>{commercials=false;products=!products;}">
                             <MudIcon Icon="@Icons.Material.Outlined.PhotoCamera" />@(products ? "Close product studio" : "Create product images")
                         </button>
+                        <button aria-expanded="@commercials" @onclick="()=>{products=false;commercials=!commercials;}">
+                            <MudIcon Icon="@Icons.Material.Outlined.Movie" />@(commercials?"Close storyboard":"Create commercial")
+                        </button>
                         <button @onclick="()=>Edit(new())">Start another</button></div>
+                        @if (commercials)
+                        {
+                            <CommercialStudio @key="(org,plan.Id,draft.Id)" OrganizationId="org" CampaignId="plan.Id" State="state"
+                                Change="ChangeCommercial" Refresh="()=>Load(false)" Apply="UseCommercial" />
+                        }
                         @if (products)
                         {
                             <ProductStudio @key="(OrganizationId,plan.Id,draft.Id)" OrganizationId="OrganizationId"

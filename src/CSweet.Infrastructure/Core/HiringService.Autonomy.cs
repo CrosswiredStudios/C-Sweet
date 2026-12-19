@@ -1,6 +1,8 @@
 using System.Text.Json;
 using CSweet.Agent.SDK;
 using CSweet.Contracts.Core;
+using CSweet.Infrastructure.Agents;
+using CSweet.Infrastructure.Setup;
 using CSweet.Domain.Core;
 using CSweet.Domain.Setup;
 using Microsoft.EntityFrameworkCore;
@@ -122,6 +124,8 @@ public sealed partial class HiringService
             HiringPublisherPreference.BestFit => "Best fit regardless of publisher", _ => "Prefer first-party" };
         var authority = settings.Mode != HiringSelectionMode.Automatic ? "Each hire requires your confirmation."
             : settings.AutomaticLevel switch {
+                var level when HiringRiskChoice.Ceiling(level) is { } ceiling =>
+                    $"Install and grant access through {ceiling} risk. Recommend higher or unclassified access for owner review.",
                 AutomaticHiringLevel.ApprovedPackages => "Use packages and grants already approved in this business.",
                 AutomaticHiringLevel.BroadDelegation => "Use eligible packages and their requested grants for my own leadership recommendations and approved team roles, within platform restrictions.",
                 _ => $"Limits: {settings.MaximumHireCost} {settings.Currency} per hire; {settings.MaximumTotalCost} {settings.Currency} total. Allowed capabilities: {string.Join(", ", settings.AllowedCapabilities ?? [])}. Allowed network access: {string.Join(", ", settings.AllowedNetworkAccess ?? [])}." };
@@ -243,8 +247,14 @@ public sealed partial class HiringService
                 "recommend" => HiringSelectionMode.RecommendCandidates, "choose" => HiringSelectionMode.ChooseCandidates,
                 "automatic" => HiringSelectionMode.Automatic, _ => throw new ArgumentException("Please clarify which hiring mode you want.") } };
             stage = value == "automatic" && !(directMode is not null && current.SetupComplete &&
-                current.Settings.Mode == HiringSelectionMode.Automatic) ? "level" : "publishers";
+                current.Settings.Mode == HiringSelectionMode.Automatic) ? "level" : "complete";
         }
+        else if (stage == "level" && HiringRiskChoice.Options.SingleOrDefault(x => x.Id == value) is { } choice)
+        {
+            settings = settings with { AutomaticLevel = choice.Level };
+            stage = "complete";
+        }
+        // Preserve decisions already shown by earlier Chief installations.
         else if (stage == "level")
         {
             settings = settings with { AutomaticLevel = value switch {
@@ -367,7 +377,8 @@ public sealed partial class HiringService
 
     private static void ValidateOwnerPolicyOption(ExecutiveDecision decision, string stage, string? value)
     {
-        var expectedLabel = (stage, value) switch {
+        var risk = stage == "level" ? HiringRiskChoice.Options.SingleOrDefault(x => x.Id == value) : null;
+        var expectedLabel = risk?.Label ?? ((stage, value) switch {
             ("mode", "recommend") => "Recommend candidates", ("mode", "choose") => "Choose candidates yourself",
             ("mode", "automatic") => "Automatic hiring", ("level", "approved") => "Approved packages",
             ("level", "bounded") => "Within limits", ("level", "broad") => "Broad delegation",
@@ -375,12 +386,14 @@ public sealed partial class HiringService
             ("publishers", "best") => "Best fit", ("costs", "free") => "Free agents only",
             ("permissions", "none") => "No capabilities or network access",
             ("permissions", "existing") => "Permissions already approved here",
-            (_, "skip") => "Keep recommending", _ => throw new ArgumentException("Unknown owner hiring decision option.") };
+            (_, "skip") => "Keep recommending", _ => throw new ArgumentException("Unknown owner hiring decision option.") });
         using var document = JsonDocument.Parse(decision.OptionsJson);
         var options = document.RootElement.ValueKind == JsonValueKind.Array ? document.RootElement
             : document.RootElement.GetProperty("options");
         var option = options.Deserialize<List<HiringOwnerOption>>(JsonOptions)?.SingleOrDefault(x => x.Id == value);
-        if (option?.Label != expectedLabel || value == "broad" &&
+        if (option?.Label != expectedLabel ||
+            risk is not null && (decision.Prompt != HiringRiskChoice.Prompt || option.Description != risk.Description) ||
+            value == "broad" &&
             !(option.Description?.Contains("grant their requested permissions", StringComparison.OrdinalIgnoreCase) ?? false))
             throw new ArgumentException("The owner must receive the explicit hiring authority description before delegation is captured.");
     }
@@ -462,27 +475,35 @@ public sealed partial class HiringService
         if (policy.Settings.Publishers == HiringPublisherPreference.FirstPartyOnly)
             eligible = eligible.Where(IsFirstParty);
         var pool = eligible.ToArray();
-        var bound = mode == HiringSelectionMode.Automatic && pool.Length > 1 ? await BoundPolicyAsync(plan, token) : null;
+        var bound = mode == HiringSelectionMode.Automatic ? await BoundPolicyAsync(plan, token) : null;
         var reservedWorkflow = bound?.Mode == HiringSelectionMode.Automatic
             ? (await ReadDelegatedSlotAsync(plan, token))?.Id ?? Guid.Empty : Guid.Empty;
         var requiredCapabilities = ReadStrings(approvedRole?.RequiredCapabilitiesJson);
         var verified = new List<AvailableAgent>();
+        var review = new List<AvailableAgent>();
+        var ceiling = RiskCeiling(bound, policy.Settings);
         string? assessmentFailure = null;
         foreach (var candidate in pool)
         {
             try
             {
                 // For a competitive automatic hire, evaluate the same package and spend constraints used at submission.
-                if (bound?.Mode == HiringSelectionMode.Automatic)
+                if (bound?.Mode == HiringSelectionMode.Automatic && (pool.Length > 1 || ceiling.HasValue))
                 {
                     var profile = CreateCatalogCandidate(organizationId, candidate);
                     var snapshot = await BuildWorkflowSnapshotAsync(profile, plan.Title, null, [], token, objective: plan.Objective);
                     if (!SatisfiesHiringCapabilities(requiredCapabilities, profile, snapshot)) continue;
-                    await RequireCandidateWithinDelegationAsync(organizationId, reservedWorkflow, candidate, snapshot,
+                    var assessment = await RequireCandidateWithinDelegationAsync(organizationId, reservedWorkflow, candidate, snapshot,
                         [bound, policy.Settings], token);
+                    verified.Add(candidate with { AccessAssessment = assessment ?? candidate.AccessAssessment });
+                    continue;
                 }
                 else if (!await AssessHiringCapabilitiesAsync(plan, candidate, requiredCapabilities, token)) continue;
                 verified.Add(candidate);
+            }
+            catch (RiskReviewRequired error)
+            {
+                review.Add(candidate with { AccessAssessment = error.Assessment });
             }
             catch (UnauthorizedAccessException error)
             {
@@ -495,6 +516,10 @@ public sealed partial class HiringService
                 assessmentFailure ??= $"Could not verify {candidate.Name}'s package requirements: {error.Message} Retry candidate assessment when the package is available.";
             }
         }
+        // Keep a real recommendation when all otherwise eligible candidates need consent.
+        if (verified.Count == 0 && review.Count > 0)
+            return await AssessCandidatesAsync(plan, approvedRole, policy.Settings, HiringSelectionMode.RecommendCandidates,
+                review, null, decision, token, ceiling);
         return await AssessCandidatesAsync(plan, approvedRole, policy.Settings, mode, verified, assessmentFailure,
             decision, token);
     }
@@ -631,7 +656,11 @@ public sealed partial class HiringService
                 await CSweet.Infrastructure.WorkManagement.ChiefWorkCards.FinishActionAsync(db, auditCard,
                     result.Status == "Succeeded" ? WorkTaskStatus.Completed : result.Status is "NeedsReview" or "Failed" or "NeedsSetup"
                         ? WorkTaskStatus.Blocked : WorkTaskStatus.Running, result.Message ?? $"Automatic hiring: {result.Status}.", token);
-            await SettleHiringDependencyAsync(organizationId, installationId, recommendationId, result.Status, result.Message, token);
+            // The plan already retains a risk recommendation. A technical NeedsReview wait
+            // would prevent later package or owner-policy changes from being evaluated.
+            var dependencyStatus = result.Status == "NeedsReview" && RequiresRiskReview(recommendation)
+                ? "AwaitingOwner" : result.Status;
+            await SettleHiringDependencyAsync(organizationId, installationId, recommendationId, dependencyStatus, result.Message, token);
             await db.SaveChangesAsync(token);
         }
         catch (Exception error) when (error is CSweet.Application.Setup.AgentImportPreviewException or HttpRequestException or
@@ -660,6 +689,8 @@ public sealed partial class HiringService
                 await QueueReviewAsync(db, organizationId, installationId, plan.Id, brief.Evidence, token);
             return new(plan.Id, null, selection.Brief is null ? "NeedsReview" : "AwaitingSelection", selection.Rationale);
         }
+        if (selection.Mode != HiringSelectionMode.Automatic)
+            return new(plan.Id, null, "NeedsReview", selection.Rationale);
         var owner = await db.CoreOrganizationUsers.AsNoTracking().SingleAsync(x => x.Id == current.OwnerId &&
             x.OrganizationId == organizationId && x.IsActive && x.PermissionLevel == OrganizationPermissionLevel.Owner && x.ApplicationUserId.HasValue, token);
         var previous = await ReadDelegatedSlotAsync(plan, token);
@@ -745,8 +776,7 @@ public sealed partial class HiringService
         if (configure && embedded is not null)
         {
             snapshot = await ConfigureDelegatedHireAsync(snapshot, installationId,
-                bound.AutomaticLevel == AutomaticHiringLevel.BroadDelegation &&
-                current.Settings.AutomaticLevel == AutomaticHiringLevel.BroadDelegation, token);
+                CanReuseModel(bound) && CanReuseModel(current.Settings), token);
             workflow.PayloadJson = JsonSerializer.Serialize(snapshot, JsonOptions);
             await db.SaveChangesAsync(token);
             embedded = snapshot.EmbeddedAgent;
@@ -754,7 +784,24 @@ public sealed partial class HiringService
         if (embedded is not null) await ValidateDelegatedConfigurationAsync(embedded, token);
     }
 
-    private async Task RequireCandidateWithinDelegationAsync(Guid organizationId, Guid existingWorkflowId,
+    private static bool CanReuseModel(HiringPolicySettings policy) =>
+        policy.AutomaticLevel == AutomaticHiringLevel.BroadDelegation || HiringRiskChoice.Ceiling(policy.AutomaticLevel).HasValue;
+
+    private static AgentAccessRisk? RiskCeiling(params HiringPolicySettings?[] policies) =>
+        policies.Select(p => p is null ? null : HiringRiskChoice.Ceiling(p.AutomaticLevel)).Min();
+
+    private static string RiskReviewMessage(AgentAccessAssessment assessment, AgentAccessRisk ceiling) =>
+        assessment.Risk == AgentAccessRisk.Unclassified
+            ? $"Owner review required. C-Sweet has not classified this access ({assessment.Reason})."
+            : $"Owner review required. {assessment.Risk} risk exceeds the {ceiling} automatic hiring limit ({assessment.Reason}).";
+
+    private sealed class RiskReviewRequired(AgentAccessAssessment assessment, AgentAccessRisk ceiling)
+        : UnauthorizedAccessException(RiskReviewMessage(assessment, ceiling))
+    {
+        public AgentAccessAssessment Assessment => assessment;
+    }
+
+    private async Task<AgentAccessAssessment?> RequireCandidateWithinDelegationAsync(Guid organizationId, Guid existingWorkflowId,
         AvailableAgent agent, WorkflowSnapshot snapshot, IReadOnlyList<HiringPolicySettings> policies, CancellationToken token)
     {
         var embedded = snapshot.EmbeddedAgent;
@@ -795,6 +842,19 @@ public sealed partial class HiringService
             }
             if (snapshot.Price is null) throw new UnauthorizedAccessException("Candidate cost is unknown; owner review is required.");
         }
+
+        if (RiskCeiling(policies.ToArray()) is not { } ceiling) return null;
+        // Re-read verified package metadata even at deferred commit. The catalog rating is display-only.
+        var packageId = embedded?.ImportId ?? approvedInstallation!.PackageVersionId;
+        var json = await db.AgentPackageVersions.AsNoTracking().Where(x => x.Id == packageId)
+            .Select(x => x.ManifestJson).SingleOrDefaultAsync(token);
+        var assessment = string.IsNullOrWhiteSpace(json)
+            ? new AgentAccessAssessment(AgentAccessRisk.Unclassified, "Package manifest unavailable")
+            : AgentAccessPolicy.Assess(AgentConfigurationRules.DeserializeManifest(json), requestedCapabilities,
+                embedded?.Subscriptions ?? ReadStrings(approvedInstallation?.Grant?.EventSubscriptionsJson), networkAccess);
+        if (assessment.Risk == AgentAccessRisk.Unclassified || assessment.Risk > ceiling)
+            throw new RiskReviewRequired(assessment, ceiling);
+        return assessment;
     }
 
 }

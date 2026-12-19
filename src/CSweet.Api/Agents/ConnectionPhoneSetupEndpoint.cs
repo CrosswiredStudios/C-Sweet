@@ -11,7 +11,7 @@ internal static class ConnectionPhoneSetupEndpoint
 {
     internal static async Task<ConnectionPhoneSetup> Read(ConnectionServiceSelectionStore selections,
         IOptions<HeadquartersRelayOptions> relayOptions, IOptions<HostedAccountOptions> account,
-        IDirectoryPublicationStore directory, HostedAccountClient issuer, CancellationToken ct)
+        IDirectoryPublicationStore directory, HostedAccountClient issuer, InstallationLinkSignal signal, CancellationToken ct)
     {
         var choice = selections.Current();
         if (choice.Mode == "Skip") return new("Skipped");
@@ -23,7 +23,11 @@ internal static class ConnectionPhoneSetupEndpoint
         try
         {
             if (choice.Mode != "SelfHosted")
-                return new(origin is not null && !string.IsNullOrWhiteSpace(relay.RouteId) ? "Configured" : "HostedRouteRequired", origin);
+            {
+                var target = MobileRelayTarget.Resolve(choice, relay, account.Value, link.InstallationId);
+                if (target is null) return new("Unavailable");
+                return new(signal.Attached == target ? "Configured" : "Connecting", target.Origin.GetLeftPart(UriPartial.Authority));
+            }
 
             var sameRoute = origin == choice.Origin && !string.IsNullOrWhiteSpace(relay.RouteId);
             var routeId = sameRoute ? relay.RouteId : link.InstallationId.ToString("N");

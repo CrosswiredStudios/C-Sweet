@@ -16,6 +16,10 @@
                 <span class="profile-availability">@AvailabilityLabel</span>
                 <span>@Agent.Trust</span>
                 @if (_profile is not null) { <span>v@_profile.Version</span> }
+                @if (_profile?.RequestedRisk is { } risk)
+                {
+                    <AgentRiskBadge Level="@risk.Level" Reason="@risk.Reason" />
+                }
             </div>
         </div>
         <button type="button" class="profile-close" aria-label="@L["MarketplaceAgentProfile.CloseAria"]" @onclick="CloseRequested"><MudIcon Icon="@Icons.Material.Outlined.Close" Size="Size.Small" /></button>
@@ -174,6 +178,7 @@
 @code {
     [Parameter, EditorRequired] public AvailableAgent Agent { get; set; } = default!;
     [Parameter] public Guid? OrganizationId { get; set; }
+    [Parameter] public EventCallback<AgentRiskSummary> RiskLoaded { get; set; }
     [Parameter] public EventCallback CloseRequested { get; set; }
     [Parameter] public EventCallback ReviewHireRequested { get; set; }
     // Allows server-rendered previews to use the same view without an HTTP request.
@@ -233,7 +238,11 @@
         {
             var prefix = OrganizationId.HasValue ? $"api/core/organizations/{OrganizationId:D}/agents" : "api/agents";
             var result = await Http.GetFromJsonAsync<AgentCatalogProfileResponse>($"{prefix}/catalog-profile?agentReference={Uri.EscapeDataString(Agent.AgentReference)}", cancellation.Token);
-            if (_loadCancellation == cancellation) _profile = result;
+            if (_loadCancellation == cancellation)
+            {
+                _profile = result;
+                if (result?.RequestedRisk is { } risk) await RiskLoaded.InvokeAsync(risk);
+            }
         }
         catch (Exception exception) when (exception is HttpRequestException or OperationCanceledException or System.Text.Json.JsonException) { }
         finally { if (_loadCancellation == cancellation) _loading = false; }

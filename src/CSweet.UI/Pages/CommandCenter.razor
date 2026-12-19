@@ -82,18 +82,10 @@
                 {
                     <EmployeePortraitScope OrganizationId="OrganizationId">
                         <CurrentActivity OrganizationId="OrganizationId" RefreshVersion="_activityRefreshVersion"
+                            Corrections="@(_hiring?.PendingCorrections ?? [])"
                             TeamIssues="@((_issues ?? OverviewAttentionItems.FallbackIssues(_blockedWork, null, _approvals?.ProjectIncidents)).Team)"
                             AttentionWorkIds="@(_issues?.UserActions.Where(issue => issue.IsCollaborationFailure).SelectMany(issue => issue.Work).Select(w => w.ItemId) ?? [])"
                             RefreshTeamIssues="RefreshAsync">
-                            <TeamUpdates>
-                                @foreach (var correction in _hiring?.PendingCorrections ?? [])
-                                {
-                                    <AttentionRequestCard @key="correction.Id" Kind="AttentionKind.Status" Name="Project team" Prompt="Staffing correction in progress"
-                                        Description="@correction.Reason" Status="The producer owns this revision. Any replacement requires manager review before hiring continues.">
-                                        <MudButton Href="@($"/organizations/{OrganizationId:D}/employees/{correction.RequesterOrganizationUserId:D}?tab=personal-board")">View responsible agent</MudButton>
-                                    </AttentionRequestCard>
-                                }
-                            </TeamUpdates>
                             <ItemActions Context="activity">
                                 @if (activity.HiringRecommendationId is Guid id && _hiring?.Recommendations.FirstOrDefault(x => x.Id == id) is { } hire &&
                                     OverviewAttentionItems.IsAutomaticHiringActivity(hire))

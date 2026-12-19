@@ -156,7 +156,7 @@ public partial class MarketingStudio : IDisposable
     }
     private void Edit(CampaignPost item,bool open = true)
     {
-        products = false; undo = null;
+        commercials = products = false; undo = null;
         draft = item with {};
         localTime = item.Due == default ? Local(DateTimeOffset.UtcNow).Date.AddDays(1).AddHours(10) : Local(item.Due);
         if (open) Go("Content");
@@ -209,7 +209,20 @@ public partial class MarketingStudio : IDisposable
         }
         notice = "Added to the editor. Review and save when ready.";
     }
-    private bool products;
+    private bool products,commercials;
+    private Task ChangeCommercial(CommercialEdit change) =>
+        Run(new(0,"commercial",CampaignId:plan.Id,Commercial:change));
+    private async Task UseCommercial(Guid id)
+    {
+        var target=draft;
+        if (await Lookup(id) is { ContentType:"video/mp4", Generated:true } file && ReferenceEquals(target,draft) &&
+            Board.Commercials.Any(x=>x.CampaignId==plan.Id && x.CurrentCut==id && x.ApprovedCut==id))
+        {
+            commercials=false;
+            SetMedia(id,file.FileName,file.ContentType,true);
+        }
+    }
+
     private void UseProduct(CSweet.Contracts.GenAi.MediaAssetResponse asset)
     {
         products = false;

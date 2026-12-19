@@ -67,5 +67,6 @@ public sealed class AgentCatalogProfileService(
     private static AgentCatalogProfileResponse Project(string agentReference, PluginManifest manifest) => new(
             agentReference, manifest.Version, manifest.Provides, manifest.Requires,
             manifest.Events.Subscribes, manifest.Events.Publishes, manifest.WebAccess,
-            manifest.Credentials, manifest.Connections);
+            manifest.Credentials, manifest.Connections)
+        { RequestedRisk = AgentAccessPolicy.Summary(AgentAccessPolicy.Requested(manifest)) };
 }

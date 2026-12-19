@@ -20,7 +20,7 @@ public sealed class ConnectionPhoneSetupTests
     [InlineData("SelfHosted", true, true, "Configured")]
     [InlineData("SelfHosted", false, true, "SetupRequired")]
     [InlineData("SelfHosted", true, false, "LinkRequired")]
-    [InlineData("Official", false, true, "HostedRouteRequired")]
+    [InlineData("Official", false, true, "Connecting")]
     [InlineData("Skip", false, true, "Skipped")]
     public async Task GuideUsesCurrentLinkAndOnlyExportsPublicRouteValues(string mode, bool configured, bool sameIssuer, string state)
     {
@@ -42,11 +42,24 @@ public sealed class ConnectionPhoneSetupTests
         var relay = Options.Create(new HeadquartersRelayOptions { Enabled = configured, Origin = origin, RouteId = "existing-route" });
         using var handler = new TicketKeyResponse(directoryKey.PublicKey);
         using var http = new HttpClient(handler);
-        var result = await ConnectionPhoneSetupEndpoint.Read(selections, relay, account,
+        var signal = new InstallationLinkSignal();
+        Task<ConnectionPhoneSetup> Read() => ConnectionPhoneSetupEndpoint.Read(selections, relay, account,
             new EfDirectoryPublicationStore(db, protection, TimeProvider.System, account),
-            new HostedAccountClient(http, account, TimeProvider.System), default);
+            new HostedAccountClient(http, account, TimeProvider.System), signal, default);
+        var result = await Read();
 
         Assert.Equal(state, result.State);
+        if (state == "Connecting")
+        {
+            Assert.Equal("https://mobile.c-sweet.app", result.RelayOrigin);
+            Assert.Null(result.RouteId);
+            Assert.Null(result.HeadquartersKey);
+            Assert.Null(result.DirectoryTicketKey);
+            signal.Attached = new MobileRelayTarget(id, MobileRelayTarget.PublicRelay, $"hq-{id:N}", true);
+            Assert.Equal("Configured", (await Read()).State);
+            signal.Notify();
+            Assert.Equal("Connecting", (await Read()).State);
+        }
         if (state is "Configured" or "SetupRequired")
         {
             Assert.Equal(directoryKey.PublicKey, result.DirectoryTicketKey);

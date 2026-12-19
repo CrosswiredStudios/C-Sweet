@@ -1,4 +1,6 @@
 using System.Text.Json;
+using CSweet.Agent.Testing;
+using Sdk = CSweet.Agent.SDK;
 using CSweet.AgentHost.Broker;
 using CSweet.Application.Setup;
 using CSweet.Domain.Core;
@@ -17,6 +19,79 @@ namespace CSweet.UnitTests;
 
 public sealed partial class AgentPlatformEventDispatcherTests
 {
+    private sealed class EventRecipient : Sdk.CSweetAgentBase
+    {
+        public override string AgentId => "com.example.recipient";
+        public override string Version => "1.0.0";
+        public List<Guid> Received { get; } = [];
+        public override Task HandleEventAsync(Sdk.AgentEventEnvelope message, Sdk.AgentRuntimeContext context,
+            CancellationToken token)
+        {
+            Received.Add(message.EventId);
+            return Task.CompletedTask;
+        }
+    }
+
+    [Fact, Trait("Category", "AgentHarness")]
+    public async Task One_wake_drains_multiple_pages_and_delivers_the_followup_once_without_a_timer_tick()
+    {
+        var database = Guid.NewGuid().ToString();
+        await using var provider = RecoveryServices(o => o.UseInMemoryDatabase(database)
+            .ConfigureWarnings(w => w.Ignore(InMemoryEventId.TransactionIgnoredWarning))).BuildServiceProvider();
+        await using var scope = provider.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<CSweetDbContext>();
+        var org = Guid.NewGuid();
+        const string name = "example.followup.v1";
+        var target = Installation(org, [name]);
+        var followup = RecoveryEvent(org, target.Id, name, "followup");
+        var runtime = new AgentRuntimeInstance { Id = Guid.NewGuid(), TickId = Guid.NewGuid(),
+            AgentInstallationId = target.Id, QueuedAt = DateTimeOffset.UtcNow,
+            RuntimeDeadlineAt = DateTimeOffset.UtcNow.AddMinutes(10) };
+        db.AddRange(target, runtime);
+        await db.SaveChangesAsync();
+        using var wake = new AgentPlatformEventWake();
+        using var dispatcher = new AgentPlatformEventDispatcher(provider.GetRequiredService<IServiceScopeFactory>(),
+            TimeProvider.System, NullLogger<AgentPlatformEventDispatcher>.Instance, wake);
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var pass = 0;
+        await AgentDispatchLoop.RunAsync(async ct =>
+        {
+            await dispatcher.DispatchPendingAsync(ct);
+            if (++pass == 1)
+            {
+                // Commit a burst during dispatch. The last row must reach the
+                // subscriber even if every other hint was coalesced.
+                for (var i = 0; i < 50; i++)
+                {
+                    var prior = RecoveryEvent(org, target.Id, "example.unsubscribed", $"prior-{i}");
+                    prior.OccurredAt = followup.OccurredAt.AddMinutes(-1);
+                    db.Add(prior);
+                }
+                db.Add(followup);
+                await db.SaveChangesAsync(ct);
+                wake.Signal();
+                wake.Signal();
+            }
+            else if (pass == 3) stop.Cancel();
+        }, TimeProvider.System, NullLogger.Instance, stop.Token, TimeSpan.FromHours(1), wake);
+        Assert.Equal(3, pass);
+        Assert.Equal(51, await db.AgentPlatformEventOutbox.CountAsync(x => x.Status == AgentPlatformEventOutboxStatus.Published));
+        var inbox = scope.ServiceProvider.GetRequiredService<AgentWorkInbox>();
+        var session = new McpAgentSession { Id = Guid.NewGuid(), OrganizationId = target.BusinessId,
+            AgentInstallationId = target.Id, RuntimeInstanceId = runtime.Id, TickId = runtime.TickId };
+        var lease = Assert.IsType<ClaimedAgentWork>(await inbox.ClaimAsync(session, default));
+        var recipient = new EventRecipient();
+        var host = new AgentTestHost(recipient, new Sdk.AgentTestRuntime(), businessId: target.BusinessId,
+            installationId: target.Id.ToString());
+        var result = await host.DeliverEventAsync(lease.Name, lease.Payload, lease.EventId);
+        Assert.True(result.Succeeded, result.Error);
+        Assert.Equal(followup.Id, Assert.Single(recipient.Received));
+        await inbox.CompleteAsync(session, lease.WorkId, lease.Attempt, lease.LeaseToken, new(true, null, null), default);
+        await RecoveryDispatcher(provider).DispatchPendingAsync(default);
+        Assert.Equal(AgentWorkStatus.Completed, (await db.AgentWorkItems.SingleAsync()).Status);
+        Assert.Equal(lease.WorkId, (await db.AgentWorkAttempts.SingleAsync()).AgentWorkItemId);
+    }
+
     [Fact]
     public void OnlyCurrentStateHintsCoalesceWithinTheSameProjectRecipientAndEvent()
     {

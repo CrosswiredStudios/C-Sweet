@@ -28,7 +28,7 @@ public sealed partial class HiringService
         foreach (var card in cards)
         {
             var plan = plans.Single(x => x.Id == card.Id);
-            var automatic = !plan.ManualSelectionRequestedAt.HasValue &&
+            var automatic = !RequiresRiskReview(plan) && !plan.ManualSelectionRequestedAt.HasValue &&
                 policies.TryGetValue(plan.RequestingInstallationId, out var policy) && policy.OrganizationId == plan.OrganizationId &&
                 Policy(policy.SettingsJson).Mode == HiringSelectionMode.Automatic &&
                 (plan.SourceResourceChangeRequestId.HasValue

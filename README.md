@@ -5,6 +5,7 @@
   <p>
     <a href="#from-an-idea-to-play">Watch the explainer</a> ·
     <a href="#run-c-sweet-locally">Run locally</a> ·
+    <a href="docs/features/hosted-platform/README.md">Managed hosting</a> ·
     <a href="#your-first-session">Your first session</a> ·
     <a href="#what-you-can-do">Explore the workspace</a> ·
     <a href="#how-it-fits-together">Architecture</a>

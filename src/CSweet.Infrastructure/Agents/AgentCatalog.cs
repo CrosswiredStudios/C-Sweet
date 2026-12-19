@@ -375,6 +375,7 @@ public sealed class InstalledAgentCatalogProvider(CSweetDbContext db) : IAgentCa
             manifest.RolePolicy?.DeclaredRoleKeys ?? [],
             manifest.RolePolicy?.SpecializationKeys ?? [])
         {
+            AccessAssessment = AgentAccessPolicy.Requested(manifest),
             ImageUrl = manifest.Catalog.ImageUrl,
             CompanyLogoUrl = manifest.Catalog.CompanyLogoUrl,
             AccentColor = manifest.Catalog.AccentColor,
@@ -730,6 +731,7 @@ public sealed class LocalDirectoryAgentCatalogProvider(
             manifest.RolePolicy?.DeclaredRoleKeys ?? [],
             manifest.RolePolicy?.SpecializationKeys ?? [])
         {
+            AccessAssessment = AgentAccessPolicy.Requested(manifest),
             ImageUrl = manifest.Catalog.ImageUrl,
             CompanyLogoUrl = manifest.Catalog.CompanyLogoUrl,
             AccentColor = manifest.Catalog.AccentColor,

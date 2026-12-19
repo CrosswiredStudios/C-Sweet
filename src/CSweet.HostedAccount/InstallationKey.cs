@@ -39,6 +39,9 @@ public sealed class InstallationKey : IDisposable
     public string SignRetirement(Guid installationId, long timestamp) =>
         Sign($"csweet-installation-retire\n{installationId:D}\n{timestamp}");
 
+    public string SignRelayAuthorization(Guid installationId, long timestamp) =>
+        Sign($"csweet-authorize-relay\n{installationId:D}\n{timestamp}");
+
     public string SignMember(Guid installationId, string subject, string role, string state, long revision, long timestamp) =>
         Sign($"csweet-installation-member\n{installationId:D}\n{subject}\n{role}\n{state}\n{revision}\n{timestamp}");
 

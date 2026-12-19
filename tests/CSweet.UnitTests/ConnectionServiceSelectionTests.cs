@@ -19,6 +19,8 @@ public sealed class ConnectionServiceSelectionTests
         var actor = Guid.NewGuid();
         var first = await store.Save(actor, new("SelfHosted", "https://connections.example.test", 0), default);
         Assert.Equal(first, new ConnectionServiceSelectionStore(db, options).Current());
+        await store.InitializeForRegistrationAsync(actor, hosted: true, default);
+        Assert.Equal(first, store.Current());
         var skipped = await store.Save(actor, new("Skip", null, first.Revision), default);
         Assert.Equal(first.Origin, skipped.Origin); Assert.False(store.Effective(options.Value.Managed).Enabled);
         await Assert.ThrowsAsync<InvalidOperationException>(() => store.Save(actor, new("Official", null, 0), default));
@@ -34,6 +36,8 @@ public sealed class ConnectionServiceSelectionTests
         {
             var options = Options.Create(new PluginConnectionOptions { Managed = new() { Enabled = true, ServiceOrigin = "https://old.example.test", RegistrationPath = file } });
             var store = new ConnectionServiceSelectionStore(db, options);
+            await store.InitializeForRegistrationAsync(Guid.NewGuid(), hosted: false, default);
+            Assert.Equal(new ConnectionServiceChoice("SelfHosted", "https://old.example.test", 0), store.Current());
             await Assert.ThrowsAsync<InvalidOperationException>(() => store.Save(Guid.NewGuid(), new("SelfHosted", "https://new.example.test", 0), default));
             await store.Save(Guid.NewGuid(), new("Skip", null, 0), default);
             Assert.True(File.Exists(file)); Assert.Equal("https://old.example.test", store.Current().Origin);

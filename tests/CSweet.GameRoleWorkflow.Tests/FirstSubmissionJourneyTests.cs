@@ -62,12 +62,35 @@ public sealed partial class FreshTeamSprintJourneyTests
     public Task Missing_verification_input_returns_only_the_consumer_then_publishes_its_dependency() =>
         FirstSubmissionAsync(false, focusedFirst: true, missingInput: true);
 
-    private static async Task FirstSubmissionAsync(bool live, bool replayRunnerSplit = false, bool retireDuplicate = false, bool liveRetirement = false, bool focusedFirst = false, bool retainBeforeReview = false, bool laterInput = false, bool liveRouting = false, bool lostReviewLink = false, bool missingInput = false, string? recipe = null)
+    [Fact, Trait("Category", "AgentHarness")]
+    public Task Repeated_successful_returns_reopen_the_full_graph_then_stop_without_duplicate_dispatch() =>
+        FirstSubmissionAsync(false, focusedFirst: true, repeat: true);
+
+    [Theory, Trait("Category", "AgentHarness")]
+    [InlineData("source")]
+    [InlineData("service")]
+    [InlineData("unclear")]
+    public Task Browser_preview_rechecks_retained_story_before_publication(string surface) =>
+        FirstSubmissionAsync(false, retainBeforeReview: true, browserSurface: surface);
+
+    [NeonCascadeLiveFact, Trait("Category", "LiveModel"), Trait("Category", "AgentHarness")]
+    public async Task Live_browser_review_separates_local_build_from_service_behavior()
+    {
+        await FirstSubmissionAsync(false, browserSurface: "source", liveBrowser: true);
+        await FirstSubmissionAsync(false, browserSurface: "service", liveBrowser: true);
+    }
+
+    private static async Task FirstSubmissionAsync(bool live, bool replayRunnerSplit = false, bool retireDuplicate = false, bool liveRetirement = false, bool focusedFirst = false, bool retainBeforeReview = false, bool laterInput = false, bool liveRouting = false, bool lostReviewLink = false, bool missingInput = false, bool repeat = false, string? browserSurface = null, bool liveBrowser = false, string? recipe = null)
     {
         string[] criteria = ["A clean checkout opens the static canvas shell in desktop Chromium.",
             "A user press produces one code-generated Web Audio tone.",
             "A controlled hit shows a flash by default; with reduced flash enabled the same hit produces no flash.",
             "The feasibility note records the shell, tone and reduced-flash observations together."];
+        if (browserSurface != null)
+            criteria[0] = browserSurface == "service"
+                ? "Run npm run dev and verify hot reload and server response headers on that exact origin in Chromium."
+                : "Clean-restore verification passes: from a fresh checkout on Node.js 20 LTS or newer, npm ci installs the pinned tooling from the committed package-lock.json, npm run typecheck (tsc --noEmit) passes, and the npm run build output serves via npm run preview in Chromium with zero external asset or network requests (all visuals code-generated).";
+        var browserCalls = 0;
         var model = new FirstSprintModel(false) {
             Outcome = criteria[^1],
             Pitch = "Plan a bounded, framework-free Canvas 2D and Web Audio feasibility spike. " + string.Join(" ", criteria),
@@ -80,9 +103,10 @@ public sealed partial class FreshTeamSprintJourneyTests
         var expected = recipe is "planned" or "active";
         if (recipe != null) platform.SetRecipe(recipe, requirement);
         var team = new PlanningTeam(platform, model);
+        if (repeat || browserSurface != null) team.AllowReturnBlock();
         const string prefix = "CSWEET_NEON_CHECKPOINT";
         var victor = live || liveRetirement || liveRouting ? await CheckpointModelEndpoint.OpenAsync(platform.Db, platform.Victor, platform.Organization, team.ProviderId, prefix) : null;
-        var gabriel = live || liveRetirement ? await CheckpointModelEndpoint.OpenAsync(platform.Db, platform.Gabriel, platform.Organization, team.ProviderId, prefix) : null;
+        var gabriel = live || liveRetirement || liveBrowser ? await CheckpointModelEndpoint.OpenAsync(platform.Db, platform.Gabriel, platform.Organization, team.ProviderId, prefix) : null;
         int inventories = 0, initialDrafts = 0, correctedRoutes = 0;
         var submissions = new HashSet<Guid>();
         string[] titles = ["Boot the static shell", "Activate the audio cue", "Show the default hit flash", "Suppress flash when requested", "Publish the feasibility note"];
@@ -167,7 +191,7 @@ public sealed partial class FreshTeamSprintJourneyTests
                 if (live || liveRetirement && submissions.Count > 0 || liveRouting && submissions.Count == 1)
                     return await Generate(victor!, "wiring", request, token);
                 var ledger = JsonDocument.Parse(messages[0].GetProperty("text").GetString()!).RootElement;
-                if (focusedFirst && submissions.Count == 1)
+                if (focusedFirst && (submissions.Count == 1 || repeat && submissions.Count > 0))
                 {
                     var routes = new[] { new { consumer = 4, inputs = laterInput ? new[] { 0, 1, 3, 5 } : new[] { 0, 1, 3 } } };
                     if (laterInput && correctedRoutes++ == 0) routes = [.. routes, new { consumer = 5, inputs = new[] { 4 } }];
@@ -196,6 +220,13 @@ public sealed partial class FreshTeamSprintJourneyTests
         });
         team.SetModel(platform.Gabriel, gabriel?.Model ?? "scripted", async (request, token) => {
             var input = JsonDocument.Parse(request.GetProperty("messages")[1].GetProperty("text").GetString()!).RootElement;
+            if (input.TryGetProperty("verificationGap", out var gap))
+            {
+                Assert.Contains("browser origin", gap.GetString());
+                Assert.Contains(criteria[0], input.GetProperty("acceptanceCriteria").EnumerateArray().Select(c => c.GetString()));
+                browserCalls++;
+                return liveBrowser ? await Generate(gabriel!, "browser", request, token) : new { text = Reply(new { surface = browserSurface }) };
+            }
             if (input.TryGetProperty("work", out var work) && input.TryGetProperty("capacityDirection", out _))
             {
                 // The Producer may own the note. His next card estimates it during the same SDK drain as publication.
@@ -209,7 +240,20 @@ public sealed partial class FreshTeamSprintJourneyTests
                 submissions.Add(team.StoryAnswer.SessionId);
                 if (expected)
                     Assert.Contains("[Selected build recipe sample for web] " + requirement, tasks.GetRawText());
-                if (gabriel != null && (!liveRetirement || submissions.Count == 1)) return await Generate(gabriel, "admission", request, token);
+                if (gabriel != null && !liveBrowser && (!liveRetirement || submissions.Count == 1)) return await Generate(gabriel, "admission", request, token);
+                if (repeat)
+                {
+                    var count = input.GetProperty("previousReturns").GetArrayLength();
+                    Assert.Equal(submissions.Count - 1, count);
+                    if (count >= 2) Assert.Equal(5, tasks.GetArrayLength());
+                    var review = System.Text.Json.Nodes.JsonNode.Parse(Reply(model.Answer(platform.Gabriel, request)))!;
+                    var index = tasks.EnumerateArray().ToList().FindIndex(t => t.GetProperty("Title").GetString() == titles[4]);
+                    review["keepDraft"] = false;
+                    review["actions"]![0]!["kind"] = "refine";
+                    review["draftRevisionReason"] = "Clarify the combined observations.";
+                    review["corrections"] = JsonSerializer.SerializeToNode(new[] { new { ticketIndex = index, reason = "Clarify the combined observations." } });
+                    return new { text = review.ToJsonString() };
+                }
                 if (missingInput)
                 {
                     var review = System.Text.Json.Nodes.JsonNode.Parse(Reply(model.Answer(platform.Gabriel, request)))!;
@@ -274,14 +318,14 @@ public sealed partial class FreshTeamSprintJourneyTests
             await team.RestoreReturnedDraftForSelectionAsync(lostReviewLink);
             await team.StartHostsAsync();
         }
-        await team.PlanAsync(reachedWait: () => platform.Db.CoreWorkTasks.Any(t => t.IsExecutable) || revision != null || team.BlockedCoordination != null,
+        await team.PlanAsync(reachedWait: () => platform.Db.CoreWorkTasks.Any(t => t.IsExecutable) || revision != null || team.BlockedCoordination != null || team.PlanningBlock != null,
             deliverSession: s => {
                 if (s.Subject.Contains("estimate", StringComparison.OrdinalIgnoreCase)) return false;
                 if (s.Target == platform.Victor && s.Turns[0].Artifact?.Payload is { } payload &&
                     payload.TryGetProperty("progressivePlanning", out var scope) &&
                     scope.TryGetProperty("previousDraft", out var previous) && previous.ValueKind == JsonValueKind.String)
                 {
-                    if (live && recipe != null) return true;
+                    if (repeat || live && recipe != null) return true;
                     if (missingInput)
                     {
                         Assert.Equal(team.StoryAnswer.SessionId, previous.GetGuid());
@@ -314,6 +358,35 @@ public sealed partial class FreshTeamSprintJourneyTests
                 return true;
             }, replayStory: !live);
         var published = await platform.Db.CoreWorkTasks.Where(t => t.BoardId == platform.Board && t.IsExecutable).ToListAsync();
+        if (browserSurface != null)
+        {
+            Assert.Equal(1, browserCalls);
+            if (browserSurface != "source")
+            {
+                Assert.Empty(published);
+                Assert.Contains(browserSurface == "service" ? "isolated service runner" : "must clarify", team.PlanningBlock);
+            }
+            else
+            {
+                var shell = Assert.Single(published, t => t.Title == titles[0]);
+                var planning = JsonSerializer.Deserialize<WorkItemPlanningSpecification>(shell.PlanningSpecificationJson!, JsonSerializerOptions.Web)!;
+                Assert.Empty(WorkItemVerifications.ValidatePlanning(planning));
+                Assert.Equal(["source"], WorkItemVerifications.BrowserSmoke(planning)!.RequiredSurfaces);
+            }
+            await team.ReplayBrowserPlanningAsync();
+            Assert.Equal(1, browserCalls);
+            var ids = await platform.Db.CoreWorkTasks.Where(t => t.BoardId == platform.Board && t.IsExecutable).Select(t => t.Id).ToListAsync();
+            Assert.Equal(published.Select(t => t.Id).Order(), ids.Order());
+            if (browserSurface != "source") return;
+        }
+        if (repeat)
+        {
+            Assert.Contains("must reconcile", team.PlanningBlock);
+            Assert.InRange(submissions.Count, 3, 6);
+            Assert.Equal(1 + submissions.Count, team.CoordinationSessionsTo(platform.Victor));
+            Assert.Empty(published);
+            return;
+        }
         Assert.Null(revision);
         if (laterInput && !liveRouting) Assert.Equal(2, correctedRoutes);
         Assert.True(published.Count > 0, team.BlockedCoordination ?? "No tickets published on the first submission.");
@@ -379,6 +452,14 @@ public sealed partial class FreshTeamSprintJourneyTests
 
     internal sealed partial class PlanningTeam
     {
+        public void AllowReturnBlock() => queue.AllowBlock = true;
+        public async Task ReplayBrowserPlanningAsync()
+        {
+            var original = LastPlanningDelivery;
+            await StartHostsAsync();
+            var replay = await hosts[platform.Gabriel.OrganizationUserId].DeliverEventAsync(PersonalTodoEvents.Available, original.Wake, original.Id);
+            Assert.True(replay.Succeeded, replay.Error);
+        }
         public int ReturnedRetryLookups { get; private set; }
 
         public async Task RestoreReturnedDraftForSelectionAsync(bool lostReviewLink = false)

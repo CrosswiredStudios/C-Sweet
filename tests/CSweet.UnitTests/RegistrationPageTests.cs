@@ -2,11 +2,13 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Reflection;
 using CSweet.Contracts.Auth;
+using CSweet.HostedAccount;
 using CSweet.UI.Layout;
 using CSweet.UI.Pages;
 using CSweet.UI.Services;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.JSInterop;
@@ -17,6 +19,22 @@ namespace CSweet.UnitTests;
 
 public sealed class RegistrationPageTests
 {
+    [Fact]
+    public void DevelopmentRegistrationUsesPublicAccountServiceWithoutLocalRelay()
+    {
+        var configuration = new ConfigurationBuilder()
+            .SetBasePath(AppContext.BaseDirectory)
+            .AddJsonFile("appsettings.json")
+            .AddJsonFile("appsettings.Development.json")
+            .Build();
+        var options = configuration.GetRequiredSection(HostedAccountOptions.SectionName).Get<HostedAccountOptions>()!;
+
+        Assert.True(options.LinkingEnabled);
+        Assert.Equal(new Uri("https://account.c-sweet.com/"), options.IssuerUri);
+        Assert.False(options.AllowHttpIssuer);
+        Assert.False(configuration.GetValue<bool>("MobileRelay:Enabled"));
+    }
+
     [Theory]
     [InlineData("aurora")]
     [InlineData("gold")]
@@ -145,7 +163,9 @@ public sealed class RegistrationPageTests
         await using var h = await Harness.Create();
         var html = await h.Html();
         Assert.Contains("Create your administrator.", html);
-        Assert.DoesNotContain("How will you run C-Sweet?", html);
+        Assert.DoesNotContain("How would you like to sign in?", html);
+        Assert.DoesNotContain("registration-comparison", html);
+        Assert.DoesNotContain("Already have an account?", html);
         Assert.DoesNotContain("registration-back", html);
         Assert.Equal(new[] { "/api/auth/registration-options" }, h.Api.Requests);
     }
@@ -155,22 +175,45 @@ public sealed class RegistrationPageTests
     {
         await using var h = await Harness.Create(configure: api => api.HostedAvailable = true);
         var html = await h.Html();
-        Assert.Contains("How will you run C-Sweet?", html);
+        Assert.Contains("How would you like to sign in?", html);
+        Assert.Contains("<table", html);
+        Assert.Contains("Select a column to continue", html);
+        Assert.Equal(2, html.Split(">Free</label>").Length - 1);
+        Assert.Contains("Headquarters runs on your machine", html);
         Assert.Contains("value=\"hosted\"", html);
-        Assert.Contains("free", html);
-        Assert.Contains("mobile app", html);
+        Assert.Contains("C-Sweet account</span>", html);
+        Assert.Equal(2, html.Split("class=\"brand-name\"").Length - 1);
+        Assert.Contains("images/icon.svg", html);
+        Assert.Contains("images/icon_dark.svg", html);
+        Assert.Contains("Third-party integrations", html);
+        Assert.Contains("without registering a developer app", html);
+        Assert.Contains("your own developer apps when self-hosting", html);
+        Assert.DoesNotContain("Plugin sign-ins", html);
+        Assert.Contains("Sign in to the mobile app and select your Headquarters", html);
+        Assert.Contains("We host and maintain the service at no cost for personal use", html);
+        Assert.DoesNotContain("Service hosting", html);
         Assert.Contains("value=\"private\"", html);
+        Assert.Contains("Local account</span>", html);
+        Assert.Contains("You run the service, manage updates and cover any hosting costs", html);
+        Assert.Contains("Hosted connections are on by default with a C-Sweet account and off with a local account", html);
+        Assert.Contains("Settings → Connections", WebUtility.HtmlDecode(html));
+        Assert.Contains("Scan a QR code to pair your phone through your own relay", html);
+        Assert.Contains("No C-Sweet account needed", html);
+        Assert.DoesNotContain("Already have an account?", html);
+        Assert.DoesNotContain("href=\"/login\"", html);
+        foreach (var id in new[] { "hosted-choice", "private-choice" })
+            Assert.Equal(6, html.Split($"for=\"{id}\"").Length - 1);
         Assert.DoesNotContain("register-name", html);
         await h.Preview("choice", "aurora");
 
         await h.Call("ContinueFromChoice");
-        Assert.Contains("How will you run C-Sweet?", await h.Html());
+        Assert.Contains("How would you like to sign in?", await h.Html());
         await h.Call("RegisterAsync");
         Assert.Equal(0, h.Api.Registrations);
     }
 
     [Fact]
-    public async Task HostedStepAsksForANameAndOffersBackOrPrivateWithoutContactingCSweet()
+    public async Task HostedStepOffersBothAccountActionsBeforeOptionalNamingWithoutContactingCSweet()
     {
         await using var h = await Harness.Create(configure: api => api.HostedAvailable = true);
         await h.Select("Hosted");
@@ -178,25 +221,66 @@ public sealed class RegistrationPageTests
         var html = await h.Html();
         Assert.Contains("Connect your C-Sweet account", html);
         Assert.Contains("id=\"hosted-name\"", html);
-        Assert.Matches("<button[^>]*registration-primary[^>]*\\bdisabled\\b[^>]*>\\s*<span[^>]*>Get a sign-in code", html);
+        Assert.Contains("Create a C-Sweet account", html);
+        Assert.Contains("My Headquarters", html);
+        Assert.DoesNotContain("<details open", html);
+        Assert.DoesNotMatch("<button[^>]*\\bdisabled\\b", html);
+        Assert.Contains("Already have an account?", html);
+        Assert.Contains(">Sign in</button>", html);
+        Assert.True(html.IndexOf(">Sign in</button>", StringComparison.Ordinal) < html.IndexOf("id=\"hosted-name\"", StringComparison.Ordinal));
         await h.Preview("hosted", "aurora");
 
-        await h.Call("StartHostedAsync"); // no name yet: nothing happens
         await h.Call("RegisterAsync");
         Assert.Equal(0, h.Api.Registrations);
 
         await h.Call("BackToChoice");
-        Assert.Contains("How will you run C-Sweet?", await h.Html());
+        Assert.Contains("How would you like to sign in?", await h.Html());
         await h.Select("Hosted");
         await h.Call("ContinueFromChoice");
         await h.Call("UsePrivate");
         html = await h.Html();
         Assert.Contains("Create your administrator.", html);
         Assert.Contains("registration-back", html);
+        Assert.DoesNotContain("Already have an account?", html);
 
         // Choosing and leaving Hosted made no request beyond the local options read.
         Assert.Equal(new[] { "/api/auth/registration-options" }, h.Api.Requests);
         Assert.Empty(h.Api.HostedRequests);
+    }
+
+    [Fact]
+    public async Task ExistingAccountSignInUsesDeviceApprovalWithoutOpeningLocalLoginOrRegistration()
+    {
+        await using var h = await Harness.Create(configure: api => api.HostedAvailable = true);
+        await h.Select("Hosted");
+        await h.Call("ContinueFromChoice");
+        await h.Call("SignInHostedAsync");
+        Assert.Equal("My Headquarters", h.Api.StartedName);
+        var html = await h.Html();
+        Assert.Contains("My Headquarters", html);
+        Assert.Contains("https://account.test/device?user_code=WDJB-MJHT", html);
+        Assert.DoesNotContain("/Account/Register", html);
+        Assert.DoesNotContain("href=\"/login\"", html);
+        Assert.Equal(new[] { "/api/auth/hosted/start" }, h.Api.HostedRequests);
+        Assert.Equal(0, h.Api.Registrations);
+    }
+
+    [Fact]
+    public async Task CreateAccountUsesDefaultWithoutNamingAndPreservesEditsOnRetry()
+    {
+        await using var h = await Harness.Create(configure: api => api.HostedAvailable = true);
+        await h.Select("Hosted");
+        await h.Call("ContinueFromChoice");
+        await h.Call("StartHostedAsync");
+        Assert.Equal("My Headquarters", h.Api.StartedName);
+        Assert.Contains("/Account/Register", await h.Html());
+        await h.Call("CancelHostedAsync");
+        h.Set("_installationName", "  Studio  ");
+        await h.Call("SignInHostedAsync");
+        Assert.Equal("Studio", h.Api.StartedName);
+        await h.Call("CancelHostedAsync");
+        Assert.Contains(">Studio</strong>", await h.Html());
+        Assert.Equal(new[] { "/api/auth/hosted/start", "/api/auth/hosted/cancel", "/api/auth/hosted/start", "/api/auth/hosted/cancel" }, h.Api.HostedRequests);
     }
 
     [Fact]
@@ -213,6 +297,7 @@ public sealed class RegistrationPageTests
         Assert.Contains("target=\"_blank\"", html);
         Assert.Contains("Create a C-Sweet account first", html);
         Assert.Equal("Studio Mac", h.Api.StartedName);
+        Assert.Contains("Studio Mac", html);
         await h.Preview("hosted-waiting", "aurora");
 
         await h.Call("PollHostedOnceAsync");
@@ -237,7 +322,7 @@ public sealed class RegistrationPageTests
     [InlineData("denied", "denied on C-Sweet")]
     [InlineData("expired", "code expired")]
     [InlineData("failed", "didn")]
-    public async Task EndedHostedAttemptReturnsToTheNameStepWithTheReason(string status, string expected)
+    public async Task EndedHostedAttemptReturnsToTheAccountStepWithTheReason(string status, string expected)
     {
         await using var h = await Harness.Create(configure: api => api.HostedAvailable = true);
         await h.Select("Hosted");
@@ -252,7 +337,7 @@ public sealed class RegistrationPageTests
     }
 
     [Fact]
-    public async Task UnreachableCSweetKeepsTheNameStepAndPrivateOpen()
+    public async Task UnreachableCSweetKeepsTheAccountStepAndPrivateOpen()
     {
         await using var h = await Harness.Create(configure: api => { api.HostedAvailable = true; api.HostedStart = new HostedSetupStatusResponse("unavailable"); });
         await h.Select("Hosted");
@@ -261,11 +346,11 @@ public sealed class RegistrationPageTests
         await h.Call("StartHostedAsync");
         var html = System.Net.WebUtility.HtmlDecode(await h.Html());
         Assert.Contains("can't be reached", html);
-        Assert.Contains("Use Private instead", html);
+        Assert.Contains("Use a local account instead", html);
     }
 
     [Fact]
-    public async Task CancellingWhileWaitingTellsTheServerAndReturnsToTheNameStep()
+    public async Task CancellingWhileWaitingTellsTheServerAndReturnsToTheAccountStep()
     {
         await using var h = await Harness.Create(configure: api => api.HostedAvailable = true);
         await h.Select("Hosted");
@@ -341,6 +426,11 @@ public sealed class RegistrationPageTests
             if (request.RequestUri.AbsolutePath.StartsWith("/api/auth/hosted/", StringComparison.Ordinal))
             {
                 HostedRequests.Add(request.RequestUri.AbsolutePath);
+                if (request.RequestUri.AbsolutePath == "/api/auth/hosted/start")
+                {
+                    StartedName = System.Text.Json.JsonDocument.Parse(request.Content!.ReadAsStringAsync(token).Result).RootElement.GetProperty("installationName").GetString();
+                    HostedStart = HostedStart with { InstallationName = StartedName };
+                }
                 object body = request.RequestUri.AbsolutePath switch
                 {
                     "/api/auth/hosted/start" => HostedStart,
@@ -348,8 +438,6 @@ public sealed class RegistrationPageTests
                     "/api/auth/hosted/complete" => Success,
                     _ => new { }
                 };
-                if (request.RequestUri.AbsolutePath == "/api/auth/hosted/start")
-                    StartedName = System.Text.Json.JsonDocument.Parse(request.Content!.ReadAsStringAsync(token).Result).RootElement.GetProperty("installationName").GetString();
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(body) });
             }
             if (request.RequestUri.AbsolutePath.EndsWith("/register")) Registrations++;

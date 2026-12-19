@@ -30,6 +30,7 @@ public sealed record AgentDefinitionResponse(
     DateTimeOffset UpdatedAt,
     AgentBuildSummaryResponse? Build = null)
 {
+    public AgentRiskSummary? AccessRisk { get; init; }
     public string? ImageUrl { get; init; }
     public string? AccentColor { get; init; }
     public string? RoleName { get; init; }
@@ -53,6 +54,7 @@ public sealed record AgentDefinitionUpdateAvailabilityResponse(
     DateTimeOffset CheckedAt,
     string? Error = null)
 {
+    public AgentRiskSummary? RequestedRisk { get; init; }
     public string? ReleaseNotes { get; init; }
     public string? ReleaseNotesPath { get; init; }
     public string? ReleaseNotesError { get; init; }

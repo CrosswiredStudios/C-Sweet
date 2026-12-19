@@ -1,0 +1,58 @@
+{
+  "bills3": {
+    "start": [
+      "pilot",
+      140
+    ],
+    "end": [
+      "pilot",
+      125
+    ],
+    "frames": 175,
+    "prompt": "A candid American documentary interview filmed in one continuous shot in a sunlit kitchen. The woman in the rust shirt is Ashley, age 36, warm, lightly husky mid-pitched natural American English voice, easy conversational rhythm. She wears a rust overshirt over a white T-shirt. She speaks to a friend just beside the camera. The same locked-off medium shot throughout, only Ashley is visible. The man interviewing her is never seen speaking, low relaxed male American voice off camera. Real subtle facial expressions, accurate lip synchronization and relaxed body movement. Synchronous clean close lavalier mic dialogue, quiet room, no music. No captions, graphics or text. \nTimeline:\n[0s-2.25s] Her smile fades a little as she listens. The male interviewer behind the camera asks her, \"And you like working at your job?\"\n[2.25s-7.2s] Ashley pauses and raises an eyebrow, searching for something nice to say. With dry humor she answers, \"Uh... it's a job. It helps pay the bills.\" They share a short friendly laugh. She glances down smiling. Her hands stay together on the table."
+  },
+  "dream3": {
+    "start": [
+      "pilot",
+      125
+    ],
+    "end": [
+      "reactions",
+      0
+    ],
+    "frames": 243,
+    "prompt": "A candid American documentary interview filmed in one continuous shot in a sunlit kitchen. The woman in the rust shirt is Ashley, age 36, warm, lightly husky mid-pitched natural American English voice, easy conversational rhythm. She wears a rust overshirt over a white T-shirt. She speaks to a friend just beside the camera. The same locked-off medium shot throughout, only Ashley is visible. The man interviewing her is never seen speaking, low relaxed male American voice off camera. Real subtle facial expressions, accurate lip synchronization and relaxed body movement. Synchronous clean close lavalier mic dialogue, quiet room, no music. No captions, graphics or text. \nTimeline:\n[0s-4.5s] Ashley smiles and listens quietly to the off-camera male interviewer, who asks with a conversational pause, \"So what do you like doing? Like, if you could be doing whatever you want?\"\n[4.5s-10s] Ashley raises an eyebrow and asks \"Anything?\" She thinks for a moment, then she softly admits with a tentative, almost sheepish little smile, \"Honestly? Probably interior design.\" Her hands stay together on the table."
+  },
+  "shy3": {
+    "start": [
+      "reactions",
+      0
+    ],
+    "end": [
+      "reactions",
+      3
+    ],
+    "frames": 175,
+    "prompt": "A candid American documentary interview filmed in one continuous shot in a sunlit kitchen. The woman in the rust shirt is Ashley, age 36, warm, lightly husky mid-pitched natural American English voice, easy conversational rhythm. She wears a rust overshirt over a white T-shirt. She speaks to a friend just beside the camera. The same locked-off medium shot throughout, only Ashley is visible. The man interviewing her is never seen speaking, low relaxed male American voice off camera. Real subtle facial expressions, accurate lip synchronization and relaxed body movement. Synchronous clean close lavalier mic dialogue, quiet room, no music. No captions, graphics or text. \nTimeline:\n[0s-1.7s] The offscreen man asks gently, \"Interior design?\" Ashley silently listens, looking a little self-conscious.\n[1.7s-3.45s] She looks down with a tiny embarrassed smile, lips together. A single quiet breathy chuckle through her nose, barely audible, as if she feels a bit silly even admitting her secret dream. Her shoulders lift just a fraction. Reserved and shy.\n[3.45s-7.2s] Still a little bashful, she quietly says \"Okay, look. Let me show you something.\" She reaches for her black smartphone on the table and looks down at the screen. Very understated."
+  },
+  "weekend3": {
+    "start": [
+      "reactions",
+      3
+    ],
+    "frames": 175,
+    "prompt": "A candid American documentary interview filmed in one continuous shot in a sunlit kitchen. The woman in the rust shirt is Ashley, age 36, warm, lightly husky mid-pitched natural American English voice, easy conversational rhythm. She speaks to a friend just beside the camera. Only Ashley speaks in this take. The interviewer stays completely silent. Real subtle facial expressions, accurate lip synchronization and relaxed body movement. Synchronous clean close lavalier mic dialogue, quiet room, no music. No captions, graphics or text. Locked camera.\nOnly the woman is visible in the locked medium shot.\nTimeline:\n[0s-3.2s] Looking down at the screen of her black phone, Ashley casually explains, \"This was my sister's living room before.\"\n[3.2s-7.2s] Her thumb swipes to the next picture. She smiles proudly as she says \"And this is what I was able to do for her last weekend.\" She glances up at the interviewer.\nAudio: Just Ashley's voice in a raw unedited conversation. No other voices, no music."
+  },
+  "spend3": {
+    "start": [
+      "reactions",
+      3
+    ],
+    "end": [
+      "reactions",
+      3
+    ],
+    "frames": 243,
+    "prompt": "A candid American documentary interview filmed in one continuous shot in a sunlit kitchen. The woman in the rust shirt is Ashley, age 36, warm, lightly husky mid-pitched natural American English voice, easy conversational rhythm. She wears a rust overshirt over a white T-shirt. She speaks to a friend just beside the camera. The same locked-off medium shot throughout, only Ashley is visible. The man interviewing her is never seen speaking, low relaxed male American voice off camera. Real subtle facial expressions, accurate lip synchronization and relaxed body movement. Synchronous clean close lavalier mic dialogue, quiet room, no music. No captions, graphics or text. \nShe holds her black smartphone in both hands as she talks.\nTimeline:\n[0s-4.8s] Offscreen male interviewer is genuinely impressed, \"Oh wow, you did that?\" He pauses, then asks, \"How much did you spend?\" Ashley just listens with a small proud smile and nods.\n[4.8s-10s] Ashley looks up, thinks for a beat, then answers in an easy, matter-of-fact way, \"We spent maybe four hundred dollars and knocked it out in an afternoon.\" She smiles modestly and glances down at her phone. Quiet kitchen room tone."
+  }
+}

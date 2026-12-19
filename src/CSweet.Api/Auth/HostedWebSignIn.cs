@@ -154,7 +154,7 @@ internal static class HostedWebSignIn
 
     private static async Task<IResult> FinishAsync(HttpContext http, HostedWebTenant tenant, IHttpClientFactory clients,
         IMemoryCache cache, CSweetDbContext db, UserManager<AppUser> users, SignInManager<AppUser> signIn,
-        IAntiforgery csrf, DirectoryPublicationSignal directory, IDataProtectionProvider protection,
+        IAntiforgery csrf, DirectoryPublicationSignal directory, InstallationLinkSignal linkChanged, IDataProtectionProvider protection,
         CSweet.Application.Auth.IAuthenticationService auth, CancellationToken ct)
     {
         http.Response.Headers.CacheControl = "no-store";
@@ -194,6 +194,7 @@ internal static class HostedWebSignIn
                     registration.DisplayName, key.ExportPrivateKey()) { Passwordless = true }, ct);
             if (!result.Succeeded) return Results.Conflict();
             directory.Notify();
+            linkChanged.Notify();
             account = await users.FindByLoginAsync(tenant.Issuer.AbsoluteUri, subject);
         }
         if (account is null || !await signIn.CanSignInAsync(account) || await users.IsLockedOutAsync(account)) return Results.StatusCode(403);

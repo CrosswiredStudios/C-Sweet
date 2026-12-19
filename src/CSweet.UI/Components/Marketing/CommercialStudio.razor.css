@@ -1,0 +1,26 @@
+.commercial { container-type:inline-size; display:grid; min-width:0; grid-template-columns:minmax(0,1fr); gap:16px; border:1px solid var(--line); padding:var(--inset); border-radius:18px; background:var(--panel); overflow-wrap:anywhere; }
+.commercial select { max-width:100%; }
+.commercial .strip { display:flex; overflow:auto; gap:10px; padding:4px; }
+.commercial .strip button { flex:1 0 128px; display:grid; gap:6px; text-align:left; justify-items:start; padding:9px; }
+.strip img,.blank { height:88px; width:100%; object-fit:contain; background:var(--wash); border-radius:8px; }
+.blank { display:grid; place-items:center; font-size:1.6rem; color:var(--soft); }
+.commercial button.chosen { color:var(--accent); background:var(--wash); border-color:var(--accent); box-shadow:0 0 0 1px var(--accent); }
+.desk,.review { display:grid; grid-template-columns:minmax(0,1.3fr) minmax(265px,1fr); align-items:start; gap:20px; }
+.desk>.stack:first-child { position:sticky; top:12px; }
+.commercial .stack { min-width:0; gap:12px; }
+.commercial .screen { padding:12px; background:#231e31; border-radius:14px; }
+.frame { width:100%; margin:auto; container-type:inline-size; display:grid; place-items:center; background:#08060c; color:white; overflow:hidden; position:relative; }
+.commercial .frame img { position:absolute; inset:0; width:100%; height:100%; object-fit:contain; max-height:none; border-radius:0; }
+.frame b { position:absolute; bottom:11%; background:#000b; color:white; white-space:pre; padding:.1em .25em; font:500 3cqw/1.2 Arial,sans-serif; }
+.sources { display:flex; gap:6px; overflow:auto; padding:4px; }
+.commercial .sources button { padding:3px; flex:none; }
+.sources img { width:62px; height:56px; object-fit:cover; border-radius:6px; }
+.commercial input[type=range] { padding:0; min-height:24px; min-width:64px; }
+.commercial video { width:100%; max-height:380px; border-radius:12px; background:#100d18; }
+.part { display:grid; grid-template-columns:45% minmax(0,1fr); gap:10px; align-items:center; }
+.part img,.part video { width:100%; max-height:170px; object-fit:contain; }
+.commercial [role=status] { color:var(--accent); font-weight:650; }
+@container (max-width:670px) {
+    .review,.desk { grid-template-columns:minmax(0,1fr); }
+    .desk>.stack:first-child { position:static; }
+}

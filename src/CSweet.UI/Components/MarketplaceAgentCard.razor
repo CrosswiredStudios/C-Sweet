@@ -32,6 +32,18 @@
         <span class="agent-brand-copy">
             <span class="agent-brand-name">@Agent.Name</span>
             <span class="agent-brand-role">@RoleLabel</span>
+            @if (_profileRisk is { } loaded)
+            {
+                <AgentRiskBadge Level="@loaded.Level" Reason="@loaded.Reason" />
+            }
+            else if (Agent.AccessAssessment is { } access)
+            {
+                <AgentRiskBadge Level="@access.Risk.ToString()" Reason="@access.Reason" />
+            }
+            else
+            {
+                <small>@L["AgentRisk.Pending"]</small>
+            }
             <span class="agent-brand-summary">@Agent.Summary</span>
             <span class="agent-brand-explore">@L["MarketplaceAgentCard.ExploreAgent"] <MudIcon Icon="@Icons.Material.Outlined.North" Size="Size.Small" /></span>
         </span>
@@ -72,7 +84,7 @@
     <DialogContent>
         @if (_profileOpen)
         {
-            <MarketplaceAgentProfile Agent="Agent" OrganizationId="OrganizationId" CloseRequested="CloseProfile"
+            <MarketplaceAgentProfile Agent="Agent" OrganizationId="OrganizationId" CloseRequested="CloseProfile" RiskLoaded="@(risk => _profileRisk = risk)"
                                      ReviewHireRequested="@(ReviewHireRequested.HasDelegate ? EventCallback.Factory.Create(this, ReviewHireAsync) : default)" />
         }
     </DialogContent>
@@ -125,6 +137,8 @@
 
     protected override void OnParametersSet()
     {
+        var key = $"{OrganizationId}:{Agent.AgentReference}";
+        if (_profileKey != key) { _profileRisk = null; _profileKey = key; }
         if (_previousImage != Agent.ImageUrl) { _previousImage = Agent.ImageUrl; _imageFailed = false; }
         if (_previousLogo != Agent.CompanyLogoUrl) { _previousLogo = Agent.CompanyLogoUrl; _logoFailed = false; }
     }
@@ -136,6 +150,8 @@
     }
     private void ImageFailed() => _imageFailed = true;
     private void LogoFailed() => _logoFailed = true;
+    private CSweet.Contracts.Agents.AgentRiskSummary? _profileRisk;
+    private string? _profileKey;
     private void OpenProfile() => _profileOpen = true;
     private void CloseProfile() => _profileOpen = false;
     private async Task ReviewHireAsync()

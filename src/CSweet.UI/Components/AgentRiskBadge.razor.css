@@ -1,0 +1,14 @@
+.agent-risk {
+    display: inline-block;
+    width: fit-content;
+    padding: .1rem .45rem;
+    border: 1px solid currentColor;
+    border-radius: 1rem;
+    font-size: .75rem;
+    font-weight: 600;
+    line-height: 1.4;
+}
+.agent-risk[data-risk="High"], .agent-risk[data-risk="Unclassified"] {
+    border-width: 2px;
+    font-weight: 750;
+}

@@ -1,0 +1,100 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TestRun id="231522c5-aa2f-401d-8d90-85a6a752d61b" name="PC@DESKTOP-1LDJV2J 2026-12-18 12:31:10" runUser="DESKTOP-1LDJV2J\PC" xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">
+  <Times creation="2026-12-18T12:31:10.6630524-08:00" queuing="2026-12-18T12:31:10.6630525-08:00" start="2026-12-18T12:31:05.7286403-08:00" finish="2026-12-18T12:31:13.7199079-08:00" />
+  <TestSettings name="default" id="7cc129af-0426-4e03-b86b-b1db175e9577">
+    <Deployment runDeploymentRoot="PC_DESKTOP-1LDJV2J_2026-12-18_12_31_10" />
+  </TestSettings>
+  <Results>
+    <UnitTestResult executionId="fee20f21-ee18-4d66-93a2-feed1f5bd68a" testId="9d577f4e-954c-9677-5469-8752d95bb3cb" testName="CSweet.UnitTests.ProjectPipelineTests.ComputePlanAdoptsOnceWithoutReplayingCompletedWork(status: &quot;Active&quot;, policy: &quot;expired&quot;, startup: null)" computerName="DESKTOP-1LDJV2J" duration="00:00:00.1165150" startTime="2026-12-18T12:31:11.8710147-08:00" endTime="2026-12-18T12:31:11.9874323-08:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="fee20f21-ee18-4d66-93a2-feed1f5bd68a" />
+    <UnitTestResult executionId="5934f5d1-1a6b-4350-93a1-2e88bd78bf09" testId="055e0b37-53ab-f309-17e6-91ba05291b1b" testName="CSweet.UnitTests.ProjectPipelineTests.ComputePlanAdoptsOnceWithoutReplayingCompletedWork(status: &quot;Draft&quot;, policy: &quot;none&quot;, startup: null)" computerName="DESKTOP-1LDJV2J" duration="00:00:00.1333573" startTime="2026-12-18T12:31:12.2862240-08:00" endTime="2026-12-18T12:31:12.4195741-08:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="5934f5d1-1a6b-4350-93a1-2e88bd78bf09" />
+    <UnitTestResult executionId="0a66dbde-78cb-484c-89ee-21183fde0a38" testId="063ace75-95a5-19f5-3be5-b1c4d2f040ae" testName="CSweet.UnitTests.ProjectPipelineTests.ComputePlanAdoptsOnceWithoutReplayingCompletedWork(status: &quot;Active&quot;, policy: &quot;delegated&quot;, startup: null)" computerName="DESKTOP-1LDJV2J" duration="00:00:00.6165844" startTime="2026-12-18T12:31:12.4196881-08:00" endTime="2026-12-18T12:31:13.0361972-08:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="0a66dbde-78cb-484c-89ee-21183fde0a38" />
+    <UnitTestResult executionId="4e0a9b47-9fdf-4247-9b9b-5fdf0dea7193" testId="a250c7fd-7dd6-c4fc-bd10-1aa04eb421ef" testName="CSweet.UnitTests.ProjectPipelineTests.ComputePlanAdoptsOnceWithoutReplayingCompletedWork(status: &quot;Active&quot;, policy: &quot;delegated&quot;, startup: &quot;approved&quot;)" computerName="DESKTOP-1LDJV2J" duration="00:00:01.0915754" startTime="2026-12-18T12:31:10.7797490-08:00" endTime="2026-12-18T12:31:11.8708530-08:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="4e0a9b47-9fdf-4247-9b9b-5fdf0dea7193" />
+    <UnitTestResult executionId="5a422572-c8a5-4470-828b-1e3f8d83e204" testId="e76e41ff-0a62-d6ce-89f8-08b8c0c1f63a" testName="CSweet.UnitTests.ProjectPipelineTests.ComputePlanAdoptsOnceWithoutReplayingCompletedWork(status: &quot;Active&quot;, policy: &quot;other-provider&quot;, startup: null)" computerName="DESKTOP-1LDJV2J" duration="00:00:00.1418659" startTime="2026-12-18T12:31:13.0363007-08:00" endTime="2026-12-18T12:31:13.1781380-08:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="5a422572-c8a5-4470-828b-1e3f8d83e204" />
+    <UnitTestResult executionId="e397a290-a8da-4fa4-92ee-8b8952b5e2c2" testId="9b8020cd-b0b1-e78b-a9ce-64c34958b234" testName="CSweet.UnitTests.ProjectPipelineTests.ComputePlanAdoptsOnceWithoutReplayingCompletedWork(status: &quot;Active&quot;, policy: &quot;changed-recipe&quot;, startup: null)" computerName="DESKTOP-1LDJV2J" duration="00:00:00.1569080" startTime="2026-12-18T12:31:11.9875217-08:00" endTime="2026-12-18T12:31:12.1444658-08:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="e397a290-a8da-4fa4-92ee-8b8952b5e2c2" />
+    <UnitTestResult executionId="56e3b8d0-694a-4134-8c6f-b3c8f963a692" testId="f5d20352-2057-1074-8ed4-84d7f2b3db25" testName="CSweet.UnitTests.ProjectPipelineTests.ComputePlanAdoptsOnceWithoutReplayingCompletedWork(status: &quot;Active&quot;, policy: &quot;changed-root&quot;, startup: null)" computerName="DESKTOP-1LDJV2J" duration="00:00:00.1416106" startTime="2026-12-18T12:31:12.1445733-08:00" endTime="2026-12-18T12:31:12.2861235-08:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="56e3b8d0-694a-4134-8c6f-b3c8f963a692" />
+    <UnitTestResult executionId="65065c2b-e4f3-4e06-97c5-de6dd55f5453" testId="5afc6ff4-1e74-9df5-a1de-0b8d122ce22c" testName="CSweet.UnitTests.ProjectPipelineTests.ComputePlanAdoptsOnceWithoutReplayingCompletedWork(status: &quot;Active&quot;, policy: &quot;delegated&quot;, startup: &quot;revoked&quot;)" computerName="DESKTOP-1LDJV2J" duration="00:00:00.2148476" startTime="2026-12-18T12:31:13.1783429-08:00" endTime="2026-12-18T12:31:13.3930035-08:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="65065c2b-e4f3-4e06-97c5-de6dd55f5453" />
+    <UnitTestResult executionId="17b7d4af-3d7c-49e7-bbb7-d5c3211370d1" testId="0c5fddc3-c554-1554-64af-0b82fe2a739a" testName="CSweet.UnitTests.ProjectPipelineTests.ComputePlanAdoptsOnceWithoutReplayingCompletedWork(status: &quot;Active&quot;, policy: &quot;none&quot;, startup: null)" computerName="DESKTOP-1LDJV2J" duration="00:00:00.1341662" startTime="2026-12-18T12:31:10.6546284-08:00" endTime="2026-12-18T12:31:10.7792532-08:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="17b7d4af-3d7c-49e7-bbb7-d5c3211370d1" />
+    <UnitTestResult executionId="1ea00794-467e-474e-89c6-7de2d812f75f" testId="5ef8b3ee-9c6f-5d55-b93d-cfe68f9513a9" testName="CSweet.UnitTests.ProjectPipelineTests.ComputePlanAdoptsOnceWithoutReplayingCompletedWork(status: &quot;Active&quot;, policy: &quot;owner-stack&quot;, startup: null)" computerName="DESKTOP-1LDJV2J" duration="00:00:00.1329899" startTime="2026-12-18T12:31:13.5231249-08:00" endTime="2026-12-18T12:31:13.6561037-08:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="1ea00794-467e-474e-89c6-7de2d812f75f" />
+    <UnitTestResult executionId="e023745b-0894-492e-be8f-1c457920a79d" testId="2b156f5c-4cec-f592-d1e8-261f56bfb4be" testName="CSweet.UnitTests.ProjectPipelineTests.ComputePlanAdoptsOnceWithoutReplayingCompletedWork(status: &quot;Active&quot;, policy: &quot;reserved&quot;, startup: null)" computerName="DESKTOP-1LDJV2J" duration="00:00:00.1299176" startTime="2026-12-18T12:31:13.3931065-08:00" endTime="2026-12-18T12:31:13.5230082-08:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="e023745b-0894-492e-be8f-1c457920a79d" />
+    <UnitTestResult executionId="7e1f7c0f-fac0-46a9-a035-58a96340dc27" testId="721b6a1f-2d4d-c5b5-41b4-f9d566a95e17" testName="CSweet.UnitTests.ProjectPipelineTests.ComputePlanAdoptsOnceWithoutReplayingCompletedWork(status: &quot;Active&quot;, policy: &quot;unapproved-project&quot;, startup: null)" computerName="DESKTOP-1LDJV2J" duration="00:00:03.2121340" startTime="2026-12-18T12:31:07.4288898-08:00" endTime="2026-12-18T12:31:10.6449326-08:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="7e1f7c0f-fac0-46a9-a035-58a96340dc27" />
+  </Results>
+  <TestDefinitions>
+    <UnitTest name="CSweet.UnitTests.ProjectPipelineTests.ComputePlanAdoptsOnceWithoutReplayingCompletedWork(status: &quot;Active&quot;, policy: &quot;owner-stack&quot;, startup: null)" storage="c:\users\pc\documents\github\csweet\tests\csweet.unittests\bin\debug\net10.0\csweet.unittests.dll" id="5ef8b3ee-9c6f-5d55-b93d-cfe68f9513a9">
+      <Execution id="1ea00794-467e-474e-89c6-7de2d812f75f" />
+      <TestMethod codeBase="C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\bin\Debug\net10.0\CSweet.UnitTests.dll" adapterTypeName="executor://xunit/VsTestRunner3/netcore/" className="CSweet.UnitTests.ProjectPipelineTests" name="ComputePlanAdoptsOnceWithoutReplayingCompletedWork" />
+    </UnitTest>
+    <UnitTest name="CSweet.UnitTests.ProjectPipelineTests.ComputePlanAdoptsOnceWithoutReplayingCompletedWork(status: &quot;Active&quot;, policy: &quot;changed-recipe&quot;, startup: null)" storage="c:\users\pc\documents\github\csweet\tests\csweet.unittests\bin\debug\net10.0\csweet.unittests.dll" id="9b8020cd-b0b1-e78b-a9ce-64c34958b234">
+      <Execution id="e397a290-a8da-4fa4-92ee-8b8952b5e2c2" />
+      <TestMethod codeBase="C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\bin\Debug\net10.0\CSweet.UnitTests.dll" adapterTypeName="executor://xunit/VsTestRunner3/netcore/" className="CSweet.UnitTests.ProjectPipelineTests" name="ComputePlanAdoptsOnceWithoutReplayingCompletedWork" />
+    </UnitTest>
+    <UnitTest name="CSweet.UnitTests.ProjectPipelineTests.ComputePlanAdoptsOnceWithoutReplayingCompletedWork(status: &quot;Active&quot;, policy: &quot;delegated&quot;, startup: &quot;approved&quot;)" storage="c:\users\pc\documents\github\csweet\tests\csweet.unittests\bin\debug\net10.0\csweet.unittests.dll" id="a250c7fd-7dd6-c4fc-bd10-1aa04eb421ef">
+      <Execution id="4e0a9b47-9fdf-4247-9b9b-5fdf0dea7193" />
+      <TestMethod codeBase="C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\bin\Debug\net10.0\CSweet.UnitTests.dll" adapterTypeName="executor://xunit/VsTestRunner3/netcore/" className="CSweet.UnitTests.ProjectPipelineTests" name="ComputePlanAdoptsOnceWithoutReplayingCompletedWork" />
+    </UnitTest>
+    <UnitTest name="CSweet.UnitTests.ProjectPipelineTests.ComputePlanAdoptsOnceWithoutReplayingCompletedWork(status: &quot;Active&quot;, policy: &quot;reserved&quot;, startup: null)" storage="c:\users\pc\documents\github\csweet\tests\csweet.unittests\bin\debug\net10.0\csweet.unittests.dll" id="2b156f5c-4cec-f592-d1e8-261f56bfb4be">
+      <Execution id="e023745b-0894-492e-be8f-1c457920a79d" />
+      <TestMethod codeBase="C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\bin\Debug\net10.0\CSweet.UnitTests.dll" adapterTypeName="executor://xunit/VsTestRunner3/netcore/" className="CSweet.UnitTests.ProjectPipelineTests" name="ComputePlanAdoptsOnceWithoutReplayingCompletedWork" />
+    </UnitTest>
+    <UnitTest name="CSweet.UnitTests.ProjectPipelineTests.ComputePlanAdoptsOnceWithoutReplayingCompletedWork(status: &quot;Active&quot;, policy: &quot;changed-root&quot;, startup: null)" storage="c:\users\pc\documents\github\csweet\tests\csweet.unittests\bin\debug\net10.0\csweet.unittests.dll" id="f5d20352-2057-1074-8ed4-84d7f2b3db25">
+      <Execution id="56e3b8d0-694a-4134-8c6f-b3c8f963a692" />
+      <TestMethod codeBase="C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\bin\Debug\net10.0\CSweet.UnitTests.dll" adapterTypeName="executor://xunit/VsTestRunner3/netcore/" className="CSweet.UnitTests.ProjectPipelineTests" name="ComputePlanAdoptsOnceWithoutReplayingCompletedWork" />
+    </UnitTest>
+    <UnitTest name="CSweet.UnitTests.ProjectPipelineTests.ComputePlanAdoptsOnceWithoutReplayingCompletedWork(status: &quot;Active&quot;, policy: &quot;expired&quot;, startup: null)" storage="c:\users\pc\documents\github\csweet\tests\csweet.unittests\bin\debug\net10.0\csweet.unittests.dll" id="9d577f4e-954c-9677-5469-8752d95bb3cb">
+      <Execution id="fee20f21-ee18-4d66-93a2-feed1f5bd68a" />
+      <TestMethod codeBase="C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\bin\Debug\net10.0\CSweet.UnitTests.dll" adapterTypeName="executor://xunit/VsTestRunner3/netcore/" className="CSweet.UnitTests.ProjectPipelineTests" name="ComputePlanAdoptsOnceWithoutReplayingCompletedWork" />
+    </UnitTest>
+    <UnitTest name="CSweet.UnitTests.ProjectPipelineTests.ComputePlanAdoptsOnceWithoutReplayingCompletedWork(status: &quot;Active&quot;, policy: &quot;unapproved-project&quot;, startup: null)" storage="c:\users\pc\documents\github\csweet\tests\csweet.unittests\bin\debug\net10.0\csweet.unittests.dll" id="721b6a1f-2d4d-c5b5-41b4-f9d566a95e17">
+      <Execution id="7e1f7c0f-fac0-46a9-a035-58a96340dc27" />
+      <TestMethod codeBase="C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\bin\Debug\net10.0\CSweet.UnitTests.dll" adapterTypeName="executor://xunit/VsTestRunner3/netcore/" className="CSweet.UnitTests.ProjectPipelineTests" name="ComputePlanAdoptsOnceWithoutReplayingCompletedWork" />
+    </UnitTest>
+    <UnitTest name="CSweet.UnitTests.ProjectPipelineTests.ComputePlanAdoptsOnceWithoutReplayingCompletedWork(status: &quot;Active&quot;, policy: &quot;other-provider&quot;, startup: null)" storage="c:\users\pc\documents\github\csweet\tests\csweet.unittests\bin\debug\net10.0\csweet.unittests.dll" id="e76e41ff-0a62-d6ce-89f8-08b8c0c1f63a">
+      <Execution id="5a422572-c8a5-4470-828b-1e3f8d83e204" />
+      <TestMethod codeBase="C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\bin\Debug\net10.0\CSweet.UnitTests.dll" adapterTypeName="executor://xunit/VsTestRunner3/netcore/" className="CSweet.UnitTests.ProjectPipelineTests" name="ComputePlanAdoptsOnceWithoutReplayingCompletedWork" />
+    </UnitTest>
+    <UnitTest name="CSweet.UnitTests.ProjectPipelineTests.ComputePlanAdoptsOnceWithoutReplayingCompletedWork(status: &quot;Active&quot;, policy: &quot;delegated&quot;, startup: &quot;revoked&quot;)" storage="c:\users\pc\documents\github\csweet\tests\csweet.unittests\bin\debug\net10.0\csweet.unittests.dll" id="5afc6ff4-1e74-9df5-a1de-0b8d122ce22c">
+      <Execution id="65065c2b-e4f3-4e06-97c5-de6dd55f5453" />
+      <TestMethod codeBase="C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\bin\Debug\net10.0\CSweet.UnitTests.dll" adapterTypeName="executor://xunit/VsTestRunner3/netcore/" className="CSweet.UnitTests.ProjectPipelineTests" name="ComputePlanAdoptsOnceWithoutReplayingCompletedWork" />
+    </UnitTest>
+    <UnitTest name="CSweet.UnitTests.ProjectPipelineTests.ComputePlanAdoptsOnceWithoutReplayingCompletedWork(status: &quot;Draft&quot;, policy: &quot;none&quot;, startup: null)" storage="c:\users\pc\documents\github\csweet\tests\csweet.unittests\bin\debug\net10.0\csweet.unittests.dll" id="055e0b37-53ab-f309-17e6-91ba05291b1b">
+      <Execution id="5934f5d1-1a6b-4350-93a1-2e88bd78bf09" />
+      <TestMethod codeBase="C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\bin\Debug\net10.0\CSweet.UnitTests.dll" adapterTypeName="executor://xunit/VsTestRunner3/netcore/" className="CSweet.UnitTests.ProjectPipelineTests" name="ComputePlanAdoptsOnceWithoutReplayingCompletedWork" />
+    </UnitTest>
+    <UnitTest name="CSweet.UnitTests.ProjectPipelineTests.ComputePlanAdoptsOnceWithoutReplayingCompletedWork(status: &quot;Active&quot;, policy: &quot;none&quot;, startup: null)" storage="c:\users\pc\documents\github\csweet\tests\csweet.unittests\bin\debug\net10.0\csweet.unittests.dll" id="0c5fddc3-c554-1554-64af-0b82fe2a739a">
+      <Execution id="17b7d4af-3d7c-49e7-bbb7-d5c3211370d1" />
+      <TestMethod codeBase="C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\bin\Debug\net10.0\CSweet.UnitTests.dll" adapterTypeName="executor://xunit/VsTestRunner3/netcore/" className="CSweet.UnitTests.ProjectPipelineTests" name="ComputePlanAdoptsOnceWithoutReplayingCompletedWork" />
+    </UnitTest>
+    <UnitTest name="CSweet.UnitTests.ProjectPipelineTests.ComputePlanAdoptsOnceWithoutReplayingCompletedWork(status: &quot;Active&quot;, policy: &quot;delegated&quot;, startup: null)" storage="c:\users\pc\documents\github\csweet\tests\csweet.unittests\bin\debug\net10.0\csweet.unittests.dll" id="063ace75-95a5-19f5-3be5-b1c4d2f040ae">
+      <Execution id="0a66dbde-78cb-484c-89ee-21183fde0a38" />
+      <TestMethod codeBase="C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\bin\Debug\net10.0\CSweet.UnitTests.dll" adapterTypeName="executor://xunit/VsTestRunner3/netcore/" className="CSweet.UnitTests.ProjectPipelineTests" name="ComputePlanAdoptsOnceWithoutReplayingCompletedWork" />
+    </UnitTest>
+  </TestDefinitions>
+  <TestEntries>
+    <TestEntry testId="9d577f4e-954c-9677-5469-8752d95bb3cb" executionId="fee20f21-ee18-4d66-93a2-feed1f5bd68a" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="055e0b37-53ab-f309-17e6-91ba05291b1b" executionId="5934f5d1-1a6b-4350-93a1-2e88bd78bf09" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="063ace75-95a5-19f5-3be5-b1c4d2f040ae" executionId="0a66dbde-78cb-484c-89ee-21183fde0a38" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="a250c7fd-7dd6-c4fc-bd10-1aa04eb421ef" executionId="4e0a9b47-9fdf-4247-9b9b-5fdf0dea7193" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="e76e41ff-0a62-d6ce-89f8-08b8c0c1f63a" executionId="5a422572-c8a5-4470-828b-1e3f8d83e204" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="9b8020cd-b0b1-e78b-a9ce-64c34958b234" executionId="e397a290-a8da-4fa4-92ee-8b8952b5e2c2" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="f5d20352-2057-1074-8ed4-84d7f2b3db25" executionId="56e3b8d0-694a-4134-8c6f-b3c8f963a692" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="5afc6ff4-1e74-9df5-a1de-0b8d122ce22c" executionId="65065c2b-e4f3-4e06-97c5-de6dd55f5453" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="0c5fddc3-c554-1554-64af-0b82fe2a739a" executionId="17b7d4af-3d7c-49e7-bbb7-d5c3211370d1" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="5ef8b3ee-9c6f-5d55-b93d-cfe68f9513a9" executionId="1ea00794-467e-474e-89c6-7de2d812f75f" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="2b156f5c-4cec-f592-d1e8-261f56bfb4be" executionId="e023745b-0894-492e-be8f-1c457920a79d" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="721b6a1f-2d4d-c5b5-41b4-f9d566a95e17" executionId="7e1f7c0f-fac0-46a9-a035-58a96340dc27" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+  </TestEntries>
+  <TestLists>
+    <TestList name="Results Not in a List" id="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestList name="All Loaded Results" id="19431567-8539-422a-85d7-44ee4e166bda" />
+  </TestLists>
+  <ResultSummary outcome="Completed">
+    <Counters total="12" executed="12" passed="12" failed="0" error="0" timeout="0" aborted="0" inconclusive="0" passedButRunAborted="0" notRunnable="0" notExecuted="0" disconnected="0" warning="0" completed="0" inProgress="0" pending="0" />
+    <Output>
+      <StdOut>[xUnit.net 00:00:00.00] xUnit.net VSTest Adapter v3.1.5+1b188a7b0a (64-bit .NET 10.0.16)&#xD;
+[xUnit.net 00:00:00.26]   Discovering: CSweet.UnitTests&#xD;
+[xUnit.net 00:00:00.92]   Discovered:  CSweet.UnitTests&#xD;
+[xUnit.net 00:00:00.96]   Starting:    CSweet.UnitTests&#xD;
+[xUnit.net 00:00:07.20]   Finished:    CSweet.UnitTests&#xD;
+</StdOut>
+    </Output>
+  </ResultSummary>
+</TestRun>

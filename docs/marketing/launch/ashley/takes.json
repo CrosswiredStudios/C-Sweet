@@ -1,0 +1,62 @@
+{
+  "pilot": {
+    "start": [
+      "reactions",
+      0
+    ],
+    "frames": 141,
+    "prompt": "A candid American documentary interview filmed in one continuous shot in a sunlit kitchen. The woman in the rust shirt is Ashley, age 36, warm, lightly husky mid-pitched natural American English voice, easy conversational rhythm. She speaks to a friend just beside the camera. The man interviewing her is never seen speaking, low relaxed male American voice off camera. Real subtle facial expressions, accurate lip synchronization and relaxed body movement. Synchronous clean close lavalier mic dialogue, quiet room, no music. No captions, graphics or text. Locked camera.\nTimeline:\n[0s-2s] She listens, lips closed, slight head tilt. Off-screen male interviewer asks, \"What do you do for a living?\"\n[2s-5.8s] The woman raises her eyebrows, smiles casually and answers with dry humor: \"I answer phones at a dentist's office.\" She blinks, breathes out, looks at him."
+  },
+  "bills": {
+    "start": [
+      "reactions",
+      1
+    ],
+    "frames": 175,
+    "prompt": "A candid American documentary interview filmed in one continuous shot in a sunlit kitchen. The woman in the rust shirt is Ashley, age 36, warm, lightly husky mid-pitched natural American English voice, easy conversational rhythm. She speaks to a friend just beside the camera. The man interviewing her is never seen speaking, low relaxed male American voice off camera. Real subtle facial expressions, accurate lip synchronization and relaxed body movement. Synchronous clean close lavalier mic dialogue, quiet room, no music. No captions, graphics or text. Locked camera.\nTimeline:\n[0s-2s] She listens silently, eyebrow raised. The man behind the camera asks \"And you like working at your job?\"\n[2s-7.2s] She hesitates and exhales, dryly replies \"Uhhh... it's a job. It helps pay the bills.\" She grins and they both burst out laughing together. Natural warm laughter."
+  },
+  "dream": {
+    "start": [
+      "inserts",
+      1
+    ],
+    "frames": 243,
+    "prompt": "A candid American documentary interview filmed in one continuous shot in a sunlit kitchen. The woman in the rust shirt is Ashley, age 36, warm, lightly husky mid-pitched natural American English voice, easy conversational rhythm. She speaks to a friend just beside the camera. The man interviewing her is never seen speaking, low relaxed male American voice off camera. Real subtle facial expressions, accurate lip synchronization and relaxed body movement. Synchronous clean close lavalier mic dialogue, quiet room, no music. No captions, graphics or text. Locked camera.\nTimeline:\n[0s-4s] Ashley laughs lightly then listens attentively to the man with his back to us asking, \"So what do you like doing? Like, if you could be doing whatever you want?\"\n[4s-9.9s] Ashley leans forward, eyes widening. She asks with a lift, \"Anything?\" Pausing to think for a moment, she confides \"Honestly? Probably interior design.\""
+  },
+  "phone": {
+    "start": [
+      "reactions",
+      0
+    ],
+    "frames": 175,
+    "prompt": "A candid American documentary interview filmed in one continuous shot in a sunlit kitchen. The woman in the rust shirt is Ashley, age 36, warm, lightly husky mid-pitched natural American English voice, easy conversational rhythm. She speaks to a friend just beside the camera. The man interviewing her is never seen speaking, low relaxed male American voice off camera. Real subtle facial expressions, accurate lip synchronization and relaxed body movement. Synchronous clean close lavalier mic dialogue, quiet room, no music. No captions, graphics or text. Locked camera.\nTimeline:\n[0s-1.5s] The offscreen man asks, \"Interior design?\" She is listening silently, nodding.\n[1.5s-7s] She laughs spontaneously and says with sudden energy, \"Okay, look. Let me show you something.\" She glances down, picks up a black smartphone from the table, shows a delighted smile and looks at the screen.",
+    "end": [
+      "reactions",
+      3
+    ]
+  },
+  "sis2": {
+    "start": [
+      "reactions",
+      3
+    ],
+    "frames": 209,
+    "prompt": "A candid American documentary interview filmed in one continuous shot in a sunlit kitchen. The woman in the rust shirt is Ashley, age 36, warm, lightly husky mid-pitched natural American English voice, easy conversational rhythm. She speaks to a friend just beside the camera. Only Ashley speaks in this take. The interviewer stays completely silent. Real subtle facial expressions, accurate lip synchronization and relaxed body movement. Synchronous clean close lavalier mic dialogue, quiet room, no music. No captions, graphics or text. Locked camera.\nTimeline:\n[0s-0.5s] Ashley is looking down, selecting a snapshot on her smartphone. Quiet kitchen ambience.\n[0.5s-5.7s] She says in a casual, slightly amused voice, \"Okay, this was my sister's living room. She was ready to get rid of that couch.\"\n[5.7s-8.65s] She scrolls, looks up at her friend with a proud smile and adds \"And this is what I did with it.\"\nAudio: Just Ashley's voice in a raw unedited conversation, dry production sound, no score, no music, no other voices."
+  },
+  "couch": {
+    "start": [
+      "inserts",
+      3
+    ],
+    "frames": 175,
+    "prompt": "A candid American documentary interview filmed in one continuous shot in a sunlit kitchen. The woman in the rust shirt is Ashley, age 36, warm, lightly husky mid-pitched natural American English voice, easy conversational rhythm. She speaks to a friend just beside the camera. The man interviewing her is never seen speaking, low relaxed male American voice off camera. Real subtle facial expressions, accurate lip synchronization and relaxed body movement. Synchronous clean close lavalier mic dialogue, quiet room, no music. No captions, graphics or text. Locked camera.\nTimeline:\n[0s-3s] The off-camera man asks, very impressed and curious: \"Oh, wow! Wait, that's the same couch?\" The woman listens then nods enthusiastically.\n[3s-7s] She points to the screen of her phone, explaining, \"Same couch. We just moved it over to that wall.\""
+  },
+  "free2": {
+    "start": [
+      "reactions",
+      3
+    ],
+    "frames": 243,
+    "prompt": "A candid American documentary interview filmed in one continuous shot in a sunlit kitchen. The woman in the rust shirt is Ashley, age 36, warm, lightly husky mid-pitched natural American English voice, easy conversational rhythm. She wears an open rust corduroy overshirt over a plain white crew neck T-shirt and gold hoop earrings. Looking up from her smartphone, she speaks to a friend just beside the camera. The man interviewing her is never seen speaking, low relaxed male American voice off camera. Real subtle facial expressions, accurate lip synchronization and relaxed body movement. Synchronous clean close lavalier mic dialogue, quiet room, no music. No captions, graphics or text. Locked camera.\nTimeline:\n[0s-2s] The man says from behind the camera, \"That's beautiful, Ashley.\" She looks up at him. She smiles as she listens.\n[2s-3.4s] The woman visibly mouths the words as she replies softly, \"Thank you!\"\n[3.4s-5.6s] The offscreen male interviewer asks, \"How much did you charge her?\" She looks up, pauses with the black phone still held naturally in her hands.\n[5.6s-10s] Ashley blinks and pauses, then shrugs with a sheepish little half-smile and answers, \"Oh, I did it for free.\" A quiet moment of realization, still looking at the interviewer."
+  }
+}

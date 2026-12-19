@@ -2,8 +2,21 @@
 
 [Overview](README.md) · [Decisions](09-decisions-and-questions.md) · [Sources](11-evidence-and-sources.md)
 
-**Status: Proposed acceptance criteria.** None of the new hosted-platform or model
-connector scenarios below is marked passed by this documentation work.
+**Managed Headquarters is implemented.** The [source map](11-evidence-and-sources.md)
+identifies tests for purchasing, sign-in and retirement. The scenarios below
+describe acceptance checks. Record results separately for each deployment.
+
+## Managed Headquarters purchase and recovery
+
+| Check | Expected evidence |
+|---|---|
+| Close the browser after checkout and replay the signed payment event | The buyer can return to the original order. One subscription and one deployment remain associated with it. |
+| Restart Hosting after VM allocation and before acknowledgement | Market retries the same order. Hosting finds the original guest and returns its verified address. |
+| Open a fresh workspace as a second account, then as the purchaser | Only the purchaser can complete initial setup. Returning as the purchaser opens the same workspace. |
+| Interrupt setup after payment or exhaust capacity | The order retains its paid state and shows setup progress or delay. Support can identify the original order. |
+| Exercise both cancellation choices, then replay an older renewal | Access ends at the confirmed time. Retirement retries finish once, and the old workspace stays removed. A new purchase receives a new ID and address. |
+
+For the service and mock checkout paths, see [purchase and account management](12-marketplace-hosted-purchase.md).
 
 ## Evidence levels
 

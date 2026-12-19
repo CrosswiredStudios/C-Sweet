@@ -11,7 +11,7 @@ using Production = Producer::CSweet.Agent.Producer.VideoGame;
 
 namespace CSweet.GameRoleWorkflow.Tests;
 
-public sealed class SprintStaffingRecoveryJourneyTests
+public sealed partial class SprintStaffingRecoveryJourneyTests
 {
     private static T Empty<T>() => JsonSerializer.Deserialize<T>("{}")!;
     private static readonly JsonSerializerOptions Web = JsonSerializerOptions.Web;
@@ -267,6 +267,7 @@ public sealed class SprintStaffingRecoveryJourneyTests
         var reviewEvent = Guid.NewGuid();
         var sourceEvent = Guid.NewGuid();
         var requestEvent = Guid.NewGuid();
+        Infrastructure.Setup.ClaimedAgentWork? recovered = null;
         for (int pass = 0; pass < 2; pass++)
         {
             await Deliver(true, PersonalTodoEvents.Available, new PersonalTodoAvailableEvent(manager, review.BoardId, review.Id), reviewEvent);
@@ -277,8 +278,10 @@ public sealed class SprintStaffingRecoveryJourneyTests
             Assert.Equal(3, requests.Count);
             var proposal = requests[^1];
             Assert.Equal(proposal.Id, task.Wait?.Dependency?.ResourceId);
-            await Deliver(true, ManagementEvents.ResourceChangeRequested, new ResourceChangeDecisionEvent(
-                proposal.Id, org, owner, manager, "Pending", proposal.CreatedAt) { WorkstreamId = project, TeamId = team }, requestEvent);
+            recovered ??= await RecoverManagerDeliveryAsync(new ResourceChangeDecisionEvent(
+                proposal.Id, org, owner, manager, "Pending", proposal.CreatedAt) { WorkstreamId = project, TeamId = team },
+                requestEvent, leadInstall);
+            await Deliver(true, recovered.Name, recovered.Payload, recovered.EventId!.Value);
             Assert.Equal(1, decisions);
         }
         // Apply the actual manager decision as the dependency wake. No hire has arrived.

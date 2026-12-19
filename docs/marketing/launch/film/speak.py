@@ -1,12 +1,13 @@
 """Render the local synthetic voice tracks, using the same lines as the storyboard."""
 from pathlib import Path
-import wave, json, hashlib
+import wave, json, hashlib, sys
 import numpy as np
 import onnxruntime as ort
 work=Path(__file__).resolve().parents[4]/'.artifacts/mira-cut'
+model=work/'voice-model'
+if '--v2' in sys.argv: work=work.with_name('mira-cut-v2')
 voices=work/'speech'
 voices.mkdir(exist_ok=True)
-model=work/'voice-model'
 vocab=json.loads((model/'tokenizer.json').read_text())['model']['vocab']
 data=json.loads((work/'dialogue.json').read_text(encoding='utf8'))
 o=ort.SessionOptions()
@@ -19,7 +20,11 @@ def speak(line):
     phone=line['phones']
     tokens=[vocab[c] for c in phone if c in vocab]
     if set(phone)-vocab.keys(): print('Unmapped',line['id'],ascii(set(phone)-vocab.keys()))
-    row=np.fromfile(model/'voices'/(line['voice']+'.bin'),np.float32).reshape(-1,256)[len(tokens)]
+    def profile(s):
+        file=model/'voices'/(s+'.bin')
+        if not file.exists(): file=work/'voice-model/voices'/(s+'.bin')
+        return np.fromfile(file,np.float32).reshape(-1,256)[len(tokens)]
+    row=np.mean([profile(s) for s in line['voice'].split('+')],axis=0)
     feed={'input_ids':np.array([[0]+tokens+[0]],np.int64),'style':row[None]}
     duration=line['stop']-line['start']
     speed=line['speed']

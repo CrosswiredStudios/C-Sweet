@@ -1,6 +1,4 @@
 using System.Text.Json;
-using System.Security.Cryptography;
-using System.Text;
 using CSweet.Agent.SDK;
 using CSweet.Domain.Setup;
 using CSweet.Infrastructure.Persistence;
@@ -145,7 +143,7 @@ public sealed class AgentAttentionScheduler(
             : startup
             ? $"agent-attention:{schedule.AgentInstallationId:N}:startup:{occurrence.ToUnixTimeSeconds()}"
             : $"agent-attention:{schedule.AgentInstallationId:N}:period:{occurrence.ToUnixTimeSeconds()}";
-        var eventId = DeterministicEventId(key);
+        var eventId = AgentWorkRouter.AttentionEventId(key);
         var review = new AgentAttentionReviewDueEvent(eventId, occurrence, nextReviewAt, reason)
         {
             TriggerCategory = schedule.PendingAttentionTriggerCategory,
@@ -191,9 +189,4 @@ public sealed class AgentAttentionScheduler(
         }
     }
 
-    private static Guid DeterministicEventId(string key)
-    {
-        var hash = SHA256.HashData(Encoding.UTF8.GetBytes(key));
-        return new Guid(hash.AsSpan(0, 16));
-    }
 }

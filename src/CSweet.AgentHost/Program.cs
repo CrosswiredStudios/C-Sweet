@@ -50,6 +50,8 @@ builder.Services.AddHostedService<PluginConnectionCleanupWorker>();
 builder.Services.AddHostedService<PluginAccountSetupWorker>();
 builder.Services.AddHostedService<ConnectorActionWorker>();
 builder.Services.AddScoped<ConnectorActionEventDispatcher>();
+builder.Services.AddSingleton<AgentPlatformEventWake>();
+builder.Services.AddHostedService<AgentPlatformEventListener>();
 builder.Services.AddHostedService<AgentPlatformEventDispatcher>();
 builder.Services.AddHostedService<PersonalTodoReconciliationWorker>();
 builder.Services.AddHostedService<WorkTrackingWorker>();

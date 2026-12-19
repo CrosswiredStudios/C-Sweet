@@ -1,0 +1,82 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TestRun id="e619f258-dc38-41ff-821d-557bb9fcfb7d" name="PC@DESKTOP-1LDJV2J 2026-12-18 12:35:46" runUser="DESKTOP-1LDJV2J\PC" xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">
+  <Times creation="2026-12-18T12:35:46.2947917-08:00" queuing="2026-12-18T12:35:46.2947919-08:00" start="2026-12-18T12:35:41.8845256-08:00" finish="2026-12-18T12:36:15.8148743-08:00" />
+  <TestSettings name="default" id="5af92096-094d-409b-9aa1-bfd287cfeb4c">
+    <Deployment runDeploymentRoot="PC_DESKTOP-1LDJV2J_2026-12-18_12_35_46" />
+  </TestSettings>
+  <Results>
+    <UnitTestResult executionId="2afaa2c6-2056-4add-8836-27a8023cd7c7" testId="dab9d18d-e8d6-b1c8-ecc1-e630686e5f63" testName="CSweet.UnitTests.ComputePostgresTests.InventoryAndApprovalWakeSurviveDatabaseReconnect(useMigrations: True)" computerName="DESKTOP-1LDJV2J" duration="00:00:25.6579415" startTime="2026-12-18T12:35:50.0166311-08:00" endTime="2026-12-18T12:36:15.6745468-08:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="2afaa2c6-2056-4add-8836-27a8023cd7c7" />
+    <UnitTestResult executionId="be0ad0d0-ebe4-4d04-9d87-ad97da16bb5f" testId="fd4325d1-358f-924b-376a-2f39eed6b4e2" testName="CSweet.UnitTests.ComputeSoftwareTests.StandaloneAndRetainedBuildsNeedImageProviderAndLibraryGrants" computerName="DESKTOP-1LDJV2J" duration="00:00:00.0505732" startTime="2026-12-18T12:35:47.3114520-08:00" endTime="2026-12-18T12:35:47.3617849-08:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="be0ad0d0-ebe4-4d04-9d87-ad97da16bb5f" />
+    <UnitTestResult executionId="d6a826f3-ec3c-4abc-ae92-113701c1679a" testId="bf66626b-beb8-4a07-9bce-51f054a1cd14" testName="CSweet.UnitTests.ComputeSoftwareTests.RevokingSoftwareAfterAdmissionPreventsExecutionButNotTeardown(kind: &quot;command&quot;)" computerName="DESKTOP-1LDJV2J" duration="00:00:00.1468536" startTime="2026-12-18T12:35:46.6796501-08:00" endTime="2026-12-18T12:35:46.8260265-08:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="d6a826f3-ec3c-4abc-ae92-113701c1679a" />
+    <UnitTestResult executionId="2c8fe9a6-0f1e-47ef-a564-49fb86c4b8b7" testId="68714d7a-4155-f394-5ef0-15c6069a9397" testName="CSweet.UnitTests.ComputeSoftwareTests.RevokingSoftwareAfterAdmissionPreventsExecutionButNotTeardown(kind: &quot;restart&quot;)" computerName="DESKTOP-1LDJV2J" duration="00:00:00.4025506" startTime="2026-12-18T12:35:46.2863143-08:00" endTime="2026-12-18T12:35:46.6791443-08:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="2c8fe9a6-0f1e-47ef-a564-49fb86c4b8b7" />
+    <UnitTestResult executionId="0cb7a596-ced4-47c8-835c-50638ec43467" testId="032e7475-d663-132b-7ff9-3c162d24ed4f" testName="CSweet.UnitTests.ComputeSoftwareTests.ProvisionWaitsForInventoryAndEveryItemThenDispatchesOnceAfterRestart" computerName="DESKTOP-1LDJV2J" duration="00:00:00.2633422" startTime="2026-12-18T12:35:46.9849263-08:00" endTime="2026-12-18T12:35:47.2481518-08:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="0cb7a596-ced4-47c8-835c-50638ec43467" />
+    <UnitTestResult executionId="14684646-bc09-45c4-a77c-627eeec79c22" testId="886e8ec4-3c1a-503b-b9c9-cf2abb84ef10" testName="CSweet.UnitTests.ComputeSoftwareTests.UnlistedCommandCannotUseAnApprovedImage" computerName="DESKTOP-1LDJV2J" duration="00:00:02.6598910" startTime="2026-12-18T12:35:43.6123585-08:00" endTime="2026-12-18T12:35:46.2764682-08:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="14684646-bc09-45c4-a77c-627eeec79c22" />
+    <UnitTestResult executionId="ef5ccd2d-378f-442c-987d-4c131de5083c" testId="1cc427bc-d6ee-3fa9-37f4-15e5ad2d6b54" testName="CSweet.UnitTests.ComputeSoftwareTests.RevokingSoftwareAfterAdmissionPreventsExecutionButNotTeardown(kind: &quot;start&quot;)" computerName="DESKTOP-1LDJV2J" duration="00:00:00.1586351" startTime="2026-12-18T12:35:46.8262231-08:00" endTime="2026-12-18T12:35:46.9847312-08:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="ef5ccd2d-378f-442c-987d-4c131de5083c" />
+    <UnitTestResult executionId="0a2635be-0ea6-4808-b37b-272969751164" testId="03c85e19-0f58-077e-0513-c1d7568455df" testName="CSweet.UnitTests.ComputePostgresTests.InventoryAndApprovalWakeSurviveDatabaseReconnect(useMigrations: False)" computerName="DESKTOP-1LDJV2J" duration="00:00:06.3991270" startTime="2026-12-18T12:35:43.6131723-08:00" endTime="2026-12-18T12:35:50.0160113-08:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="0a2635be-0ea6-4808-b37b-272969751164" />
+    <UnitTestResult executionId="93f7e239-85d3-4986-a499-fcb5450ac632" testId="d19d8829-fc5d-0367-c799-ac26b07060a2" testName="CSweet.UnitTests.ComputeSoftwareTests.PreviouslyRestoredPackagesRequireCurrentApprovalOnAnOrdinaryCommand" computerName="DESKTOP-1LDJV2J" duration="00:00:00.0629135" startTime="2026-12-18T12:35:47.2483048-08:00" endTime="2026-12-18T12:35:47.3111968-08:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="93f7e239-85d3-4986-a499-fcb5450ac632" />
+  </Results>
+  <TestDefinitions>
+    <UnitTest name="CSweet.UnitTests.ComputeSoftwareTests.StandaloneAndRetainedBuildsNeedImageProviderAndLibraryGrants" storage="c:\users\pc\documents\github\csweet\tests\csweet.unittests\bin\debug\net10.0\csweet.unittests.dll" id="fd4325d1-358f-924b-376a-2f39eed6b4e2">
+      <Execution id="be0ad0d0-ebe4-4d04-9d87-ad97da16bb5f" />
+      <TestMethod codeBase="C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\bin\Debug\net10.0\CSweet.UnitTests.dll" adapterTypeName="executor://xunit/VsTestRunner3/netcore/" className="CSweet.UnitTests.ComputeSoftwareTests" name="StandaloneAndRetainedBuildsNeedImageProviderAndLibraryGrants" />
+    </UnitTest>
+    <UnitTest name="CSweet.UnitTests.ComputeSoftwareTests.RevokingSoftwareAfterAdmissionPreventsExecutionButNotTeardown(kind: &quot;start&quot;)" storage="c:\users\pc\documents\github\csweet\tests\csweet.unittests\bin\debug\net10.0\csweet.unittests.dll" id="1cc427bc-d6ee-3fa9-37f4-15e5ad2d6b54">
+      <Execution id="ef5ccd2d-378f-442c-987d-4c131de5083c" />
+      <TestMethod codeBase="C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\bin\Debug\net10.0\CSweet.UnitTests.dll" adapterTypeName="executor://xunit/VsTestRunner3/netcore/" className="CSweet.UnitTests.ComputeSoftwareTests" name="RevokingSoftwareAfterAdmissionPreventsExecutionButNotTeardown" />
+    </UnitTest>
+    <UnitTest name="CSweet.UnitTests.ComputeSoftwareTests.RevokingSoftwareAfterAdmissionPreventsExecutionButNotTeardown(kind: &quot;command&quot;)" storage="c:\users\pc\documents\github\csweet\tests\csweet.unittests\bin\debug\net10.0\csweet.unittests.dll" id="bf66626b-beb8-4a07-9bce-51f054a1cd14">
+      <Execution id="d6a826f3-ec3c-4abc-ae92-113701c1679a" />
+      <TestMethod codeBase="C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\bin\Debug\net10.0\CSweet.UnitTests.dll" adapterTypeName="executor://xunit/VsTestRunner3/netcore/" className="CSweet.UnitTests.ComputeSoftwareTests" name="RevokingSoftwareAfterAdmissionPreventsExecutionButNotTeardown" />
+    </UnitTest>
+    <UnitTest name="CSweet.UnitTests.ComputeSoftwareTests.RevokingSoftwareAfterAdmissionPreventsExecutionButNotTeardown(kind: &quot;restart&quot;)" storage="c:\users\pc\documents\github\csweet\tests\csweet.unittests\bin\debug\net10.0\csweet.unittests.dll" id="68714d7a-4155-f394-5ef0-15c6069a9397">
+      <Execution id="2c8fe9a6-0f1e-47ef-a564-49fb86c4b8b7" />
+      <TestMethod codeBase="C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\bin\Debug\net10.0\CSweet.UnitTests.dll" adapterTypeName="executor://xunit/VsTestRunner3/netcore/" className="CSweet.UnitTests.ComputeSoftwareTests" name="RevokingSoftwareAfterAdmissionPreventsExecutionButNotTeardown" />
+    </UnitTest>
+    <UnitTest name="CSweet.UnitTests.ComputePostgresTests.InventoryAndApprovalWakeSurviveDatabaseReconnect(useMigrations: True)" storage="c:\users\pc\documents\github\csweet\tests\csweet.unittests\bin\debug\net10.0\csweet.unittests.dll" id="dab9d18d-e8d6-b1c8-ecc1-e630686e5f63">
+      <Execution id="2afaa2c6-2056-4add-8836-27a8023cd7c7" />
+      <TestMethod codeBase="C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\bin\Debug\net10.0\CSweet.UnitTests.dll" adapterTypeName="executor://xunit/VsTestRunner3/netcore/" className="CSweet.UnitTests.ComputePostgresTests" name="InventoryAndApprovalWakeSurviveDatabaseReconnect" />
+    </UnitTest>
+    <UnitTest name="CSweet.UnitTests.ComputeSoftwareTests.PreviouslyRestoredPackagesRequireCurrentApprovalOnAnOrdinaryCommand" storage="c:\users\pc\documents\github\csweet\tests\csweet.unittests\bin\debug\net10.0\csweet.unittests.dll" id="d19d8829-fc5d-0367-c799-ac26b07060a2">
+      <Execution id="93f7e239-85d3-4986-a499-fcb5450ac632" />
+      <TestMethod codeBase="C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\bin\Debug\net10.0\CSweet.UnitTests.dll" adapterTypeName="executor://xunit/VsTestRunner3/netcore/" className="CSweet.UnitTests.ComputeSoftwareTests" name="PreviouslyRestoredPackagesRequireCurrentApprovalOnAnOrdinaryCommand" />
+    </UnitTest>
+    <UnitTest name="CSweet.UnitTests.ComputeSoftwareTests.UnlistedCommandCannotUseAnApprovedImage" storage="c:\users\pc\documents\github\csweet\tests\csweet.unittests\bin\debug\net10.0\csweet.unittests.dll" id="886e8ec4-3c1a-503b-b9c9-cf2abb84ef10">
+      <Execution id="14684646-bc09-45c4-a77c-627eeec79c22" />
+      <TestMethod codeBase="C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\bin\Debug\net10.0\CSweet.UnitTests.dll" adapterTypeName="executor://xunit/VsTestRunner3/netcore/" className="CSweet.UnitTests.ComputeSoftwareTests" name="UnlistedCommandCannotUseAnApprovedImage" />
+    </UnitTest>
+    <UnitTest name="CSweet.UnitTests.ComputeSoftwareTests.ProvisionWaitsForInventoryAndEveryItemThenDispatchesOnceAfterRestart" storage="c:\users\pc\documents\github\csweet\tests\csweet.unittests\bin\debug\net10.0\csweet.unittests.dll" id="032e7475-d663-132b-7ff9-3c162d24ed4f">
+      <Execution id="0cb7a596-ced4-47c8-835c-50638ec43467" />
+      <TestMethod codeBase="C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\bin\Debug\net10.0\CSweet.UnitTests.dll" adapterTypeName="executor://xunit/VsTestRunner3/netcore/" className="CSweet.UnitTests.ComputeSoftwareTests" name="ProvisionWaitsForInventoryAndEveryItemThenDispatchesOnceAfterRestart" />
+    </UnitTest>
+    <UnitTest name="CSweet.UnitTests.ComputePostgresTests.InventoryAndApprovalWakeSurviveDatabaseReconnect(useMigrations: False)" storage="c:\users\pc\documents\github\csweet\tests\csweet.unittests\bin\debug\net10.0\csweet.unittests.dll" id="03c85e19-0f58-077e-0513-c1d7568455df">
+      <Execution id="0a2635be-0ea6-4808-b37b-272969751164" />
+      <TestMethod codeBase="C:\Users\PC\Documents\GitHub\csweet\tests\CSweet.UnitTests\bin\Debug\net10.0\CSweet.UnitTests.dll" adapterTypeName="executor://xunit/VsTestRunner3/netcore/" className="CSweet.UnitTests.ComputePostgresTests" name="InventoryAndApprovalWakeSurviveDatabaseReconnect" />
+    </UnitTest>
+  </TestDefinitions>
+  <TestEntries>
+    <TestEntry testId="dab9d18d-e8d6-b1c8-ecc1-e630686e5f63" executionId="2afaa2c6-2056-4add-8836-27a8023cd7c7" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="fd4325d1-358f-924b-376a-2f39eed6b4e2" executionId="be0ad0d0-ebe4-4d04-9d87-ad97da16bb5f" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="bf66626b-beb8-4a07-9bce-51f054a1cd14" executionId="d6a826f3-ec3c-4abc-ae92-113701c1679a" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="68714d7a-4155-f394-5ef0-15c6069a9397" executionId="2c8fe9a6-0f1e-47ef-a564-49fb86c4b8b7" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="032e7475-d663-132b-7ff9-3c162d24ed4f" executionId="0cb7a596-ced4-47c8-835c-50638ec43467" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="886e8ec4-3c1a-503b-b9c9-cf2abb84ef10" executionId="14684646-bc09-45c4-a77c-627eeec79c22" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="1cc427bc-d6ee-3fa9-37f4-15e5ad2d6b54" executionId="ef5ccd2d-378f-442c-987d-4c131de5083c" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="03c85e19-0f58-077e-0513-c1d7568455df" executionId="0a2635be-0ea6-4808-b37b-272969751164" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="d19d8829-fc5d-0367-c799-ac26b07060a2" executionId="93f7e239-85d3-4986-a499-fcb5450ac632" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+  </TestEntries>
+  <TestLists>
+    <TestList name="Results Not in a List" id="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestList name="All Loaded Results" id="19431567-8539-422a-85d7-44ee4e166bda" />
+  </TestLists>
+  <ResultSummary outcome="Completed">
+    <Counters total="9" executed="9" passed="9" failed="0" error="0" timeout="0" aborted="0" inconclusive="0" passedButRunAborted="0" notRunnable="0" notExecuted="0" disconnected="0" warning="0" completed="0" inProgress="0" pending="0" />
+    <Output>
+      <StdOut>[xUnit.net 00:00:00.00] xUnit.net VSTest Adapter v3.1.5+1b188a7b0a (64-bit .NET 10.0.16)&#xD;
+[xUnit.net 00:00:00.26]   Discovering: CSweet.UnitTests&#xD;
+[xUnit.net 00:00:00.92]   Discovered:  CSweet.UnitTests&#xD;
+[xUnit.net 00:00:00.94]   Starting:    CSweet.UnitTests&#xD;
+[xUnit.net 00:00:33.02]   Finished:    CSweet.UnitTests&#xD;
+</StdOut>
+    </Output>
+  </ResultSummary>
+</TestRun>

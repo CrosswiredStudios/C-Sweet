@@ -1,0 +1,186 @@
+@using CSweet.UI.Components.Communications
+<div class="commercial">
+    <div class="row">
+        <h3 class="grow">Commercial studio</h3>
+        @if (Artists.Any())
+        {
+            <select aria-label="Commercial artist" value="@recipient" disabled="@(Blocked || chat!=null && Dirty)"
+                    @onchange="e=>Choose(Guid.Parse(e.Value!.ToString()!))">
+                @foreach (var a in Artists) { <option value="@a.Id">@a.Name</option> }
+            </select>
+        }
+    </div>
+    @if (Artist==null)
+    {
+        <p>Hire or update an artist with the commercial capability in Installed Agents to start a storyboard.</p>
+    }
+    else if (chat?.ChatId is not Guid room || scenes.Length==0)
+    {
+        <p>Plan a short ad with product photos, motion and timed copy. Review one shot at a time, then assemble a silent MP4.</p>
+        <button disabled="@Blocked" @onclick="Open">Open storyboard with @Artist.Name</button>
+    }
+    else if (Board?.Pending is { } request)
+    {
+        <div class="row">
+            <b class="grow">@(request.ShotId==null?"Final cut":Board.Scenes.Single(s=>s.Id==request.ShotId).Name) · @request.Parts.Sum(p=>p.Seconds)s</b>
+            <span role="status">@(sent==request.RequestId && Status?.Status=="Ready to send"?"Sent":Status?.Status)</span>
+            <button disabled="@busy" @onclick="()=>Refresh.InvokeAsync()">Refresh status</button>
+        </div>
+        <div class="review">
+            <div class="stack">
+                @foreach(var part in request.Parts)
+                {
+                    <div class="part">
+                        @if (request.ShotId==null)
+                        { <video controls preload="metadata" crossorigin="use-credentials" src="@Url(part.AssetId)"></video> }
+                        else { <img alt="Shot reference" crossorigin="use-credentials" src="@Url(part.AssetId)"/> }
+                        <div><b>@part.Seconds s · @part.Motion</b><p>@part.Direction @part.Caption</p></div>
+                    </div>
+                }
+                <small>@request.Width × @request.Height · 24 fps · Silent · Straight cuts</small>
+                @if (Status?.Status=="Ready to send" && sent!=request.RequestId)
+                {
+                    <p>@(request.Parts[0].Motion is "still" or "clip" ? "Local finishing only." : "One local AI video render. Retrying a shot costs one new render.")</p>
+                    <small>Only these files and the exact brief go to @Artist.Name in the private conversation. Script notes stay here.</small>
+                    <details><summary>Exact brief</summary><code>@request.ToMessage()</code></details>
+                    <button disabled="@Blocked" class="primary" @onclick="Send">Send to @Artist.Name</button>
+                }
+            </div>
+            <div class="stack">
+                @if (Status?.AssetId is Guid output)
+                {
+                    <video controls preload="metadata" crossorigin="use-credentials" src="@Url(output)"></video>
+                    <small>AI-generated video · Check product accuracy, movement and timing. Approval never publishes.</small>
+                    <button class="primary" disabled="@busy" @onclick='()=>Commit("accept")'>@(request.ShotId==null?"Approve cut":"Accept shot")</button>
+                }
+                else if (Status?.Detail!=null){ <p>@Status.Detail</p> }
+                else if (Status?.Status is "Queued" or "Sent" or "Running" || sent==request.RequestId)
+                { <p>You can close this editor. Return to this campaign to review the result.</p> }
+                @if (Status!=null && Status.Status is not ("Sent" or "Running" or "Queued" or "Unavailable") &&
+                    !(sent==request.RequestId && Status.Status=="Ready to send"))
+                { <button disabled="@busy" @onclick='()=>Commit("reject")'>@(Status.AssetId!=null?"Reject this version":"Return to board")</button> }
+            </div>
+        </div>
+    }
+    else
+    {
+        <div class="row">
+            <b class="grow">@Total seconds · @scenes.Length shots · @(Dirty?"Unsaved":Board!.Approved?"Approved board":"Saved draft")</b>
+            @foreach (var size in new[]{(1280,720,"Wide"),(720,1280,"Vertical"),(1080,1080,"Square")})
+            {
+                <button disabled="@Blocked" class="@(width==size.Item1?"chosen":"")" @onclick="()=>Format(size.Item1,size.Item2)">@size.Item3</button>
+            }
+        </div>
+        <div class="strip" aria-label="Commercial storyboard">
+            @for(var i=0;i<scenes.Length;i++)
+            {
+                var index=i;
+                var item=scenes[i];
+                <button disabled="@Blocked" class="@(active==i?"chosen":"")" @onclick="()=>Select(index)">
+                    @if (item.PhotoId!=Guid.Empty){ <img crossorigin="use-credentials" src="@Url(item.PhotoId)" alt="@item.Name"/> }
+                    else { <span class="blank">0@(i+1)</span> }
+                    <b>@item.Name</b>
+                    <small>@Start(i)–@(Start(i)+item.Seconds)s · @item.Motion</small>
+                    @if (!Dirty && Board!.Selected.ContainsKey(item.Id)) { <small>✓ Accepted</small> }
+                </button>
+            }
+        </div>
+        <div class="desk">
+            <div class="stack">
+                <div class="screen">
+                    <div class="frame" style="@Ratio">
+                        @if (Scene.PhotoId==Guid.Empty){ <span>Choose a product photo</span> }
+                        else { <img crossorigin="use-credentials" src="@Url(Scene.PhotoId)" alt="@Scene.Name"/> }
+                        @if (Scene.Caption!=""){ <b>@Scene.Caption</b> }
+                    </div>
+                </div>
+                <div class="row">
+                    <button disabled="@Blocked" @onclick="Play">@(playing?"Pause":"Play storyboard")</button>
+                    <input class="grow" type="range" min="0" max="@Total" value="@playhead" aria-label="Storyboard time"
+                        @oninput="e=>{playing=false;Scrub(int.Parse(e.Value!.ToString()!));}"/>
+                    <b>@playhead / @Total s</b>
+                </div>
+                <small>Timed still preview · @width × @height · 24 fps · Silent MP4</small>
+                @if (Scene.Script!=""){ <p>@Scene.Script</p> }
+                @if (!Dirty && Board!.Selected.TryGetValue(Scene.Id,out var clip))
+                {
+                    <b>Accepted shot</b>
+                    <video controls crossorigin="use-credentials" src="@Url(clip)" preload="metadata"></video>
+                }
+                @if (Board!=null && Board.History.Any(x=>x.ShotId==Scene.Id))
+                {
+                    <details><summary>Shot versions</summary>
+                        @foreach(var version in Board.History.Where(x=>x.ShotId==Scene.Id))
+                        {
+                            <div class="part"><video controls preload="none" crossorigin="use-credentials" src="@Url(version.AssetId)"></video>
+                                <span>v@version.Version · @(version.Accepted?"Accepted":"Rejected")</span></div>
+                        }
+                    </details>
+                }
+            </div>
+            <div class="stack">
+                <div class="row">
+                    <b class="grow">Shot @(active+1)</b>
+                    <button disabled="@(Blocked || active==0 || active==scenes.Length-1)" @onclick="()=>Move(-1)">Earlier</button>
+                    <button disabled="@(Blocked || active>=scenes.Length-2)" @onclick="()=>Move(1)">Later</button>
+                    <button disabled="@(Blocked || scenes.Length>=4)" @onclick="Add">Add shot</button>
+                    <button disabled="@(Blocked || scenes.Length<=2 || active==scenes.Length-1)" @onclick="Remove">Remove</button>
+                </div>
+                <label>Shot name<input maxlength="40" value="@Scene.Name" @oninput='e=>Update(Scene with { Name=e.Value?.ToString()??"" })'/></label>
+                <ConversationMediaUploader @key="room" OrganizationId="OrganizationId" ConversationId="room"
+                    Disabled="@(busy || playing)" Uploaded="Uploaded" StateChanged="UploadState"/>
+                <small>The first photo fills the board. Choose another for a selected shot.</small>
+                <div class="sources">
+                    @foreach(var file in photos)
+                    {
+                        <button title="@file.Name" disabled="@(Blocked || playing)" class="@(Scene.PhotoId==file.Id?"chosen":"")" @onclick="()=>Photo(file.Id)">
+                            <img crossorigin="use-credentials" src="@Url(file.Id)" alt="@file.Name" loading="lazy"/>
+                        </button>
+                    }
+                </div>
+                <label>Duration · @Scene.Seconds s<input type="range" min="2" max="10" value="@Scene.Seconds"
+                    @oninput="e=>Update(Scene with { Seconds=int.Parse(e.Value!.ToString()!) })"/></label>
+                @if (active==scenes.Length-1)
+                { <small>The end card holds the photo unchanged. Use a product photo with the approved logo.</small> }
+                else
+                {
+                    <label>Motion<select value="@Scene.Motion" @onchange='e=>Motion(e.Value!.ToString()!)'>
+                        <option value="still">Still · hold photo</option><option value="subtle">Subtle · slow push</option>
+                        <option value="balanced">Balanced · product demo</option><option value="dynamic">Dynamic · fast reveal</option>
+                    </select></label>
+                }
+                @if (Scene.Motion!="still")
+                { <label>Direction<input maxlength="360" value="@Scene.Direction" @oninput='e=>Update(Scene with { Direction=e.Value?.ToString()??"" })'/></label> }
+                <label>On-screen copy · added at assembly<input maxlength="38" value="@Scene.Caption" @oninput='e=>Update(Scene with { Caption=e.Value?.ToString()??"" })'/></label>
+                <label>Script notes · private<textarea rows="2" maxlength="300" value="@Scene.Script" @oninput='e=>Update(Scene with { Script=e.Value?.ToString()??"" })'></textarea></label>
+            </div>
+        </div>
+        <div class="row">
+            @if (Dirty)
+            {
+                <button class="primary" disabled="@(Blocked || scenes.Any(x=>x.PhotoId==Guid.Empty))" @onclick='()=>Commit("save")'>Save storyboard</button>
+                @if (Board!=null) { <button disabled="@Blocked" @onclick="ResetBoard">Discard edits</button> }
+                <small>Changing a photo, motion or duration requires a new shot. Copy changes only require reassembly.</small>
+            }
+            else if (!Board!.Approved)
+            { <button class="primary" disabled="@Blocked" @onclick='()=>Commit("approve")'>Approve storyboard</button><small>No renders start on approval.</small> }
+            else
+            {
+                <button disabled="@Blocked" @onclick='()=>Commit("prepare",Scene.Id)'>@(Board.Selected.ContainsKey(Scene.Id)?"Review replacement":"Review shot request")</button>
+                <button class="primary" disabled="@(Blocked || Board.Selected.Count!=scenes.Length)" @onclick='()=>Commit("prepare")'>Review final assembly</button>
+                <small>@Board.Selected.Count of @scenes.Length accepted · Render one shot at a time.</small>
+            }
+        </div>
+        @if (Board?.ApprovedCut is Guid cut)
+        {
+            <div class="review">
+                <video controls preload="metadata" src="@Url(cut)" crossorigin="use-credentials"></video>
+                <div class="stack"><b>Last approved cut · AI-generated video</b>
+                    @if (Dirty || Board.CurrentCut!=cut){ <p>This earlier cut is preserved. Assemble and approve the latest version to use it.</p> }
+                    else { <button class="primary" @onclick="()=>Apply.InvokeAsync(cut)">Use in post</button> }
+                </div>
+            </div>
+        }
+    }
+    @if (error!=null){ <p role="alert">@error</p> }
+</div>

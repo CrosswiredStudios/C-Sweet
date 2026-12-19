@@ -14,7 +14,7 @@
 | Device grant | Headquarters authorization for one member and phone key. One phone can hold independent grants for several enterprises. |
 | Relay | The open-source service that carries encrypted traffic. Both endpoints connect outward. An operator can use the official service or run the same service on an internal network or VPN. |
 
-Users install Headquarters on their host. During first run they choose **Hosted** or **Private**. Hosted opens the live C-Sweet Marketplace to create an account or sign in to an existing one. After setup, signing in to the phone app with that account lists the owner's Headquarters instances. Selecting one starts device enrollment and connection. Each enterprise's pages are loaded from its own Headquarters into a native shell, so pages always match that Headquarters (subject to the prototype; bundled screens are the fallback). Subsequent work expands mobile coverage workflow by workflow.
+Users install Headquarters on their host. During registration they choose **C-Sweet account** or **Local account**. The C-Sweet option opens the Marketplace for registration or sign-in and enables hosted connections. Local accounts start with managed connections off. After setup, signing in to the phone app with a linked account lists the owner's Headquarters instances. Selecting one starts device enrollment and connection. Each enterprise's pages are loaded from its own Headquarters into a native shell, so pages always match that Headquarters (subject to the prototype; bundled screens are the fallback). Subsequent work expands mobile coverage workflow by workflow.
 
 ## Reading and implementation order
 
@@ -54,7 +54,7 @@ Commands assume PowerShell at the C-Sweet root, a sibling Market checkout and th
 
 | Existing component | Evidence and reuse boundary |
 | --- | --- |
-| Setup and Settings | `Setup.SetupSteps` contains optional `connection-service`; `ConnectionServiceSetupStep` is also used by `ManagedConnections`. Official/SelfHosted/Skip currently select the provider connection service. |
+| Registration and Settings | `ConnectionServiceSelectionStore.InitializeForRegistrationAsync` defaults to Official for C-Sweet accounts and Skip for local accounts. `ManagedConnections` offers Official, SelfHosted and Skip in Settings. |
 | Capability probe | `ConnectionServiceSelectionStore.Probe` pins origin/protocol and forces mobile pairing off. `ConnectionServiceSelectionTests.ProbePinsOriginAndDoesNotEnableUnimplementedFeatures` enforces this. |
 | Provider pairing | `ManagedPluginConnectionGateway` and `ConnectionServiceOwnerGateway` implement customer/owner authority for provider connections. Neither enrolls a phone. |
 | Realtime | `AppEventsHub`, `AppEventGroups`, `AppRealtimeEventEnvelope`, `ApplicationRealtimeOutboxDispatcher` and `AppRealtimeState` implement direct authenticated app events. They do not create an outbound relay. |
@@ -101,11 +101,11 @@ increment; entitlement enforcement and a migration path must exist before beta l
 ## Integration and rollout rules
 
 Keep mobile configuration separate from provider OAuth bindings. Extend the existing
-Connections step with distinct **Provider accounts** and **Mobile access** sections;
-mobile has its own Disabled/Managed/SelfHosted selection. A mobile relay change must
+Connections page in Settings with distinct **Provider accounts** and **Mobile access** sections.
+The planned mobile controls have their own Disabled/Managed/SelfHosted selection. A mobile relay change must
 not retarget provider credentials or bypass provider cleanup restrictions. An explicit
 reuse-current-service action may copy an origin, then probe and enroll the mobile
-module independently. Do not silently enable mobile for existing installations. A new installation that chooses **Hosted** at first run has explicitly asked for it: its Mobile access starts as Managed and enrolls in the background without blocking setup.
+module independently. Do not silently enable mobile for existing installations. On a fresh installation, choosing **C-Sweet account** starts hosted mobile provisioning in the background without blocking setup.
 
 Keep `ConnectionServiceProbe.MobilePairing` false until the local client, selected
 service module, compatible protocol and enabled installation all support the feature.

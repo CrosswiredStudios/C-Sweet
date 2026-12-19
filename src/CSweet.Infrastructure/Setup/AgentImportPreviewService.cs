@@ -448,6 +448,7 @@ public sealed partial class AgentImportPreviewService : IPluginImportService
         {
             PluginKind = version.PluginKind.ToString(),
             ManifestFileName = version.ManifestFileName,
+            RequestedRisk = Agents.AgentAccessPolicy.Summary(Agents.AgentAccessPolicy.Requested(manifest)),
             RequestedCapabilities = GrantRequiredCapabilities(manifest),
             WebAccess = manifest.WebAccess,
             ConfigurationFields = AgentTokenBudget.WithReasoning(manifest),

@@ -1,0 +1,71 @@
+@using CSweet.Contracts.Core
+@implements IDisposable
+@inject IAppLocalizer L
+
+@foreach (var row in _motion.Rows)
+{
+    var inactive = _motion.Inactive(row.Key);
+    <div @key="row.Key" class="activity-slot" inert="@inactive" aria-hidden="@(inactive ? "true" : null)"
+         data-leaving="@(_motion.Leaving(row.Key) ? "true" : null)">
+        <div class="slot-contents">
+            @switch (row)
+            {
+                case Activity(var card):
+                    @ChildContent(card)
+                    break;
+                case Issue(var issue):
+                    <IssueAttentionCard Item="issue" OrganizationId="OrganizationId" InActivity="true" />
+                    break;
+                case Correction(var correction):
+                    <AttentionRequestCard Kind="AttentionKind.Status" Name="Project team" Prompt="Staffing correction in progress"
+                        Description="@correction.Reason" Status="The producer owns this revision. Any replacement requires manager review before hiring continues.">
+                        <MudButton Href="@($"/organizations/{OrganizationId:D}/employees/{correction.RequesterOrganizationUserId:D}?tab=personal-board")">View responsible agent</MudButton>
+                    </AttentionRequestCard>
+                    break;
+            }
+        </div>
+    </div>
+}
+@if (_displayed is { Items.Count: 0 } && _motion.Count == 0 && !Inspecting)
+{
+    <div class="activity-empty"><MudIcon Icon="@Icons.Material.Outlined.CheckCircle" /><span>@L["CurrentActivity.Empty"]</span></div>
+}
+
+@code {
+    [Parameter] public Guid OrganizationId { get; set; }
+    [Parameter, EditorRequired] public IEnumerable<ActivityPresentation> Cards { get; set; } = [];
+    [Parameter, EditorRequired] public IEnumerable<OverviewIssueCard> Issues { get; set; } = [];
+    [Parameter, EditorRequired] public IReadOnlyList<StaffingCorrectionResponse> Corrections { get; set; } = [];
+    [Parameter, EditorRequired] public RenderFragment<ActivityPresentation> ChildContent { get; set; } = default!;
+    [Parameter] public bool Animate { get; set; }
+    [Parameter] public CurrentActivityPage? Page { get; set; }
+    [Parameter] public EventCallback<CurrentActivityPage> Settled { get; set; }
+    [Parameter] public bool Inspecting { get; set; }
+
+    private abstract record Row(string Key);
+    private sealed record Activity(ActivityPresentation Card) : Row($"activity:{Card.Item.Key}");
+    private sealed record Issue(OverviewIssueCard Item) : Row($"issue:{Item.Key}");
+    private sealed record Correction(StaffingCorrectionResponse Item) : Row($"correction:{Item.Id}");
+
+    private CardListMotion<Row> _motion = default!;
+    private CurrentActivityPage? _displayed;
+    protected override void OnInitialized() => _motion = new(row => row.Key, StateHasChanged, _ => PublishSummary());
+
+    private void PublishSummary()
+    {
+        // Counts and checked time follow the same snapshot as the visible cards.
+        if (ReferenceEquals(_displayed, Page)) return;
+        _displayed = Page;
+        if (Page is not null) _ = Settled.InvokeAsync(Page);
+    }
+
+    protected override void OnParametersSet()
+    {
+        Row[] rows = [.. Cards.Select(card => new Activity(card)), .. Issues.Select(issue => new Issue(issue)),
+            .. Corrections.Select(correction => new Correction(correction))];
+        // Access loss clears the list immediately. Never defer a change to the open inspector.
+        _motion.Update(rows, Animate && Page is not null && RendererInfo.IsInteractive, canWait: _displayed is not null && !Inspecting);
+    }
+
+    public void Dispose() => _motion.Dispose();
+}

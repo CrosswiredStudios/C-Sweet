@@ -411,6 +411,7 @@ public sealed class AgentApiClient : IAgentApiClient
         ImageUrl = definition.ImageUrl,
         RoleName = definition.RoleName,
         Summary = definition.Summary,
+        AccessRisk = definition.AccessRisk,
         RequiredCapabilities = definition.DefaultRequiredCapabilities,
         SetupState = definition.Status
     };

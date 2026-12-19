@@ -21,10 +21,20 @@
         @if (_mode == HiringSelectionMode.Automatic)
         {
             <MudSelect T="AutomaticHiringLevel" Label="@L["ChiefHiringSettings.AutomaticAuthority"]" @bind-Value="_level">
+                @foreach (var choice in HiringRiskChoice.Options)
+                {
+                    <MudSelectItem Value="@choice.Level">@choice.Label</MudSelectItem>
+                }
                 <MudSelectItem Value="AutomaticHiringLevel.ApprovedPackages">@L["ChiefHiringSettings.Level.ApprovedPackages"]</MudSelectItem>
                 <MudSelectItem Value="AutomaticHiringLevel.WithinLimits">@L["ChiefHiringSettings.Level.WithinLimits"]</MudSelectItem>
                 <MudSelectItem Value="AutomaticHiringLevel.BroadDelegation">@L["ChiefHiringSettings.Level.BroadDelegation"]</MudSelectItem>
             </MudSelect>
+            @if (HiringRiskChoice.Options.SingleOrDefault(x => x.Level == _level) is { } choiceInfo)
+            {
+                <MudAlert Severity="@(_level == AutomaticHiringLevel.HighRisk ? Severity.Warning : Severity.Info)">
+                    @choiceInfo.Description @L["ChiefHiringSettings.Review"]
+                </MudAlert>
+            }
             @if (_level == AutomaticHiringLevel.BroadDelegation)
             {
                 <MudAlert Severity="Severity.Warning">@L["ChiefHiringSettings.BroadDelegationWarning"]</MudAlert>
@@ -78,7 +88,9 @@
             _policy = await Http.GetFromJsonAsync<HiringPolicyResponse>(PolicyUrl);
             if (_policy is null) return;
             var settings = _policy.Settings;
-            _mode = settings.Mode; _level = settings.AutomaticLevel; _publishers = settings.Publishers;
+            _mode = settings.Mode;
+            _level = settings.Mode != HiringSelectionMode.Automatic || !_policy.SetupComplete ? AutomaticHiringLevel.MediumRisk : settings.AutomaticLevel;
+            _publishers = settings.Publishers;
             _hireCost = settings.MaximumHireCost; _totalCost = settings.MaximumTotalCost;
             _currency = settings.Currency ?? "USD";
             _capabilities = string.Join('\n', settings.AllowedCapabilities ?? []);

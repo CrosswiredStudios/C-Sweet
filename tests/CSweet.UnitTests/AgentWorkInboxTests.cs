@@ -20,7 +20,7 @@ public sealed partial class AgentWorkInboxTests
     [InlineData(Wire.WorkstreamEventNames.SprintChangedV1)]
     [InlineData(Sdk.AgentCoordinationEvents.TurnRequested)]
     [InlineData("work.execution.run")]
-    public async Task Handoff_precedes_attention_but_older_work_eventually_runs(string name)
+    public async Task Handoff_precedes_attention_at_any_age_then_the_review_can_run(string name)
     {
         await using var db = CreateDb(); var clock = new MutableTimeProvider(DateTimeOffset.UtcNow);
         var installation = Installation(clock.GetUtcNow()); var runtime = Runtime(installation, clock.GetUtcNow());
@@ -37,13 +37,19 @@ public sealed partial class AgentWorkInboxTests
         Assert.Equal(urgent.Id, claim.WorkId);
         await inbox.CompleteAsync(session, claim.WorkId, claim.Attempt, claim.LeaseToken, new(true, Json("{}"), null), default);
         clock.Advance(TimeSpan.FromMinutes(2));
-        await inbox.EnqueueAsync(installation.BusinessId, installation.Id, kind, name, Json("{}"),
+        var next = await inbox.EnqueueAsync(installation.BusinessId, installation.Id, kind, name, Json("{}"),
             "next", clock.GetUtcNow().AddHours(1), sourceId: Guid.NewGuid().ToString("D"));
+        var second = Assert.IsType<ClaimedAgentWork>(await inbox.ClaimAsync(session, default));
+        Assert.Equal(next.Id, second.WorkId);
+        await inbox.CompleteAsync(session, second.WorkId, second.Attempt, second.LeaseToken, new(true, Json("{}"), null), default);
         Assert.Equal(routine.Id, (await inbox.ClaimAsync(session, default))!.WorkId);
     }
 
-    [Fact]
-    public async Task DeliveryWakeBacklogDoesNotCrowdOutCoordinationContinuation()
+    [Theory]
+    [InlineData(1, false)]
+    [InlineData(240, false)]
+    [InlineData(300, true)]
+    public async Task DeliveryWakeBacklogDoesNotCrowdOutCoordinationContinuation(int ageSeconds, bool overdue)
     {
         await using var db = CreateDb(); var clock = new MutableTimeProvider(DateTimeOffset.UtcNow);
         var installation = Installation(clock.GetUtcNow()); var runtime = Runtime(installation, clock.GetUtcNow());
@@ -51,13 +57,13 @@ public sealed partial class AgentWorkInboxTests
         var inbox = new AgentWorkInbox(db, new EphemeralDataProtectionProvider(), clock);
         var hint = await inbox.EnqueueAsync(installation.BusinessId, installation.Id, AgentWorkKind.Event,
             CSweet.WorkManagement.Contracts.WorkDeliveryCapabilities.Changed, Json("{}"), "delivery-hint", clock.GetUtcNow().AddHours(1), sourceId: Guid.NewGuid().ToString("D"));
-        clock.Advance(TimeSpan.FromSeconds(1));
+        clock.Advance(TimeSpan.FromSeconds(ageSeconds));
         var continuation = await inbox.EnqueueAsync(installation.BusinessId, installation.Id, AgentWorkKind.Event,
             "com.csweet.agent.coordination.turn-requested.v1", Json("{}"), "coordination-continuation", clock.GetUtcNow().AddHours(1), sourceId: Guid.NewGuid().ToString("D"));
         var session = Session(installation, runtime); var claim = (await inbox.ClaimAsync(session, default))!;
-        Assert.Equal(continuation.Id, claim.WorkId);
+        Assert.Equal(overdue ? hint.Id : continuation.Id, claim.WorkId);
         await inbox.CompleteAsync(session, claim.WorkId, claim.Attempt, claim.LeaseToken, new(true, Json("{}"), null), default);
-        Assert.Equal(hint.Id, (await inbox.ClaimAsync(session, default))!.WorkId);
+        Assert.Equal(overdue ? continuation.Id : hint.Id, (await inbox.ClaimAsync(session, default))!.WorkId);
     }
 
     [Fact]

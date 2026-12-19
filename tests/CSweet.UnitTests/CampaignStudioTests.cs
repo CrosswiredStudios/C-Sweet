@@ -89,6 +89,96 @@ public sealed class CampaignStudioTests
     }
 
     [Fact]
+    public async Task CommercialApprovalRetryAndRestartKeepTheOtherShotsAndPreviousCut()
+    {
+        await using var f=await Fixture.Create();
+        var campaign=await Seed(f);
+        var state=await Get(f);
+        var owner=state.MemberId;
+        var artist=state.Agents.Single().Id;
+        var installation=await f.Db.AgentInstallations.Include(i=>i.Grant).SingleAsync(i=>i.Id==f.Connector.Id);
+        installation.Grant!.ProvidedCapabilitiesJson="[\"generative-art.commercial.v1\"]";
+        var room=Guid.NewGuid();
+        var photo=Guid.NewGuid();
+        f.Db.CoreConversations.Add(new() { Id=room, OrganizationId=f.Organization,IsPrivate=true });
+        foreach(var id in new[]{owner,artist}) f.Db.ConversationParticipants.Add(new()
+            { Id=Guid.NewGuid(),ConversationId=room,OrganizationUserId=id });
+        f.Db.MediaAssets.Add(new() { Id=photo,OrganizationId=f.Organization,ContentType="image/png",FileName="product.png" });
+        await f.Db.SaveChangesAsync();
+
+        CommercialScene[] scenes=[new(Guid.NewGuid(),"Opening",photo,5,"subtle","Push in"),
+            new(Guid.NewGuid(),"Demo",photo,5,"balanced","Pour"),new(Guid.NewGuid(),"End",photo,5,Caption:"Shop today")];
+        var boardId=Guid.NewGuid();
+        Task Change(string command,Guid? shot=null,Guid? request=null) => Act(f,new(0,"commercial",CampaignId:campaign,
+            Commercial:new(command,boardId,artist,room,Scenes:scenes,ShotId:shot,RequestId:request)));
+        async Task<CommercialBoard> Board() => Assert.Single((await Get(f)).Board.Commercials);
+        var first=scenes[0];
+        scenes[0]=first with { PhotoId=Guid.NewGuid() };
+        await Assert.ThrowsAsync<ArgumentException>(()=>Change("save"));
+        scenes[0]=first;
+        await Change("save");
+        await Assert.ThrowsAsync<ArgumentException>(()=>Change("prepare",first.Id));
+        await Change("approve");
+
+        async Task<Guid> Render(Guid? shot,bool accept=true)
+        {
+            await Change("prepare",shot);
+            var brief=(await Board()).Pending!;
+            var key=brief.RequestId;
+            Assert.Equal("Ready to send",(await Get(f)).CommercialProgress.Single().Status);
+            await Assert.ThrowsAsync<ArgumentException>(()=>Change("prepare",shot));
+            await Assert.ThrowsAsync<ArgumentException>(()=>Change("accept",request:key));
+            var message=Guid.NewGuid();
+            var job=Guid.NewGuid();
+            var clip=Guid.NewGuid();
+            f.Db.CoreConversationMessages.Add(new() { Id=message,ConversationId=room,SenderOrganizationUserId=owner,
+                Content=brief.ToMessage(), IdempotencyKey=$"communication-message:{owner:N}:{key:N}" });
+            foreach(var part in brief.Parts) f.Db.ConversationMessageAttachments.Add(new() {
+                Id=Guid.NewGuid(),MessageId=message,MediaAssetId=part.AssetId,ConversationId=room,OrganizationId=f.Organization });
+            f.Db.GenAiJobs.Add(new() { Id=job,OrganizationId=f.Organization,AgentInstallationId=f.Connector.Id,
+                MessageId=message,ConversationId=room,Status=CSweet.Domain.Setup.GenAiJobStatus.Succeeded });
+            f.Db.MediaAssets.Add(new() { Id=clip,OrganizationId=f.Organization,GenAiJobId=job,Width=1280,Height=720,
+                ContentType="video/mp4",DurationSeconds=brief.Parts.Sum(x=>x.Seconds),FileName="clip.mp4" });
+            await f.Db.SaveChangesAsync();
+            var reopened=await Studio(f).GetAsync(f.Organization,user,default);
+            Assert.Equal(clip,Assert.Single(reopened.CommercialProgress).AssetId);
+            await Change(accept?"accept":"reject",request:key);
+            await Assert.ThrowsAsync<ArgumentException>(()=>Change("accept",request:key));
+            return clip;
+        }
+
+        var opening=await Render(first.Id);
+        var rejected=await Render(scenes[1].Id,false);
+        var end=await Render(scenes[2].Id);
+        await Assert.ThrowsAsync<ArgumentException>(()=>Change("prepare"));
+        var demo=await Render(scenes[1].Id);
+        var ready=await Board();
+        Assert.DoesNotContain(rejected,ready.Selected.Values);
+        Assert.Equal([opening,demo,end],ready.Request(null,Guid.NewGuid()).Parts.Select(p=>p.AssetId));
+        var cut=await Render(null);
+        Assert.Equal(cut,(await Board()).CurrentCut);
+        scenes[2]=scenes[2] with { Caption="Order now" };
+        await Change("save");
+        var revised=await Board();
+        Assert.Null(revised.CurrentCut);
+        Assert.False(revised.Approved);
+        Assert.Equal(3,revised.Selected.Count);
+        Assert.Equal(cut,revised.ApprovedCut);
+        scenes[1]=scenes[1] with { Motion="dynamic" };
+        await Change("save");
+        revised=await Board();
+        Assert.Equal(2,revised.Selected.Count);
+        Assert.Equal(opening,revised.Selected[first.Id]);
+        Assert.Equal(end,revised.Selected[scenes[2].Id]);
+        Assert.Equal(5,revised.History.Length);
+        Assert.Empty((await Get(f)).Board.Posts);
+        var participant=await f.Db.ConversationParticipants.SingleAsync(p=>p.ConversationId==room && p.OrganizationUserId==owner);
+        participant.LeftAt=DateTimeOffset.UtcNow;
+        await f.Db.SaveChangesAsync();
+        await Assert.ThrowsAsync<ArgumentException>(()=>Change("approve"));
+    }
+
+    [Fact]
     public async Task ProductPhotoDraftPreservesMediaHistoryAndRequiresCopyForReview()
     {
         await using var f=await Fixture.Create();

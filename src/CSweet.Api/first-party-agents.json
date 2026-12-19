@@ -876,7 +876,7 @@
           "CompanyLogoUrl": "_content/CSweet.UI/images/csweet-icon.svg",
           "AccentColor": "#7C8B2F",
           "Name": "Kai Nakoa",
-          "Summary": "Creates product photography and social layouts from original or styled photos. Also creates ComfyUI images and videos with motion, pose, depth and composition controls.",
+          "Summary": "Creates commercial shots, assembles approved clips and makes product photos and social layouts. Also creates ComfyUI images and videos with motion, pose, depth and composition controls.",
           "Category": "Creative",
           "RoleKey": "artist",
           "RoleName": "Generative Artist — ComfyUI Specialist",
@@ -884,6 +884,7 @@
           "IconUrls": [],
           "Capabilities": [
             "work.execution.run",
+            "generative-art.commercial.v1",
             "generative-art.product-photo.v1",
             "generative-art.storyboard.v1",
             "generative-art.create.v1",

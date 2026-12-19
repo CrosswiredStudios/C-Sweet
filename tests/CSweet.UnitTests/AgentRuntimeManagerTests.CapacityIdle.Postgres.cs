@@ -13,9 +13,10 @@ namespace CSweet.UnitTests;
 public sealed partial class AgentRuntimeManagerTests
 {
     [CapacityPostgresTheory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task CapacityHandoff_SerializesWithRealInboxClaims(bool claimWins)
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public async Task CapacityHandoff_SerializesWithRealInboxClaims(bool claimWins, bool completesBeforeRelease)
     {
         var connection = new NpgsqlConnectionStringBuilder(Environment.GetEnvironmentVariable("CSWEET_COMPUTE_TEST_DATABASE"));
         Assert.Contains(connection.Host, new[] { "localhost", "127.0.0.1", "::1" });
@@ -40,6 +41,13 @@ public sealed partial class AgentRuntimeManagerTests
             donor.IdleDeadlineAt = DateTimeOffset.UtcNow.AddMinutes(5);
             var waiting = new AgentRuntimeInstance { Id = Guid.NewGuid(), TickId = Guid.NewGuid(),
                 AgentInstallationId = next.Id, QueuedAt = DateTimeOffset.UtcNow };
+            var reviewer = Installation();
+            var review = CapacityWork(reviewer.Id);
+            review.Kind = AgentWorkKind.Event;
+            review.Name = CSweet.Agent.SDK.AgentAttentionEvents.ReviewDue;
+            review.AvailableAt = waiting.QueuedAt.AddMinutes(-6);
+            owner.AddRange(reviewer, review, new AgentRuntimeInstance { Id = Guid.NewGuid(), TickId = Guid.NewGuid(),
+                AgentInstallationId = reviewer.Id, QueuedAt = review.AvailableAt });
             // SessionFor only needs the package digest; attach it before constructing the session.
             idle.PackageVersion = package;
             var session = SessionFor(donor, idle, DateTimeOffset.UtcNow.AddMinutes(10));
@@ -63,6 +71,8 @@ public sealed partial class AgentRuntimeManagerTests
                 var claim = await inbox.ClaimAsync(session, default);
                 if (claimWins) Assert.Equal(newWork.Id, Assert.IsType<ClaimedAgentWork>(claim).WorkId);
                 else Assert.Null(claim);
+                if (completesBeforeRelease)
+                    await inbox.CompleteAsync(session, newWork.Id, claim!.Attempt, claim.LeaseToken, new(true, null, null), default);
             }
             var runner = new FakeRunner { BeforeStop = claimWins ? null : _ => ClaimNewWorkAsync() };
             var manager = CreateManager(releaseDb, runner);
@@ -84,12 +94,13 @@ public sealed partial class AgentRuntimeManagerTests
             owner.ChangeTracker.Clear();
             var persisted = await owner.AgentRuntimeInstances.SingleAsync(x => x.Id == donor.Id);
             Assert.Equal(claimWins ? AgentRuntimeStatus.Running : AgentRuntimeStatus.Cancelled, persisted.Status);
-            Assert.Equal(claimWins ? AgentWorkStatus.Leased : AgentWorkStatus.Pending,
+            Assert.Equal(completesBeforeRelease ? AgentWorkStatus.Completed : claimWins ? AgentWorkStatus.Leased : AgentWorkStatus.Pending,
                 (await owner.AgentWorkItems.SingleAsync(x => x.Id == newWork!.Id)).Status);
             Assert.Equal(claimWins ? 1 : 0, await owner.AgentWorkAttempts.CountAsync(x => x.AgentWorkItemId == newWork!.Id));
             Assert.Equal(!claimWins, (await owner.McpAgentSessions.SingleAsync()).RevokedAt is not null);
             if (!claimWins)
             {
+                Assert.Equal(waiting.Id, Assert.Single(runner.Starts).RuntimeInstanceId);
                 await manager.ReconcileAsync();
                 Assert.Single(runner.Starts);
             }

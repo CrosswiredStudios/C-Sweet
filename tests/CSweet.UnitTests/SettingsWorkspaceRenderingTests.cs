@@ -78,6 +78,24 @@ public sealed class SettingsWorkspaceRenderingTests
     }
 
     [Fact]
+    public async Task SavedProviderHasDirectDeleteAndFocusedConfirmationWithoutEditorActions()
+    {
+        var api = new SettingsApi
+        {
+            ProviderProfiles = """[{"id":"30000000-0000-0000-0000-000000000001","name":"Offline server","baseUrl":"http://offline.test/v1","defaultChatModel":"chat","isEnabled":true}]"""
+        };
+        var html = WebUtility.HtmlDecode(await RenderAsync(typeof(LlmProviders), api, openMethod: "RequestDeleteSelectedProvider"));
+
+        Assert.Contains("aria-label=\"Delete Offline server\"", html);
+        Assert.Contains("Delete Offline server?", html);
+        Assert.Contains("http://offline.test/v1", html);
+        Assert.Contains("Confirm Delete", html);
+        Assert.DoesNotContain("Save Changes", html);
+        Assert.DoesNotContain("Validate Connection", html);
+        Assert.DoesNotContain(api.Methods, method => method != HttpMethod.Get);
+    }
+
+    [Fact]
     public async Task SettingsOverviewLinksEverySectionAndSearchFiltersTheCatalog()
     {
         var html = await RenderAsync(typeof(Settings), new SettingsApi());
@@ -188,6 +206,7 @@ public sealed class SettingsWorkspaceRenderingTests
     {
         public static readonly Guid OfficeId = Guid.Parse("10000000-0000-0000-0000-000000000001");
         public List<HttpMethod> Methods { get; } = [];
+        public string ProviderProfiles { get; init; } = "[]";
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             Methods.Add(request.Method);
@@ -204,7 +223,8 @@ public sealed class SettingsWorkspaceRenderingTests
                 "/api/execution-fleet" => """{"pools":[],"nodes":[{"id":"10000000-0000-0000-0000-000000000001","name":"Studio Office","machineName":"studio-desktop","operatingSystem":"linux","architecture":"x64","nodeVersion":"1.2.0","status":"ready","providers":[],"labels":{},"allocatableCpuCount":8,"allocatableMemoryMb":16000,"maximumConcurrentWorkloads":4}],"recentAssignments":[],"installationOverrides":[]} """,
                 "/api/source-control/storage" => """{"ready":true,"repositoryRoot":"/data/repositories","temporaryRoot":"/data/tmp","lfsProvider":"FileSystem","lfsLocation":"/data/lfs","backupProvider":"FileSystem","backupLocation":"/data/backups"} """,
                 "/api/source-control/platform-setup" => "{\"readiness\":{\"existingGitHubAvailable\":false,\"guidedSetupAvailable\":true}}",
-                "/api/llm-provider-profiles" or "/api/genai-provider-profiles" or "/api/agents/definitions" or "/api/plugins/installations" or "/api/plugins/provider-profiles" or "/api/setup/email-delivery/profiles" => "[]",
+                "/api/llm-provider-profiles" => ProviderProfiles,
+                "/api/genai-provider-profiles" or "/api/agents/definitions" or "/api/plugins/installations" or "/api/plugins/provider-profiles" or "/api/setup/email-delivery/profiles" => "[]",
                 "/api/setup/storage" => """{"windows":true,"computeVolumeId":null,"officeVolumeId":"office-volume","volumes":[{"id":"office-volume","mountPath":"D:\\","isEligible":true}],"locations":[{"name":"Office VM disks","path":"D:\\CSweet\\Office\\data","bytes":null,"status":"Not measured","control":"Office setup"}]}""",
                 _ => null
             };

@@ -13,14 +13,29 @@ namespace CSweet.AgentHost.Broker;
 public sealed class AgentPlatformEventDispatcher(
     IServiceScopeFactory scopeFactory,
     TimeProvider clock,
-    ILogger<AgentPlatformEventDispatcher> logger) : BackgroundService
+    ILogger<AgentPlatformEventDispatcher> logger,
+    AgentPlatformEventWake? wake = null) : BackgroundService
 {
+    private const int BatchSize = 50;
+    private DateTimeOffset nextStaffingRecovery;
+
     protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
-        AgentDispatchLoop.RunAsync(DispatchPendingAsync, clock, logger, stoppingToken);
+        AgentDispatchLoop.RunAsync(DispatchPendingAsync, clock, logger, stoppingToken, wake: wake);
 
     internal async Task DispatchPendingAsync(CancellationToken cancellationToken)
     {
         var now = clock.GetUtcNow();
+        if (now >= nextStaffingRecovery)
+        {
+            nextStaffingRecovery = now.AddMinutes(5);
+            await using var recovery = scopeFactory.CreateAsyncScope();
+            var router = recovery.ServiceProvider.GetRequiredService<AgentWorkRouter>();
+            var recipients = await router.RecoverStaffingDeliveriesAsync(cancellationToken);
+            foreach (var recipient in recipients)
+                await recovery.ServiceProvider.GetRequiredService<IAgentRuntimeManager>().EnsureRuntimeQueuedAsync(
+                    recipient, "Recovered staffing notification after billing attribution repair.",
+                    interactive: true, cancellationToken: cancellationToken);
+        }
         List<AgentPlatformEventOutboxItem> pending;
         await using (var scope = scopeFactory.CreateAsyncScope())
         {
@@ -28,9 +43,10 @@ public sealed class AgentPlatformEventDispatcher(
             pending = await db.AgentPlatformEventOutbox.AsNoTracking()
                 .Where(x => x.Status == AgentPlatformEventOutboxStatus.Pending && x.NextAttemptAt <= now)
                 .OrderBy(x => x.OccurredAt).ThenBy(x => x.Id)
-                .Take(50).ToListAsync(cancellationToken);
+                .Take(BatchSize).ToListAsync(cancellationToken);
         }
 
+        var published = false;
         foreach (var group in PendingHintGroups(pending))
         {
             var eventId = group[^1].Id;
@@ -131,6 +147,7 @@ public sealed class AgentPlatformEventDispatcher(
                     older.LastError = $"Current-state hint delivered by {item.Id:D}.";
                 }
                 await db.SaveChangesAsync(cancellationToken);
+                published = true;
             }
             catch (Exception exception) when (
                 exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
@@ -149,6 +166,8 @@ public sealed class AgentPlatformEventDispatcher(
                 }
             }
         }
+        // One commit can contain multiple pages. Drain them without a timer gap.
+        if (published && pending.Count == BatchSize) wake?.Signal();
     }
 
     internal static IReadOnlyList<IReadOnlyList<AgentPlatformEventOutboxItem>> PendingHintGroups(IReadOnlyList<AgentPlatformEventOutboxItem> pending) =>

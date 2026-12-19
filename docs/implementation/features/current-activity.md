@@ -34,6 +34,15 @@ realtime and reconnect subscriptions keep data current. Failed updates retain a 
 `DashboardWidgets.Restore` merges legacy action queues at the first queue's saved
 position, preserving the relative order of the other widgets and appending missing activity.
 
+`CurrentActivityList` and `AttentionList` share `CardListMotion<T>`. A 100 ms window
+absorbs brief changes to the set of card keys. Departing cards become inert immediately.
+The activity count and checked time follow the settled page. A lasting change animates
+over 200 ms, and a returning key can reverse its exit without losing expanded details.
+Clock ticks, stream frames and status changes keep the same card mounted. Organization
+and filter changes reset the list. Loss of activity access clears the page and inspector
+immediately. Pause animation and the operating system's reduced-motion preference
+disable the activity transitions.
+
 ## Projection and scope
 
 `CurrentActivityService.ReadAsync` combines active inbox deliveries, canonical

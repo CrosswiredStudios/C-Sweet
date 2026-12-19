@@ -2,10 +2,22 @@
 
 [Overview](README.md) · [Decisions](09-decisions-and-questions.md) · [Acceptance](10-acceptance-scenarios.md)
 
-**Inspection date: 2026-10-15, America/Los_Angeles.** This is a static review of
-selected current files and official web references, not a runtime or security audit.
+## Managed hosting implementation
+
+Source review on December 14, 2026. The [purchase guide](12-marketplace-hosted-purchase.md)
+describes the owner experience. The following sources distinguish the implemented
+pilot from the original design. Links to Market assume a sibling checkout.
+
+| Area | Where to verify |
+|---|---|
+| Checkout and retirement | Market’s [HostingPurchaseTests](../../../../CSweet.Market/tests/CSweet.Market.IntegrationTests/HostingPurchaseTests.cs) cover signed payment, mode selection, the ready URL and cancellation. [HostingCheckout](../../../../CSweet.Market/src/CSweet.Market.Web/CSweet.Market.Web/Services/HostingCheckout.cs) enforces test mode and pilot eligibility. |
+| Provisioning | [HostingFulfillment](../../../../CSweet.Market/src/CSweet.Market.Web/CSweet.Market.Web/Services/HostingFulfillment.cs) uses the order ID for retries and removal. In CSweet.Hosting, `DeploymentWorker` selects the pool’s `IComputeProvider`. See [Linux deployment](13-linux-headquarters-deployment.md). |
+| Owner access | [HostedSetupEndpoints](../../../src/CSweet.Api/Auth/HostedSetupEndpoints.cs) provides the readiness proof. [HostedWebSignIn](../../../src/CSweet.Api/Auth/HostedWebSignIn.cs) handles browser sign-in. [HostedBrowserSignInTests.cs](../../../tests/CSweet.IntegrationTests/HostedBrowserSignInTests.cs) covers first and returning owner access. |
+| Office linking | [Standalone Office onboarding](../../implementation/office-device-onboarding.md) records managed device approval, integration test results and outstanding public network checks. |
 
 ## Repository context
+
+The remaining source observations and gaps reflect the October 15, 2026 review.
 
 | Repository | HEAD when inspected |
 |---|---|
@@ -21,7 +33,7 @@ layout; they resolve locally but require those checkouts when browsing offline.
 
 ## Capability and gap map
 
-| Area | Evidence observed | What this proposal still adds |
+| Area | Evidence observed in October | Gaps identified in October |
 |---|---|---|
 | Office enrollment | One-use claim, identity, certificates, trust pinning | Hosted customer UX and deployment validation |
 | No-inbound Office transport | Outbound control and workload streams | Public ingress, proxy behavior, scale/reconnect acceptance |
@@ -29,7 +41,7 @@ layout; they resolve locally but require those checkouts when browsing offline.
 | Model access | Direct OpenAI-compatible clients and provider profiles | Private connector route and missing native adapters |
 | Inference tracking | Attributed receipts, token counts, unknown coverage | Commercial reservation/settlement ledger and invoice reconciliation |
 | Windows packaging | Backend/web ZIP and build metadata | Installed configuration, services, clean-machine operation |
-| Hosted account service | Not established by inspected sources | Account/subscription/deployment control plane |
+| Hosted account service | Outside the original inspection | Account, subscription and deployment now covered by the [managed hosting implementation](#managed-hosting-implementation) |
 | Private model connector | Not established by inspected sources | Standalone service, identity, endpoint policy, stream protocol |
 | AWS / budget-host support | General hosting options researched | Actual adapters, bill of materials, benchmarks, operating evidence |
 

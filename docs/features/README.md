@@ -10,7 +10,7 @@ without becoming an implementation checklist.
 
 | Feature | Status | Start here |
 |---|---|---|
-| Hosted platform and hybrid Offices | Draft for review | [Overview and reading guide](hosted-platform/README.md) |
+| Hosted platform and hybrid Offices | Managed Headquarters implemented for pilot accounts. Office and model options vary by deployment. | [Overview and reading guide](hosted-platform/README.md) |
 
 Within each feature, distinguish **agreed direction**, **proposed design**,
 **observed implementation**, and **open decisions**. Keep diagrams and examples

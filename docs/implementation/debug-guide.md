@@ -16,6 +16,28 @@ Docker runs trusted development infrastructure. It is not the isolation boundary
 
 ## Quick Start
 
+### C-Sweet account sign-in from source
+
+The Development API enables linking and uses the public HTTPS issuer from
+`HostedAccountOptions.Issuer` (`https://account.c-sweet.com/`). **C-Sweet account** uses
+real accounts and links this Headquarters after approval. You do not need the Market
+AppHost. **Local account** needs no account service. The catalog URL in the Headquarters
+AppHost is a separate setting.
+
+Choosing **C-Sweet account** at registration connects Headquarters to
+`https://mobile.c-sweet.app/` automatically. Local registration leaves managed connections off.
+To change the selection, open **Settings → Connections**. Leave the manual relay options unset for hosted connections.
+**Check phone setup** reads the connector status. Phone approval remains in **Settings → Phones**.
+
+For isolated account tests, start the Market AppHost and set `Installation__Issuer=http://localhost:5163/`
+and `Installation__AllowHttpIssuer=true` on the **API** process only. For local phone tests,
+also start the test relay and set `MobileRelay__Enabled=true`, `MobileRelay__Origin=http://localhost:5190/`
+and `MobileRelay__RouteId=dev-hq` for that route. Remove these overrides to return to public sign-in.
+
+An existing local Market link stays bound to its original issuer. To switch, sign in with
+the local administrator password and choose **Settings → C-Sweet account → Link again**.
+Review the account before approving. To keep the local test account, keep the local issuer overrides.
+
 ### Visual Studio restore errors with sibling repositories
 
 `CSweet.slnx` uses the pinned packages for Agent SDK, Memory, WorkManagement Contracts,

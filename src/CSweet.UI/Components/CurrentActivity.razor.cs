@@ -13,11 +13,13 @@ public partial class CurrentActivity
     [Parameter] public int RefreshVersion { get; set; }
     [Parameter] public RenderFragment<CurrentActivityItem>? ItemActions { get; set; }
     [Parameter] public IReadOnlyList<OverviewIssueCard> TeamIssues { get; set; } = [];
+    [Parameter] public IReadOnlyList<StaffingCorrectionResponse> Corrections { get; set; } = [];
     [Parameter] public IEnumerable<Guid> AttentionWorkIds { get; set; } = [];
     [Parameter] public RenderFragment? TeamUpdates { get; set; }
     [Parameter] public EventCallback RefreshTeamIssues { get; set; }
     private (Guid, int) _scope;
     private CurrentActivityPage? _page;
+    private CurrentActivityPage? _displayedPage;
     private ActivityFeedSession? _session;
     private CancellationTokenSource _requests = new();
     private bool _projectsOnly, _loading, _disposed, _refreshQueued, _pumping;
@@ -79,6 +81,7 @@ public partial class CurrentActivity
         _requests = new();
         _loading = false;
         _page = null;
+        _displayedPage = null;
         CloseDetails();
     }
 
@@ -103,6 +106,7 @@ public partial class CurrentActivity
             {
                 _error = L["CurrentActivity.AccessLost"];
                 _page = null;
+                _displayedPage = null;
                 CloseDetails();
             }
             else _error = L["CurrentActivity.RefreshError"];

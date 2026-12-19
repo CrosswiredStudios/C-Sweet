@@ -26,6 +26,7 @@ public sealed record MarketingAgent(Guid Id, Guid Installation, string Name, str
 public sealed record MarketingSnapshot(long Revision, string Zone, string? PublicOrigin, string Company,
     MarketingBoard Board, MarketingAgent[] Agents, LinkReport[] Reports, string[] Suggestions)
 {
+    public CommercialProgress[] CommercialProgress { get; init; } = [];
     public Guid MemberId { get; init; }
 }
 public sealed record MarketingSummary(bool Visible,bool Paused,string Currency,int Customers,int Leads,decimal Revenue,
@@ -53,6 +54,7 @@ public sealed record MarketingPolicy
 }
 public sealed record MarketingBoard
 {
+    public List<CommercialBoard> Commercials { get; set; } = [];
     public DateTimeOffset? NextWeeklyReview { get; set; }
     public bool PolicyConfigured { get; set; }
     public BrandKit Brand { get; set; } = new();
@@ -134,7 +136,7 @@ public sealed record StudioEntry
 public sealed record MarketingAction(long Revision, string Action, Guid Id = default, Guid? CampaignId = null,
     Campaign? Campaign = null, BrandKit? Brand = null, MarketingPolicy? Policy = null,
     CampaignPost? Post = null, StudioEntry? Entry = null, string? Text = null,
-    TrackingPage? Page = null, Conversion? Order = null, DateTime? LocalTime = null);
+    TrackingPage? Page = null, Conversion? Order = null, DateTime? LocalTime = null, CommercialEdit? Commercial = null);
 public sealed record TrackingPage(string Source, string Title, string Copy, string? Destination,
     string? Promo, bool CollectLeads, string? Variant = null);
 public sealed record Conversion(string Order, decimal Revenue, bool NewCustomer, string Evidence);

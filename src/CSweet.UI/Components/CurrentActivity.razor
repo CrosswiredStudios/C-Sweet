@@ -7,12 +7,13 @@
 @inject IJSRuntime JavaScript
 @inject IAppLocalizer L
 
+@{ var summary = _displayedPage ?? _page; }
 <div class="current-activity @(!_animate ? "motion-paused" : "")" @ref="_root">
     <div class="activity-toolbar">
         <div class="activity-counts">
-            @if (_page is not null)
+            @if (summary is not null)
             {
-                <span><strong>@_page.Total</strong> @L.Format("CurrentActivity.Count", new { count = _page.Total })</span>
+                <span><strong>@summary.Total</strong> @L.Format("CurrentActivity.Count", new { count = summary.Total })</span>
                 <span class="activity-connection @(Realtime.IsConnected ? "connected" : "")">@L[Realtime.IsConnected ? "CurrentActivity.Live" : "CurrentActivity.Disconnected"]</span>
             }
         </div>
@@ -24,15 +25,13 @@
     </div>
     <div class="activity-rows" role="region" aria-label="@L["CurrentActivity.ListAriaLabel"]" tabindex="0" aria-busy="@(_loading ? "true" : "false")">
         @if (_error is not null) { <MudAlert Severity="Severity.Warning" Dense="true">@_error</MudAlert> }
-        @if (_loading && _page is null) { <MudProgressLinear Indeterminate="true" /> }
-        @if (_page is not null && _page.Items.Count == 0 && _session is null && !VisibleTeamIssues.Any())
-        {
-            <div class="activity-empty"><MudIcon Icon="@Icons.Material.Outlined.CheckCircle" /><span>@L["CurrentActivity.Empty"]</span></div>
-        }
-        @foreach (var card in VisibleRows)
-        {
-            var session = _session?.Selected.Key == card.Item.Key ? _session : null;
-            <ActivityCard @key="card.Item.Key" Card="card" OrganizationId="OrganizationId"
+        @if (_loading && _page is null) { <div class="activity-loading"><MudProgressLinear Indeterminate="true" /></div> }
+        <CurrentActivityList @key="(OrganizationId, _projectsOnly)" OrganizationId="OrganizationId"
+                             Cards="VisibleRows" Issues="VisibleTeamIssues" Corrections="Corrections"
+                             Page="_page" Settled="page => _displayedPage = page"
+                             Animate="_animate" Inspecting="@(_session is not null)" Context="card">
+            @{ var session = _session?.Selected.Key == card.Item.Key ? _session : null; }
+            <ActivityCard Card="card" OrganizationId="OrganizationId"
                           IsSelected="@(session != null)" Stream="session?.Status"
                           Inspect="ToggleStreamAsync" ItemActions="ItemActions">
                 @if (session != null)
@@ -41,16 +40,12 @@
                                          Close="CloseDetails" StatusChanged="session.StreamChanged" />
                 }
             </ActivityCard>
-        }
-        @foreach (var issue in VisibleTeamIssues)
-        {
-            <IssueAttentionCard @key="issue.Key" Item="issue" OrganizationId="OrganizationId" InActivity="true" />
-        }
+        </CurrentActivityList>
         @TeamUpdates
     </div>
     <footer class="activity-footer">
-        <span>@if (_page is not null) { <text>@L.Format("CurrentActivity.Checked", new { age = ActivityPresentation.FormatAge(Clock.GetUtcNow() - _page.CheckedAt, L), count = _page.Items.Count, total = _page.Total })</text> }</span>
-        <button type="button" aria-pressed="@(!_animate ? "true" : "false")" @onclick="() => _animate = !_animate">@(L[_animate ? "CurrentActivity.Pause" : "CurrentActivity.Resume"])</button>
+        <span>@if (summary is not null) { <text>@L.Format("CurrentActivity.Checked", new { age = ActivityPresentation.FormatAge(Clock.GetUtcNow() - summary.CheckedAt, L), count = summary.Items.Count, total = summary.Total })</text> }</span>
+        <button type="button" class="activity-motion-toggle" aria-pressed="@(!_animate ? "true" : "false")" @onclick="() => _animate = !_animate">@(L[_animate ? "CurrentActivity.Pause" : "CurrentActivity.Resume"])</button>
     </footer>
 
 </div>

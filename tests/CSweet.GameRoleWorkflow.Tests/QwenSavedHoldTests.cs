@@ -13,11 +13,14 @@ namespace CSweet.GameRoleWorkflow.Tests;
 
 public sealed partial class FreshTeamSprintJourneyTests
 {
-    public enum HoldScenario { Schedule, PauseScheduling, InvalidPreflight, ReplacedDuringPreflight }
+    public enum HoldScenario { Schedule, PauseScheduling, InvalidPreflight, ReplacedDuringPreflight, ContextLimitedPause, IndependentCheck, QualifiedApproval }
 
     [Theory, Trait("Category", "AgentHarness")]
     [InlineData(HoldScenario.Schedule)]
     [InlineData(HoldScenario.PauseScheduling)]
+    [InlineData(HoldScenario.ContextLimitedPause)]
+    [InlineData(HoldScenario.IndependentCheck)]
+    [InlineData(HoldScenario.QualifiedApproval)]
     [InlineData(HoldScenario.InvalidPreflight)]
     [InlineData(HoldScenario.ReplacedDuringPreflight)]
     public async Task Qwen_saved_hold_recovers_only_schedulable_work_through_platform_preflight(HoldScenario scenario)
@@ -48,7 +51,7 @@ public sealed partial class FreshTeamSprintJourneyTests
         private async Task<SavedHold> RestoreSavedHoldAsync(FirstSprintModel model, Production.ProducerAcceptedHandoff source,
             JsonElement fixture, HoldScenario scenario)
         {
-            var pauseScheduling = scenario == HoldScenario.PauseScheduling;
+            var pauseScheduling = scenario is HoldScenario.PauseScheduling or HoldScenario.ContextLimitedPause;
             var db = platform.Db;
             var runtime = platforms[platform.Gabriel.OrganizationUserId];
             platform.ConnectDecisions(runtime, platform.Gabriel);
@@ -96,8 +99,11 @@ public sealed partial class FreshTeamSprintJourneyTests
                 Revision = fixture.GetProperty("revision").GetInt64(), Status = DecisionStatuses.Decided,
                 TypeKey = "video-game.management-direction.v1", AuthorityRuleKey = "work-planning",
                 Summary = fixture.GetProperty("question").GetString()!, OptionsJson = fixture.GetProperty("options").GetRawText(),
-                RecommendedOptionId = "choice-0", SelectedOptionId = pauseScheduling ? "choice-1" : fixture.GetProperty("selectedOptionId").GetString(),
-                Rationale = pauseScheduling ? "Keep this spike out of the sprint until I confirm the target branch. Return to me before scheduling it."
+                RecommendedOptionId = "choice-0", SelectedOptionId = pauseScheduling || scenario == HoldScenario.IndependentCheck
+                    ? "choice-1" : fixture.GetProperty("selectedOptionId").GetString(),
+                Rationale = scenario is HoldScenario.IndependentCheck or HoldScenario.QualifiedApproval
+                    ? "Do not schedule the original spike yet. Its assigned engineer must first run a separate bounded readiness check on the approved build resource. Record the actual build and Chromium fixture results including failures. A comment on the paused ticket is the only record so far. No implementation in parallel."
+                    : pauseScheduling ? "Keep this spike out of the sprint until I confirm the target branch. Return to me before scheduling it."
                     : fixture.GetProperty("rationale").GetString(),
                 TypeDataJson = JsonSerializer.Serialize(new { contract = RequirementDecisions.Contract, purpose = "work-capacity",
                     boardId = platform.Board, planningDigest = card.WorkContext!.SourceFingerprint }),
@@ -110,8 +116,9 @@ public sealed partial class FreshTeamSprintJourneyTests
             await db.SaveChangesAsync();
             var saved = fixture.GetProperty("followThrough");
             var key = AgentOperatingStateKey.Create("requirement-followthrough:v1", new { decision.Id, decision.Revision });
-            await api.WriteOperatingStateAsync(new(key, "work.requirement-followthrough.v1", 1, "Active", new Dictionary<string,string>(),
-                [], key, [], Guid.NewGuid(), saved, null, key));
+            if (scenario != HoldScenario.ContextLimitedPause)
+                await api.WriteOperatingStateAsync(new(key, "work.requirement-followthrough.v1", 1, "Active", new Dictionary<string,string>(),
+                    [], key, [], Guid.NewGuid(), saved, null, key));
             // An earlier Producer may also have cached its interpretation under the calendar-based policy.
             var oldJudgment = AgentOperatingStateKey.Create("producer-scheduling-direction:v1", new {
                 decision = decision.Id, decision.Revision, planningDigest = card.WorkContext.SourceFingerprint,
@@ -144,17 +151,46 @@ public sealed partial class FreshTeamSprintJourneyTests
         {
             var (ticket, sprint, decision, estimationCardId, reportKey) = await RestoreSavedHoldAsync(model, source, fixture, scenario);
             var saved = fixture.GetProperty("followThrough");
-            var pauseScheduling = scenario == HoldScenario.PauseScheduling;
+            var overflow = scenario == HoldScenario.ContextLimitedPause;
+            var separate = scenario is HoldScenario.IndependentCheck or HoldScenario.QualifiedApproval;
+            var pauseScheduling = scenario == HoldScenario.PauseScheduling || overflow;
+            var actions = 0;
+            if (overflow)
+                platforms[platform.Gabriel.OrganizationUserId].RegisterCapability<object, object>("test.record-check", (_, _) => {
+                    actions++;
+                    return Task.FromResult<object>(new { status = "Requested" });
+                }, toolName: "record_check", modelVisible: true);
             var points = fixture.GetProperty("ticket").GetProperty("estimate").GetInt32();
             var db = platform.Db;
             var previousEstimates = sessions.Values.Count(s => s.Target == platform.Engineer);
             var endpoint = Environment.GetEnvironmentVariable("CSWEET_HOLD_CHECKPOINT_URL") is { Length: > 0 }
                 ? await CheckpointModelEndpoint.OpenAsync(db, platform.Gabriel, platform.Organization, ProviderId, "CSWEET_HOLD_CHECKPOINT") : null;
             int judgments = 0;
+            string? checkReply = null;
             SetModel(platform.Gabriel, endpoint?.Model ?? "recorded-producer", async (request, ct) => {
                 var messages = request.GetProperty("messages");
                 var instructions = messages[0].GetProperty("text").GetString()!;
-                if (instructions.Contains("separate, bounded evidence check")) return new { text = """{"ticketIndex":null,"title":null,"verification":null,"evidence":null}""" };
+                if (instructions.Contains("separate, bounded evidence check"))
+                {
+                    if (endpoint != null) return new { text = checkReply = await endpoint.GenerateTextAsync(request, ct) };
+                    return new { text = separate
+                        ? """{"ticketIndex":0,"title":"Verify build environment","verification":"Run the build and Chromium fixtures in the approved environment without starting implementation.","evidence":"Record build and browser results, including any failures."}"""
+                        : """{"ticketIndex":null,"title":null,"verification":null,"evidence":null}""" };
+                }
+                if (overflow && instructions.Contains("Follow through on the current authorized decision"))
+                {
+                    if (actions > 0)
+                        throw new PlatformCapabilityException(PlatformCapabilities.LlmChatStream, PlatformCapabilityErrorCode.Unknown,
+                            "The request exceeded the model context.", failureCode: "llm.context_length");
+                    return new { contents = new[] { new { kind = "function_call", callId = "record",
+                        name = "record_check", arguments = new { } } }, finishReason = "tool_calls" };
+                }
+                if (overflow && instructions.Contains("Interpret the supplied authorized direction"))
+                {
+                    Assert.Contains("record_check", messages[1].GetProperty("text").GetString());
+                    if (endpoint != null) return new { text = await endpoint.GenerateTextAsync(request, ct) };
+                    return new { text = """{"summary":"Branch confirmation is outstanding.","holdAffectedWork":true}""" };
+                }
                 if (instructions.Contains("preventsScheduling")) return new { text = """{"preventsScheduling":false}""" };
                 if (!instructions.Contains("holdScheduling"))
                     return new { text = JsonSerializer.Serialize(model.Answer(platform.Gabriel, request), JsonSerializerOptions.Web) };
@@ -163,10 +199,10 @@ public sealed partial class FreshTeamSprintJourneyTests
                 Assert.Equal(ticket.Title, facts.GetProperty("ticket").GetProperty("Title").GetString());
                 Assert.Equal(decision.SelectedOptionId, facts.GetProperty("selectedOption").GetProperty("Id").GetString());
                 Assert.Equal(decision.Rationale, facts.GetProperty("Rationale").GetString());
-                Assert.Equal(saved.GetProperty("Summary").GetString(), facts.GetProperty("historicalFollowThrough").GetString());
+                if (!overflow) Assert.Equal(saved.GetProperty("Summary").GetString(), facts.GetProperty("historicalFollowThrough").GetString());
                 judgments++;
                 if (endpoint != null) return new { text = await endpoint.GenerateTextAsync(request, ct) };
-                return new { text = JsonSerializer.Serialize(new { holdScheduling = pauseScheduling, reason = pauseScheduling ? "Confirm the branch before scheduling." : "Schedule the spike and verify the branch on the ticket." }) };
+                return new { text = JsonSerializer.Serialize(new { holdScheduling = pauseScheduling || separate, reason = pauseScheduling ? "Confirm the branch before scheduling." : "Check the approved resource before implementation." }) };
             });
             ConfigurePreflightControl(scenario, decision);
             string? wait = null;
@@ -190,14 +226,23 @@ public sealed partial class FreshTeamSprintJourneyTests
             var report = await platforms[platform.Gabriel.OrganizationUserId].CreateContext().Platform.ReadOperatingStateAsync<JsonElement>(reportKey);
             Assert.NotNull(report);
             Assert.Equal(1, report.Revision);
-            Assert.True(JsonElement.DeepEquals(saved, report.Payload));
+            if (overflow)
+            {
+                Assert.True(report.Payload.GetProperty("HoldAffectedWork").GetBoolean());
+                Assert.Equal(1, actions);
+                await StartHostsAsync();
+                await hosts[platform.Gabriel.OrganizationUserId].DeliverEventAsync(PersonalTodoEvents.Available,
+                    recoveredWake.Value.Wake, recoveredWake.Value.Event);
+                Assert.Equal(1, actions);
+            }
+            else Assert.True(JsonElement.DeepEquals(saved, report.Payload));
             Assert.Equal(scenario == HoldScenario.ReplacedDuringPreflight ? 2 : 1, await db.WorkstreamDecisions.CountAsync());
             Assert.Empty(await db.ExecutiveDecisions.ToListAsync());
             Assert.Empty(await db.WorkItemApprovals.ToListAsync());
             var commands = platform.SprintCommands;
-            if (scenario != HoldScenario.Schedule)
+            if (scenario != HoldScenario.Schedule && !separate)
             {
-                Assert.NotNull(wait);
+                Assert.True(wait != null, $"Expected a hold. Check judgment: {checkReply}. Queue: {queue.Describe()}");
                 Assert.Equal(WorkSprintStatus.Planned, sprint.Status);
                 Assert.Null(await platform.ClaimAsync());
                 if (pauseScheduling) Assert.Empty(commands);
@@ -218,7 +263,16 @@ public sealed partial class FreshTeamSprintJourneyTests
             var claim = await platform.ClaimAsync();
             Assert.NotNull(claim);
             var assignment = claim.Payload.Deserialize<WorkExecutionAssignment>(JsonSerializerOptions.Web)!;
-            Assert.Equal(ticket.Id, assignment.ItemId);
+            if (separate)
+            {
+                Assert.NotEqual(ticket.Id, assignment.ItemId);
+                var check = await db.CoreWorkTasks.SingleAsync(t => t.ProposalItemKey == $"decision-check:{decision.Id:N}:{decision.Revision}");
+                Assert.Equal(check.Id, assignment.ItemId);
+                Assert.Equal(ticket.ParentWorkTaskId, check.ParentWorkTaskId);
+                Assert.Equal(platform.Engineer.OrganizationUserId, check.AccountableOrganizationUserId);
+                Assert.Null(ticket.SprintId);
+            }
+            else Assert.Equal(ticket.Id, assignment.ItemId);
             Assert.Equal(sprint.Id, assignment.SprintId);
             Assert.Equal("specialist-execution", assignment.StageKey);
             Assert.Equal(1, claim.Attempt);
@@ -229,7 +283,7 @@ public sealed partial class FreshTeamSprintJourneyTests
             Assert.True(duplicate.Succeeded, duplicate.Error);
             Assert.Null(await platform.ClaimAsync());
             Assert.Single(await db.WorkSprints.ToListAsync());
-            Assert.Single(await db.CoreWorkTasks.Where(t => t.IsExecutable && t.BoardId == platform.Board).ToListAsync());
+            Assert.Equal(separate ? 2 : 1, await db.CoreWorkTasks.CountAsync(t => t.IsExecutable && t.BoardId == platform.Board));
             Assert.Single(await db.WorkSprintExecutions.ToListAsync());
             Assert.Equal(assignment.AttemptId, (await db.WorkExecutionAttempts.SingleAsync()).Id);
             Assert.Equal(claim.WorkId, (await db.AgentWorkAttempts.SingleAsync()).AgentWorkItemId);

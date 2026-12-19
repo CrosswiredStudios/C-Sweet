@@ -8,7 +8,7 @@
 > for the current architecture. Docker is still required for trusted development infrastructure;
 > it is no longer an untrusted-agent isolation mechanism.
 
-Last updated: 2026-12-11
+Last updated: 2026-12-14
 
 ## Purpose
 
@@ -35,9 +35,11 @@ investigate stalls, verify recovery after an upgrade and assess delivery against
 and agent changes, gives the recovery sequence for the retained PRISM BREAK proposal, and defines
 how a fresh team proves it can start a sprint and claim its first implementation task.
 
-[Unattended machine operations](unattended-machine-operations/README.md) is a review set for
-moving agent-provisioned compute from Headquarters into Offices, so that no administrator prompt
-appears after install in private or hosted deployments. Proposal only; nothing is implemented.
+[Managed Headquarters hosting](../features/hosted-platform/README.md) covers the Market
+purchase flow, Linux deployment, owner sign-in and Office linking.
+
+[Unattended machine operations](unattended-machine-operations/README.md) covers Windows
+Office compute setup and the remaining acceptance checks for private and hosted deployments.
 
 [Standalone agent testing framework](agent-testing-framework.md) plans the shared SDK dispatcher,
 incident and new-flow scenarios, and the Codex and Claude Code development workflow from a local

@@ -62,6 +62,49 @@ Place the reference and a locally rendered scene in that directory as `original.
 and `styled-source.png`. Run `ProductPhotoFinishesFourRealLayoutsFromOneArtistPlan`
 to verify all eight files using the production finisher.
 
+## Commercials and video storyboards
+
+In a saved campaign, open **Content** and choose **Create commercial**. Install an
+artist that provides `generative-art.commercial.v1` and approve its updated capabilities.
+Kai 1.8.0 uses local video editing. Each campaign keeps one board per artist. Opening
+the workspace reads that direct conversation. The first selected photo fills all
+shots. Select a shot and another image to change only that reference.
+
+* **Plan** two to four shots, each lasting two to ten seconds. Drag the time slider
+  or play the stills to review pacing before rendering. Set direction for each moving
+  shot and use a still as the final product card. Script notes stay in Marketing.
+* **Save and approve** the storyboard, then review and send one shot at a time.
+  Motion uses one local image-to-video render. Still shots hold the photo without a
+  generative pass. Confirm labels, color and motion before accepting a clip.
+* **Revise** by selecting a shot and reviewing a replacement. Rejecting a replacement
+  keeps the earlier accepted clip. A new reference, duration or motion invalidates only
+  the changed shot. A new aspect ratio requires a full set. Timing and caption changes
+  require a fresh assembly. Reapprove after saving changes.
+* **Assemble** after accepting every shot. The brief includes ordered clips and
+  on-screen copy. Assembly produces a silent 24 fps H.264 MP4 with straight cuts in
+  landscape (1280 x 720), portrait (720 x 1280) or square (1080 x 1080). No audio
+  rights are assumed. Review the cut, then choose **Use in post**. Publishing is
+  separate. The last approved cut stays available when a draft changes.
+
+### Recovery and verification
+
+`CampaignStudioService.Commercial` uses campaign revision checks to reserve a single
+pending request per artist. `CommercialStudio.Send` uses the saved request ID as the
+message idempotency key. After an interrupted send, reopen the same workspace and
+refresh status. If still ready to send, resend the same request. `Progress` verifies
+the private room, sender, brief, attachment set, artist installation, job and output
+dimensions and duration before enabling acceptance. Refresh never resubmits a job.
+The latest 60 review decisions with clips are retained along with current selections.
+Unsent local edits require **Save storyboard** before leaving the panel.
+
+Run the `Commercial` tests in `CampaignStudioTests`, `MarketingCollaborationTests`
+and Kai's `MediaJourneyTests`. For local media verification use an isolated directory
+in `KAI_COMMERCIAL_PROOF`. Run the UI test first to write `studio.txt`, then Kai's
+harness to consume it and export shot and assembly plans. Provide `product.png`
+and the three five-second H3 renders named `subtle-render.mp4`, `balanced-render.mp4`
+and `dynamic-render.mp4`. `CommercialFinishesRealShotsAndReplacesOnlyTheMiddleClip`
+finishes the sources and verifies both 15-second cuts.
+
 ## Approvals, spend and privacy
 
 `MarketingStudio` provides a single owner workspace. The first authorized human who saves becomes the owner. Conversation membership governs private files. Teammates get only the context and files the owner sends or an approved, currently due publication. Selecting a lead is an attribution choice. Assign actual work by messaging the responsible person. Realtime events invalidate views. Concurrent changes to an edited item require a reload, so copy unsaved text first.

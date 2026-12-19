@@ -2,7 +2,8 @@
 
 [Overview](README.md) · [Architecture](02-architecture-and-tenancy.md) · [Private models](04-model-connectivity.md)
 
-**Status: Existing transport foundation; proposed hosted onboarding and operating behavior.**
+**Managed and private Office linking are implemented.** Public gateway and
+workload acceptance are separate from provisioning Headquarters.
 
 The [standalone Office onboarding plan](../../implementation/office-device-onboarding.md)
 maps the two installer journeys to repository changes, release order and acceptance tests.
@@ -58,9 +59,10 @@ sequenceDiagram
     Office-->>HQ: Progress and result evidence
 ```
 
-The UI ordering above is the intended hosted experience. The exact current
-enrollment API ordering and certificate issuance are defined by the existing
-fleet implementation. Adapt the UI to those checks rather than bypassing them.
+The diagram illustrates enrollment initiated in Headquarters. When starting
+from the Office installer, the owner can instead open a browser link or scan a
+QR code, select an eligible managed workspace and confirm the matching code
+inside Headquarters.
 
 ## Enrollment and trust
 

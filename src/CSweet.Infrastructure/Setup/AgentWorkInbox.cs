@@ -346,7 +346,10 @@ public sealed partial class AgentWorkInbox(
             .ThenBy(x => x.Item.Id)
             .Select(x => x.Item)
             .FirstOrDefaultAsync(cancellationToken);
-        if (item is null)
+        // Requeued work becomes visible to the ranking query only after settlement.
+        // Preserve the normal two-step recovery instead of leasing a review in that gap.
+        if (item is null || (item.Kind == AgentWorkKind.Event && AgentWorkPriority.ReviewEvents.Contains(item.Name) &&
+            expired.Any(a => a.AgentWorkItem!.Status == AgentWorkStatus.Pending && a.AgentWorkItem.DeadlineAt > now)))
         {
             await db.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);

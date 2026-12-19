@@ -255,24 +255,27 @@ public sealed partial class AgentRuntimeManager(
         return queued;
     }
 
+    // Discovery and admission must see the same demand. The inbox alone settles a
+    // lost lease, but pending reviews must not hide the execution needing recovery.
+    private IQueryable<AgentWorkItem> RuntimeDemand(DateTimeOffset now) =>
+        dbContext.AgentWorkItems.AsNoTracking().Where(work => work.DeadlineAt > now &&
+            ((work.Status == AgentWorkStatus.Pending && work.AvailableAt <= now) ||
+             (work.Status == AgentWorkStatus.Leased && work.Attempts.Any(attempt =>
+                 attempt.FinishedAt == null && (attempt.LeaseExpiresAt <= now ||
+                     attempt.RuntimeInstance != null && attempt.RuntimeInstance.Status != AgentRuntimeStatus.Queued &&
+                     !WorkloadActiveStatuses.Contains(attempt.RuntimeInstance.Status))))));
+
     public async Task<int> EnsurePendingOnDemandRuntimesAsync(CancellationToken cancellationToken = default)
     {
         var now = DateTimeOffset.UtcNow;
+        var demand = RuntimeDemand(now);
         var installationIds = await dbContext.AgentInstallations
             .AsNoTracking()
             .Where(x => x.IsEnabled &&
                 x.Schedule != null &&
                 x.Schedule.IsEnabled &&
                 x.Schedule.ActivationMode == ActivationMode.OnDemand &&
-                dbContext.AgentWorkItems.Any(work =>
-                    work.AgentInstallationId == x.Id &&
-                    work.DeadlineAt > now &&
-                    ((work.Status == AgentWorkStatus.Pending && work.AvailableAt <= now) ||
-                     // Leased work whose lease elapsed, or whose runtime is already gone, needs a replacement now.
-                     (work.Status == AgentWorkStatus.Leased && work.Attempts.Any(attempt =>
-                         attempt.FinishedAt == null && (attempt.LeaseExpiresAt <= now ||
-                             attempt.RuntimeInstance != null && attempt.RuntimeInstance.Status != AgentRuntimeStatus.Queued &&
-                             !WorkloadActiveStatuses.Contains(attempt.RuntimeInstance.Status)))))) &&
+                demand.Any(work => work.AgentInstallationId == x.Id) &&
                 !x.RuntimeInstances.Any(runtime => runtime.DeliveryBuildId == null && (
                     runtime.Status == AgentRuntimeStatus.Queued ||
                     WorkloadActiveStatuses.Contains(runtime.Status))))
@@ -380,20 +383,21 @@ public sealed partial class AgentRuntimeManager(
         }
         var instances = await dbContext.AgentRuntimeInstances.AsNoTracking()
             .Where(x => x.DeliveryBuildId == null && (x.Status == AgentRuntimeStatus.Queued || WorkloadActiveStatuses.Contains(x.Status)))
-            .Select(x => new { x.Id, x.Status, x.AgentInstallationId, x.QueuedAt })
+            .Select(x => new { x.Id, x.Status, x.AgentInstallationId, x.QueuedAt,
+                HasHandoff = x.Status == AgentRuntimeStatus.Queued &&
+                    x.Events.Any(e => e.Status == AgentRuntimeStatus.Queued && e.Reason == CapacityHandoffReason) })
             .ToListAsync(cancellationToken);
         var queued = instances.Where(x => x.Status == AgentRuntimeStatus.Queued).Select(x => x.AgentInstallationId).ToArray();
-        var priorities = await dbContext.AgentWorkItems.AsNoTracking()
-            .Where(w => queued.Contains(w.AgentInstallationId) && w.Status == AgentWorkStatus.Pending &&
-                w.AvailableAt <= now && w.DeadlineAt > now)
+        var priorities = await RuntimeDemand(now)
+            .Where(w => queued.Contains(w.AgentInstallationId))
             .Rank(now).GroupBy(x => x.Item.AgentInstallationId)
             .Select(g => new { Installation = g.Key, Priority = g.Min(x => x.Priority) })
             .ToDictionaryAsync(x => x.Installation, x => x.Priority, cancellationToken);
-        // Complete recovery and teardown before spending a free slot. Bound queue preference
-        // for manual starts and scheduled work too, even when they have no inbox entry.
-        var instanceIds = instances.OrderBy(x => x.Status != AgentRuntimeStatus.Queued ? -1 :
-                x.QueuedAt <= now.AddMinutes(-2) ? AgentWorkPriority.Handoff :
-                priorities.GetValueOrDefault(x.AgentInstallationId, AgentWorkPriority.Normal))
+        // Complete recovery and teardown first. Recompute demand even for saved handoffs.
+        var instanceIds = instances.OrderBy(x => x.Status != AgentRuntimeStatus.Queued ? -2 :
+                AgentWorkPriority.RuntimePriority(priorities.TryGetValue(x.AgentInstallationId, out var priority)
+                    ? priority : null, x.HasHandoff, x.QueuedAt, now))
+            .ThenByDescending(x => x.HasHandoff)
             .ThenBy(x => x.QueuedAt).ThenBy(x => x.Id).Select(x => x.Id);
 
         foreach (var instanceId in instanceIds)
@@ -510,7 +514,7 @@ public sealed partial class AgentRuntimeManager(
                 }
                 if (instance.Status == AgentRuntimeStatus.Running &&
                     instance.AgentInstallation?.Schedule?.ActivationMode == ActivationMode.OnDemand &&
-                    await ReleaseIdleRuntimeAsync(instance, now, cancellationToken))
+                    await ReleaseIdleRuntimeAsync(instance, cancellationToken))
                 {
                     changed++;
                     continue;
@@ -712,7 +716,8 @@ public sealed partial class AgentRuntimeManager(
         }
     }
 
-    private async Task<bool> TryStartAsync(AgentRuntimeInstance instance, DateTimeOffset now, CancellationToken cancellationToken)
+    private async Task<bool> TryStartAsync(AgentRuntimeInstance instance, DateTimeOffset now,
+        CancellationToken cancellationToken, bool allowRelease = true)
     {
         var installation = instance.AgentInstallation!;
         var settings = await SettingsAsync(cancellationToken);
@@ -814,10 +819,11 @@ public sealed partial class AgentRuntimeManager(
                 Transition(instance, AgentRuntimeStatus.Queued, now, capacityReason);
                 await dbContext.SaveChangesAsync(cancellationToken);
             }
-            if (installationCount < settings.PerInstallationMaxActiveWorkloads)
-                await ReleaseIdleCapacityAsync(instance, now,
+            if (allowRelease && installationCount < settings.PerInstallationMaxActiveWorkloads &&
+                await ReleaseIdleCapacityAsync(instance, DateTimeOffset.UtcNow,
                     sameBusiness: settings.PerBusinessMaxActiveWorkloads > 0 && businessCount >= settings.PerBusinessMaxActiveWorkloads,
-                    samePool: false, cancellationToken);
+                    samePool: false, cancellationToken))
+                return await TryStartAsync(instance, DateTimeOffset.UtcNow, cancellationToken, allowRelease: false);
             return false;
         }
         var codingRuntime = AgentRuntimeGuestSelection.ReadRequest(package.ManifestJson).EnvironmentProfile == "software-development-polyglot-v1";
@@ -947,8 +953,9 @@ public sealed partial class AgentRuntimeManager(
             instance.ProviderInstanceId = null;
             Transition(instance, AgentRuntimeStatus.Queued, DateTimeOffset.UtcNow, exception.Message);
             await dbContext.SaveChangesAsync(cancellationToken);
-            await ReleaseIdleCapacityAsync(instance, DateTimeOffset.UtcNow,
-                sameBusiness: false, samePool: true, cancellationToken);
+            if (allowRelease && await ReleaseIdleCapacityAsync(instance, DateTimeOffset.UtcNow,
+                    sameBusiness: false, samePool: true, cancellationToken))
+                return await TryStartAsync(instance, DateTimeOffset.UtcNow, cancellationToken, allowRelease: false);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {

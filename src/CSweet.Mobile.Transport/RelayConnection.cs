@@ -34,10 +34,13 @@ public interface IRelayConnection : IAsyncDisposable
 public sealed class SignalRRelayConnection : IRelayConnection
 {
     private readonly HubConnection _hub;
+    private readonly string? _routeAuthorization;
     private IRelayHandler? _handler;
 
-    public SignalRRelayConnection(Uri relayOrigin, Action<HttpConnectionOptions>? configure = null, bool reconnect = false)
+    public SignalRRelayConnection(Uri relayOrigin, Action<HttpConnectionOptions>? configure = null, bool reconnect = false,
+        string? routeAuthorization = null)
     {
+        _routeAuthorization = routeAuthorization;
         var builder = new HubConnectionBuilder()
             .WithUrl(new Uri(relayOrigin, RelayProtocol.HubPath), options =>
             {
@@ -61,7 +64,9 @@ public sealed class SignalRRelayConnection : IRelayConnection
     public void SetHandler(IRelayHandler handler) => _handler = handler;
     public Task StartAsync(CancellationToken ct) => _hub.StartAsync(ct);
     public Task<string> ChallengeAsync(CancellationToken ct) => _hub.InvokeAsync<string>("Challenge", ct);
-    public Task AttachHeadquartersAsync(string routeId, string signature, CancellationToken ct) => _hub.InvokeAsync("AttachHeadquarters", routeId, signature, ct);
+    public Task AttachHeadquartersAsync(string routeId, string signature, CancellationToken ct) =>
+        _routeAuthorization is null ? _hub.InvokeAsync("AttachHeadquarters", routeId, signature, ct)
+            : _hub.InvokeAsync("AttachHostedHeadquarters", routeId, signature, _routeAuthorization, ct);
     public Task<string> OpenChannelAsync(string routeId, string ticket, string phoneKey, string signature, CancellationToken ct) =>
         _hub.InvokeAsync<string>("OpenChannel", routeId, ticket, phoneKey, signature, ct);
     public Task SendFrameAsync(string channelId, byte[] data, CancellationToken ct) => _hub.SendAsync("SendFrame", channelId, data, ct);

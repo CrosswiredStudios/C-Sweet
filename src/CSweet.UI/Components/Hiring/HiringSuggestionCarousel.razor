@@ -66,6 +66,10 @@
                                 <small>@L["HiringSuggestionCarousel.RECOMMENDEDAGENT"]</small>
                                 <strong>@candidate.Name</strong>
                                 <span>@candidate.Publisher</span>
+                                @if (candidate.AccessAssessment is { } access)
+                                {
+                                    <AgentRiskBadge Level="@access.Risk.ToString()" Reason="@access.Reason" />
+                                }
                                 <span>@(candidate.Price is { } price ? $"{price} {candidate.Currency}" : "Cost unavailable")</span>
                             </div>
                         </div>

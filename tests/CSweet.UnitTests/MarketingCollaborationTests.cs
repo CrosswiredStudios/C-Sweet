@@ -313,6 +313,64 @@ public sealed class MarketingCollaborationTests
         });
     }
 
+    [Fact]
+    public async Task CommercialEditorStagesTheBoardAndResendsOnlyTheSameUnconfirmedRequest()
+    {
+        var org=Guid.NewGuid();
+        var campaign=Guid.NewGuid();
+        var artist=new MarketingAgent(Guid.NewGuid(),Guid.NewGuid(),"Robin","Artist",[CommercialBrief.Capability],false,[],[]);
+        var state=new MarketingSnapshot(1,"UTC",null,"Cafe",new(),[artist],[],[]) { MemberId=Guid.NewGuid() };
+        var api=new Conversation(org,artist.Id,state.MemberId) { Product=true };
+        await using var root=Services(api,new Realtime());
+        CommercialEdit? draft=null;
+        var parameters=new Dictionary<string,object?>
+        {
+            [nameof(CommercialStudio.OrganizationId)]=org,[nameof(CommercialStudio.State)]=state,
+            [nameof(CommercialStudio.CampaignId)]=campaign,
+            [nameof(CommercialStudio.Change)]=EventCallback.Factory.Create<CommercialEdit>(this,edit=>draft=edit)
+        };
+        await using(var renderer=new Panel(root,root.GetRequiredService<ILoggerFactory>()))
+        {
+            await renderer.Dispatcher.InvokeAsync(async()=>
+            {
+                await renderer.MountCommercial(parameters);
+                Assert.False(api.PrivateRoom);
+                await renderer.Click("Open storyboard with Robin");
+                Assert.True(renderer.Disabled("Save storyboard"));
+                await renderer.Click("product.png");
+                await renderer.Click("Save storyboard");
+                Assert.Equal("save",draft!.Command);
+                Assert.All(draft.Scenes!,scene=>Assert.Equal(api.Asset,scene.PhotoId));
+                Assert.Equal(15,draft.Scenes!.Sum(x=>x.Seconds));
+                Assert.Equal("still",draft.Scenes!.Last().Motion);
+                Assert.Empty(api.Requests);
+            });
+        }
+        var board=new CommercialBoard(draft!.BoardId,campaign,artist.Id,draft.ConversationId,1280,720,draft.Scenes!);
+        var request=board.Request(board.Scenes[0].Id,Guid.NewGuid());
+        state.Board.Commercials.Add(board with { Approved=true,Pending=request });
+        parameters[nameof(CommercialStudio.State)]=state with { CommercialProgress=[new(request.RequestId,"Ready to send")] };
+        foreach(var attempt in new[]{1,2})
+        {
+            await using var panel=new Panel(root,root.GetRequiredService<ILoggerFactory>());
+            await panel.Dispatcher.InvokeAsync(async()=>
+            {
+                await panel.MountCommercial(parameters);
+                await panel.Click("Open storyboard with Robin");
+                Assert.Equal(attempt-1,api.Requests.Count);
+                await panel.Click("Send to Robin");
+                var sent=api.Requests.Last();
+                Assert.Equal(request.RequestId.ToString("N"),sent.IdempotencyKey);
+                Assert.Equal(api.Asset,Assert.Single(sent.AttachmentMediaAssetIds!));
+                Assert.Equal(request.ToMessage(),sent.Content);
+                if (Environment.GetEnvironmentVariable("KAI_COMMERCIAL_PROOF") is { Length:>0 } dir)
+                    await File.WriteAllTextAsync(Path.Combine(dir,"studio.txt"),sent.Content);
+            });
+        }
+        Assert.Single(api.Requests.DistinctBy(x=>x.IdempotencyKey));
+        Assert.Equal(0,api.WorkspaceWrites);
+    }
+
     private sealed class Navigation : NavigationManager
     {
         public Navigation(Guid org) => Initialize("https://localhost/", $"https://localhost/organizations/{org}/marketing");
@@ -430,6 +488,11 @@ public sealed class MarketingCollaborationTests
         {
             Component=(StudioChat)InstantiateComponent(typeof(StudioChat));
             id=AssignRootComponentId(Component);
+            return RenderRootComponentAsync(id,ParameterView.FromDictionary(parameters));
+        }
+        public Task MountCommercial(Dictionary<string,object?> parameters)
+        {
+            id=AssignRootComponentId(InstantiateComponent(typeof(CommercialStudio)));
             return RenderRootComponentAsync(id,ParameterView.FromDictionary(parameters));
         }
         public Task MountProduct(Dictionary<string,object?> parameters)

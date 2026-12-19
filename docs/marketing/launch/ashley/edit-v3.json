@@ -1,0 +1,60 @@
+[
+  {
+    "name": "pilot", "start": 0, "end": 141, "label": "Kitchen table",
+    "lines": [
+      [1,2.3,"Host — What do you do for a living?"],
+      [2.94,5.37,"Ashley — I answer phones at a dentist’s office."]
+    ]
+  },
+  {
+    "name": "bills3", "start": 1, "end": 175, "label": "It pays the bills",
+    "lines": [
+      [0.58,2.22,"Host — And you like working at your job?"],
+      [2.72,4.1,"Ashley — Uh…"],
+      [4.74,6.42,"Ashley — It’s a job. It helps pay the bills."],
+      [6.43,7.27,"[Ashley laughs]"]
+    ]
+  },
+  {
+    "name": "dream3", "start": 0, "end": 243, "label": "Anything?",
+    "lines": [
+      [0.04,1.21,"Host — So what do you like doing?"],
+      [1.22,3.95,"Host — Like, if you could be doing whatever you want?"],
+      [4.62,5.75,"Ashley — Anything?"],
+      [6.26,9.96,"Ashley — Honestly? Probably interior design."]
+    ]
+  },
+  {
+    "name": "shy3", "start": 1, "end": 175, "extraFrames": 6, "label": "Interior design?",
+    "lines": [
+      [0.55,1.76,"Host — Interior design?"],
+      [2.59,3.58,"[Ashley chuckles softly]"],
+      [4.76,7.18,"Ashley — Okay, look. Let me show you something."]
+    ]
+  },
+  {
+    "name": "weekend3", "start": 0, "end": 175, "label": "Last weekend",
+    "lines": [
+      [0.04,3.25,"Ashley — This was my sister’s living room before."],
+      [3.92,7.23,"Ashley — And this is what I was able to do for her last weekend."]
+    ]
+  },
+  {
+    "name": "spend3", "start": 0, "end": 243, "label": "How much did you spend?",
+    "lines": [
+      [0.29,1.72,"Host — Oh wow, you did that?"],
+      [2.68,3.89,"Host — How much did you spend?"],
+      [5.34,7.44,"Ashley — We spent maybe four hundred dollars"],
+      [7.45,9.61,"Ashley — and knocked it out in an afternoon."]
+    ]
+  },
+  {
+    "name": "free2", "start": 1, "end": 243, "label": "What did you charge?",
+    "lines": [
+      [0.38,1.57,"Host — That’s beautiful, Ashley."],
+      [1.78,2.47,"Ashley — Thank you."],
+      [4.44,5.67,"Host — How much did you charge her?"],
+      [7.39,9.57,"Ashley — Oh, I did it for free."]
+    ]
+  }
+]

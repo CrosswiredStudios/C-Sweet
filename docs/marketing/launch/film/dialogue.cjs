@@ -20,7 +20,8 @@ async function phones(str,uk){
     .replaceAll('oʊ','O').replaceAll('əʊ','Q').replaceAll('ɔɪ','Y').replaceAll('r','ɹ').replaceAll('ɫ','l')
     .replaceAll('ᵻ','ɪ').replaceAll('ɜːɹ','ɜɹ').replaceAll('ɜː','ɜɹ').replaceAll('ɹɹ','ɹ').replaceAll('ʔ','t').replace(/(^|[.?!,] )I /g,'$1ˈI ').replace('ðæt I kæn','ðˈæt ˈI kən');
 }
-(async()=>{
+module.exports=phones;
+if(require.main===module)(async()=>{
   let t=film.opening;const lines=[],shots=[];
   for(const [i,[seconds,kind,title,script,action]] of film.shots.entries()){
     const id='A'+String(i+1).padStart(2,'0');

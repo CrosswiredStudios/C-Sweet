@@ -324,6 +324,55 @@ public sealed class CurrentActivityRenderingTests
     }
 
     [Fact]
+    public async Task RapidReturnPreservesExpandedActivityAndPauseSkipsPendingExits()
+    {
+        await using var f = new Fixture(interactive: true);
+        await f.RenderAsync();
+        await f.ClickAsync("activity-expand");
+        await f.OnRendererAsync(async () =>
+        {
+            f.Handler.Items = [];
+            await f.ClickAsync("activity-refresh");
+            var during = await f.HtmlAsync();
+            Assert.Contains("inert", during);
+            Assert.Matches("<strong[^>]*>1</strong>", during);
+            Assert.DoesNotContain("No active agent work", during);
+            f.Handler.Items = [f.Handler.Item with { State = "Waiting" }];
+            await f.ClickAsync("activity-refresh");
+            var returned = await f.HtmlAsync();
+            Assert.DoesNotContain("inert", returned);
+            Assert.Contains("activity-details", returned);
+            Assert.Contains("activity-card-status waiting", returned);
+            Assert.Equal(1, returned.Split("data-activity-kind=").Length - 1);
+
+            f.Handler.Items = [];
+            await f.ClickAsync("activity-refresh");
+            await f.ClickAsync("activity-motion-toggle");
+            var paused = await f.HtmlAsync();
+            Assert.Contains("motion-paused", paused);
+            Assert.Matches("<strong[^>]*>0</strong>", paused);
+            Assert.Contains("No active agent work", paused);
+            Assert.DoesNotContain("data-activity-kind=", paused);
+        });
+    }
+
+    [Fact]
+    public async Task AccessLossDropsTheOpenCardAndStreamWithoutAnExitTransition()
+    {
+        await using var f = new Fixture(interactive: true);
+        await f.RenderAsync();
+        await f.ClickAsync(f.Handler.Item.Key, "data-current-activity-open");
+        Assert.Contains("data-activity-stream", await f.HtmlAsync());
+        f.Handler.ListForbidden = true;
+        await f.ClickAsync("activity-refresh");
+        var html = await f.HtmlAsync();
+        Assert.DoesNotContain("data-activity-stream", html);
+        Assert.DoesNotContain("data-activity-kind=", html);
+        Assert.DoesNotContain("Keyboard navigation", html);
+        Assert.DoesNotContain("No active agent work", html);
+    }
+
+    [Fact]
     public async Task ChangingFilterCancelsRemainingPagesWithoutDisplayingOldScope()
     {
         await using var f = new Fixture();
@@ -556,7 +605,7 @@ public sealed class CurrentActivityRenderingTests
         private readonly TestConnection realtime = new();
         public Handler Handler { get; } = new();
 
-        public Fixture()
+        public Fixture(bool interactive = false)
         {
             var registrations = new ServiceCollection().AddLogging();
             registrations.AddMudServices();
@@ -569,10 +618,11 @@ public sealed class CurrentActivityRenderingTests
             registrations.AddSingleton<IActivityRealtime>(realtime);
             registrations.AddSingleton<TimeProvider>(new TestClock());
             services = registrations.BuildServiceProvider();
-            renderer = new(services, services.GetRequiredService<ILoggerFactory>());
+            renderer = new(services, services.GetRequiredService<ILoggerFactory>(), interactive);
         }
 
         public Task<string> RenderAsync() => renderer.Dispatcher.InvokeAsync(renderer.RenderAsync);
+        public Task OnRendererAsync(Func<Task> work) => renderer.Dispatcher.InvokeAsync(work);
         public Task ClickAsync(string value, string attribute = "class") =>
             renderer.Dispatcher.InvokeAsync(() => renderer.ClickAsync(attribute, value));
         public Task<string> HtmlAsync() => renderer.Dispatcher.InvokeAsync(renderer.Html);
@@ -601,8 +651,9 @@ public sealed class CurrentActivityRenderingTests
     }
 
 #pragma warning disable BL0006 // Dispatch the actual button handlers in the rendered Blazor tree.
-    private sealed class ActivityRenderer(IServiceProvider services, ILoggerFactory logs) : StaticHtmlRenderer(services, logs)
+    private sealed class ActivityRenderer(IServiceProvider services, ILoggerFactory logs, bool interactive) : StaticHtmlRenderer(services, logs)
     {
+        protected override RendererInfo RendererInfo { get; } = new("ActivityTest", interactive);
         private int _root;
         public async Task<string> RenderAsync()
         {
@@ -658,6 +709,7 @@ public sealed class CurrentActivityRenderingTests
         public Guid? DiscoveredRun { get; set; }
         public int StreamRequests { get; private set; }
         public bool Forbidden { get; set; }
+        public bool ListForbidden { get; set; }
         private readonly Guid first = Guid.NewGuid(), second = Guid.NewGuid();
         public CurrentActivityItem Item { get; set; } = new("task:1", Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), 1,
             Guid.NewGuid(), "Morgan", "Keyboard navigation", "ENG-142", "Project", "Customer portal", "Executing", "Running checks",
@@ -692,6 +744,7 @@ public sealed class CurrentActivityRenderingTests
             else
             {
                 var offset = int.Parse(request.RequestUri.Query.TrimStart('?').Split('&').Single(x => x.StartsWith("offset=", StringComparison.Ordinal))["offset=".Length..]);
+                if (ListForbidden) return new HttpResponseMessage(HttpStatusCode.Forbidden);
                 ListOffsets.Add(offset);
                 if (BlockedOffset == offset)
                 {

@@ -94,8 +94,10 @@ runtime's explicit or configured default pool. Spare capacity retains the normal
 warm period. AlwaysOn, Scheduled, and managed-build runtimes are not donors.
 
 The donor is rechecked under the same durable advisory lock as inbox claims.
-Runnable pending work and all leased work prevent release; future retries do not
-need an occupied runtime. Stopping and session revocation commit before provider
+Runnable pending work and all leased work prevent release. The
+[handoff windows](../work-management/runtime-handoffs.md) also protect recently
+active workers and imminent follow-ups. Waiting reviews cannot override that
+protection. Stopping and session revocation commit before provider
 teardown. A slot remains occupied until shutdown is confirmed, and an unfinished
 capacity handoff prevents draining another donor in that scope. Interrupted stops
 retain the capacity-release reason and recover as cancellation. Normal bounded
@@ -103,8 +105,8 @@ runtime reconciliation retries waiting admission; no agent polling is introduced
 
 `AgentRuntimeManagerTests.CapacityIdle` covers warm-slot handoff, spare capacity,
 busy and delayed work, activation modes, business/pool boundaries and interrupted
-teardown. `AgentRuntimeManagerTests.CapacityIdle.Postgres` exercises both claim-first
-and release-first interleavings through the real inbox and PostgreSQL claim lock.
+teardown. `AgentRuntimeManagerTests.CapacityIdle.Postgres` exercises claim-first,
+completion-first and release-first interleavings through the real inbox and PostgreSQL claim lock.
 Set `CSWEET_COMPUTE_TEST_DATABASE` to a loopback PostgreSQL endpoint; each relational
 case creates and deletes its own disposable database.
 

@@ -94,6 +94,12 @@
                 </MudStack>
             </div>
 
+            @if (_removedProviderName is not null)
+            {
+                <MudAlert Severity="Severity.Success" ShowCloseIcon="true" CloseIconClicked="@(() => _removedProviderName = null)">
+                    @_removedProviderName · @L["LlmProviderSetupStep.ProviderRemoved"]
+                </MudAlert>
+            }
             @if (_profiles.Count == 0)
             {
                 <MudText Color="Color.Secondary">@L["LlmProviders.NoProviderProfilesHaveBeen"]</MudText>
@@ -103,22 +109,27 @@
                 <div class="agents-list">
                     @foreach (var profile in _profiles)
                     {
-                        <MudButton Class="@ProviderButtonClass(profile)"
-                                   Variant="Variant.Text"
-                                   Disabled="@_isBusy"
-                                   OnClick="@(() => OpenDialog(profile))">
-                            <div class="agent-list-item-content">
-                                <div>
-                                    <MudText Typo="Typo.subtitle1">@profile.Name</MudText>
-                                    <MudText Typo="Typo.caption" Color="Color.Secondary">@profile.DefaultChatModel</MudText>
-                                    <MudText Typo="Typo.caption" Color="Color.Secondary">@FormatUsageCaption(ProviderUsage(profile.Id)?.Usage)</MudText>
+                        <MudStack @key="profile.Id" Row="true" AlignItems="AlignItems.Center" Spacing="1">
+                            <MudButton Class="@ProviderButtonClass(profile)"
+                                       Variant="Variant.Text"
+                                       Disabled="@_isBusy"
+                                       OnClick="@(() => OpenDialog(profile))">
+                                <div class="agent-list-item-content">
+                                    <div>
+                                        <MudText Typo="Typo.subtitle1">@profile.Name</MudText>
+                                        <MudText Typo="Typo.caption" Color="Color.Secondary">@profile.DefaultChatModel</MudText>
+                                        <MudText Typo="Typo.caption" Color="Color.Secondary">@FormatUsageCaption(ProviderUsage(profile.Id)?.Usage)</MudText>
+                                    </div>
+                                    <MudStack AlignItems="AlignItems.End" Spacing="1">
+                                        <MudChip T="string" Size="Size.Small" Color="@ProviderStateColor(profile)" Variant="Variant.Outlined">@ProviderStateLabel(profile)</MudChip>
+                                        <MudText Typo="Typo.caption" Color="Color.Secondary">@ProviderTypeLabel(profile.ProviderType)</MudText>
+                                    </MudStack>
                                 </div>
-                                <MudStack AlignItems="AlignItems.End" Spacing="1">
-                                    <MudChip T="string" Size="Size.Small" Color="@ProviderStateColor(profile)" Variant="Variant.Outlined">@ProviderStateLabel(profile)</MudChip>
-                                    <MudText Typo="Typo.caption" Color="Color.Secondary">@ProviderTypeLabel(profile.ProviderType)</MudText>
-                                </MudStack>
-                            </div>
-                        </MudButton>
+                            </MudButton>
+                            <MudIconButton Icon="@Icons.Material.Outlined.DeleteOutline" Color="Color.Error"
+                                           aria-label="@($"{L["Common.Delete"]} {profile.Name}")" title="@L["Common.Delete"]"
+                                           Disabled="_isBusy" OnClick="@(() => RequestDelete(profile))" />
+                        </MudStack>
                     }
                 </div>
             }
@@ -340,41 +351,18 @@
             <MudAlert Severity="@ActionMessageSeverity" Variant="Variant.Outlined" Class="mt-4">@_actionMessage</MudAlert>
         }
 
-        @if (_selectedProfile is not null && _pendingDeleteId == _selectedProfile.Id)
-        {
-            <MudAlert Severity="Severity.Warning" Variant="Variant.Filled" Class="mt-4">
-                @L["LlmProviders.DeletingThisProviderRemovesSaved"]
-            </MudAlert>
-            @if (RequiresDefaultReplacement)
-            {
-                <MudAlert Severity="Severity.Warning" Class="mt-3">@L["LlmProviders.ReplacementRequired"]</MudAlert>
-                <MudSelect T="Guid?" Label="@L["LlmProviders.ReplacementDefault"]" @bind-Value="_replacementDefault" Variant="Variant.Outlined" Disabled="_isBusy">
-                    @foreach (var provider in _profiles.Where(x => x.Id != _selectedProfile.Id && x.IsEnabled))
-                    {
-                        <MudSelectItem T="Guid?" Value="@((Guid?)provider.Id)">@provider.Name · @provider.DefaultChatModel</MudSelectItem>
-                    }
-                </MudSelect>
-                <MudButton Variant="Variant.Outlined" Color="Color.Primary" Disabled="@(_isBusy || _replacementDefault is null)" OnClick="SaveReplacementDefaultAsync">@L["LlmProviders.UseReplacementDefault"]</MudButton>
-            }
-            <MudStack Row="true" Class="setup-actions">
-                <MudButton Variant="Variant.Outlined" Color="Color.Secondary" Disabled="@_isBusy" OnClick="@(() => _pendingDeleteId = null)">@L["Common.Cancel"]</MudButton>
-                <MudButton Variant="Variant.Filled" Color="Color.Error" Disabled="@(_isBusy || RequiresDefaultReplacement)" OnClick="DeleteSelectedProviderAsync">
-                    @(_isBusy ? "Deleting..." : "Confirm Delete")
-                </MudButton>
-            </MudStack>
-        }
     </DialogContent>
     <DialogActions>
-        @if (_selectedProfile is not null && _pendingDeleteId != _selectedProfile.Id)
+        @if (_selectedProfile is not null)
         {
             <MudButton Variant="Variant.Outlined" Color="Color.Error" Disabled="@(_isBusy || _selectedProfile is null)" OnClick="RequestDeleteSelectedProvider">
                 @L["Common.Delete"]
             </MudButton>
         }
         <MudButton Variant="Variant.Text" Color="Color.Secondary" Disabled="@_isBusy" OnClick="CloseDialog">
-            @(_selectedProfile is not null && _pendingDeleteId == _selectedProfile.Id ? "Cancel" : "Close")
+            @L["Common.Close"]
         </MudButton>
-        @if (_selectedProfile is not null && _pendingDeleteId != _selectedProfile.Id)
+        @if (_selectedProfile is not null)
         {
             <MudButton Variant="Variant.Outlined" Color="Color.Secondary" Disabled="@(_isBusy || _selectedProfile is null || _selectedProfile.Id == _status?.DefaultChatProviderId || !_isEnabled)" OnClick="SetSelectedDefaultAsync">
                 @L["LlmProviders.SetDefaultChat"]
@@ -389,6 +377,47 @@
     </DialogActions>
 </MudDialog>
 
+<MudDialog Visible="@(_pendingDelete is not null)" VisibleChanged="@(visible => { if (!visible) CancelDelete(); })" Options="_deleteDialogOptions">
+    <TitleContent>
+        <MudText Typo="Typo.h6">@L["Common.Delete"] @(_pendingDelete?.Name)?</MudText>
+    </TitleContent>
+    <DialogContent>
+        <MudStack Spacing="2">
+            <MudText>@_pendingDelete?.BaseUrl</MudText>
+            <MudText>@L["LlmProviderSetupStep.ThisRemovesTheSavedEndpoint"]</MudText>
+            <MudAlert Severity="Severity.Warning">@L["LlmProviders.DeletingThisProviderRemovesSaved"]</MudAlert>
+            @if (RequiresDefaultReplacement)
+            {
+                <MudAlert Severity="Severity.Warning">@L["LlmProviders.ReplacementRequired"]</MudAlert>
+                @if (ReplacementCandidates.Any())
+                {
+                    <MudSelect T="Guid?" Label="@L["LlmProviders.ReplacementDefault"]" @bind-Value="_replacementDefault" Variant="Variant.Outlined" Disabled="_isBusy">
+                        @foreach (var provider in ReplacementCandidates)
+                        {
+                            <MudSelectItem T="Guid?" Value="@((Guid?)provider.Id)">@provider.Name · @provider.DefaultChatModel</MudSelectItem>
+                        }
+                    </MudSelect>
+                    <MudButton Variant="Variant.Outlined" Color="Color.Primary" Disabled="@(_isBusy || _replacementDefault is null)" OnClick="SaveReplacementDefaultAsync">@L["LlmProviders.UseReplacementDefault"]</MudButton>
+                }
+            }
+            @if (_deleteError is not null)
+            {
+                <MudAlert Severity="Severity.Error">@_deleteError</MudAlert>
+            }
+            else if (_replacementDefault is not null && !RequiresDefaultReplacement)
+            {
+                <MudAlert Severity="Severity.Success">@L["LlmProviders.DefaultSelectionSaved"]</MudAlert>
+            }
+        </MudStack>
+    </DialogContent>
+    <DialogActions>
+        <MudButton Disabled="_isBusy" OnClick="CancelDelete">@L["Common.Cancel"]</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Error" Disabled="@(_isBusy || _pendingDelete is null || RequiresDefaultReplacement)" OnClick="DeleteSelectedProviderAsync">
+            Confirm Delete
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
 <AgentProviderMigrationDialog @bind-Visible="_migrationOpen" Providers="_profiles" />
 
 @code {
@@ -398,7 +427,9 @@
     private LlmTokenUsageSummaryResponse? _usageSummary;
     private readonly Dictionary<Guid, ModelCapabilityTestResult> _testResults = [];
     private LlmProviderProfileResponse? _selectedProfile;
-    private Guid? _pendingDeleteId;
+    private LlmProviderProfileResponse? _pendingDelete;
+    private string? _deleteError;
+    private string? _removedProviderName;
     private bool _isLoading = true;
     private bool _isBusy;
     private Guid? _defaultChoice;
@@ -406,8 +437,10 @@
     private string? _defaultMessage;
     private bool _defaultFailed;
     private LlmProviderProfileResponse? CurrentDefault => _profiles.SingleOrDefault(x => x.Id == _status?.DefaultChatProviderId);
-    private bool RequiresDefaultReplacement => _selectedProfile is not null && _selectedProfile.Id == _status?.DefaultChatProviderId &&
-        _profiles.Any(x => x.Id != _selectedProfile.Id);
+    private bool RequiresDefaultReplacement => _pendingDelete is { } target && target.Id == _status?.DefaultChatProviderId &&
+        _profiles.Any(x => x.Id != target.Id);
+    private IEnumerable<LlmProviderProfileResponse> ReplacementCandidates =>
+        _profiles.Where(x => x.Id != _pendingDelete?.Id && x.IsEnabled);
     private bool _isCheckingModelCatalog;
     private int _modelCatalogVersion;
     private IReadOnlyList<ModelDescriptor> _availableChatModels = [];
@@ -419,6 +452,7 @@
 
     private bool _dialogOpen = false;
     private readonly DialogOptions _dialogOptions = new() { MaxWidth = MaxWidth.Medium, FullWidth = true };
+    private readonly DialogOptions _deleteDialogOptions = new() { MaxWidth = MaxWidth.Small, FullWidth = true, CloseOnEscapeKey = true };
 
     private LlmProviderType _providerType = LlmProviderType.LmStudio;
     private string _providerName = "Local LM Studio";
@@ -458,7 +492,9 @@
         await LoadAsync();
     }
 
-    private async Task LoadAsync()
+    private Task LoadAsync() => ReloadAsync(openEditorIfEmpty: true);
+
+    private async Task ReloadAsync(bool openEditorIfEmpty)
     {
         _isLoading = true;
         _pageError = null;
@@ -485,7 +521,7 @@
 
             if (_selectedProfile is null)
             {
-                StartNewProvider();
+                if (openEditorIfEmpty) StartNewProvider();
             }
             else
             {
@@ -505,7 +541,6 @@
     private void StartNewProvider()
     {
         _selectedProfile = null;
-        _pendingDeleteId = null;
         _actionMessage = null;
         _actionSucceeded = null;
         _modelCatalogMessage = null;
@@ -525,7 +560,6 @@
     private async Task OpenDialog(LlmProviderProfileResponse profile)
     {
         _selectedProfile = profile;
-        _pendingDeleteId = null;
         _actionMessage = null;
         _actionSucceeded = null;
         _modelCatalogMessage = null;
@@ -539,7 +573,6 @@
     {
         InvalidateModelCatalog();
         _dialogOpen = false;
-        _pendingDeleteId = null;
     }
 
     private void HydrateForm(LlmProviderProfileResponse profile)
@@ -803,10 +836,23 @@
 
     private void RequestDeleteSelectedProvider()
     {
-        _pendingDeleteId = _selectedProfile?.Id;
+        if (_selectedProfile is not null) RequestDelete(_selectedProfile);
+    }
+
+    private void RequestDelete(LlmProviderProfileResponse profile)
+    {
+        if (_isBusy) return;
+        _pendingDelete = profile;
+        _removedProviderName = null;
+        _deleteError = null;
         _replacementDefault = null;
-        _actionMessage = null;
-        _actionSucceeded = null;
+    }
+
+    private void CancelDelete()
+    {
+        _pendingDelete = null;
+        _deleteError = null;
+        _replacementDefault = null;
     }
 
     private Task EditDefaultModel() => _profiles.SingleOrDefault(x => x.Id == _defaultChoice) is { } profile
@@ -829,54 +875,52 @@
 
     private async Task SaveReplacementDefaultAsync()
     {
-        if (_replacementDefault is not { } provider || _isBusy) return;
+        if (!RequiresDefaultReplacement || _replacementDefault is not { } provider || _isBusy) return;
         _isBusy = true;
+        _deleteError = null;
         try
         {
             var result = await LlmProviderApi.SetDefaultChatProviderAsync(provider);
             if (result.Succeeded)
             {
                 _status = await SetupApi.GetStatusAsync(); _defaultChoice = _status.DefaultChatProviderId;
-                SetActionMessage(L["LlmProviders.DefaultSelectionSaved"], true);
+                _defaultMessage = null;
             }
-            else SetActionMessage(result.Message ?? L["LlmProviders.DefaultSelectionFailed"], false);
+            else _deleteError = result.Message ?? L["LlmProviders.DefaultSelectionFailed"];
         }
-        catch (Exception error) { SetActionMessage(error.Message, false); }
+        catch (Exception error) { _deleteError = error.Message; }
         finally { _isBusy = false; }
     }
 
     private async Task DeleteSelectedProviderAsync()
     {
-        if (_selectedProfile is null || RequiresDefaultReplacement)
+        if (_isBusy || _pendingDelete is not { } target || RequiresDefaultReplacement)
         {
             return;
         }
 
         _isBusy = true;
-        SetActionMessage(null);
+        _deleteError = null;
 
         try
         {
-            await LlmProviderApi.DeleteAsync(_selectedProfile.Id);
-            _profiles = await LlmProviderApi.ListAsync();
-            _status = await SetupApi.GetStatusAsync();
-            _selectedProfile = _profiles.FirstOrDefault();
-            _pendingDeleteId = null;
-
-            if (_selectedProfile is null)
+            var result = await LlmProviderApi.DeleteAsync(target.Id);
+            if (!result.Succeeded)
             {
-                StartNewProvider();
-            }
-            else
-            {
-                HydrateForm(_selectedProfile);
+                _deleteError = result.Message ?? L["LlmProviderSetupStep.CSweetCouldNotRemove"];
+                return;
             }
 
-            SetActionMessage("Provider profile deleted.", true);
+            _testResults.Remove(target.Id);
+            _removedProviderName = target.Name;
+            _defaultMessage = null;
+            CancelDelete();
+            CloseDialog();
+            await ReloadAsync(openEditorIfEmpty: false);
         }
         catch (Exception ex)
         {
-            SetActionMessage(ex.Message, false);
+            _deleteError = ex.Message;
         }
         finally
         {

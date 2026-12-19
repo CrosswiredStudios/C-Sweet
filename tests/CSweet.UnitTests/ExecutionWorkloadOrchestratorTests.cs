@@ -57,6 +57,33 @@ public sealed partial class ExecutionWorkloadOrchestratorTests
         Assert.Single(db.ExecutionWorkloadAssignments);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Cancelled_idle_assignment_holds_its_slot_until_runtime_shutdown_is_confirmed(bool poolLimit)
+    {
+        await using var db = CreateDb();
+        var pool = Pool();
+        var node = Node(pool, Guid.NewGuid());
+        if (poolLimit) pool.MaximumActiveWorkloads = 1;
+        else node.MaximumConcurrentWorkloads = 1;
+        var donor = new AgentRuntimeInstance { Id = Guid.NewGuid(), AgentInstallationId = Guid.NewGuid(), TickId = Guid.NewGuid() };
+        donor.TransitionTo(AgentRuntimeStatus.Stopping, Now, AgentRuntimeManager.OnDemandCapacityReleaseReason);
+        var assignment = Assignment(pool.Id, node.Id, 1, 512);
+        assignment.AgentBuildJobId = null;
+        assignment.WorkloadKind = ExecutionWorkloadKind.Runtime;
+        assignment.AgentRuntimeInstanceId = donor.Id;
+        db.AddRange(pool, node, donor, assignment);
+        await db.SaveChangesAsync();
+        var scheduler = new ExecutionWorkloadOrchestrator(db, new MutableTimeProvider(Now));
+        var request = Request(Guid.NewGuid(), pool.Id);
+        Assert.True(await scheduler.CancelAsync(assignment.Id, "stop requested"));
+        Assert.False(await scheduler.HasCapacityAsync(request));
+        donor.TransitionTo(AgentRuntimeStatus.Cancelled, Now.AddSeconds(1));
+        await db.SaveChangesAsync();
+        Assert.True(await scheduler.HasCapacityAsync(request));
+    }
+
     [Fact]
     public async Task DevelopmentPostureRequiresTwoSidedOptInAndCertifiedProvider()
     {

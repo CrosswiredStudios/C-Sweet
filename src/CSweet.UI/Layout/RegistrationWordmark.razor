@@ -1,0 +1,19 @@
+@{
+    var start = Text.IndexOf(Brand, StringComparison.Ordinal);
+}
+@if (start < 0)
+{
+    @Text
+}
+else
+{
+    <span>
+        <span class="brand-text">@Text</span>
+        <span aria-hidden="true">@(Text[..start])<bdi class="brand-name" dir="ltr"><img class="face-light" src="images/icon.svg" alt="" /><img class="face-dark" src="images/icon_dark.svg" alt="" />-Sweet</bdi>@(Text[(start + Brand.Length)..])</span>
+    </span>
+}
+
+@code {
+    private const string Brand = "C-Sweet";
+    [Parameter] public string Text { get; set; } = Brand;
+}

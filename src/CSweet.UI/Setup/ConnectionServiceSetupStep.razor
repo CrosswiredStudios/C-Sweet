@@ -180,7 +180,7 @@ CSweet:ConnectionServiceOwner:RegistrationPath</pre>
     private string Mode => IsSelfHosted ? "SelfHosted" : "Official";
     private string BrowserReturn => !string.IsNullOrWhiteSpace(_returnUri) ? _returnUri : Navigation.ToAbsoluteUri("settings/plugins/managed-return").AbsoluteUri;
     private string? Compose => IsInstall ? ConnectionServiceInstallFile.Build(_origin, BrowserReturn) : null;
-    private bool ChoiceChanged => _choice?.Mode != Mode || IsSelfHosted && _choice.Origin != _origin;
+    private bool ChoiceChanged => _choice is null or { Revision: 0 } || _choice.Mode != Mode || IsSelfHosted && _choice.Origin != _origin;
     private string TitleKey => _screen switch {
         Screen.Choices => OnContinue.HasDelegate ? "ConnectionGuide.Title" : "ConnectionSetup.Title", Screen.Hosted => "ConnectionGuide.Hosted",
         Screen.Location => "ConnectionGuide.Where", Screen.Existing => "ConnectionGuide.Existing", _ => "ConnectionGuide.Install"
@@ -310,7 +310,7 @@ CSweet:ConnectionServiceOwner:RegistrationPath</pre>
                 if (IsInstall && Compose is null) { _error = L["ConnectionGuide.DomainRequired"]; return; }
                 if (IsInstall) origin = "https://" + new Uri(origin).IdnHost;
             }
-            if ((ChoiceChanged || _choice.Revision == 0) && !await SaveAsync(Mode, origin)) return;
+            if (ChoiceChanged && !await SaveAsync(Mode, origin)) return;
             using var response = await Http.PostAsync("api/plugins/connection-service/probe", null);
             response.EnsureSuccessStatusCode();
             _probe = await response.Content.ReadFromJsonAsync<ConnectionServiceProbe>() ?? throw new HttpRequestException();

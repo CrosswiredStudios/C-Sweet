@@ -1,7 +1,9 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using CSweet.Contracts.Core;
 using CSweet.Domain.Setup;
+using CSweet.Infrastructure.Analytics;
 using CSweet.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -81,7 +83,45 @@ public sealed class AgentWorkRouter(
         return new AgentEventRoutingResult(recipients);
     }
 
-    private static string DeliveryKey(string eventKey, Guid installationId)
+    // Reuse the existing recipient-specific inbox record. The status concurrency
+    // token prevents two hosts from rearming the same delivery after a claim.
+    public async Task<IReadOnlySet<Guid>> RecoverStaffingDeliveriesAsync(CancellationToken ct)
+    {
+        var recipients = new HashSet<Guid>();
+        Guid? cursor = null;
+        while (true)
+        {
+            var page = await db.AgentWorkItems.Where(w => w.Status == AgentWorkStatus.DeadLetter &&
+                w.SourceType == "platform-event" && w.AttemptCount == 1 &&
+                InferenceSourceAttribution.StaffingEvents.Contains(w.Name) &&
+                w.LastError != null && w.LastError.StartsWith(InferenceAttributionRecovery.Denial) &&
+                (cursor == null || w.Id.CompareTo(cursor.Value) > 0))
+                .OrderBy(w => w.Id).Take(50).ToListAsync(ct);
+            if (page.Count == 0) return recipients;
+            foreach (var work in page)
+            {
+                if (!await InferenceAttributionRecovery.CanRetryAsync(db, work, ct)) continue;
+                var installation = await db.AgentInstallations.AsNoTracking().Include(i => i.Grant)
+                    .SingleOrDefaultAsync(i => i.Id == work.AgentInstallationId && i.BusinessId == work.OrganizationId &&
+                        i.IsEnabled && i.RevisionStatus == PluginRevisionStatus.Active && i.SetupState == PluginSetupState.Ready, ct);
+                if (installation == null || !Subscriptions(installation.Grant).Contains(work.Name) ||
+                    !await db.CoreOrganizationUsers.AnyAsync(u => u.OrganizationId.ToString() == work.OrganizationId &&
+                        u.AgentInstallationId == installation.Id && u.IsActive, ct)) continue;
+                work.Status = AgentWorkStatus.Pending;
+                work.AvailableAt = timeProvider.GetUtcNow();
+                work.DeadlineAt = work.AvailableAt.AddHours(1);
+                work.LastError = null;
+                recipients.Add(installation.Id);
+            }
+            await db.SaveChangesAsync(ct);
+            cursor = page[^1].Id;
+        }
+    }
+
+    public static Guid AttentionEventId(string key) =>
+        new(SHA256.HashData(Encoding.UTF8.GetBytes(key)).AsSpan(0, 16));
+
+    internal static string DeliveryKey(string eventKey, Guid installationId)
     {
         var key = $"{eventKey}:{installationId:D}";
         // Preserve every previously valid delivery key so replay finds existing inbox work.

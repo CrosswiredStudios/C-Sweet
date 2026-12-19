@@ -42,10 +42,10 @@
                 </div>
             </div>
         </div>
-        @foreach (var entry in _rows)
+        @foreach (var entry in _motion.Rows)
         {
-            var leaving = _exits.ContainsKey(entry.Key);
-            var inactive = leaving || _pending?.Keys.Contains(entry.Key) == false;
+            var leaving = _motion.Leaving(entry.Key);
+            var inactive = _motion.Inactive(entry.Key);
             <div @key="entry.Key" hidden="@(!Visible(entry))" class="queue-row" inert="@inactive"
                 aria-hidden="@(inactive ? "true" : null)" data-leaving="@(leaving ? "true" : null)">
                 <div class="row-content">
@@ -75,7 +75,7 @@
     [Parameter] public EventCallback<DocumentApprovalSelection> DocumentOpened { get; set; }
     private Dictionary<AttentionGroup, int> _counts = [];
     private int SuggestionCount => _counts.GetValueOrDefault(AttentionGroup.Optional);
-    private int PendingCount => _activeKeys.Count - SuggestionCount;
+    private int PendingCount => _motion.Count - SuggestionCount;
     private bool Empty => _complete && _counts.Count == 0;
     private bool Visible(AttentionEntry entry) => _group == AttentionGroup.All || entry.Group == _group;
     private AttentionGroup _group;
@@ -85,7 +85,20 @@
     private ElementReference _queue;
     private DecisionPreparation _preparation = default!;
 
-    protected override void OnInitialized() => _preparation = new(Http);
+    private CardListMotion<AttentionEntry> _motion = default!;
+    protected override void OnInitialized()
+    {
+        _preparation = new(Http);
+        _motion = new(entry => entry.Key, StateHasChanged, UpdateCounts, Visible);
+    }
+
+    private void UpdateCounts(IReadOnlyList<AttentionEntry> entries)
+    {
+        _counts = entries.CountBy(e => e.Group).ToDictionary();
+        if (_counts.Count < 2 || !_counts.ContainsKey(_group)) _group = AttentionGroup.All;
+    }
+
+    public void Dispose() => _motion.Dispose();
 
     protected override void OnParametersSet()
     {
@@ -103,10 +116,10 @@
             _wasLoading = false;
             _settled = true;
         }
-        var canWait = _complete && Complete && !_applyRemoval && RendererInfo.IsInteractive;
+        var canWait = _complete && Complete && !_applyRemoval;
         _complete = !Failed && (Loading ? _complete : Complete);
         _applyRemoval = false;
-        UpdateRows(canWait);
+        _motion.Update(Entries, RendererInfo.IsInteractive && !Failed, canWait);
     }
 
     private void Filter(AttentionGroup group)

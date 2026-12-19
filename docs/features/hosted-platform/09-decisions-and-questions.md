@@ -2,7 +2,7 @@
 
 [Overview](README.md) · [Pricing](06-pricing-and-economics.md) · [Acceptance](10-acceptance-scenarios.md)
 
-**Status: Living review register.** Last updated: **2026-10-15**.
+**Living review register.** Updated December 14, 2026.
 
 An agreed direction records an explicit user choice. A proposed default records a
 recommendation, not consent. An observed capability records source evidence, not
@@ -12,7 +12,7 @@ a live deployment test. Open details intentionally remain visible for review.
 
 | ID | Decision | Context / implication |
 |---|---|---|
-| D-01 | Use `www.c-sweet.com` as the hosted product entry | Public routing comes after private development |
+| D-01 | Use `www.c-sweet.com` as the hosted product entry | Market serves the offer at `/hosting` and the owner's workspaces at `/account/headquarters` |
 | D-02 | Serve different customer sizes through tiers | Do not restrict the product to enterprise buyers or solo users |
 | D-03 | Separate Headquarters and Office offerings | Customers can link multiple Offices and choose who operates them |
 | D-04 | Shared underlying servers are acceptable | Maintain separate customer deployment/data boundaries |
@@ -26,7 +26,7 @@ a live deployment test. Open details intentionally remain visible for review.
 | D-12 | Aim for a useful entry package around $100–$200 before tokens | Validate against actual operating cost and support |
 | D-13 | Test provisioning on owned hardware | TrueNAS is the initial compute provider. The developer chooses when to remove test instances. The Windows PC can serve as a linked Office. |
 | D-14 | Keep hosting portable and move to US managed cloud later when justified | AWS is a candidate destination, not a prerequisite for development |
-| D-15 | Write reviewable feature documentation before implementation | This folder remains product/design context, not a delivery status claim |
+| D-15 | Write reviewable feature documentation before implementation | The [source map](11-evidence-and-sources.md) tracks implementation separately from design proposals |
 | D-16 | Keep compute providers replaceable | Hosting selects a provider per pool. Keep payment, installation, owner binding, and workspace readiness independent of TrueNAS. [Provider boundary](08-hosting-and-migration.md#first-provisioning-service) |
 
 The earlier $500–$2,000 pilot infrastructure range was a selected planning scale,
@@ -34,22 +34,24 @@ not authorization to spend it now. Later discussion specifically prioritized
 avoiding rental costs during development. The proposed $50/$150 or $100/$300
 development/launch budget choices were not answered and are not approved budgets.
 
-Hosted Headquarters costs **$99/month**. Customers can connect their computers or rent Offices. A hosted Office tier specifies storage, RAM and a hard limit on concurrently running agents, even when spare memory is available. Exact Office configurations remain proposals.
+The [hardware pilot](12-marketplace-hosted-purchase.md) starts with a **$99/month**
+Headquarters subscription in Stripe test mode. Office tiers in mock checkout
+illustrate separate capacity charges. Production prices and limits remain open.
 
-## Proposed defaults, not yet adopted decisions
+## Proposed defaults and implementation status
 
 | ID | Proposal | Rationale | Where to review |
 |---|---|---|---|
 | P-01 | $9 linked own Office, $10 active agent | $138 example entry bill; test margin and willingness to pay | [Economics](06-pricing-and-economics.md) |
 | P-02 | $69 / $249 monthly hosted Office tiers with two / four concurrent-agent slots | Separate seats from execution capacity | [Economics](06-pricing-and-economics.md) |
 | P-03 | Managed token markup of 30% and prepaid balance | Limit unfunded provider exposure; disclose actual margin | [Economics](06-pricing-and-economics.md) |
-| P-04 | Separate app deployment and database per Headquarters | Reduce dependence on retrofitting business scopes into tenant isolation | [Architecture](02-architecture-and-tenancy.md) |
+| P-04 (implemented on TrueNAS) | Separate app deployment and database per Headquarters | Keep each customer's application and data in a separate VM | [Architecture](02-architecture-and-tenancy.md) |
 | P-05 | One Headquarters assignment per Office/connector identity | Align with existing Office trust ownership | [Connectivity](03-office-connectivity.md) |
 | P-06 | Scoped gRPC model relay with local endpoint approval | Reuse transport experience without exposing the LAN | [Models](04-model-connectivity.md) |
 | P-07 | No automatic paid or cross-location fallback by default | Preserve cost and data-routing intent | [Models](04-model-connectivity.md) |
 | P-08 (superseded) | Earlier HQ connector allowances withdrawn | Capacity is described at the Office level | [Economics](06-pricing-and-economics.md) |
 | P-09 | $50/month managed-model test cap | Keep routine tests deterministic and cheap | [Owned server](07-owned-server-validation.md) |
-| P-10 | OIDC-capable account boundary | Keep identity provider replaceable | [Architecture](02-architecture-and-tenancy.md) |
+| P-10 (implemented for managed Headquarters) | Market account sign-in through OpenID Connect | Bind first access to the purchaser | [Architecture](02-architecture-and-tenancy.md#hosted-bootstrap-and-authentication) |
 | P-11 | Ten idle minutes before sleeping an entry hosted Office | Reduce idle cost while avoiding immediate restart churn | [Economics](06-pricing-and-economics.md) |
 
 ## Open questions and decision consequences
@@ -178,6 +180,7 @@ Inspect CPU, free disk, and existing services before reserving capacity.
 | 2026-10-15 | Made customer-owned Offices and private models first-class | Expected customer preference and lower execution expense |
 | 2026-10-15 | Chose standalone model connector and smaller own-Office fee | Separate inference hosting from agent runtime |
 | 2026-10-15 | Created feature documentation for iteration | High-level chat plans lacked sufficient context and examples |
+| 2026-12-14 | Recorded managed Headquarters provisioning and owner sign-in | Separate the implemented pilot from proposed commercial terms and cloud migration |
 
 When a question is resolved, record its decision, date, rationale, and affected
 documents here. Promote significant architectural decisions to the repository's

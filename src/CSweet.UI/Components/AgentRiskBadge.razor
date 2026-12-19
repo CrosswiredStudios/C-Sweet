@@ -1,0 +1,10 @@
+@inject IAppLocalizer L
+
+<span class="agent-risk" data-risk="@Level" title="@Reason">
+    @(Level == "Unclassified" ? L["AgentRisk.Unclassified"] : L.Format("AgentRisk.Label", new { risk = Level }))
+</span>
+
+@code {
+    [Parameter, EditorRequired] public string Level { get; set; } = "";
+    [Parameter] public string? Reason { get; set; }
+}

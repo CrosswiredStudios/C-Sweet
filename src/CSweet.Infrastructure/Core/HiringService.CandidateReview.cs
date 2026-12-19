@@ -9,12 +9,15 @@ namespace CSweet.Infrastructure.Core;
 
 public sealed partial class HiringService
 {
-    private sealed record Assessment(string? Evidence, string? Selected, string? Question, string? Reason, HiringCandidateDecision? Clarification = null);
+    private sealed record Assessment(string? Evidence, string? Selected, string? Question, string? Reason, HiringCandidateDecision? Clarification = null, bool RequiresRiskReview = false);
     private const string QuestionPrefix = "hiring-author-question:";
+    private static bool RequiresRiskReview(WorkforcePlan plan) =>
+        plan.SelectedCatalogAgentJson is not null && plan.HiringAssessmentJson is { } assessment &&
+        JsonSerializer.Deserialize<Assessment>(assessment, JsonOptions)?.RequiresRiskReview == true;
 
     private async Task<HiringCandidateSelectionResponse> AssessCandidatesAsync(WorkforcePlan plan,
         ResourceChangeRoleRecord? role, HiringPolicySettings policy, HiringSelectionMode mode,
-        List<AvailableAgent> eligible, string? failure, HiringCandidateDecision? decision, CancellationToken token)
+        List<AvailableAgent> eligible, string? failure, HiringCandidateDecision? decision, CancellationToken token, AgentAccessRisk? reviewCeiling = null)
     {
         var saved = plan.HiringAssessmentJson is null ? new Assessment(null, null, null, null) :
             JsonSerializer.Deserialize<Assessment>(plan.HiringAssessmentJson, JsonOptions)!;
@@ -50,8 +53,9 @@ public sealed partial class HiringService
             ReadStrings(role?.PreferredSpecializationKeysJson), policy.Publishers, eligible, author, saved.Question, answer, dispatch);
         // Hash the set independently of discovery order. Preserve the presented order when binding the model's index.
         var canonical = brief with { Candidates = eligible.OrderBy(x => x.AgentReference, StringComparer.Ordinal).ToArray() };
-        var evidence = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { canonical, mode }, JsonOptions)));
+        var evidence = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { canonical, mode, reviewCeiling }, JsonOptions)));
         brief = brief with { Evidence = evidence };
+        var acceptedDecision = false;
         var selected = eligible.Count == 1 ? eligible[0] : saved.Evidence == evidence ?
             eligible.SingleOrDefault(x => x.AgentReference == saved.Selected) : null;
         var rationale = selected is null ? failure ?? NoSuitableAgentRationale :
@@ -81,13 +85,20 @@ public sealed partial class HiringService
                     rationale = decision.Rationale.Trim();
                     saved = saved with { Evidence = evidence, Selected = choice.AgentReference, Reason = rationale };
                 }
-                plan.HiringAssessmentJson = JsonSerializer.Serialize(saved, JsonOptions);
-                BusinessSuggestionService.Queue(db, plan.OrganizationId, CSweet.Contracts.Realtime.AppRealtimeEvents.HiringRecommendationsChanged, plan.Id);
+                acceptedDecision = true;
                 if (selected is not null && mode == HiringSelectionMode.Automatic)
                     await QueueReviewAsync(db, plan.OrganizationId, plan.RequestingInstallationId, plan.Id, "submit-" + evidence, token);
                 if (decision.Question is not null)
                     await QueueReviewAsync(db, plan.OrganizationId, plan.RequestingInstallationId, plan.Id, "dispatch-" + evidence, token);
             }
+        }
+        if (reviewCeiling is { } ceiling && selected?.AccessAssessment is { } assessment)
+            rationale = $"{RiskReviewMessage(assessment, ceiling)} {rationale}";
+        var requiresReview = reviewCeiling.HasValue && selected is not null;
+        if (acceptedDecision || saved.RequiresRiskReview != requiresReview)
+        {
+            plan.HiringAssessmentJson = JsonSerializer.Serialize(saved with { RequiresRiskReview = requiresReview }, JsonOptions);
+            BusinessSuggestionService.Queue(db, plan.OrganizationId, CSweet.Contracts.Realtime.AppRealtimeEvents.HiringRecommendationsChanged, plan.Id);
         }
         plan.SelectedCatalogAgentJson = selected is null ? null : JsonSerializer.Serialize(selected, JsonOptions);
         plan.SelectionRationale = rationale;

@@ -20,6 +20,21 @@ Create Disabled/Official/Self-hosted settings and outbound connector. Store prot
 
 ### 3. Implement private and discovered bootstrap
 
+**Open work — account-free phone pairing for self-hosted installations.** The registration comparison in
+`Register.razor` shows the intended experience ahead of implementation. A local administrator must be able
+to use the mobile app through a self-hosted Connection Service without a C-Sweet account or a Market request.
+
+- `ConnectionPhoneSetupEndpoint.Read` currently checks linking and the directory before handling self-hosting.
+  Provide a local installation identity and relay admission keys for private routes. Keep official routes
+  bound to the linked directory identity.
+- Add a QR or manual invitation in `PhoneSettings.razor` and `EntryView.razor`. Replace the directory ticket
+  dependency for private pairing with an expiring, single-use invitation and device-bound authorization.
+  Preserve the pinned channel, local account ownership, approval and revocation in `MobileRelayConnector`
+  and `MobileDeviceService`.
+- Extend `ConnectionPhoneSetupTests` and mobile session tests. Verify enrollment, a live read, reconnect
+  after restart and revocation on a real phone with linking disabled and outbound C-Sweet traffic blocked.
+  Reject replayed invitations and cross-installation access. Retest the linked path independently.
+
 Implement QR/manual preview and authenticated directory-bound ticket. Verify Headquarters pin and phone key proof. Recheck membership, current role, policy and expiry. Commit activation, audit and relay registration outbox atomically. Recover a lost relay acknowledgement using the original receipt.
 
 ### 4. Build trusted approval and device pages

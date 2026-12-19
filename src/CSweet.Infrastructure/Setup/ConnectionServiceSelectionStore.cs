@@ -45,6 +45,13 @@ public sealed class ConnectionServiceSelectionStore(CSweetDbContext db, IOptions
         catch (Exception error) when (error is HttpRequestException or InvalidOperationException or JsonException or TaskCanceledException or IOException)
         { return new("UnavailableOrUnsupported", false, false, false); }
     }
+    internal async Task InitializeForRegistrationAsync(Guid actor, bool hosted, CancellationToken ct)
+    {
+        // A restored installation can have a protected pairing predating the saved selection.
+        if (Current().Revision != 0 || File.Exists(options.Value.Managed.RegistrationPath)) return;
+        await Save(actor, new(hosted ? "Official" : "Skip", null, 0), ct);
+    }
+
     public async Task<ConnectionServiceChoice> Save(Guid actor, SaveConnectionServiceChoice request, CancellationToken ct)
     {
         if (actor == Guid.Empty || request.Mode is not ("Official" or "SelfHosted" or "Skip")) throw new ArgumentException("Choose a connection service or skip.");

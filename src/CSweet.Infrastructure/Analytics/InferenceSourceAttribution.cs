@@ -1,6 +1,9 @@
 using System.Text.Json;
+using CSweet.Contracts.Core;
 using CSweet.Domain.Setup;
 using CSweet.Infrastructure.Persistence;
+using CSweet.Infrastructure.Setup;
+using ProjectHealthEvents = CSweet.Agent.SDK.ProjectHealthEvents;
 using Microsoft.EntityFrameworkCore;
 
 namespace CSweet.Infrastructure.Analytics;
@@ -8,6 +11,13 @@ namespace CSweet.Infrastructure.Analytics;
 /// <summary>Accounting ownership only. These links never authorize execution or a source read.</summary>
 public static class InferenceSourceAttribution
 {
+    internal static readonly string[] StaffingEvents =
+    [
+        WorkforceEvents.Changed, HiringEvents.RecommendationFulfilled,
+        ResourceChangeEvents.Requested, ResourceChangeEvents.Decided,
+        StaffingReplenishmentEvents.Requested, StaffingReplenishmentEvents.Decided
+    ];
+
     public static async Task CaptureAsync(CSweetDbContext db, AgentRunLog log, Guid? workId,
         bool historical, CancellationToken ct = default)
     {
@@ -56,6 +66,16 @@ public static class InferenceSourceAttribution
                         x.ActorSubjectId == session.InitiatorInstallationId && x.EventType == "agent.ticket.coordination.bound" &&
                         x.DataJson == binding && x.OccurredAt <= at).Select(x => x.WorkItemId).Distinct().Take(2).ToListAsync(ct);
                     if (bindings.Count == 1) itemId = bindings[0];
+                    // A board can exist before its project. Never downgrade a missing,
+                    // ambiguous or project-bound task to business overhead.
+                    if (!historical && bindings.Count == 0 && projectId is null &&
+                        session is { SourceKind: "Board", SourceBoardId: { } board, TeamId: { } team,
+                            SourceChatTurnId: null, SourceStageExecutionId: null, SourceSprintExecutionId: null } &&
+                        work.Kind == AgentWorkKind.Event && work.Name == Agent.SDK.AgentCoordinationEvents.TurnRequested &&
+                        work.MemoryErasedAt is null && work.CorrelationId == session.Id.ToString("D") &&
+                        await db.WorkBoards.AnyAsync(b => b.Id == board && b.OrganizationId == org &&
+                            b.TeamId == team && b.WorkstreamId == null && b.ArchivedAt == null, ct))
+                        kind = "BusinessOverhead";
                 }
                 if (!historical && itemId is null && sessions[0].SourceChatTurnId is { } sourceTurn)
                     itemId = await ChatTaskAsync(db, org, sourceTurn, at, ct);
@@ -110,6 +130,10 @@ public static class InferenceSourceAttribution
                 if (root is not null && CSweetDbContext.PlanRoot(root) is null)
                 { itemId = root.Id; kind = "Claim"; }
             }
+            else if (!historical && claimed.Count == 0 && work.Kind == AgentWorkKind.Event && work.MemoryErasedAt is null)
+            {
+                (kind, projectId) = await EventOwnerAsync(db, org, work, eventId, at, ct);
+            }
         }
         if (itemId is null && log.TaskRunId is { } taskRun)
         {
@@ -142,8 +166,78 @@ public static class InferenceSourceAttribution
         }
         if (projectId is { } project && await db.Workstreams.AnyAsync(x => x.Id == project && x.OrganizationId == org, ct))
             log.WorkstreamId = project;
-        if (log.WorkItemId.HasValue || log.WorkstreamId.HasValue || kind == "BusinessConversation")
+        if (log.WorkItemId.HasValue || log.WorkstreamId.HasValue || kind is "BusinessConversation" or "BusinessOverhead")
             log.AttributionKind = historical ? kind + "Historical" : kind;
+    }
+
+    private static async Task<(string Kind, Guid? Project)> EventOwnerAsync(CSweetDbContext db, Guid org,
+        AgentWorkItem work, Guid eventId, DateTimeOffset at, CancellationToken ct)
+    {
+        // Attention is published directly by the scheduler. A claimed task above
+        // takes priority over this installation-wide portfolio review.
+        var installation = work.AgentInstallationId;
+        if (work.Name == Agent.SDK.AgentAttentionEvents.ReviewDue &&
+            work.CorrelationId.StartsWith($"agent-attention:{installation:N}:", StringComparison.Ordinal) &&
+            AgentWorkRouter.AttentionEventId(work.CorrelationId) == eventId &&
+            AgentWorkRouter.DeliveryKey(work.CorrelationId, installation) == work.IdempotencyKey &&
+            await db.AgentSchedules.AnyAsync(s => s.AgentInstallationId == installation &&
+                s.AgentInstallation!.BusinessId == work.OrganizationId, ct))
+            return ("BusinessOverhead", null);
+
+        if (!StaffingEvents.Contains(work.Name) && work.Name is not (ProjectHealthEvents.ReviewDue or
+            ProjectHealthEvents.IncidentChanged or ProjectHealthEvents.OwnerReportRequested)) return ("Unknown", null);
+        var source = await db.AgentPlatformEventOutbox.AsNoTracking().SingleOrDefaultAsync(e =>
+            e.Id == eventId && e.OrganizationId == org && e.EventType == work.Name &&
+            (e.TargetInstallationId == null || e.TargetInstallationId == installation) && e.OccurredAt <= at, ct);
+        if (source == null || work.IdempotencyKey != AgentWorkRouter.DeliveryKey(source.IdempotencyKey, installation))
+            return ("Unknown", null);
+        try
+        {
+            T? Read<T>() => JsonSerializer.Deserialize<T>(source.DataJson, JsonSerializerOptions.Web);
+            switch (work.Name)
+            {
+                case WorkforceEvents.Changed when Read<WorkforceChangedEvent>() is { } change &&
+                    change.OrganizationId == org && change.OrganizationUserId != Guid.Empty:
+                    return ("BusinessOverhead", null);
+                case HiringEvents.RecommendationFulfilled when Read<HiringRecommendationFulfilledEvent>() is { } hire &&
+                    hire.OrganizationId == org && hire.RecommendationId != Guid.Empty:
+                    return (hire.WorkstreamId.HasValue ? "Hiring" : "BusinessOverhead", hire.WorkstreamId);
+                case ResourceChangeEvents.Requested or ResourceChangeEvents.Decided:
+                case StaffingReplenishmentEvents.Requested or StaffingReplenishmentEvents.Decided:
+                    // Both envelopes identify a request. Follow its persisted project,
+                    // including replenishments which omit the project from the hint.
+                    if (Read<ResourceChangeDecisionEvent>() is not { } hint || hint.OrganizationId != org) break;
+                    var resourceId = hint.RequestId;
+                    if (work.Name is StaffingReplenishmentEvents.Requested or StaffingReplenishmentEvents.Decided)
+                    {
+                        var refill = await db.StaffingReplenishmentRequests.AsNoTracking().SingleOrDefaultAsync(r =>
+                            r.Id == hint.RequestId && r.OrganizationId == org && r.ManagerOrganizationUserId == hint.ManagerOrganizationUserId &&
+                            r.RequesterOrganizationUserId == hint.RequesterOrganizationUserId, ct);
+                        if (refill == null || work.Name == StaffingReplenishmentEvents.Requested &&
+                            refill.Status != Domain.Core.StaffingReplenishmentRequestStatus.Pending) break;
+                        resourceId = refill.SourceResourceChangeRequestId;
+                    }
+                    var request = await db.ResourceChangeRequests.AsNoTracking().SingleOrDefaultAsync(r =>
+                        r.Id == resourceId && r.OrganizationId == org, ct);
+                    if (request == null || hint.WorkstreamId.HasValue && hint.WorkstreamId != request.WorkstreamId) break;
+                    if (work.Name == ResourceChangeEvents.Requested &&
+                        (request.Status != Domain.Core.ResourceChangeRequestStatus.Pending ||
+                         request.ManagerOrganizationUserId != hint.ManagerOrganizationUserId ||
+                         request.RequesterOrganizationUserId != hint.RequesterOrganizationUserId)) break;
+                    if (work.Name is ResourceChangeEvents.Requested or StaffingReplenishmentEvents.Requested &&
+                        !await db.CoreOrganizationUsers.AnyAsync(u => u.Id == hint.ManagerOrganizationUserId &&
+                            u.OrganizationId == org && u.AgentInstallationId == installation && u.IsActive, ct)) break;
+                    return (request.WorkstreamId.HasValue ? "Staffing" : "BusinessOverhead", request.WorkstreamId);
+                case ProjectHealthEvents.ReviewDue or ProjectHealthEvents.IncidentChanged or ProjectHealthEvents.OwnerReportRequested:
+                    if (Read<Agent.SDK.ProjectHealthHint>() is { } health &&
+                        await db.ProjectIncidents.AnyAsync(i => i.Id == health.IncidentId && i.OrganizationId == org &&
+                            i.WorkstreamId == health.WorkstreamId, ct))
+                        return ("ProjectHealth", health.WorkstreamId);
+                    break;
+            }
+        }
+        catch (JsonException) { /* Malformed evidence cannot establish billing ownership. */ }
+        return ("Unknown", null);
     }
 
     // A task explicitly created for this addressed message is accounting evidence.

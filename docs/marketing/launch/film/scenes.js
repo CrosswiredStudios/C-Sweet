@@ -45,7 +45,7 @@ function miraFilm(canvas,images,svg,shots){
     fade(1-k,()=>{disc(x,y,17+8*k,color);path(color,5,()=>c.arc(x,y,18+87*k,0,pi*2))});
   }
   function art(key,x=0,y=0,w=W,h=H,z=1,u=.5,v=.5){
-    const im=images[key[0]],n=key[0]==='f'?2:3,j=+key[1],cw=im.width/n,ch=im.height/n;
+    const im=images[key[0]],n='fg'.includes(key[0])?2:3,j=+key[1],cw=im.width/n,ch=im.height/n;
     const scale=Math.max(w/(cw-8),h/(ch-8))*z,sw=w/scale,sh=h/scale;
     const sx=j%n*cw+4+(cw-8-sw)*u,sy=Math.floor(j/n)*ch+4+(ch-8-sh)*v;
     c.drawImage(im,sx,sy,sw,sh,x,y,w,h);
@@ -342,13 +342,17 @@ function miraFilm(canvas,images,svg,shots){
       break}
     }
   }
+  const outro=shots.at(-1).start;
+  const next=shots[0].key?miraSecond({c,W,H,images,shots,paper,ink,blue,rose,gold,mint,lilac,navy,
+      clamp,mix,ease,pop,place,fade,rise,box,bg,mask,disc,path,line,type,cap,mid,paperCard,pill,
+      check,accent,touch,art,portrait,cast,stamp,light,shot,shade,seats,kiln,arrow,windowDots,story}):null;
   return time=>{
     now=time;
-    if(time<2||time>=87){brand(time<2?'intro':'outro',time<2?time:time-87);return}
+    if(time<2||time>=outro){brand(time<2?'intro':'outro',time<2?time:time-outro);return}
     const s=shots.find(q=>time>=q.start&&time<q.end);
     c.save();c.setTransform(canvas.width/W,0,0,canvas.height/H,0,0);
     c.imageSmoothingEnabled=true;c.imageSmoothingQuality='high';c.globalAlpha=1;
-    story(s.id,time-s.start,s.end-s.start);
+    (next||story)(s.key||s.id,time-s.start,s.end-s.start);
     c.restore();
   };
 }

@@ -261,6 +261,17 @@ public sealed class HostedAccountClient(HttpClient http, IOptions<HostedAccountO
     private sealed record ProblemResponse(string? ErrorCode);
 
     private sealed record RelayResponse(long Revision, bool Applied);
+    private sealed record RouteAuthorization(string Authorization);
+
+    public async Task<string> AuthorizeRelayAsync(Guid installationId, InstallationKey key, CancellationToken ct)
+    {
+        var timestamp = time.GetUtcNow().ToUnixTimeSeconds();
+        using var response = await http.PostAsJsonAsync(new Uri(options.Value.IssuerUri, $"api/installations/{installationId:D}/relay/authorize"),
+            new { timestamp, signature = key.SignRelayAuthorization(installationId, timestamp) }, ct);
+        if (response.IsSuccessStatusCode && (await ReadAsync<RouteAuthorization>(response, ct))?.Authorization is { Length: > 0 and <= 1024 } proof)
+            return proof;
+        throw new HostedAccountException("relay_authorization_failed", $"Mobile relay authorization failed ({(int)response.StatusCode}).");
+    }
 
     private sealed record TicketKeyResponse(string? Key);
 

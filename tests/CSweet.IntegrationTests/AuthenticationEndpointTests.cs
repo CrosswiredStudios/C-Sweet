@@ -2,6 +2,10 @@ using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Json;
 using CSweet.Contracts.Auth;
+using CSweet.Contracts.Plugins;
+using CSweet.HostedAccount;
+using CSweet.Infrastructure.Setup;
+using Microsoft.AspNetCore.Http;
 using CSweet.Infrastructure.Auth;
 using CSweet.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Hosting;
@@ -302,6 +306,34 @@ public sealed partial class AuthenticationEndpointTests
         new("Admin User", email, "Password1!", "Password1!");
 
     [Fact]
+    public async Task HostedRegistrationSavesOfficialConnectionsWithTheLink()
+    {
+        await using var factory = CreateFactory(out _);
+        var id = Guid.NewGuid();
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var services = scope.ServiceProvider;
+            var context = services.GetRequiredService<IHttpContextAccessor>();
+            context.HttpContext = new DefaultHttpContext { RequestServices = services };
+            try
+            {
+                using var key = InstallationKey.Create();
+                var auth = services.GetRequiredService<CSweet.Application.Auth.IAuthenticationService>();
+                var result = await auth.RegisterHostedAsync(ValidRegistration(),
+                    new(HostedAccountOptions.OfficialIssuer, "owner", "admin@example.com", id, "HQ", key.ExportPrivateKey()));
+                Assert.True(result.Succeeded, result.Message);
+            }
+            finally { context.HttpContext = null; }
+        }
+
+        await using var fresh = factory.Services.CreateAsyncScope();
+        var db = fresh.ServiceProvider.GetRequiredService<CSweetDbContext>();
+        Assert.Equal(id, (await db.InstallationLinks.SingleAsync()).InstallationId);
+        var choice = fresh.ServiceProvider.GetRequiredService<ConnectionServiceSelectionStore>().Current();
+        Assert.Equal(new ConnectionServiceChoice("Official", ManagedServiceTrust.OfficialOrigin, 1), choice);
+    }
+
+    [Fact]
     public async Task ConnectionServiceSelectionRequiresCurrentAdministratorSessionAndCsrf()
     {
         await using var factory = CreateFactory(out _);
@@ -311,12 +343,16 @@ public sealed partial class AuthenticationEndpointTests
         Assert.Equal(HttpStatusCode.Created, (await client.PostAsJsonAsync("/api/auth/register", ValidRegistration())).StatusCode);
         var choice = await client.GetFromJsonAsync<CSweet.Contracts.Plugins.ConnectionServiceChoice>(path);
         Assert.NotNull(choice);
-        var request = new CSweet.Contracts.Plugins.SaveConnectionServiceChoice("Skip", null, choice.Revision);
+        Assert.Equal("Skip", choice.Mode);
+        Assert.Equal(1, choice.Revision);
+        var request = new SaveConnectionServiceChoice("Official", null, choice.Revision);
         Assert.Equal(HttpStatusCode.BadRequest, (await client.PutAsJsonAsync(path, request)).StatusCode);
         var session = await client.GetFromJsonAsync<AuthStatusResponse>("/api/auth/session");
         client.DefaultRequestHeaders.Add("X-CSWEET-CSRF", session!.AntiforgeryToken);
         using var saved = await client.PutAsJsonAsync(path, request);
         Assert.True(saved.StatusCode == HttpStatusCode.OK, await saved.Content.ReadAsStringAsync());
+        Assert.Equal(new ConnectionServiceChoice("Official", ManagedServiceTrust.OfficialOrigin, 2),
+            await client.GetFromJsonAsync<ConnectionServiceChoice>(path));
         using (var scope = factory.Services.CreateScope())
         {
             var users = scope.ServiceProvider.GetRequiredService<Microsoft.AspNetCore.Identity.UserManager<ApplicationUser>>();

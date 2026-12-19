@@ -1,0 +1,5 @@
+.brand-text { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+.brand-name { white-space:nowrap; letter-spacing:-.035em; }
+.brand-name img { width:1.32em; height:1.32em; object-fit:contain; vertical-align:-.28em; margin-right:.02em; }
+.face-light { display:var(--registration-light-face,inline-block); }
+.face-dark { display:var(--registration-dark-face,none); }

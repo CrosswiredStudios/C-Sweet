@@ -1,0 +1,386 @@
+{
+  "organization": "54e27cc9-08f0-41c2-b47c-0ab62d57051d",
+  "project": "3485ba4f-2e85-441e-bd54-f62d087d1608",
+  "events": [
+    {
+      "id": "brief",
+      "observedAt": "2026-12-15T04:47:25.121265Z",
+      "from": "Owner",
+      "to": "Marcus",
+      "purpose": "Set the desktop web scope",
+      "result": "Procedural graphics and sound requested",
+      "nextOwner": "Marcus",
+      "source": "CoreConversationMessages 3f1cceda-bd47-4314-8e3f-a64b1b5ede1b"
+    },
+    {
+      "id": "first-draft",
+      "observedAt": "2026-12-15T05:07:12.252796Z",
+      "from": "Victor",
+      "to": "Gabriel",
+      "purpose": "Refine first Story",
+      "result": "First session completed",
+      "nextOwner": "Gabriel",
+      "source": "AgentCoordinationSessions 1844c887-2e75-499d-88b8-b61212e697a5"
+    },
+    {
+      "id": "second-draft",
+      "observedAt": "2026-12-15T05:16:59.070342Z",
+      "from": "Victor",
+      "to": "Gabriel",
+      "purpose": "Return revised briefs",
+      "result": "Received page verification with preview command",
+      "nextOwner": "Gabriel",
+      "source": "AgentCoordinationSessions bfd05ece-9ce8-4f44-908f-37be672ff11b"
+    },
+    {
+      "id": "create-browser",
+      "observedAt": "2026-12-15T05:17:53.196665Z",
+      "from": "Gabriel",
+      "to": "Headquarters",
+      "purpose": "Publish shared browser scenario harness",
+      "result": "Existing Story and scaffold retained. Browser origin missing",
+      "nextOwner": "Gabriel",
+      "source": "AuditEvents b4199f99-d15c-4594-9861-825ddf8a32cf"
+    },
+    {
+      "id": "toolchain",
+      "observedAt": "2026-12-15T05:18:45.070193Z",
+      "from": "Marcus",
+      "to": "Production team",
+      "purpose": "Select certified provider",
+      "result": "Web provider selected",
+      "nextOwner": "Gabriel",
+      "source": "WorkstreamDecisions f8716d71-43f2-4abb-ab59-3658dc2caef5"
+    },
+    {
+      "id": "catalog",
+      "observedAt": "2026-12-15T05:18:46.206992Z",
+      "from": "Evelyn",
+      "to": "Headquarters",
+      "purpose": "Select QA candidate",
+      "result": "Catalog rate limit recorded with retry time",
+      "nextOwner": "Headquarters",
+      "source": "AuditEvents 49e5b75a-ab13-4013-9d8d-6d2fcda61c67"
+    },
+    {
+      "id": "retry-1",
+      "observedAt": "2026-12-15T05:19:58.585061Z",
+      "from": "Gabriel",
+      "to": "Headquarters",
+      "purpose": "Retry shared harness publication",
+      "result": "Rejected for missing browser origin",
+      "nextOwner": "Gabriel",
+      "source": "AuditEvents ee107c9f-67ce-4153-8737-430c5ba83b32"
+    },
+    {
+      "id": "retry-2",
+      "observedAt": "2026-12-15T05:22:18.312192Z",
+      "from": "Gabriel",
+      "to": "Headquarters",
+      "purpose": "Retry shared harness publication",
+      "result": "Rejected for missing browser origin",
+      "nextOwner": "Gabriel",
+      "source": "AuditEvents fc251535-8bbb-4d39-a975-97fc1955a971"
+    },
+    {
+      "id": "retry-3",
+      "observedAt": "2026-12-15T05:28:33.336892Z",
+      "from": "Gabriel",
+      "to": "Headquarters",
+      "purpose": "Retry shared harness publication",
+      "result": "Rejected for missing browser origin",
+      "nextOwner": "Gabriel",
+      "source": "AuditEvents a6628f1c-5089-42c0-919c-5239a0df640e"
+    },
+    {
+      "id": "retry-4",
+      "observedAt": "2026-12-15T05:43:48.830745Z",
+      "from": "Gabriel",
+      "to": "Headquarters",
+      "purpose": "Retry shared harness publication",
+      "result": "Rejected for missing browser origin",
+      "nextOwner": "Gabriel",
+      "source": "AuditEvents ad07f377-4534-4e6d-8292-70478611275f"
+    },
+    {
+      "id": "qa-hired",
+      "observedAt": "2026-12-15T05:44:49.072205Z",
+      "from": "Headquarters",
+      "to": "Evelyn",
+      "purpose": "Resume hiring",
+      "result": "One QA position fulfilled by Rohan Desai",
+      "nextOwner": "Gabriel",
+      "source": "WorkforcePlans 0635ac7f-5cbb-4ef2-a2bd-4e8bf174843c"
+    },
+    {
+      "id": "operator-update",
+      "observedAt": "2026-12-15T05:59:29.616002Z",
+      "from": "Operator",
+      "to": "Installed Agents",
+      "purpose": "Install owner-approved Producer release",
+      "result": "6.28.3 active on the existing installation",
+      "nextOwner": "Gabriel",
+      "source": "AgentInstallations f83b5601-40b4-4e66-aafc-dddc69af63b8"
+    },
+    {
+      "id": "configuration",
+      "observedAt": "2026-12-15T06:01:51.950530Z",
+      "from": "Headquarters",
+      "to": "Gabriel",
+      "purpose": "Apply configuration",
+      "result": "Revision 2 current",
+      "nextOwner": "Gabriel",
+      "source": "AgentWorkItems fadc7f1b-8f93-44c7-8c45-4b94d11d9996"
+    },
+    {
+      "id": "retry-lease",
+      "observedAt": "2026-12-15T06:14:29.501641Z",
+      "from": "Headquarters",
+      "to": "Gabriel",
+      "purpose": "Resume original planning task",
+      "result": "Availability claimed after scheduled retry",
+      "nextOwner": "AgentWorkItems 74da311c-20ae-448a-aee8-0add23388e79",
+      "source": "AgentWorkItems 74da311c-20ae-448a-ace2-1637eecfc45d"
+    },
+    {
+      "id": "browser-published",
+      "observedAt": "2026-12-15T06:15:30.639553Z",
+      "from": "Gabriel",
+      "to": "Headquarters",
+      "purpose": "Publish shared browser scenario harness",
+      "result": "Ticket 11 created once under Story 9 with source verification and dependency on scaffold 10",
+      "nextOwner": "Gabriel",
+      "source": "CoreWorkTasks 9a5bc7d0-3cab-44e4-918a-d54f419a03e3"
+    },
+    {
+      "id": "increment-published",
+      "observedAt": "2026-12-15T06:15:32.545973Z",
+      "from": "Gabriel",
+      "to": "Headquarters",
+      "purpose": "Complete first Story backlog",
+      "result": "Ticket 25 published, all 25 board proposal keys distinct",
+      "nextOwner": "Gabriel",
+      "source": "CoreWorkTasks 09ff2591-f28d-4267-948f-0a107090e87a"
+    },
+    {
+      "id": "estimate-request",
+      "observedAt": "2026-12-15T06:15:37.849921Z",
+      "from": "Gabriel",
+      "to": "Adrian",
+      "purpose": "Estimate sprint candidates",
+      "result": "Coordination opened",
+      "nextOwner": "Adrian",
+      "source": "AgentCoordinationSessions 7215feaf-46e1-4c3f-8033-a52f33d52e13"
+    },
+    {
+      "id": "estimate-return",
+      "observedAt": "2026-12-15T06:16:49.116909Z",
+      "from": "Adrian",
+      "to": "Gabriel",
+      "purpose": "Return engineering estimates",
+      "result": "Coordination completed",
+      "nextOwner": "Gabriel",
+      "source": "AgentCoordinationSessions 7215feaf-46e1-4c3f-8033-a52f33d52e13"
+    },
+    {
+      "id": "estimate-wake",
+      "observedAt": "2026-12-15T06:16:50.346653Z",
+      "from": "Headquarters",
+      "to": "Gabriel",
+      "purpose": "Reopen estimation",
+      "result": "Availability queued ahead of fallback review",
+      "nextOwner": "Gabriel",
+      "source": "AgentWorkItems c3231b32-f0a9-49b2-bb9f-7112bbcff308"
+    },
+    {
+      "id": "estimate-claim",
+      "observedAt": "2026-12-15T06:17:32.361852Z",
+      "from": "Gabriel",
+      "to": "Headquarters",
+      "purpose": "Resume the original estimate commitment",
+      "result": "Claim accepted after the broader planning task deferred",
+      "nextOwner": "Gabriel",
+      "source": "WorkItemActivities 30269289-15ed-41c2-b252-d66c8ff2e01a"
+    },
+    {
+      "id": "ready-first",
+      "observedAt": "2026-12-15T06:20:23.918285Z",
+      "from": "Marcus",
+      "to": "Gabriel",
+      "purpose": "Require a readiness check before implementation",
+      "result": "Adrian to report build and Chromium results before starting the scaffold",
+      "nextOwner": "Gabriel",
+      "source": "WorkstreamDecisions 6b1d771b-dceb-4104-80ae-db786a163bd6"
+    },
+    {
+      "id": "direction-notification",
+      "observedAt": "2026-12-15T06:20:24.377167Z",
+      "from": "Headquarters",
+      "to": "Gabriel",
+      "purpose": "Resume work on the decided direction",
+      "result": "Follow-up ran out of context and the deferral conflicted with an accepted revision",
+      "nextOwner": "Gabriel",
+      "source": "AgentWorkItems bb9c8e85-f1d0-44f9-9c91-00391b0ace48"
+    },
+    {
+      "id": "operator-6284",
+      "observedAt": "2026-12-15T15:30:07.325323Z",
+      "from": "Owner",
+      "to": "Headquarters",
+      "purpose": "Update Gabriel via Installed Agents",
+      "result": "Producer 6.28.4 installed on the existing installation",
+      "nextOwner": "Gabriel",
+      "source": "AgentInstallations f83b5601-40b4-4e66-aafc-dddc69af63b8"
+    },
+    {
+      "id": "review-6284",
+      "observedAt": "2026-12-15T15:36:23.419923Z",
+      "from": "Gabriel",
+      "to": "Headquarters",
+      "purpose": "Reconcile the existing sprint estimate",
+      "result": "Hold preserved with no separate readiness assignment",
+      "nextOwner": "Gabriel",
+      "source": "AgentWorkItems c2be2122-cf89-4351-8bee-99d76ee12d3a"
+    },
+    {
+      "id": "operator-6285",
+      "observedAt": "2026-12-15T15:48:24.041895Z",
+      "from": "Operator",
+      "to": "Headquarters",
+      "purpose": "Apply Producer 6.28.5 via Installed Agents",
+      "result": "Existing installation updated to merge 84c25d89 with configuration revision 4 pending next start",
+      "nextOwner": "Gabriel",
+      "source": "AgentInstallations f83b5601-40b4-4e66-aafc-dddc69af63b8"
+    },
+    {
+      "id": "config-4",
+      "observedAt": "2026-12-15T15:52:18.281839Z",
+      "from": "Headquarters",
+      "to": "Gabriel",
+      "purpose": "Apply revision 4 after a runtime slot opens",
+      "result": "Configuration current on 6.28.5",
+      "nextOwner": "Gabriel",
+      "source": "AgentWorkItems 71468e4d-bd59-4110-8a16-f0a50678f919"
+    },
+    {
+      "id": "check-created",
+      "observedAt": "2026-12-15T15:52:24.764797Z",
+      "from": "Gabriel",
+      "to": "Adrian",
+      "purpose": "Separate the prerequisite from the held scope",
+      "result": "One new task under the original Story for build and Chromium evidence",
+      "nextOwner": "Adrian",
+      "source": "CoreWorkTasks 3dcd00cf-d4c9-488e-adb6-e310777fece5"
+    },
+    {
+      "id": "check-estimate",
+      "observedAt": "2026-12-15T15:52:35.660788Z",
+      "from": "Adrian",
+      "to": "Gabriel",
+      "purpose": "Return the engineering estimate",
+      "result": "Turn claimed 321 ms after dispatch and completed in 10.3 seconds",
+      "nextOwner": "Gabriel",
+      "source": "AgentWorkItems 079be5fa-31f8-4473-a42f-19aca4d4836e"
+    },
+    {
+      "id": "readiness-sprint",
+      "observedAt": "2026-12-15T15:53:50.147238Z",
+      "from": "Gabriel",
+      "to": "Headquarters",
+      "purpose": "Activate the staffed prerequisite after preflight",
+      "result": "Only ticket 26 scheduled for two points",
+      "nextOwner": "Adrian",
+      "source": "WorkSprints 99e121a1-c832-4576-866e-b4ced1311b8f"
+    },
+    {
+      "id": "check-lease",
+      "observedAt": "2026-12-15T15:53:52.458215Z",
+      "from": "Headquarters",
+      "to": "Adrian",
+      "purpose": "Run the independent readiness check",
+      "result": "One worker claim 204 ms after dispatch",
+      "nextOwner": "Adrian",
+      "source": "WorkExecutionAttempts fb7a91f5-8a5a-4053-8a71-793a1caf54fd"
+    },
+    {
+      "id": "approved-npm-restore",
+      "observedAt": "2026-12-15T21:00:25Z",
+      "from": "Owner via operator",
+      "to": "Project Delivery",
+      "purpose": "Approve the 63 exact npm pins and retry original work",
+      "result": "First retry started. Revision 2 restored dependencies for seven original commits. All stopped at the missing lint script.",
+      "nextOwner": "Technical team",
+      "source": "ProjectPipeline revision 2, PipelineRun, DeliveryBuilds and QualityReservation"
+    },
+    {
+      "id": "request-build-recovery",
+      "observedAt": "2026-12-15T21:41:46Z",
+      "from": "Owner via operator",
+      "to": "Victor Lin",
+      "purpose": "Investigate the common failure without prescribing a stack",
+      "result": "One request saved for the existing project",
+      "nextOwner": "Victor",
+      "source": "ChatTurns 9e89bfe1-ce3b-4678-bb2b-52fcb8b9afdc"
+    },
+    {
+      "id": "coordinate-build-recovery",
+      "observedAt": "2026-12-15T21:42:07Z",
+      "from": "Owner via operator",
+      "to": "Gabriel Reyes",
+      "purpose": "Coordinate one recovery for tickets 12 through 18 and resume independent QA when ready",
+      "result": "Clarified the technical owner at 13:42:53 Pacific. Gabriel referred the work to the board without confirming a new task.",
+      "nextOwner": "Project team",
+      "source": "ChatTurns 5899fd5e-9746-4d18-948d-0a5bcd4e5569 and 28ac7f90-5256-452d-8348-9dabafb7f3f0"
+    },
+    {
+      "id": "installed-team-choice",
+      "observedAt": "2026-12-15T21:47:20Z",
+      "from": "Operator",
+      "to": "Installed Agents",
+      "purpose": "Update the two existing roles through their reviewed release sources",
+      "result": "Marcus 0.17.1 and Victor 6.18.2 active. No new employee or tool grant.",
+      "nextOwner": "Team",
+      "source": "Installed Agents, AgentInstallations and AgentPackageVersions"
+    },
+    {
+      "id": "technical-recovery-chat-outcome",
+      "observedAt": "2026-12-15T21:54:29Z",
+      "from": "Victor Lin runtime",
+      "to": "Owner",
+      "purpose": "Review the build failure",
+      "result": "The VM eventually started without changing the 60-second setting. The initial message and one clarification returned no answer. No remediation confirmed.",
+      "nextOwner": "Technical team",
+      "source": "ChatTurns 9e89bfe1-ce3b-4678-bb2b-52fcb8b9afdc and 5fd2b341-e92f-4bf8-9547-b02ff685c68f"
+    },
+    {
+      "id": "verify-seven-reservations",
+      "observedAt": "2026-12-15T21:55:18Z",
+      "from": "Operator",
+      "to": "Run review",
+      "purpose": "Verify the retained candidate set after the updates",
+      "result": "Seven queued reservations still matched seven original merged commits. All seven builds failed before independent QA.",
+      "nextOwner": "Technical team",
+      "source": "QualityReservation, PipelineRun, DeliveryBuilds and CoreWorkTasks"
+    },
+    {
+      "id": "temporary-launch-timeout",
+      "observedAt": "2026-12-15T22:00:57Z",
+      "from": "Owner via operator",
+      "to": "Headquarters runtime settings",
+      "purpose": "Observe automatic VM launches with a 120-second start timeout",
+      "result": "Victor had already connected at the original limit. No chat was resubmitted for this test.",
+      "nextOwner": "Operator",
+      "source": "AgentRuntimeGlobalSettings.WorkloadStartTimeoutSeconds"
+    },
+    {
+      "id": "launch-timeout-restored",
+      "observedAt": "2026-12-15T22:02:39Z",
+      "from": "Operator",
+      "to": "Headquarters runtime settings",
+      "purpose": "Restore and verify the original 60-second value",
+      "result": "Verified 60. The three automatic starts during the window connected after 29, 32 and 37 seconds. The test did not reproduce the earlier timeout.",
+      "nextOwner": "Technical team",
+      "source": "AgentRuntimeGlobalSettings and AgentRuntimeInstances at 14:03:10 Pacific"
+    }
+  ]
+}

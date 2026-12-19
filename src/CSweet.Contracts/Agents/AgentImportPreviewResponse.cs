@@ -26,6 +26,7 @@ public sealed record AgentImportPreviewResponse(
 {
     public string PluginKind { get; init; } = "Agent";
     public string ManifestFileName { get; init; } = "csweet-plugin.json";
+    public AgentRiskSummary? RequestedRisk { get; init; }
     public IReadOnlyList<string> RequestedCapabilities { get; init; } = [];
     public PluginWebAccess WebAccess { get; init; } = new();
     public IReadOnlyList<PluginConfigurationField> ConfigurationFields { get; init; } = [];

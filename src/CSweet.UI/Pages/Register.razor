@@ -55,21 +55,46 @@
         <span class="registration-eyebrow">@L["Register.Choice.Eyebrow"]</span>
         <h1 id="registration-title" tabindex="-1" @ref="_heading">@L["Register.Choice.Title"]</h1>
         <p class="registration-lead">@L["Register.Choice.Lead"]</p>
-        <fieldset class="registration-choices">
-            <legend class="registration-visually-hidden">@L["Register.Choice.Legend"]</legend>
-            <label class="registration-choice @(_selection == HostingSelection.Hosted ? "selected" : null)">
-                <input type="radio" name="hosting-mode" value="hosted" checked="@(_selection == HostingSelection.Hosted)" @onchange="() => Select(HostingSelection.Hosted)" />
-                <span class="registration-choice-icon"><MudIcon Icon="@Icons.Material.Outlined.Cloud" /></span>
-                <span class="registration-choice-text"><strong>@L["Register.Choice.Hosted.Title"]</strong><span>@L["Register.Choice.Hosted.Body"]</span></span>
-            </label>
-            <label class="registration-choice @(_selection == HostingSelection.Private ? "selected" : null)">
-                <input type="radio" name="hosting-mode" value="private" checked="@(_selection == HostingSelection.Private)" @onchange="() => Select(HostingSelection.Private)" />
-                <span class="registration-choice-icon"><MudIcon Icon="@Icons.Material.Outlined.Dns" /></span>
-                <span class="registration-choice-text"><strong>@L["Register.Choice.Private.Title"]</strong><span>@L["Register.Choice.Private.Body"]</span></span>
-            </label>
-        </fieldset>
+        <table class="registration-comparison" aria-label="@L["Register.Choice.Legend"]">
+            <thead>
+                <tr>
+                    <th scope="col">@L["Register.Choice.Legend"]</th>
+                    <th scope="col">
+                        <label id="hosted-label" for="hosted-choice">
+                            <input id="hosted-choice" type="radio" name="hosting-mode" value="hosted" aria-labelledby="hosted-label"
+                                   checked="@(_selection == HostingSelection.Hosted)" @onchange="() => Select(HostingSelection.Hosted)" />
+                            <RegistrationWordmark Text="@(L["Register.Choice.Hosted.Title"])" />
+                        </label>
+                    </th>
+                    <th scope="col">
+                        <label id="private-label" for="private-choice">
+                            <input id="private-choice" type="radio" name="hosting-mode" value="private" aria-labelledby="private-label"
+                                   checked="@(_selection == HostingSelection.Private)" @onchange="() => Select(HostingSelection.Private)" />
+                            <span>@L["Register.Choice.Private.Title"]</span>
+                        </label>
+                    </th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var (feature, hosted, local) in new[]
+                {
+                    (L["Register.Choice.Price"], L["Register.Choice.Free"], L["Register.Choice.Free"]),
+                    (L["Register.Choice.Login"], L["Register.Choice.Hosted.Body"], L["Register.Choice.Private.Body"]),
+                    (L["Register.Choice.Phone"], L["Register.Choice.Phone.Hosted"], L["Register.Choice.Phone.Private"]),
+                    (L["Register.Choice.Plugins"], L["Register.Choice.Plugins.Hosted"], L["Register.Choice.Plugins.Private"]),
+                    (L["Register.Choice.Service"], L["Register.Choice.Service.Hosted"], L["Register.Choice.Service.Private"])
+                })
+                {
+                    <tr>
+                        <th scope="row">@feature</th>
+                        <td><label for="hosted-choice">@hosted</label></td>
+                        <td><label for="private-choice">@local</label></td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+        <p class="registration-choice-note">@L["Register.Choice.Note"]</p>
         <button type="button" class="registration-primary" disabled="@(_selection is null)" @onclick="ContinueFromChoice">@L["Common.Continue"] <MudIcon Icon="@Icons.Material.Outlined.ArrowForward" /></button>
-        <footer class="registration-footer"><span>@L["Register.Form.HaveAccount"]</span><a href="/login">@L["Login.SignIn"]</a></footer>
     }
     else if (_step == RegistrationStep.Hosted)
     {
@@ -84,14 +109,28 @@
         {
             <p class="registration-error" role="alert">@ended</p>
         }
-        <div class="registration-field">
-            <label for="hosted-name">@L["Register.Hosted.NameLabel"]</label>
-            <input id="hosted-name" @bind="_installationName" @bind:event="oninput" maxlength="80" autocomplete="off" aria-describedby="hosted-name-hint" disabled="@_saving" />
-            <span id="hosted-name-hint" class="registration-hint">@L["Register.Hosted.NameHint"]</span>
-        </div>
-        <button type="button" class="registration-primary registration-spaced" disabled="@(_saving || string.IsNullOrWhiteSpace(_installationName))" @onclick="StartHostedAsync">
-            <span role="status">@(_saving ? L["Register.Hosted.Starting"] : L["Register.Hosted.Start"])</span><MudIcon Icon="@Icons.Material.Outlined.ArrowForward" />
+        <button type="button" class="registration-primary" disabled="@_saving" @onclick="StartHostedAsync">
+            <span>@L["Register.Hosted.Start"]</span><MudIcon Icon="@Icons.Material.Outlined.ArrowForward" />
         </button>
+        <div class="registration-existing">
+            <span>@L["Register.Form.HaveAccount"]</span>
+            <button type="button" class="registration-link" disabled="@_saving" @onclick="SignInHostedAsync">@L["Login.SignIn"]</button>
+        </div>
+        @if (_saving)
+        {
+            <p class="registration-feedback" role="status">@L["Register.Hosted.Starting"]</p>
+        }
+        <details class="registration-name">
+            <summary>
+                <span>@L["Register.Hosted.NameLabel"]<strong>@ApprovalName</strong></span>
+                <span>@L["Common.Edit"]</span>
+            </summary>
+            <div class="registration-field">
+                <input id="hosted-name" aria-label="@L["Register.Hosted.NameLabel"]" placeholder="@L["Register.Hosted.DefaultName"]"
+                       @bind="_installationName" @bind:event="oninput" maxlength="80" autocomplete="off" aria-describedby="hosted-name-hint" disabled="@_saving" />
+                <span id="hosted-name-hint" class="registration-hint">@L["Register.Hosted.NameHint"]</span>
+            </div>
+        </details>
         @if (!_hostedRequired)
         {
             <button type="button" class="registration-link" disabled="@_saving" @onclick="UsePrivate">@L["Register.Hosted.UsePrivate"]</button>
@@ -103,17 +142,18 @@
         <h1 id="registration-title" tabindex="-1" @ref="_heading">@L["Register.Hosted.Waiting.Title"]</h1>
         <p class="registration-lead">@L["Register.Hosted.Waiting.Lead"]</p>
         <div class="registration-code">
+            <strong>@(waiting.InstallationName ?? ApprovalName)</strong>
             <span>@L["Register.Hosted.Waiting.CodeLabel"]</span>
             <code>@waiting.UserCode</code>
         </div>
         <div class="registration-hosted-actions">
+            @if (!_existingAccount && SafeLink(waiting.CreateAccountUri) is { } create)
+            {
+                <a class="registration-primary" href="@create" target="_blank" rel="noopener noreferrer">@L["Register.Hosted.Waiting.CreateAccount"] <MudIcon Icon="@Icons.Material.Outlined.OpenInNew" /></a>
+            }
             @if (SafeLink(waiting.VerificationUri) is { } approve)
             {
-                <a class="registration-primary" href="@approve" target="_blank" rel="noopener noreferrer">@L["Register.Hosted.Waiting.Open"] <MudIcon Icon="@Icons.Material.Outlined.OpenInNew" /></a>
-            }
-            @if (SafeLink(waiting.CreateAccountUri) is { } create)
-            {
-                <a class="registration-secondary" href="@create" target="_blank" rel="noopener noreferrer">@L["Register.Hosted.Waiting.CreateAccount"]</a>
+                <a class="@(_existingAccount || SafeLink(waiting.CreateAccountUri) is null ? "registration-primary" : "registration-secondary")" href="@approve" target="_blank" rel="noopener noreferrer">@L["Register.Hosted.Waiting.Open"] <MudIcon Icon="@Icons.Material.Outlined.OpenInNew" /></a>
             }
         </div>
         <p class="registration-feedback" role="status">@L["Register.Hosted.Waiting.Status"]</p>
@@ -190,7 +230,6 @@
             @if (_error is not null) { <p class="registration-error" role="alert">@_error</p> }
             <button type="submit" class="registration-primary" disabled="@_saving"><span role="status">@(_saving ? L["Register.Form.Creating"] : L["Register.Form.Submit"])</span><MudIcon Icon="@Icons.Material.Outlined.ArrowForward" /></button>
         </EditForm>
-        <footer class="registration-footer"><span>@L["Register.Form.HaveAccount"]</span><a href="/login">@L["Login.SignIn"]</a></footer>
     }
 </section>
 
@@ -209,6 +248,8 @@
     private bool _hostedAvailable, _hostedRequired, _focusHeading;
     private ElementReference _heading;
     private string _installationName = string.Empty;
+    private string ApprovalName => string.IsNullOrWhiteSpace(_installationName)
+        ? L["Register.Hosted.DefaultName"] : _installationName.Trim();
     private HostedSetupStatusResponse? _hostedStatus;
     private CancellationTokenSource? _pollCancellation;
 
@@ -279,14 +320,19 @@
     private static string? SafeLink(string? value) =>
         Uri.TryCreate(value, UriKind.Absolute, out var uri) && (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp) ? uri.AbsoluteUri : null;
 
-    private async Task StartHostedAsync()
+    private bool _existingAccount;
+    private Task StartHostedAsync() => BeginApprovalAsync(existingAccount: false);
+    private Task SignInHostedAsync() => BeginApprovalAsync(existingAccount: true);
+
+    private async Task BeginApprovalAsync(bool existingAccount)
     {
-        if (_saving || _step != RegistrationStep.Hosted || string.IsNullOrWhiteSpace(_installationName)) return;
+        if (_saving || _step != RegistrationStep.Hosted) return;
+        _existingAccount = existingAccount;
         _saving = true;
         _hostedStatus = null;
         try
         {
-            ApplyHostedStatus(await AuthenticationApi.StartHostedSetupAsync(new StartHostedSetupRequest(_installationName.Trim())));
+            ApplyHostedStatus(await AuthenticationApi.StartHostedSetupAsync(new StartHostedSetupRequest(ApprovalName)));
         }
         catch (Exception)
         {
@@ -324,7 +370,7 @@
                 break;
             default:
                 StopPolling();
-                // Back to the name step, which shows why the attempt ended.
+                // Return to the account choices with the reason the attempt ended.
                 if (_step != RegistrationStep.Hosted) GoTo(RegistrationStep.Hosted);
                 break;
         }

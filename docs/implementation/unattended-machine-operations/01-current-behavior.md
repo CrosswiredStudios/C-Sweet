@@ -47,20 +47,17 @@ console.
 
 ## Hosting modes in the code
 
-"Hosted" means two different things in the repositories. Only one changes where machine work can
-happen.
+Updated December 14, 2026. Linking an account and hosting Headquarters are separate choices.
 
 | Notion | Where it lives | State | Effect on machine privileges |
 | --- | --- | --- | --- |
-| **Hosted account.** First-run choice between Hosted and Private. Hosted signs the owner in with a C-Sweet account at `account.c-sweet.com`; Headquarters still runs on the operator's machine | `src/CSweet.HostedAccount`, `src/CSweet.Api/Auth/HostedSetupEndpoints.cs`, `src/CSweet.UI/Pages/Register.razor`, switch `Installation:LinkingEnabled` | Code written, walkthrough pending ([hosted onboarding](../mobile-connectivity/hosted-onboarding.md)) | None. But the owner can work from a phone through the relay, so nobody may be at the server to answer a prompt |
-| **Hosted platform.** C-Sweet runs the customer's Headquarters. Offices are customer-owned, hosted, or both | [`docs/features/hosted-platform/`](../../features/hosted-platform/README.md) (draft, 2026-10-15) and the C-Sweet Cloud design (2026-11-10) | Design only. No hosting-mode flag, bootstrap manifest or managed onboarding exists in `src` | Large. Headquarters runs on Linux with no hardware virtualization. Only Offices have it |
+| **Hosted account.** The owner links a locally running Headquarters to a C-Sweet account. | `HostedSetupEndpoints`, `Installation:LinkingEnabled` and [hosted services](../../hosted-services.md) | Implemented | The operator still runs Headquarters and may be away from its console. |
+| **Managed hosting.** C-Sweet runs the customer's Headquarters. | [Linux deployment](../../features/hosted-platform/13-linux-headquarters-deployment.md), `HostedWebTenant.From` and `HostedWebSignIn` | [Market purchase and provisioning](../../features/hosted-platform/12-marketplace-hosted-purchase.md) implemented for pilot accounts | The Linux Headquarters VM does not need a hypervisor for agent workloads. The executing Office supplies isolation. |
 | **Private.** Self-hosted Headquarters with a local administrator | The default path | Working | Today's behavior |
 
-The hosted platform documents already assume the split this plan needs.
-`docs/features/hosted-platform/08-hosting-and-migration.md` says hardware virtualization is
-required only on the computer that runs agent workloads, so Headquarters can sit on an inexpensive
-server without it. Current compute breaks that assumption because it installs a Hyper-V provider
-on the Headquarters machine.
+The November review found that the local compute path installed a Hyper-V provider
+on the Headquarters machine. See [Windows Office compute setup](07-windows-compute.md)
+for how an enrolled Office now handles that work and which checks remain.
 
 ## Office platforms
 

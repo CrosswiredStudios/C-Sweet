@@ -1,5 +1,5 @@
 .current-activity { position: relative; display: flex; flex-direction: column; height: 100%; min-height: 0; color: var(--activity-text, var(--mud-palette-text-primary)); }
-.motion-paused { --motion: paused; }
+.motion-paused { --motion: paused; --activity-motion-time: 0s; --activity-motion-delay: 0s; }
 .activity-toolbar, .activity-counts, .activity-filters, .activity-footer { display: flex; align-items: center; gap: 10px; }
 .activity-toolbar, .activity-footer { justify-content: space-between; }
 .activity-toolbar { flex-wrap: wrap; flex-shrink: 0; margin-bottom: 12px; }
@@ -13,9 +13,12 @@ button { font: inherit; cursor: pointer; }
 .activity-filters button { border: 0; background: transparent; color: var(--activity-muted, var(--mud-palette-text-secondary)); border-radius: 5px; padding: 5px 9px; font-size: .75rem; }
 .activity-filters button[aria-pressed=true] { background: var(--activity-panel, var(--mud-palette-surface)); color: var(--activity-text, var(--mud-palette-text-primary)); box-shadow: 0 1px 3px #00000012; }
 .activity-refresh { display: inline-flex; }
-.activity-rows { display: grid; align-content: start; flex: 1; min-height: 0; gap: 12px; padding: 0 6px 12px 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; scrollbar-color: var(--activity-border, var(--mud-palette-divider)) transparent; }
+.activity-rows { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; flex: 1; min-height: 0; padding-inline-end: 6px; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; scrollbar-color: var(--activity-border, var(--mud-palette-divider)) transparent; }
 .activity-footer { flex-shrink: 0; border-top: 1px solid var(--activity-border, var(--mud-palette-divider)); padding-top: 12px; flex-wrap: wrap; font-size: .73rem; color: var(--activity-muted, var(--mud-palette-text-secondary)); }
 .activity-footer button { background: transparent; border: 0; color: var(--activity-accent, var(--mud-palette-primary)); padding: 4px 0; font-size: .8rem; }
-.activity-empty { display: flex; align-items: center; gap: 10px; padding: 18px 0; color: var(--activity-muted, var(--mud-palette-text-secondary)); }
+.activity-loading { position: absolute; inset: 0 0 auto; animation: show-progress 0s 300ms backwards; }
+@keyframes show-progress { from { visibility: hidden; } }
+.activity-rows ::deep > .mud-alert { margin-bottom: 12px; }
+.motion-paused ::deep .activity-card * { transition: none; }
 
 @media(pointer: coarse) { .activity-filters button, .activity-footer button { min-height: 44px; } }

@@ -15,13 +15,18 @@
                  @onfocusin="@(() => _updatePreviewOpen = true)" @onfocusout="@(() => _updatePreviewOpen = false)" @onkeydown="ClosePopupOnEscape">
                 <MudIconButton Icon="@Icons.Material.Filled.SystemUpdateAlt" Color="Color.Info" Size="Size.Small"
                                aria-label="@L.Format("InstalledAgentCard.UpdateAgentTo", new { name = Installation.AgentName, version = Update.AvailableVersion })"
-                               Disabled="@(Busy || Building)" OnClick="OnUpdate" />
+                               Disabled="@(Busy || Building)" OnClick="ReviewUpdateAsync" />
                 <div class="agent-card-popover" role="tooltip">
                     <div class="agent-update-heading">
                         <MudText Typo="Typo.subtitle2">@L.Format("InstalledAgentCard.UpdateToVersion", new { version = Update.AvailableVersion })</MudText>
                         <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Icon="@Icons.Custom.Brands.GitHub"
                                   title="@UpdateApproachTitle">@UpdateApproachLabel</MudChip>
                     </div>
+                    @if (Update.RequestedRisk is { } requested)
+                    {
+                        <AgentRiskBadge Level="@requested.Level" Reason="@requested.Reason" />
+                        <p>@requested.Reason</p>
+                    }
                     <div class="agent-release-notes">@(string.IsNullOrWhiteSpace(Update.ReleaseNotes) ? Update.ReleaseNotesError ?? L["InstalledAgentCard.NoReleaseNotes"] : Update.ReleaseNotes)</div>
                 </div>
             </div>
@@ -36,6 +41,10 @@
         <div class="installed-agent-name">
             <MudText Typo="Typo.subtitle1">@Installation.AgentName</MudText>
             <MudText Typo="Typo.body2" Color="Color.Secondary">@(Installation.RoleName ?? L["InstalledAgentCard.AgentDefinition"])</MudText>
+            @if (Installation.AccessRisk is { } access)
+            {
+                <AgentRiskBadge Level="@access.Level" Reason="@access.Reason" />
+            }
             @if (Building)
             {
                 <div class="agent-card-popover-host installed-agent-progress @(_progressOpen ? "is-open" : "")" @onkeydown="ClosePopupOnEscape">
@@ -119,8 +128,13 @@
                 <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Icon="@Icons.Custom.Brands.GitHub"
                           title="@UpdateApproachTitle">@UpdateApproachLabel</MudChip>
             </div>
-            <div class="agent-release-notes">@(string.IsNullOrWhiteSpace(Update.ReleaseNotes) ? Update.ReleaseNotesError ?? L["InstalledAgentCard.NoReleaseNotes"] : Update.ReleaseNotes)</div>
-            <MudButton Color="Color.Primary" Disabled="@(Busy || Building)" OnClick="OnUpdate">@L.Format("InstalledAgentCard.UpdateToVersion", new { version = Update.AvailableVersion })</MudButton>
+            @if (Update.RequestedRisk is { } requested)
+                    {
+                        <AgentRiskBadge Level="@requested.Level" Reason="@requested.Reason" />
+                        <p>@requested.Reason</p>
+                    }
+                    <div class="agent-release-notes">@(string.IsNullOrWhiteSpace(Update.ReleaseNotes) ? Update.ReleaseNotesError ?? L["InstalledAgentCard.NoReleaseNotes"] : Update.ReleaseNotes)</div>
+            <MudButton Color="Color.Primary" Disabled="@(Busy || Building)" OnClick="ReviewUpdateAsync">@L.Format("InstalledAgentCard.UpdateToVersion", new { version = Update.AvailableVersion })</MudButton>
         }
     </DialogContent>
     <DialogActions>
@@ -130,7 +144,47 @@
     </DialogActions>
 </MudDialog>
 
+<MudDialog @bind-Visible="_reviewUpdate">
+    <TitleContent><MudText Typo="Typo.h6">@L["AgentRisk.Confirm"]</MudText></TitleContent>
+    <DialogContent>
+        @if (Update?.RequestedRisk is { } next)
+        {
+            <MudText>@Installation.AgentName · @Update.AvailableVersion</MudText>
+            <MudAlert Severity="Severity.Warning">
+                @L.Format("AgentRisk.Change", new { current = Installation.AccessRisk?.Level ?? L["AgentRisk.Unclassified"], next = next.Level })
+                <p>@next.Reason</p>
+            </MudAlert>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => _reviewUpdate = false)">@L["AgentRisk.Cancel"]</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="@(Busy || Building || _reviewPackage != Update?.AvailablePackageVersionId)" OnClick="ConfirmUpdateAsync">@L["AgentRisk.Update"]</MudButton>
+    </DialogActions>
+</MudDialog>
+
 @code {
+    private bool _reviewUpdate;
+    private Guid? _reviewPackage;
+
+    private async Task ReviewUpdateAsync()
+    {
+        if (Update?.RequestedRisk is { } risk &&
+            (risk.Level != Installation.AccessRisk?.Level || risk.Level is "High" or "Unclassified"))
+        {
+            _reviewPackage = Update.AvailablePackageVersionId;
+            _reviewUpdate = true;
+            return;
+        }
+        await OnUpdate.InvokeAsync();
+    }
+
+    private async Task ConfirmUpdateAsync()
+    {
+        _reviewUpdate = false;
+        if (_reviewPackage is not null && _reviewPackage == Update?.AvailablePackageVersionId)
+            await OnUpdate.InvokeAsync();
+    }
+
     [Parameter, EditorRequired] public AgentInstallationResponse Installation { get; set; } = default!;
     [Parameter] public AgentDefinitionUpdateAvailabilityResponse? Update { get; set; }
     [Parameter] public bool CheckingUpdates { get; set; }

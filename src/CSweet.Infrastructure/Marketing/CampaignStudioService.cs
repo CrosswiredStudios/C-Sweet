@@ -101,6 +101,9 @@ public sealed partial class CampaignStudioService(CSweetDbContext db, TimeProvid
     {
         var (row,board) = await Open(org,user,false,ct);
         var agents = await Agents(org,ct);
+        var progress = new List<CommercialProgress>();
+        foreach (var commercial in board.Commercials.Where(c=>c.Pending!=null))
+            progress.Add(await Progress(row,commercial,agents,ct));
         var reports = await Reports(row,ct);
         var ideas = new List<string>();
         if (string.IsNullOrWhiteSpace(board.Brand.Audience)) ideas.Add("Define the audience before choosing a channel.");
@@ -119,7 +122,7 @@ public sealed partial class CampaignStudioService(CSweetDbContext db, TimeProvid
         }
         return new(row.Revision,await Zone(org,ct),PublicOrigin,
             await db.CoreOrganizations.Where(x => x.Id == org).Select(x => x.Name).SingleAsync(ct),
-            board,agents,reports,ideas.Take(12).ToArray()) { MemberId = row.OwnerId };
+            board,agents,reports,ideas.Take(12).ToArray()) { MemberId = row.OwnerId, CommercialProgress = progress.ToArray() };
     }
 
     public async Task<MarketingSummary> Overview(Guid org, Guid user, CancellationToken ct)
@@ -196,6 +199,9 @@ public sealed partial class CampaignStudioService(CSweetDbContext db, TimeProvid
         var details = a.Action;
         switch (a.Action)
         {
+            case "commercial" when a.Commercial is { } edit && a.CampaignId is Guid commercialCampaign:
+                details=await Commercial(row,b,commercialCampaign,edit,ct);
+                break;
             case "brand" when a.Brand is { } brand:
                 if (brand.Logo is Guid logo) await Media(row,logo,ct);
                 b.Brand = new() { Audience = (brand.Audience?.Trim() ?? ""), Offer = (brand.Offer?.Trim() ?? ""), Voice = (brand.Voice?.Trim() ?? ""),

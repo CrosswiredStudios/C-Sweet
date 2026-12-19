@@ -199,6 +199,50 @@ public class MediaFinisherTests
         Assert.Throws<ArgumentException>(()=>Check(export with { Format="mp4" }));
     }
 
+    private sealed class CommercialProofAttribute : FactAttribute
+    {
+        public CommercialProofAttribute()
+        {
+            if (Environment.GetEnvironmentVariable("KAI_COMMERCIAL_PROOF")==null)
+                Skip="Supply the artist plans, product.png and three H3 motion clips.";
+        }
+    }
+
+    [CommercialProof]
+    public async Task CommercialFinishesRealShotsAndReplacesOnlyTheMiddleClip()
+    {
+        var root=Environment.GetEnvironmentVariable("KAI_COMMERCIAL_PROOF")!;
+        async Task<string> Finish(string planName,string name,params string[] files)
+        {
+            using var doc=JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(root,planName+".json")));
+            var plan=doc.RootElement.GetProperty("production").Deserialize<MediaProduction>(JsonSerializerOptions.Web)!;
+            Assert.True(plan.LocalOnly);
+            var sources=files.Select(file=>new GenAiAdapterOutput(file,file.EndsWith(".png")?"image/png":"video/mp4",
+                File.OpenRead(Path.Combine(root,file)))).ToList();
+            try
+            {
+                var result=Assert.Single(await MediaFinisher.ProcessAsync(plan,sources,default));
+                await using var stream=result.Content;
+                Assert.Equal("video/mp4",result.ContentType);
+                Assert.Equal(1280,result.Width);
+                Assert.Equal(720,result.Height);
+                Assert.InRange(Math.Abs(result.DurationSeconds!.Value-(files.Length==1?5:15)),0,.06);
+                await GenAiJobWorker.ValidateOutputsAsync([result],default);
+                stream.Position=0;
+                await using var target=File.Create(Path.Combine(root,name+".mp4"));
+                await stream.CopyToAsync(target);
+                return name+".mp4";
+            }
+            finally { foreach(var file in sources) await file.Content.DisposeAsync(); }
+        }
+        var open=await Finish("subtle","open","subtle-render.mp4");
+        var demo=await Finish("balanced","demo","balanced-render.mp4");
+        var end=await Finish("still","end","product.png");
+        await Finish("cut","first-cut",open,demo,end);
+        var replacement=await Finish("dynamic","demo-v2","dynamic-render.mp4");
+        await Finish("cut","final-cut",open,replacement,end);
+    }
+
     private sealed class PhotoTheoryAttribute : TheoryAttribute
     {
         public PhotoTheoryAttribute()

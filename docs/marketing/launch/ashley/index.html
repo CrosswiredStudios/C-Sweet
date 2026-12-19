@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Saturday at Two — C-Sweet storyboard</title>
+<style>
+*{box-sizing:border-box}body,h1,h2,h3,p,figure{margin:0}body{--ink:#2f203c;--red:#af3e2a;--green:#24473c;--paper:#fffaf2;--lilac:#e4ddf9;background:#e3dfdf;font:17px/1.35 "Segoe UI",Arial,sans-serif;color:var(--ink)}button,select,textarea{font:inherit;color:inherit}button,select{border:0;border-radius:6px;cursor:pointer;padding:8px 13px;background:#f8f2ff;font-weight:600}button:disabled{opacity:.4;cursor:default}button:hover{background:#ffcca6}nav{display:flex;align-items:center;gap:10px;font-size:14px;background:var(--ink);color:white;padding:12px max(2%,calc((100% - 1150px)/2));position:sticky;top:0;z-index:5}nav b{margin-right:auto}nav button,nav select{color:var(--ink)}nav select{max-width:30vw}#save{background:#bde8dc}main{max-width:1200px;margin:22px auto}article{display:none;background:var(--paper);padding:28px 40px 24px;min-height:875px;box-shadow:0 6px 26px #231c3314;flex-direction:column}article.active{display:flex}header,footer,.bar,.row{display:flex;justify-content:space-between;align-items:center;gap:12px}.brand{display:flex;align-items:center;font:bold 25px/1 "Segoe UI",sans-serif;letter-spacing:-1.3px}.brand img{width:33px;height:33px;object-fit:contain}header,.mono,.tag,.bar,footer,.direction b{font:700 13px/1.25 Consolas,monospace;letter-spacing:1px;text-transform:uppercase}.brand{text-transform:none}header{color:#534364}h1,h2,.serif{font-family:Georgia,serif;font-weight:400}h1{font-size:44px;letter-spacing:-1.6px;line-height:1.13;margin:14px 0 21px}h2{font-size:26px;letter-spacing:-.55px;margin:9px 0 10px}.grid{display:grid;grid-template-columns:1fr 1fr;gap:30px}.panel{min-width:0;container-type:inline-size}
+figure{position:relative;aspect-ratio:1.5;overflow:hidden;background:#d9d2c6}.shot{position:absolute;inset:0;background-repeat:no-repeat;background-size:202% 303%}.s0{background-image:url(kitchen.png)}.s1{background-image:url(room.png)}.s2{background-image:url(appointments.png);background-size:203% 203%}
+.bar{border-bottom:1px solid #d7cfc5;padding:11px 0 9px;color:var(--red);font-size:13px}.bar span+span{color:#615469}.talk p{display:grid;grid-template-columns:105px 1fr;gap:8px;margin-top:7px;line-height:1.29}.talk b{font-size:14px;padding-top:2px}.agent{color:#343b99}.direction{font-size:14px;color:#695a58;margin:12px 0 16px;line-height:1.35}.direction b{font-size:12px;color:var(--red);padding-right:7px}.note{display:block;width:100%;resize:vertical;min-height:57px;border:1px solid #c8bfae;background:#fffcf7;font:15px/1.35 "Segoe UI",sans-serif;padding:8px;border-radius:5px;margin-bottom:12px}footer{margin-top:auto;font-size:11.5px;border-top:1px solid #dad0c9;padding-top:14px;color:#635568}footer b{color:#433b8e}
+.mock{position:absolute;inset:0;font-size:3.15cqw;line-height:1.28;color:var(--green);background:#ece7df;display:flex;flex-direction:column;justify-content:center;align-items:center;overflow:hidden}.mock .mono,.mock .tag{font-size:2.1cqw;letter-spacing:.15em}.mock .serif{font-size:5.7cqw;line-height:1.04;letter-spacing:-.04em}.paper{background:#fffdf8;width:88%;padding:4.2cqw 5cqw;box-shadow:0 1cqw 4cqw #2d27131a}.mark{font-size:3.4cqw;font-weight:700;letter-spacing:-.04em}.site{background:#f6f1e6;align-items:stretch;justify-content:start}.site .top{padding:3.2cqw 4cqw}.site .top .serif{font-size:4cqw}.site .body{display:grid;grid-template-columns:47% 53%;height:39cqw}.photo{position:relative;overflow:hidden}.site .photo{margin-left:4cqw}.site .photo .shot{background-size:279% 303%}.site .copy{padding:3cqw 3.5cqw}.site .copy p,.paper p{margin-top:2cqw}.site .times{display:flex;align-items:center;gap:2cqw;margin:3.1cqw 4cqw}.times b{margin-right:auto}.pill{display:inline-block;background:var(--green);color:white;border-radius:3px;padding:1.4cqw 2.5cqw;font-weight:600;font-size:2.7cqw}.ad{width:76%;background:white;box-shadow:0 1cqw 4cqw #2d271325}.ad .row{padding:1.7cqw 3cqw;font-size:2.6cqw}.ad .photo{height:34cqw}.ad .photo .shot{background-size:201% 446%;background-position-y:52%!important}.ad .serif{margin:2.3cqw 3cqw 0}.ad p{margin:.8cqw 3cqw;font-size:2.8cqw}.mock small{font-size:2.45cqw}.work{color:var(--ink);background:#e3ddf3}.work .paper{background:#fff;width:91%;border-radius:2cqw}.work .title{font-size:4.5cqw;font-weight:650;line-height:1.16;letter-spacing:-.025em;margin:3cqw 0 2cqw}.entry{padding:1.55cqw 0;border-top:1px solid #dbd7e5;display:flex;justify-content:space-between;gap:2cqw;font-size:2.85cqw}.work .pill{background:#352453}.status{border-radius:5cqw;padding:1cqw 2cqw;background:#ccf2e6;font-size:2.5cqw;font-weight:600}.metric{font-size:5.9cqw;display:block}.stats{display:flex;justify-content:space-between;margin:3cqw 0}.book .paper{border-top:.9cqw solid var(--green)}.book .serif{margin:3cqw 0}.end{background:linear-gradient(90deg,#1c1528e8,#271d3090 63%,#271d3022);color:white;align-items:flex-start;padding:7cqw}.end .brand{font-size:5.4cqw;letter-spacing:-.05em}.end .brand img{background:#fffaf2;border-radius:50%;width:7cqw;height:7cqw}.end .serif{font-size:8cqw;margin:4cqw 0}.end p{font-size:3.1cqw;font-weight:600}
+@media screen{[contenteditable=plaintext-only]{background:#fff0bd;outline:1px dashed #b27443}}@media screen and (max-width:960px){nav{flex-wrap:wrap;gap:5px}nav b{display:none}nav select{max-width:46vw}nav button,nav select{font-size:13px;padding:7px}main{margin:0}article{padding:20px 5%;min-height:0}.grid{grid-template-columns:1fr;gap:22px}h1{font-size:35px}.talk p{grid-template-columns:91px 1fr}header,footer{font-size:11px}header span:nth-child(2){display:none}.panel{max-width:660px;width:100%;margin:auto}}
+@page{size:12.5in 9.6in;margin:0}
+@media print{body{print-color-adjust:exact;-webkit-print-color-adjust:exact;background:white}nav,.note:placeholder-shown{display:none}main{margin:0}article{display:flex;break-after:page;min-height:921px;box-shadow:none}article:last-child{break-after:auto}.note{height:auto;field-sizing:content}}
+.talk .beat,.talk i{font-style:italic;color:#705e52;font-size:.92em}
+article:first-child .panel .talk p{grid-template-columns:65px 1fr;margin-top:5px;line-height:1.23}
+@media print{article:first-child figure{aspect-ratio:1.85}article:first-child .shot{inset:-11.66% 0}}
+.comparison{display:flex;height:100%}.comparison span{flex:1;background-size:200% auto;background-repeat:no-repeat;padding:2.2cqw}.comparison span:first-child{background-image:url(sister-v2.png);background-position:left 21%}.comparison span:last-child{background-image:url(sister.png);background-position:right 21%}.comparison b{display:inline-block;color:white;background:#2e203bd9;padding:1cqw 1.7cqw;font:700 2.4cqw/1 Consolas,monospace;letter-spacing:.1em;text-transform:uppercase}
+</style></head>
+<body>
+<nav><b>Saturday at Two</b><button id="prev" aria-label="Previous pair">←</button><select id="pick" aria-label="Choose scene"></select><button id="next" aria-label="Next pair">→</button><button id="edit">Edit lines</button><button id="save">Export review</button><button id="print">Print / PDF</button></nav>
+<main></main>
+<script>
+const scenes=[
+ [
+  "Saturday at Two",
+  [
+   [
+    0,
+    30,
+    "Kitchen table",
+    "Ashley leans across a table covered in samples, smiling at the interviewer.",
+    "Host|What do you do for a living?\nAshley|I answer phones at a dentist’s office.\nHost|And you like working at your job?\nAshley|Uhhh… (sharp exhale) It’s a job. It helps pay the bills.\nBeat|Ashley and the host laugh together.\nHost|So what do you like doing? Like, if you could be doing whatever you want.\nAshley|Anything?! … Honestly, probably interior design.\nHost|Interior design?\nAshley|(Laughs, then confidently) Okay, look. Let me show you something.",
+    "Ashley pulls out her phone. Cut to the photo as she turns it toward the host."
+   ],
+   [
+    "sister",
+    25,
+    "Her sister’s place",
+    "Before, a green couch blocks a bare window. After, the same couch faces into the room beside floor-length curtains.",
+    "Ashley|Okay, this was my sister’s living room. She was ready to get rid of that couch.\nBeat|Ashley swipes to the second photo.\nAshley|And this is what I did with it.\nHost|Oh, wow. Wait, that’s the same couch?\nAshley|Same couch. We just moved it over to that wall.\nHost|That’s beautiful, Ashley.\nAshley|Thank you!\nHost|How much did you charge her?\nAshley|Oh, I did it for free.",
+    "Hold on the finished room. Let the silence after ‘free’ lead into the next question."
+   ]
+  ]
+ ],
+ [
+  "How would anyone find me?",
+  [
+   [
+    2,
+    15,
+    "Where she stopped",
+    "Ashley’s expression tightens as she talks about taking money.",
+    "Host|Ever thought about doing this for a living?\nAshley|I’ve picked a name three times. I get to ‘build a website’ and quit. Then say I figure it out. Who’s gonna go to it? My mom?",
+    "Stay with her. Let the question hang."
+   ],
+   [
+    3,
+    14,
+    "The handoff",
+    "An interviewer slides an open laptop across the wooden table.",
+    "Host|Want to try something? This is C-Sweet. We set you up with an AI team. Tell your Chief of Staff what you’d like help with.\nAshley|Can I tell it what to leave alone?",
+    "Turn the screen toward her. Let her take the keyboard."
+   ]
+  ]
+ ],
+ [
+  "Two openings, one offer",
+  [
+   [
+    4,
+    15,
+    "The brief",
+    "Ashley leans in and types her first request.",
+    "Ashley|I want to do the decorating. I need a website and people to find it.\nChief of Staff|What would you want someone to book?\nAshley|A free fifteen-minute video call. Show me the room, see if we click.",
+    "Show her words as she types. Keep her own portfolio on hand."
+   ],
+   [
+    13,
+    14,
+    "Her hours",
+    "Two Saturday slots are circled in a paper planner.",
+    "Chief of Staff|When can you take calls?\nAshley|Saturday. Two and three. My weekdays are already somebody else’s.\nChief of Staff|I’ll have the web team put those times on a private preview. Which photos can we use?\nAshley|Mine. Start with my living room.",
+    "Cut from the circles on paper to the same two times on screen."
+   ]
+  ]
+ ],
+ [
+  "A place to send people",
+  [
+   [
+    "site",
+    14,
+    "Her name on the door",
+    "An example portfolio page with two bookable call times.",
+    "Web agent|Here’s the preview. Both times are open. Try booking one.\nAshley|Wait. That’s my living room. And my name’s up there.\nHost|You’ve gone quiet.\nAshley|I’ve had that name in my Notes for three years.",
+    "Show Ashley Lane Interiors on a phone as well as the laptop."
+   ],
+   [
+    7,
+    15,
+    "Try to break it",
+    "Ashley points to the screen, laughing.",
+    "Ashley|I took two on my phone. What happens if you try it?\nHost|I only see three.\nAshley|And I got the email. Okay. Clear my test, put both times back and let’s put it up.",
+    "Show both slots restored, Ashley’s approval and the published link."
+   ]
+  ]
+ ],
+ [
+  "Who’s going to see it?",
+  [
+   [
+    12,
+    14,
+    "A question worth asking",
+    "Ashley photographs fabric samples on her kitchen table.",
+    "Ashley|Okay, so how do we get somebody besides my mom to click?\nMarketing agent|What do people ask before they buy anything?\nAshley|‘Do I really have to get rid of my couch?’ Honestly, most of the time, no.",
+    "Use her own photography. Keep the snap of the phone camera."
+   ],
+   [
+    "ad",
+    14,
+    "Make it sound like her",
+    "A sample neighborhood ad uses Ashley’s own living room photo.",
+    "Marketing agent|How about ‘Transform your living space’?\nAshley|I’d scroll right past that. Just say, ‘Keep the couch.’ Then, ‘Show me the room. We’ll figure out the rest.’\nHost|That’s good.\nAshley|That’s what I say.",
+    "Replace the draft headline on screen. Hold the revised version."
+   ]
+  ]
+ ],
+ [
+  "Her first campaign",
+  [
+   [
+    "plan",
+    18,
+    "She sets the limit",
+    "An illustrative campaign review shows local reach, end date and total spend limit.",
+    "Chief of Staff|One local ad, Wednesday through Friday. What’s the most you’d spend?\nAshley|Twenty dollars. Total. And stop it if both spots fill.\nMarketing agent|Here’s the audience, the link and the stop rule.\nAshley|Let me check the link. Yep, that’s my page. Run it.",
+    "Show her approving the final ad after connecting her account. Use a simulated launch."
+   ],
+   [
+    14,
+    9,
+    "Across town",
+    "A woman sits on a leather couch with a dog beside her and scrolls on her phone.",
+    "Visitor|Keep the couch? Oh, good. I just paid this one off.",
+    "Illustrative cutaway. Let the tap carry us to Ashley’s site."
+   ]
+  ]
+ ],
+ [
+  "From a click to a call",
+  [
+   [
+    "booking",
+    11,
+    "Saturday at two",
+    "The visitor sees a sample booking confirmation and a calendar link.",
+    "Visitor|Saturday at two works. Oh, it’s a video call. I can just show her the room.",
+    "Show the visitor choosing 2 PM and confirming. Leave 3 PM open."
+   ],
+   [
+    "results",
+    15,
+    "What brought her in",
+    "Illustrative campaign results link one confirmed call to the local ad.",
+    "Ashley|How do I know she came from the ad?\nMarketing agent|She booked through its link. One call booked, one opening left. You’ve spent eight dollars so far.\nAshley|Pause it. I want to see how that call goes. Then let’s try the fabric photo.",
+    "Show the pause taking effect. A booked introduction is not a sale."
+   ]
+  ]
+ ],
+ [
+  "Back at the kitchen table",
+  [
+   [
+    15,
+    16,
+    "The question changes",
+    "At dusk, Ashley looks up from her phone.",
+    "Host|What are you looking at?\nAshley|She put a note on the appointment. ‘My husband loves this brown couch. Can we keep it?’\nHost|What are you gonna tell her?\nAshley|‘Send me a picture.’",
+    "Leave space for the smile. On a real shoot, follow the actual outcome."
+   ],
+   [
+    "end",
+    7,
+    "End card",
+    "C-Sweet brand over Ashley’s warm, finished room.",
+    "Voiceover|You design the room. Your C-Sweet team helps people find you and book a call.",
+    "Hold the C-Sweet mark. Allow a quiet beat before the cut."
+   ]
+  ]
+ ]
+];
+const brand='<span class="brand"><img alt="C" src="../../../../src/CSweet.UI/wwwroot/images/csweet-icon.svg">-Sweet</span>';
+function shot(n){
+ const k=n%6, band=Math.floor(n/6);
+ return '<div class="shot s'+band+'" style="background-position:'+(band===2?(k%2?100:0):(k%2)*100)+'% '+(band===2?Math.floor(k/2)*100:Math.floor(k/2)*50)+'%"></div>';
+}
+const room=shot(8);
+const site='<div class="mock site"><div class="row top"><span class="serif">Ashley Lane Interiors</span><span class="mono">Work &nbsp; About</span></div><div class="body"><div class="photo">'+room+'</div><div class="copy"><div class="serif">Love the room<br>you’re in.</div><p>Let’s talk about what stays and what could change.</p><p><b>Free 15-minute video call</b></p></div></div><div class="times"><b>Saturday</b><span class="pill">2:00 PM</span><span class="pill">3:00 PM</span></div></div>';
+const ad='<div class="mock"><div class="ad"><div class="row"><b>Ashley Lane Interiors</b><small>Sponsored</small></div><div class="photo">'+room+'</div><div class="serif">Keep the couch.</div><p>Show me the room. We’ll figure out the rest.</p><div class="row"><b>Free 15-minute video call</b><span class="pill">Book a call</span></div></div></div>';
+function work(state,title,body){return '<div class="mock work"><div class="paper"><div class="row"><b class="mark">C-Sweet &nbsp; / &nbsp; Marketing</b><span class="status">'+state+'</span></div><div class="title">'+title+'</div>'+body+'</div></div>'}
+const plan=work('For approval','Keep the couch.',[['Audience','Within 10 miles'],['Schedule','Wednesday – Friday'],['Total ad budget','$20 maximum'],['Stop early','Both calls booked']].map(([k,v])=>'<div class="entry"><span>'+k+'</span><b>'+v+'</b></div>').join('')+'<p class="row"><small>Preview booking page ↗</small><span class="pill">Approve and launch</span></p>');
+const booking='<div class="mock book"><div class="paper"><span class="mono">Ashley Lane Interiors</span><div class="serif">You’re booked.</div><b>Saturday, 2:00 – 2:15 PM</b><p>Video call with Ashley<br>Check your email for the link.</p><p><small>Your note</small><br>“My husband loves this brown couch. Can we keep it?”</p><p><span class="pill">Add to calendar</span></p></div></div>';
+const results=work('Paused by Ashley','Keep the couch.','<div class="stats"><div><b class="metric">$8</b>Ad spend</div><div><b class="metric">1</b>Call booked</div><div><b class="metric">1</b>Slot open</div></div><div class="entry"><span>Booking source</span><b>Local ad link</b></div><div class="entry"><span>Saturday at 2 PM</span><b>Confirmed</b></div><p><small>Sample campaign data</small></p>');
+const end=room+'<div class="mock end">'+brand+'<div class="serif">Your eye.<br>Your business.</div><p>What would you ask your team to do first?</p></div>';
+const sister='<div class="comparison"><span><b>Before</b></span><span><b>After</b></span></div>';
+const mock={site,ad,plan,booking,results,end,sister};
+const $=id=>document.getElementById(id),pad=n=>String(n).padStart(2,'0'),time=n=>pad(Math.floor(n/60))+':'+pad(n%60);
+let elapsed=0,idx=0,localKey="csweet-ashley-review-1/",edited=false;
+function panel([img,duration,title,description,text,direction],n){
+ const start=elapsed;elapsed+=duration;
+ const dialogue=text.split('\n').map(line=>{const [name,speech]=line.split('|');if(name==='Beat')return '<p class="beat"><b>Beat</b><span>'+speech+'</span></p>';return '<p class="'+(['Web agent','Marketing agent','Chief of Staff'].includes(name)?'agent':'')+'"><b>'+name+'</b><span>“'+speech+'”</span></p>'}).join('').replace(/\((sharp exhale|Laughs, then confidently)\)/g,'<i>($1)</i>');
+ return '<section class="panel"><figure role="img" aria-label="'+description+'">'+(typeof img==='number'?shot(img):mock[img])+'</figure><div class="bar"><span>Shot '+pad(n)+' &nbsp; / &nbsp; '+time(start)+'–'+time(elapsed)+'</span><span>'+(typeof img==='string'&&!['end','sister'].includes(img)?'Screen concept':duration+' sec')+'</span></div><h2>'+title+'</h2><div class="talk">'+dialogue+'</div><p class="direction"><b>Camera</b>'+direction+'</p><textarea class="note" data-n="'+n+'" aria-label="Review shot '+n+'" placeholder="Add a note for shot '+pad(n)+'…"></textarea></section>';
+}
+const runtime=time(scenes.flatMap(s=>s[1]).reduce((sum,shot)=>sum+shot[1],0));
+const root=document.querySelector('main');
+scenes.forEach(([title,pair],i)=>{
+ const a=document.createElement('article');
+ a.innerHTML='<header>'+brand+'<span>Saturday at Two &nbsp; / &nbsp; Interview film</span><span>'+runtime+' &nbsp; / &nbsp; '+pad(i+1)+' of 08</span></header><h1>'+title+'</h1><div class="grid">'+pair.map((s,j)=>panel(s,2*i+j+1)).join('')+'</div><footer><b>Concept storyboard &nbsp; / &nbsp; '+pad(2*i+1)+' + '+pad(2*i+2)+'</b><span>AI stills and scripted dialogue. Illustrative screens, bookings and ad results.</span></footer>';
+ root.append(a);$('pick').add(new Option((i+1)+' / '+title,i));
+});
+let editing=false;
+const lines=Array.from(document.querySelectorAll('.talk span,.direction'));
+// Keep prior line keys for the unchanged shots. Originally shots 1 and 2 used keys 0–4 and 5–7.
+const openingLength=root.querySelector('.panel').querySelectorAll('.talk span,.direction').length;
+const thirdShotStart=openingLength+root.querySelectorAll('.panel')[1].querySelectorAll('.talk span,.direction').length;
+lines.forEach((el,k)=>{
+ const key=localKey+'line'+(k<2?k:k<openingLength?'opening-v2-'+k:k<thirdShotStart?'sister-v2-'+(k-openingLength):k-thirdShotStart+8);
+ const target=el.lastChild;
+ if(el.matches('.direction')){const span=document.createElement('span');target.replaceWith(span);span.append(target);lines[k]=span;el=span}
+ try{const v=localStorage.getItem(key);if(v!==null)el.textContent=v}catch{}
+ el.oninput=()=>{try{localStorage.setItem(key,el.textContent)}catch{}$('save').textContent='Export review *'};
+});
+$('edit').onclick=()=>{editing=!editing;lines.forEach(el=>el.contentEditable=editing?'plaintext-only':'false');$('edit').textContent=editing?'Finish edits':'Edit lines'};
+const notes=Array.from(document.querySelectorAll('.note'));
+notes.forEach(el=>{try{el.value=localStorage.getItem(localKey+el.dataset.n)||''}catch{}
+el.oninput=()=>{edited=true;try{localStorage.setItem(localKey+el.dataset.n,el.value)}catch{}$('save').textContent='Export review *'}});
+function show(i){
+ idx=Math.min(scenes.length-1,Math.max(0,i));$('pick').value=idx;$('prev').disabled=!idx;$('next').disabled=idx===scenes.length-1;
+ Array.from(root.children).forEach((a,j)=>a.classList.toggle('active',j===idx));window.scrollTo(0,0);
+}
+$('prev').onclick=()=>show(idx-1);$('next').onclick=()=>show(idx+1);$('pick').onchange=e=>show(+e.target.value);
+document.onkeydown=e=>{if(e.target.isContentEditable||e.target.matches('textarea,select'))return;if(e.key==='ArrowRight')show(idx+1);if(e.key==='ArrowLeft')show(idx-1)};
+$('print').onclick=()=>window.print();
+$('save').onclick=()=>{
+ const md=['# Saturday at Two — Review notes',...notes.map((n,i)=>'## Shot '+pad(i+1)+' — '+scenes[Math.floor(i/2)][1][i%2][2]+'\n\n'+Array.from(n.closest('.panel').querySelectorAll('.talk p')).map(p=>p.firstChild.textContent+' — '+p.lastChild.textContent).join('\n\n')+'\n\nCamera — '+n.previousElementSibling.lastChild.textContent+'\n\nNotes — '+(n.value.trim()||'No notes.'))].join('\n\n');
+ const a=document.createElement('a');a.download='Ashley-review.md';a.href=URL.createObjectURL(new Blob([md],{type:'text/markdown;charset=utf-8'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000);edited=false;$('save').textContent='Export review'
+};
+show(0);
+</script></body></html>

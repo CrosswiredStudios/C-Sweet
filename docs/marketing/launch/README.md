@@ -1,6 +1,8 @@
 # From “I” to “we.”
 
-[Watch Mira’s first cut](../../../output/film/C-Sweet-Mira-v1.mp4) · [Leave timecoded notes](../../../output/film/Mira-review-v1.html) · [Film sources and edit guide](film/README.md)
+[Watch Mira’s second cut](../../../output/film/C-Sweet-Mira-v2.mp4) · [Leave timecoded notes](../../../output/film/Mira-review-v2.html) · [Film sources and both versions](film/README.md)
+
+The second cut expands the story to 2:57 and opens with Mira at the wheel. The earlier storyboard and its 92-second timings below describe the first cut.
 
 [Review the boards](index.html) · [Print edition](../../../output/pdf/C-Sweet-launch-storyboards-v3.pdf) · [Illustration sources and prompts](art/README.md)
 

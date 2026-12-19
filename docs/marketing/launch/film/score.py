@@ -1,13 +1,16 @@
 """Original score, Foley, dialogue mix and captions. All timing uses seconds at 48 kHz."""
 from pathlib import Path
-import json, wave, math
+import json, wave, math, sys
+import longcut
 import numpy as np
 
 root = Path(__file__).resolve().parents[4]
-work = root / '.artifacts/mira-cut'
+long = '--v2' in sys.argv
+work = root / ('.artifacts/mira-cut-v2' if long else '.artifacts/mira-cut')
+data = json.loads((work/'dialogue.json').read_text(encoding='utf8'))
 out = root / 'output/film'
 out.mkdir(parents=True, exist_ok=True)
-R, D = 48000, 92
+R, D = 48000, int(data.get('duration',92))
 N = D * R
 music, fx, dialog = [np.zeros((N, 2), dtype='f') for _ in range(3)]
 rng = np.random.default_rng(206)
@@ -71,12 +74,16 @@ lead = [(0,2.5,69),(0,3,74),(1,.5,73),(1,2.5,69),(1,3,64),(2,3,66),
         (17,3,76),(18,.5,73),(18,1.5,69),(19,3,74),(20,2.5,71),(21,1,69),
         (21,2.5,64),(22,1,69),(23,2,71),(25,2,73),(25,2.5,76),
         (26,1,74),(26,3,69),(27,2,71),(27,3,74),(28,2,71),(29,3,69)]
+if long: lead, progression=longcut.long_score((lead,progression))
 quarter=.625
 for j,chord in enumerate(progression):
     down=2+j*4*quarter
     bass,keys=voicings[chord]
     groove=j in [5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,25,26,27,28,29]
-    if j==31: continue
+    if long:
+        groove=longcut.groove_bar(j)
+        if j in (53,54,55,67): continue
+    elif j==31: continue
     for b,l,g in ([(0,1.36,.035),(1.53,.68,.019),(2.54,1.14,.022)] if groove else [(0,2.63,.03)]):
         for i,pitch in enumerate(keys):
             note(down+quarter*b+i*.016,pitch,g*(.87**i),l,(i-2)*.23)
@@ -94,6 +101,9 @@ for j,chord in enumerate(progression):
             note(down+(i+.52)*quarter,keys[n]+(12 if j%4==0 else 0),.029,.64,.32,'pluck')
     elif j==3 or j==4 or j==23:
         for i in range(4):note(down+.625*i,keys[i]+12,.024,.87,.25,'pluck')
+    if long and 36<=j<=42:
+        for i in range(4):
+            note(down+quarter*i,keys[i]+12,.019,.76,-.24,'pluck')
 for j,b,n in lead:
     note(2+quarter*(j*4+b)+.013,n,.034,1.1,-.26,'clink' if j%4==0 else 'pluck')
 for i,(delay,g) in enumerate([(.039,.11),(.083,.089),(.163,.061),(.31,.053),(.47,.043)]):
@@ -103,31 +113,34 @@ for i,(delay,g) in enumerate([(.039,.11),(.083,.089),(.163,.061),(.31,.053),(.47
 # Effects hit the drawn cues. The payment success and door bell share a pitch.
 def clink(s,n,g=.047,pan=0): note(s,n,g,1.2,pan,'clink',fx)
 def tap(s,n=60,g=.059,pan=0): note(s,n,g,.28,pan,'wood',fx)
-for dt in [2.26,2.49]:
-    t=clock(.173)
-    lay(fx,dt,(sin(2*tau*86*t)+.42*sin(3*tau*86*t))*np.sin(np.pi*t/t[-1])**1.6,.094,-.28)
-clink(2.499,81,.065);clink(2.661,86,.033)
-t=clock(8.02)
-turn=1-((t-5).clip(0,3)/3)**2
-phase=(tau/R)*np.cumsum(104*turn)
-lay(fx,4.15,(sin(phase)+.4*sin(phase*2))*(1+.24*sin(t*10))*turn*np.sin(np.pi*t/t[-1]),.016,.17)
-brush(5.79,4.7,.006,.12,width=64)
-brush(15.67,.56,.014,.24)
-for i in range(8): tap(26.31+.093*i,[57,62,66,69,62,66,69,74][i],.095,(i-3.5)/7)
-for s in [19,31.05,33.33,34.21,35.09,47.45,61.2,66,68.86,75.29]:tap(s,71,.059,.17)
-brush(32.23,.49,.014,.13,width=6);brush(37.11,.63,.012,-.29,width=4)
-brush(43.28,.7,.018,.1);tap(49.86,48,.1);tap(49.98,48,.073)
-tap(54.1,59,.108);tap(54.197,62,.097);brush(54.09,.106,.04,.2,width=3)
-brush(58.37,.4,.01,-.1,width=5)
-clink(66.05,76,.035);clink(66.17,81,.046)
-clink(76.16,78,.056);clink(76.36,81,.056);clink(76.52,86,.047)
-clink(79.39,81,.06,-.3);clink(79.57,86,.063,-.31);clink(79.86,81,.033,-.3)
-brush(79.29,1.22,.01,-.24,width=49)
-# Soft, nonperiodic room tone under the lesson.
-for i in range(5): brush(80+i*.92,3,.0035,.22*(-1)**i,width=93)
-tap(83.5,57,.024,-.22)
-clink(85.91,74,.092);clink(86.38,81,.082,.16)
-for segment,pos,g in [('intro',0,.76),('outro',87,.62)]:
+if long:
+    longcut.cues(fx,clink,tap,brush,lay,clock,tau,sin,np)
+else:
+    for dt in [2.26,2.49]:
+        t=clock(.173)
+        lay(fx,dt,(sin(2*tau*86*t)+.42*sin(3*tau*86*t))*np.sin(np.pi*t/t[-1])**1.6,.094,-.28)
+    clink(2.499,81,.065);clink(2.661,86,.033)
+    t=clock(8.02)
+    turn=1-((t-5).clip(0,3)/3)**2
+    phase=(tau/R)*np.cumsum(104*turn)
+    lay(fx,4.15,(sin(phase)+.4*sin(phase*2))*(1+.24*sin(t*10))*turn*np.sin(np.pi*t/t[-1]),.016,.17)
+    brush(5.79,4.7,.006,.12,width=64)
+    brush(15.67,.56,.014,.24)
+    for i in range(8): tap(26.31+.093*i,[57,62,66,69,62,66,69,74][i],.095,(i-3.5)/7)
+    for s in [19,31.05,33.33,34.21,35.09,47.45,61.2,66,68.86,75.29]:tap(s,71,.059,.17)
+    brush(32.23,.49,.014,.13,width=6);brush(37.11,.63,.012,-.29,width=4)
+    brush(43.28,.7,.018,.1);tap(49.86,48,.1);tap(49.98,48,.073)
+    tap(54.1,59,.108);tap(54.197,62,.097);brush(54.09,.106,.04,.2,width=3)
+    brush(58.37,.4,.01,-.1,width=5)
+    clink(66.05,76,.035);clink(66.17,81,.046)
+    clink(76.16,78,.056);clink(76.36,81,.056);clink(76.52,86,.047)
+    clink(79.39,81,.06,-.3);clink(79.57,86,.063,-.31);clink(79.86,81,.033,-.3)
+    brush(79.29,1.22,.01,-.24,width=49)
+    # Soft, nonperiodic room tone under the lesson.
+    for i in range(5): brush(80+i*.92,3,.0035,.22*(-1)**i,width=93)
+    tap(83.5,57,.024,-.22)
+    clink(85.91,74,.092);clink(86.38,81,.082,.16)
+for segment,pos,g in [('intro',0,.76),('outro',D-5,.62)]:
     logo=np.fromfile(work/(segment+'.s16'),'<i2').reshape(-1,2).astype('f')/32768
     fx[at(pos):at(pos)+len(logo)]+=g*logo
 
@@ -137,8 +150,7 @@ duck = np.ones(N, np.float32)
 def cue(time):
     ms=round(1000*time)
     return '00:%02d:%02d.%03d'%(ms//60000,ms//1000%60,ms%1000)
-data=json.loads((work/'dialogue.json').read_text(encoding='utf8'))
-for line in data['lines']:
+for idx,line in enumerate(data['lines']):
     key,words,start=line['id'],line['words'],line['start']
     with wave.open(str(work/'speech'/(key+'.wav')),'rb') as w:
         assert w.getframerate()==24000 and w.getnchannels()==1
@@ -158,7 +170,10 @@ for line in data['lines']:
     t=np.arange(left,right)/R
     duck[left:right]=np.minimum(duck[left:right],1-.41*np.minimum((t-start+.215)/.212,(stop+.425-t)/.421).clip(0,1))
     end=min(stop+.245,line['stop'])
-    if key=='A01':
+    if long:
+        following=data['lines'][idx+1]['start'] if idx<len(data['lines'])-1 else D
+        longcut.caption(entries,line,stop,following)
+    elif key=='A01':
         entries.append((2.24,end,'[Phone buzzes]\n'+words))
     elif key=='A13':
         entries.append((start,start+2.16,words[:-4].rstrip()))
@@ -171,11 +186,14 @@ for line in data['lines']:
         if key in ['A04','A07','A09','A11','A12']:
             words=line['words'].replace(', ' if key=='A04' else '. ', ',\n' if key=='A04' else '.\n',1)
         entries.append((start,end,words))
-entries.extend([(79.84,81.24,'[Doorbell rings]'),(85.78,86.92,'[Two mug taps]')])
+if long:
+    entries.extend([(110.45,111.08,'[Phone buzzes]'),(127.89,129.1,'[Doorbell rings]'),
+                    (130.3,134.79,'[A chime for each student]'),(170.79,171.91,'[Two mug taps]')])
+else: entries.extend([(79.84,81.24,'[Doorbell rings]'),(85.78,86.92,'[Two mug taps]')])
 entries.sort()
 assert all(e[1]<=n[0] for e,n in zip(entries,entries[1:]))
 vtt='WEBVTT\n\n'+'\n\n'.join(cue(a)+' --> '+cue(b)+'\n'+words for a,b,words in entries)+'\n'
-(out/'Mira-v1.en.vtt').write_text(vtt,encoding='utf8')
+(out/('Mira-v2.en.vtt' if long else 'Mira-v1.en.vtt')).write_text(vtt,encoding='utf8')
 def write(name,data):
     print(name,'peak',round(float(np.max(abs(data))),3),'rms',round(float(np.mean(data**2)**.5),3))
     with wave.open(str(work/(name+'.wav')),'wb') as f:

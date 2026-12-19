@@ -20,7 +20,7 @@ public sealed partial class AgentWorkInboxTests
         await db.SaveChangesAsync();
         var inbox = new AgentWorkInbox(db, new EphemeralDataProtectionProvider(), clock);
         var work = await inbox.EnqueueAsync(installation.BusinessId, installation.Id, AgentWorkKind.Capability,
-            "example.execute.v1", Json("{}"), "runtime-lost", clock.GetUtcNow().AddHours(1));
+            "work.execution.run", Json("{}"), "runtime-lost", clock.GetUtcNow().AddHours(1));
         var first = (await inbox.ClaimAsync(Session(installation, original), default))!;
         clock.Advance(TimeSpan.FromSeconds(10)); // well inside the work lease
 
@@ -36,11 +36,16 @@ public sealed partial class AgentWorkInboxTests
         original.TransitionTo(AgentRuntimeStatus.Failed, clock.GetUtcNow(),
             "The runtime assignment lease expired. The runtime must be replaced with a fresh identity before durable work can resume.");
         await db.SaveChangesAsync();
+        var review = await inbox.EnqueueAsync(installation.BusinessId, installation.Id, AgentWorkKind.Event,
+            CSweet.Agent.SDK.AgentAttentionEvents.ReviewDue, Json("{}"), "attention", clock.GetUtcNow().AddHours(1),
+            sourceId: Guid.NewGuid().ToString());
         Assert.Null(await inbox.ClaimAsync(nextSession, default)); // settles the lost attempt
         Assert.Equal(AgentWorkStatus.Pending, work.Status);
         var resumed = (await inbox.ClaimAsync(nextSession, default))!;
         Assert.Equal(work.Id, resumed.WorkId);
         Assert.Equal(first.Attempt + 1, resumed.Attempt);
+        Assert.Equal(AgentWorkStatus.Pending, review.Status);
+        Assert.Equal(0, review.AttemptCount);
         Assert.Equal("lease_expired", (await db.AgentWorkAttempts.SingleAsync(x => x.Attempt == first.Attempt)).Error);
     }
 

@@ -1,22 +1,25 @@
 # C-Sweet hosted platform and hybrid Offices
 
-**Status: Draft for review.** Last updated: **2026-11-20**.
+**Managed Headquarters hosting is implemented.** Updated December 14, 2026.
 
-This is a product and architecture proposal, not a claim of production readiness.
-The current repository has useful foundations, particularly Office enrollment,
-outbound connections, hardware isolation, and inference telemetry. Hosted account
-management, commercial billing, and private-model connectivity still need work.
+In Market, choose **Hosting → Build Plan**. After checkout, return to
+**My Headquarters** to follow setup and open the workspace with the purchasing
+account. C-Sweet runs Headquarters and its database in a dedicated Linux VM.
+You can close the browser while setup runs.
 
-## The idea
+| What you need | Where to start |
+|---|---|
+| C-Sweet runs Headquarters | [Purchase and account management](12-marketplace-hosted-purchase.md). Market uses Stripe test mode and limits real deployments to pilot accounts. |
+| You run Headquarters and want mobile access or plugin sign-in | [Free hosted connections](../../hosted-services.md). Your machine still runs Headquarters. |
+| Your computer runs agents for a managed workspace | [Office setup and linking](../../implementation/office-device-onboarding.md). A ready Headquarters still needs an enrolled Office with capacity to execute work. |
+| You operate the hosting infrastructure | [Linux release, provisioning and readiness](13-linux-headquarters-deployment.md). |
 
-A customer pays C-Sweet to keep Headquarters available, then chooses where the
-work and inference happen. They can connect their own computers as Offices,
-rent hosted Offices, bring provider API keys, connect a private model server, or
-buy managed inference. These choices are independent.
+## Hybrid Office and model design
 
-The likely entry configuration is **hosted Headquarters + a customer-owned Office
-+ customer API keys**. Customers should not have to expose ports or operate a VPN
-to connect their machines to hosted Headquarters.
+The diagram includes proposed options for rented execution capacity, private
+model connections and managed inference. The initial hardware checkout covers
+Headquarters only. See the [acceptance scenarios](10-acceptance-scenarios.md)
+for the evidence needed for each combination.
 
 ```mermaid
 flowchart LR
@@ -33,9 +36,9 @@ Arrows labeled **outbound session** show which side opens the network connection
 Once established, the session carries authorized requests and responses in both
 directions. Headquarters does not need to dial into the customer's home network.
 
-## What has been agreed
+## Agreed product direction
 
-- `www.c-sweet.com` is the public entry point for the eventual hosted service.
+- Market serves the hosted Headquarters offer at `/hosting`.
 - Customers receive separate Headquarters instances and can connect multiple Offices.
 - Shared physical hosting is acceptable with appropriate customer isolation.
 - Offer customer-owned and hosted Offices, managed inference, BYOK, and private models.
@@ -45,8 +48,8 @@ directions. Headquarters does not need to dial into the customer's home network.
 - Charge an agent's full monthly fee if it works during that billing period.
 - Hosted Offices have a fixed monthly tier fee. An entry Office may sleep when idle.
 - Use TrueNAS for real provisioning tests. The developer manages VM cleanup between runs. The Mac
-  Studio runs Market and the proposed provisioner. The Windows PC serves as a linked Office.
-  See the [provisioning service design](08-hosting-and-migration.md#first-provisioning-service).
+  Studio runs Market and CSweet.Hosting. The Windows PC can serve as a linked Office.
+  See the [provisioning service](08-hosting-and-migration.md#first-provisioning-service).
 - Keep a migration path to affordable hosting and later US managed cloud, with AWS
   the current candidate rather than an already purchased or certified deployment.
 
@@ -76,13 +79,11 @@ For a product review, read **01 → 06 → 09**. For a technical review, read
 
 ## Illustrative customer bill
 
-Hosted Headquarters is $99/month. A linked customer-owned Office is
-$9/month and three active agents are $30/month: **$138 to C-Sweet**, before any
-managed inference. With BYOK, the customer pays the model provider separately.
-The HQ fee is confirmed. Office and active-employee fees in this example are proposals.
-
-The original all-hosted example remains possible: $99 Headquarters + $69 hosted
-Office + $30 agents = **$198**, before inference.
+The pilot uses a $99/month Headquarters plan in Stripe test mode. Under the
+proposed pricing model, one linked Office ($9) and three active agents ($30)
+would bring the monthly total to **$138** before inference. Using a Standard
+hosted Office ($69) instead would bring it to **$198**. With BYOK, the customer
+pays the model provider separately.
 
 ## Important distinctions
 
@@ -102,6 +103,5 @@ decision in document 09, then update dependent examples. Use decision IDs in rev
 comments, such as **Q-03** for first-use agent billing or **Q-07** for private endpoint
 scope. Keep unvalidated assumptions visible instead of turning them into promises.
 
-This document set intentionally precedes a delivery backlog. Once reviewed, its
-accepted decisions and acceptance scenarios can drive implementation work without
-moving this feature specification into the implementation folder.
+Keep the [implementation evidence](11-evidence-and-sources.md) current when
+purchase, deployment or owner access changes.

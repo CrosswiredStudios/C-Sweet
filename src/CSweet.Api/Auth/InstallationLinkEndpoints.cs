@@ -10,16 +10,24 @@ using Microsoft.Extensions.Options;
 
 namespace CSweet.Api.Auth;
 
-/// <summary>Raised when the active installation link changes, so the relay connector reattaches with the new identity.</summary>
+/// <summary>Wake the connector after a committed link or hosting change. Readiness is local to the live connection.</summary>
 public sealed class InstallationLinkSignal
 {
     private CancellationTokenSource _changed = new();
+    private readonly Lock _gate = new();
+    internal volatile MobileRelayTarget? Attached;
 
-    public CancellationToken Token => Volatile.Read(ref _changed).Token;
+    public CancellationToken Token { get { lock (_gate) return _changed.Token; } }
 
     public void Notify()
     {
-        var previous = Interlocked.Exchange(ref _changed, new CancellationTokenSource());
+        CancellationTokenSource previous;
+        lock (_gate)
+        {
+            Attached = null;
+            previous = _changed;
+            _changed = new();
+        }
         previous.Cancel();
         previous.Dispose();
     }

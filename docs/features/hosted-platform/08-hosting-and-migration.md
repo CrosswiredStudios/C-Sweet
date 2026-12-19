@@ -2,7 +2,8 @@
 
 [Overview](README.md) · [Economics](06-pricing-and-economics.md) · [Owned server](07-owned-server-validation.md)
 
-**Status: Staged hosting strategy; no hosting purchase or cloud certification.**
+**Managed Headquarters provisioning is implemented on TrueNAS.** The budget
+host and public cloud options below are migration candidates.
 
 ## Start with what needs hosting
 
@@ -91,9 +92,10 @@ assume Windows/Hyper-V evidence certifies Linux/Firecracker or public egress the
 
 ### First provisioning service
 
-Market already sends `PUT /v1/deployments/{orderId}` through `HostingFulfillment` and reads
-`HostingDeploymentResult`. Keep this boundary when replacing the mock. Market supplies the
-purchased plan and owner. The private hosting service on the Mac Studio chooses a target,
+Market sends `PUT /v1/deployments/{orderId}` through `HostingFulfillment` and reads
+`HostingDeploymentResult`. Each order retains the provisioning mode selected at checkout.
+Mock mode simulates the exchange. In service mode, Market supplies the purchased plan and
+owner to CSweet.Hosting on the Mac Studio. Hosting chooses a target,
 pins the Headquarters release, installs it, binds the owner, and verifies
 the customer URL. A running VM alone is insufficient evidence for returning `Ready`.
 

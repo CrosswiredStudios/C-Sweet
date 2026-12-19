@@ -1,4 +1,9 @@
 using CSweet.Infrastructure.Persistence.Migrations;
+using CSweet.Infrastructure.Persistence;
+using CSweet.Infrastructure.Setup;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.EntityFrameworkCore.Migrations.Operations;
 using Npgsql;
 
@@ -6,6 +11,58 @@ namespace CSweet.UnitTests;
 
 public sealed class WorkWakePostgresTests
 {
+    [PostgresFact]
+    public async Task Platform_event_listener_only_wakes_for_committed_due_events_and_requeues()
+    {
+        var settings = new NpgsqlConnectionStringBuilder(Environment.GetEnvironmentVariable("CSWEET_COMPUTE_TEST_DATABASE"))
+            { Pooling = false };
+        Assert.Contains(settings.Host, new[] { "localhost", "127.0.0.1", "::1" });
+        await using var provider = new ServiceCollection().AddDbContext<CSweetDbContext>(
+            o => o.UseNpgsql(settings.ConnectionString)).BuildServiceProvider();
+        using var wake = new AgentPlatformEventWake();
+        using var listener = new AgentPlatformEventListener(provider.GetRequiredService<IServiceScopeFactory>(),
+            wake, NullLogger<AgentPlatformEventListener>.Instance);
+        await using var writer = new NpgsqlConnection(settings.ConnectionString);
+        await writer.OpenAsync();
+        async Task Execute(string sql)
+        {
+            await using var command = new NpgsqlCommand(sql, writer);
+            await command.ExecuteNonQueryAsync();
+        }
+        var migration = new WakePlatformEventDispatcher { ActiveProvider = "Npgsql.EntityFrameworkCore.PostgreSQL" };
+        var schema = "event_wake_" + Guid.NewGuid().ToString("N");
+        await Execute($"CREATE SCHEMA {schema}; SET search_path TO {schema}");
+        try
+        {
+            await Execute("""CREATE TEMP TABLE "AgentPlatformEventOutbox" ("Status" text, "NextAttemptAt" timestamptz)""");
+            await Execute(Assert.IsType<SqlOperation>(Assert.Single(migration.UpOperations)).Sql);
+            await listener.StartAsync(default);
+            var timeout = TimeSpan.FromSeconds(5);
+            Assert.True(await wake.WaitAsync(timeout, default)); // LISTEN established, rescan after reconnect
+            await Execute("""
+                BEGIN;
+                INSERT INTO "AgentPlatformEventOutbox" VALUES ('Pending',now());
+                ROLLBACK;
+                INSERT INTO "AgentPlatformEventOutbox" VALUES ('Pending',now()+interval '1 hour'),('Published',now());
+                BEGIN;
+                INSERT INTO "AgentPlatformEventOutbox" SELECT 'Pending',now() FROM generate_series(1,3);
+                """);
+            Assert.False(await wake.WaitAsync(TimeSpan.FromMilliseconds(200), default));
+            await Execute("COMMIT");
+            Assert.True(await wake.WaitAsync(timeout, default));
+            await Execute("""UPDATE "AgentPlatformEventOutbox" SET "Status"='Published'""");
+            Assert.False(await wake.WaitAsync(TimeSpan.FromMilliseconds(200), default));
+            await Execute("""UPDATE "AgentPlatformEventOutbox" SET "Status"='Pending', "NextAttemptAt"=now()""");
+            Assert.True(await wake.WaitAsync(timeout, default));
+            await Execute(Assert.IsType<SqlOperation>(Assert.Single(migration.DownOperations)).Sql);
+        }
+        finally
+        {
+            await listener.StopAsync(default);
+            await Execute($"ROLLBACK; DROP SCHEMA {schema} CASCADE");
+        }
+    }
+
     [Fact]
     public async Task Concurrent_scheduler_hints_are_coalesced_and_can_be_rearmed()
     {

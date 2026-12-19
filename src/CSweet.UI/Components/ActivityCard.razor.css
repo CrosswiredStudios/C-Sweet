@@ -136,6 +136,11 @@ time { font-variant-numeric: tabular-nums; }
 }
 @media (prefers-reduced-motion: no-preference) {
     .activity-card { transition: border-color .16s ease; }
+    .activity-card-status { transition: color .16s ease, background-color .16s ease; }
+    .activity-details { transition: opacity .16s ease-out, transform .18s ease-out; }
+    @starting-style {
+        .activity-details { opacity: 0; transform: translateY(-3px); }
+    }
     .activity-card-tools button, .activity-card a { transition: background-color .16s ease, color .16s ease; }
     .activity-card ::deep .detail-chevron, .activity-title-link ::deep svg { transition: transform .16s ease; }
 }

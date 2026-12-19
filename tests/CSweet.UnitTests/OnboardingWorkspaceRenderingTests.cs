@@ -131,35 +131,19 @@ public sealed class OnboardingWorkspaceRenderingTests
     [InlineData("llm-provider", "gold", "Connect your model providers.")]
     [InlineData("personal-assistant", "aurora", "Make your assistant yours.")]
     [InlineData("personal-assistant", "gold", "Make your assistant yours.")]
-    [InlineData("genai-provider", "aurora", "Step 5 of 6")]
-    [InlineData("genai-provider", "gold", "Step 5 of 6")]
-    [InlineData("connection-service", "aurora", "Would you like to set up connections?")]
-    [InlineData("connection-service", "gold", "Would you like to set up connections?")]
-    public async Task SixStepFlowRendersInBothThemes(string step, string theme, string expected)
+    [InlineData("genai-provider", "aurora", "Step 5 of 5")]
+    [InlineData("genai-provider", "gold", "Step 5 of 5")]
+    public async Task FiveStepFlowRendersInBothThemes(string step, string theme, string expected)
     {
         var api = new SetupApi(step);
         var html = await Render(api, theme);
         Assert.Contains(expected, WebUtility.HtmlDecode(html));
         Assert.Contains($"data-appearance=\"{theme}\"", html);
         Assert.Contains("onboarding-workspace", html);
-        Assert.Equal(6, System.Text.RegularExpressions.Regex.Matches(html, "class=\"setup-progress-node\"").Count);
-        if (step == "connection-service")
-        {
-            Assert.Contains("Step 6 of 6", html);
-            Assert.Equal(3, System.Text.RegularExpressions.Regex.Matches(html, "class=\"connection-option\"").Count);
-            Assert.Contains("Use C-Sweet hosting", html);
-            Assert.Contains(">Free</span>", html);
-            Assert.Contains("without running another service", html);
-            Assert.Contains("C-Sweet mobile app", html);
-            Assert.Contains("each plugin", html);
-            Assert.Contains("Filing options", html);
-            Assert.Contains("submit your return on the filing site", html);
-            Assert.Contains("docs/hosted-services.md", html);
-            Assert.DoesNotContain(api.Paths, path => path.EndsWith("/probe") || path.EndsWith("/phone-setup"));
-            Assert.Contains("Host my own", html);
-            Assert.Contains("Decide later", html);
-            Assert.DoesNotContain("Service address", html);
-        }
+        Assert.Equal(5, System.Text.RegularExpressions.Regex.Matches(html, "class=\"setup-progress-node\"").Count);
+        Assert.DoesNotContain("Use C-Sweet hosting", html);
+        Assert.DoesNotContain(api.Paths, path => path.Contains("connection-service"));
+        if (step == "genai-provider") Assert.Contains("Finish without media", html);
         Assert.DoesNotContain(api.Paths, path => path.Contains("communications") || path.Contains("email-delivery"));
         if (step == "llm-provider")
         {
@@ -180,12 +164,13 @@ public sealed class OnboardingWorkspaceRenderingTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task FinishSavesConnectionChoiceAndSurfacesRetryableFailure(bool failure)
+    public async Task FinishFromMediaPreservesConnectionsAndSurfacesRetryableFailure(bool failure)
     {
-        var api = new SetupApi("connection-service") { ConnectionRevision = 0, FailFinish = failure };
+        var api = new SetupApi("genai-provider") { FailFinish = failure };
         var html = await Render(api, "aurora", finish: true);
-        Assert.Equal(new[] { "/api/plugins/connection-service/selection", "/api/setup/steps/connection-service/complete", "/api/setup/complete" }, api.Paths.TakeLast(3));
-        Assert.Equal(new("Skip", null, 0), api.SavedChoice);
+        Assert.Equal(new[] { "/api/setup/steps/genai-provider/complete", "/api/setup/complete" }, api.Paths.TakeLast(2));
+        Assert.DoesNotContain(api.Paths, path => path.Contains("connection-service"));
+        Assert.Null(api.SavedChoice);
         Assert.DoesNotContain(api.Paths, path => path.EndsWith("/probe") || path.EndsWith("/phone-setup"));
         Assert.DoesNotContain(api.Paths, path => path.Contains("communications") || path.Contains("email-delivery"));
         Assert.Contains(failure ? "Please try again." : "Your workspace is ready.", WebUtility.HtmlDecode(html));
@@ -196,7 +181,7 @@ public sealed class OnboardingWorkspaceRenderingTests
     [InlineData("http://connections.example.com", false)]
     public async Task CheckAvailabilityUsesTheEditedSelfHostedAddress(string address, bool valid)
     {
-        var api = new SetupApi("connection-service");
+        var api = new SetupApi("settings");
         var html = await Render(api, "aurora", connectionAction: async component =>
         {
             var flags = BindingFlags.NonPublic | BindingFlags.Instance;
@@ -225,7 +210,7 @@ public sealed class OnboardingWorkspaceRenderingTests
     [InlineData("Remote")]
     public async Task NewServiceCanDownloadInstallationBeforeSaving(string location)
     {
-        var api = new SetupApi("connection-service");
+        var api = new SetupApi("settings");
         var html = await Render(api, "gold", connectionAction: async component =>
         {
             await OpenConnectionScreen(component, "Location");
@@ -246,14 +231,27 @@ public sealed class OnboardingWorkspaceRenderingTests
     }
 
     [Theory]
-    [InlineData(3, "NotPaired")]
-    [InlineData(0, "Paired")]
-    public async Task DecidingLaterPreservesPreviousSelectionOrPairing(long revision, string pairingState)
+    [InlineData("aurora", "Official")]
+    [InlineData("gold", "Skip")]
+    public async Task ConnectionsRemainEditableInSettings(string theme, string mode)
     {
-        var api = new SetupApi("connection-service") { ConnectionRevision = revision, PairingState = pairingState };
-        var html = await Render(api, "aurora", finish: true);
+        var api = new SetupApi("settings") { ConnectionMode = mode };
+        var html = await Render(api, theme, connectionAction: _ => Task.CompletedTask);
+        Assert.Contains("Choose a connection service", html);
+        Assert.Contains("Use C-Sweet hosting", html);
+        Assert.Contains(">Free</span>", html);
+        Assert.Contains("without running another service", html);
+        Assert.Contains("C-Sweet mobile app", html);
+        Assert.Contains("each plugin", html);
+        Assert.Contains("Filing options", html);
+        Assert.Contains("submit your return on the filing site", html);
+        Assert.Contains("docs/hosted-services.md", html);
+        Assert.Contains("Host my own", html);
+        Assert.Contains("Turn off app connections", html);
+        Assert.DoesNotContain("Decide later", html);
+        Assert.DoesNotContain("Service address", html);
+        Assert.DoesNotContain(api.Paths, path => path.EndsWith("/probe") || path.EndsWith("/phone-setup"));
         Assert.Null(api.SavedChoice);
-        Assert.Contains("Your workspace is ready.", WebUtility.HtmlDecode(html));
     }
 
     private static Task OpenConnectionScreen(ConnectionServiceSetupStep component, string name)
@@ -280,6 +278,12 @@ public sealed class OnboardingWorkspaceRenderingTests
         {
             SetupPage? page = null;
             RenderFragment body = builder => {
+                if (connectionAction is not null)
+                {
+                    builder.OpenComponent<CSweet.UI.Pages.ManagedConnections>(0);
+                    builder.CloseComponent();
+                    return;
+                }
                 builder.OpenComponent<SetupPage>(0);
                 builder.AddComponentReferenceCapture(1, value => page = (SetupPage)value);
                 builder.CloseComponent();
@@ -295,7 +299,9 @@ public sealed class OnboardingWorkspaceRenderingTests
             }
             if (finish)
             {
-                await OpenConnectionScreen(activator.Connections!, "Later");
+                var media = Assert.IsType<GenAiProviderSetupStep>(activator.Provider);
+                Assert.True(media.IsFinalStep);
+                await media.OnContinue.InvokeAsync();
                 typeof(ComponentBase).GetMethod("StateHasChanged", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(page, null);
                 await Task.Yield();
             }
@@ -449,7 +455,7 @@ public sealed class OnboardingWorkspaceRenderingTests
         public long ConnectionRevision { get; init; } = 3;
         public string PairingState { get; init; } = "NotPaired";
         public SaveConnectionServiceChoice? SavedChoice { get; private set; }
-        private static readonly string[] Keys = ["welcome", "agent-execution", "llm-provider", "personal-assistant", "genai-provider", "connection-service"];
+        private static readonly string[] Keys = ["welcome", "agent-execution", "llm-provider", "personal-assistant", "genai-provider"];
         private object Status(bool complete = false) => new {
             isFirstRunComplete = complete,
             steps = Keys.Select((key, i) => new { key, displayName = key, isRequired = i < 4, isComplete = i < Array.IndexOf(Keys, currentStep) })
@@ -466,7 +472,7 @@ public sealed class OnboardingWorkspaceRenderingTests
                 "/api/personal-assistant/settings" => new CSweet.Contracts.PersonalAssistant.PersonalAssistantSettings(null, null, null, 0, false, null, [], new Dictionary<string, System.Text.Json.JsonElement>()),
                 "/api/setup/status" => Status(),
                 "/api/setup/complete" => new { succeeded = !FailFinish, message = "Please try again.", status = Status(!FailFinish) },
-                "/api/setup/steps/connection-service/complete" => new { succeeded = true, status = Status() },
+                "/api/setup/steps/genai-provider/complete" => new { succeeded = true, status = Status() },
                 "/api/plugins/connection-service/selection" => new ConnectionServiceChoice(SavedChoice?.Mode ?? ConnectionMode, SavedChoice?.Origin ?? ManagedServiceTrust.OfficialOrigin, SavedChoice is null ? ConnectionRevision : ConnectionRevision + 1),
                 "/api/plugins/managed-connections/status" => new ManagedConnectionStatus(true, PairingState == "Paired", SavedChoice?.Origin ?? ManagedServiceTrust.OfficialOrigin, "https://localhost:7125/settings/plugins/managed-return") { PairingState = PairingState },
                 "/api/plugins/connection-service/probe" => new ConnectionServiceProbe("OAuthSetupAvailable", true, false, false),

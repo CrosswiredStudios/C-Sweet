@@ -62,7 +62,7 @@ public sealed class AgentConversation
             .OrderByDescending(m => m.Sequence).Take(count).ToArray();
     }
 
-    public async Task SendAsync(string content, IReadOnlyList<Guid> attachments, CancellationToken ct)
+    public async Task SendAsync(string content, IReadOnlyList<Guid> attachments, CancellationToken ct, Guid? requestId = null)
     {
         if (_sending || AwaitingReply) throw new InvalidOperationException("A message is already in progress.");
         if (string.IsNullOrWhiteSpace(content) ||
@@ -76,8 +76,8 @@ public sealed class AgentConversation
             var id = await OpenAsync(ct);
             ct.ThrowIfCancellationRequested();
             // Only an identical, unconfirmed request can reuse the operation key.
-            if (_pending?.Content != content || !_pending.AttachmentMediaAssetIds!.SequenceEqual(attachments))
-                _pending = new(content, Guid.NewGuid().ToString("N"), null, attachments.ToArray());
+            if (requestId != null || _pending?.Content != content || !_pending.AttachmentMediaAssetIds!.SequenceEqual(attachments))
+                _pending = new(content, (requestId ?? Guid.NewGuid()).ToString("N"), null, attachments.ToArray());
             using var response = await _http.PostAsJsonAsync($"{_chats}/{id}/messages", _pending, ct);
             response.EnsureSuccessStatusCode();
             var sent = await response.Content.ReadFromJsonAsync<CommunicationMessageSendResponse>(ct);

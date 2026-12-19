@@ -17,7 +17,8 @@ public class SetupServiceTests
 
         Assert.False(status.IsFirstRunComplete);
         Assert.Null(status.DefaultChatProviderId);
-        Assert.Equal(6, status.Steps.Count);
+        Assert.Equal(5, status.Steps.Count);
+        Assert.DoesNotContain(status.Steps, x => x.Key == "connection-service");
         Assert.DoesNotContain(status.Steps, x => x.Key == "finish");
         Assert.Contains(status.Steps, x => x.Key == "llm-provider" && !x.IsComplete);
         Assert.Contains(status.Steps, x => x.Key == "genai-provider" && !x.IsRequired && !x.IsComplete);
@@ -104,15 +105,16 @@ public class SetupServiceTests
         await using var dbContext = CreateDbContext();
         var service = new SetupService(dbContext);
         await service.EnsureSeededAsync();
-        foreach (var key in new[] { "email-delivery", "communications" })
+        foreach (var key in new[] { "email-delivery", "communications", "connection-service" })
             dbContext.OnboardingSteps.Add(new OnboardingStep { Id = Guid.NewGuid(), Key = key, DisplayName = key, IsRequired = true });
         dbContext.LlmProviderProfiles.Add(CreateEnabledProvider());
         (await dbContext.SystemConfigurations.SingleAsync()).IsFirstRunComplete = true;
         await dbContext.SaveChangesAsync();
 
         var status = await service.GetStatusAsync();
-        Assert.Equal(6, status.Steps.Count);
-        Assert.All(await dbContext.OnboardingSteps.Where(x => x.Key == "email-delivery" || x.Key == "communications").ToListAsync(),
+        Assert.Equal(5, status.Steps.Count);
+        Assert.DoesNotContain(status.Steps, x => x.Key == "connection-service");
+        Assert.All(await dbContext.OnboardingSteps.Where(x => x.Key == "email-delivery" || x.Key == "communications" || x.Key == "connection-service").ToListAsync(),
             step => { Assert.False(step.IsRequired); Assert.False(step.IsComplete); });
         await CompletePriorRequiredStepsAsync(dbContext);
 

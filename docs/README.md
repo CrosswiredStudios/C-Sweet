@@ -28,7 +28,7 @@ The normative plugin contract, grant lifecycle, proxy policy, administrator runb
 
 - [Free hosted services for your personal Headquarters](hosted-services.md) covers mobile access, sign-in, plugin connections and tax filing options.
 - [Feature proposals and product specifications](features/README.md)
-- [Hosted platform and hybrid Offices](features/hosted-platform/README.md) — reviewable product, connectivity, pricing, and hosting design.
+- [Managed Headquarters hosting and hybrid Offices](features/hosted-platform/README.md) covers Market checkout, workspace provisioning, owner access and Office setup.
 - [Docker deployment](deployment/docker.md)
 - [Marketplace integration](MARKETPLACE_INTEGRATION.md)
 - [Agent marketplace card branding](implementation/agent-marketplace-branding.md)

@@ -1,5 +1,8 @@
 using System.Text.Json;
 using CSweet.Agent.SDK;
+using CSweet.Agent.Testing;
+using CSweet.Infrastructure.Analytics;
+using CSweet.Infrastructure.Llm;
 using CSweet.Application.Communications;
 using CSweet.Contracts.Communications;
 using CSweet.Domain.Communications;
@@ -23,6 +26,141 @@ namespace CSweet.UnitTests;
 
 public sealed class AgentCoordinationServiceTests
 {
+    private sealed class ProposalAgent : CSweetAgentBase
+    {
+        public override string AgentId => "test.proposals";
+        public override string Version => "1.0.0";
+        public override Task<AgentCoordinationTurnResult> HandleCoordinationTurnAsync(
+            AgentCoordinationTurnRequest request, AgentRuntimeContext context, CancellationToken ct) =>
+            Task.FromResult(AgentCoordinationTurnResult.Continue($"Proposal for {request.SessionId:D}"));
+    }
+
+    private static McpAgentSession Worker(Fixture f) => new()
+    {
+        Id = Guid.NewGuid(), RuntimeInstanceId = Guid.NewGuid(), TickId = Guid.NewGuid(),
+        AgentInstallationId = f.TargetInstallationId, OrganizationId = f.OrganizationId.ToString()
+    };
+
+    private static async Task RecordDenialAsync(Fixture f, McpAgentSession worker, ClaimedAgentWork lease, bool attribution)
+    {
+        var attempt = await f.Db.AgentWorkAttempts.SingleAsync(a => a.AgentWorkItemId == lease.WorkId);
+        f.Db.AgentRunLogs.Add(new() { Id = Guid.NewGuid(), OrganizationId = f.OrganizationId,
+            AgentInstallationId = f.TargetInstallationId, AgentWorkItemId = lease.WorkId, AgentWorkAttemptId = attempt.Id,
+            StartedAt = DateTimeOffset.UtcNow, Status = "Denied", AttributionKind = "Unknown",
+            FailureMessage = attribution ? "This request needs current work and billing attribution." : "Spending limit reached." });
+        await f.Db.SaveChangesAsync();
+        await f.Inbox.FailAsync(worker, lease.WorkId, lease.Attempt, lease.LeaseToken,
+            "agent-failure:v1;code=llm.budget_denied;retryable=false;capability=platform.llm.chat-stream.v1;diagnosticId=test", default);
+        f.Db.ChangeTracker.Clear();
+    }
+
+    private static async Task CheckBillingAsync(Fixture f, ClaimedAgentWork lease)
+    {
+        var provider = new LlmProviderProfile { Id = Guid.NewGuid(), BaseUrl = "https://api.deepseek.com" };
+        var call = new AgentRunLog { Id = Guid.NewGuid(), OrganizationId = f.OrganizationId,
+            AgentInstallationId = f.TargetInstallationId, StartedAt = DateTimeOffset.UtcNow, ProviderProfileId = provider.Id };
+        await InferenceAttribution.CaptureAsync(f.Db, call, lease.WorkId, attemptNumber: lease.Attempt);
+        Assert.Equal("BusinessOverhead", call.AttributionKind);
+        Assert.Null(call.WorkstreamId);
+        Assert.NotNull(call.AgentWorkAttemptId);
+        f.Db.AddRange(call, provider);
+        await f.Db.SaveChangesAsync();
+        await new InferenceBudgetService(f.Db).ReserveAsync(call.Id, provider, "test", null, default);
+    }
+
+    [Theory]
+    [InlineData(CSweet.Contracts.Core.WorkforceEvents.Changed)]
+    [InlineData(CSweet.Contracts.Core.HiringEvents.RecommendationFulfilled)]
+    public async Task StaffingAttributionRearmsTheOriginalSubscribedDeliveryOnlyOnce(string name)
+    {
+        await using var f = await Fixture.CreateAsync();
+        var id = Guid.NewGuid();
+        var payload = JsonSerializer.SerializeToElement(new { organizationId = f.OrganizationId,
+            recommendationId = Guid.NewGuid(), organizationUserId = f.InitiatorId, workstreamId = (Guid?)null });
+        f.Db.AgentInstallationGrants.Add(new() { Id = Guid.NewGuid(), AgentInstallationId = f.TargetInstallationId,
+            GrantRevision = 1, EventSubscriptionsJson = JsonSerializer.Serialize(new[] { name }) });
+        f.Db.AgentPlatformEventOutbox.Add(new() { Id = id, OrganizationId = f.OrganizationId,
+            EventType = name, DataJson = payload.GetRawText(), IdempotencyKey = "staffing",
+            Status = AgentPlatformEventOutboxStatus.Published, OccurredAt = DateTimeOffset.UtcNow });
+        await f.Db.SaveChangesAsync();
+        var router = new AgentWorkRouter(f.Db, f.Inbox, TimeProvider.System);
+        Assert.Equal(1, await router.EnqueueEventAsync(f.OrganizationId.ToString(), name, payload, id, "staffing"));
+        var worker = Worker(f);
+        var original = (await f.ClaimAsync(worker, default))!;
+        await RecordDenialAsync(f, worker, original, true);
+        Assert.Equal(f.TargetInstallationId, Assert.Single(await router.RecoverStaffingDeliveriesAsync(default)));
+        Assert.Empty(await router.RecoverStaffingDeliveriesAsync(default));
+        var second = Worker(f);
+        var retried = (await f.ClaimAsync(second, default))!;
+        Assert.Equal(original.WorkId, retried.WorkId);
+        Assert.Equal(original.EventId, retried.EventId);
+        Assert.Equal(2, retried.Attempt);
+        await CheckBillingAsync(f, retried);
+        await f.Inbox.FailAsync(second, retried.WorkId, retried.Attempt, retried.LeaseToken,
+            InferenceAttributionRecovery.Denial + "diagnosticId=repeat", default);
+        Assert.Empty(await router.RecoverStaffingDeliveriesAsync(default));
+        Assert.Single(f.Db.AgentWorkItems);
+    }
+
+    [Theory, Trait("Category", "AgentHarness")]
+    [InlineData("missing-attribution")]
+    [InlineData("spending-limit")]
+    [InlineData("revoked")]
+    public async Task PreProjectBoardRecoveryResumesOnlyTheDeniedSpeakerAndAcceptsOneReply(string scenario)
+    {
+        await using var f = await Fixture.CreateAsync();
+        var board = Guid.NewGuid(); var team = Guid.NewGuid();
+        f.Db.WorkBoards.Add(new() { Id = board, OrganizationId = f.OrganizationId,
+            TeamId = team, ManagerOrganizationUserId = f.InitiatorId });
+        foreach (var id in new[] { f.InitiatorId, f.TargetId })
+            f.Db.TeamMemberships.Add(new() { Id = Guid.NewGuid(), OrganizationId = f.OrganizationId,
+                TeamId = team, OrganizationUserId = id });
+        await f.Db.SaveChangesAsync();
+        var chat = new CommunicationChatResponse(f.SourceConversationId, "Planning", null,
+            true, true, false, true, DateTimeOffset.UtcNow, [], null, null, 0);
+        var service = new AgentCoordinationService(f.Db, new StubCommunicationHubService(chat), f.Inbox);
+        var session = await service.StartBoardAsync(f.OrganizationId, f.InitiatorId, f.InitiatorInstallationId,
+            new(f.TargetId, board, "Proposal", "Plan delivery", ["One proposal"], "Prepare proposal", "accepted-brief"));
+        var worker = Worker(f);
+        var first = (await f.ClaimAsync(worker, default))!;
+        await RecordDenialAsync(f, worker, first, scenario != "spending-limit");
+        if (scenario == "revoked")
+        {
+            (await f.Db.TeamMemberships.SingleAsync(m => m.OrganizationUserId == f.TargetId)).EndedAt = DateTimeOffset.UtcNow;
+            await f.Db.SaveChangesAsync();
+        }
+        var later = DateTimeOffset.UtcNow.AddHours(2);
+        Assert.Equal(scenario == "missing-attribution" ? 1 : 0, await f.Service.RecoverTransientFailuresAsync(later));
+        Assert.Equal(0, await f.Service.RecoverTransientFailuresAsync(later));
+        Assert.Equal(scenario == "missing-attribution", (await f.Db.UserNotifications.SingleAsync(n =>
+            n.Category == "CoordinationFailure")).DismissedAt.HasValue);
+        if (scenario != "missing-attribution") return;
+        var resumed = (await f.ClaimAsync(Worker(f), default))!;
+        Assert.NotEqual(first.WorkId, resumed.WorkId);
+        var turn = resumed.Payload.Deserialize<AgentCoordinationTurnRequest>(JsonSerializerOptions.Web)!;
+        Assert.Equal(session.Id, turn.SessionId);
+        Assert.Equal(f.TargetId, turn.Self.OrganizationUserId);
+        Assert.Equal(1, turn.TurnOrdinal);
+        await CheckBillingAsync(f, resumed);
+        for (var replay = 0; replay < 2; replay++)
+        {
+            f.Db.ChangeTracker.Clear();
+            var runtime = new AgentTestRuntime().RegisterCapability<RespondToAgentCoordinationRequest, CSweet.Agent.SDK.AgentCoordinationSession>(
+                CommunicationCapabilities.CoordinationRespond, (reply, ct) =>
+                    f.Service.RespondAsync(f.OrganizationId, f.TargetId, f.TargetInstallationId, reply, ct));
+            var host = new AgentTestHost(new ProposalAgent(), runtime, businessId: f.OrganizationId.ToString(),
+                installationId: f.TargetInstallationId.ToString());
+            var result = await host.DeliverCoordinationTurnAsync(turn, resumed.EventId);
+            Assert.True(result.Succeeded, result.Error);
+        }
+        var accepted = await f.Db.AgentCoordinationTurns.SingleAsync(t => t.SessionId == session.Id && t.Ordinal > 0);
+        Assert.Equal(f.TargetId, accepted.SpeakerOrganizationUserId);
+        Assert.Equal($"Proposal for {session.Id:D}", accepted.Content);
+        var next = await f.Db.AgentWorkItems.SingleAsync(w => w.Status == AgentWorkStatus.Pending);
+        Assert.Equal(f.InitiatorInstallationId, next.AgentInstallationId);
+        Assert.Equal(accepted.Id.ToString(), next.CausationId);
+    }
+
     [Theory]
     [InlineData("updated", true)]
     [InlineData("same-version", false)]

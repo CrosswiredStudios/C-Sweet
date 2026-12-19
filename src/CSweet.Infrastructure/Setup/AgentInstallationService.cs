@@ -1928,7 +1928,8 @@ public sealed class AgentInstallationService : IAgentInstallationService, IPlugi
     private static AgentInstallationResponse ToResponse(AgentInstallation installation)
     {
         var package = installation.PackageVersion!;
-        var catalog = DeserializeManifest(package.ManifestJson).Catalog;
+        var manifest = DeserializeManifest(package.ManifestJson);
+        var catalog = manifest.Catalog;
         var grant = installation.Grant!;
         var brokerOnly = WithoutRuntime(package);
         var schedule = brokerOnly ? null : installation.Schedule;
@@ -1970,9 +1971,12 @@ public sealed class AgentInstallationService : IAgentInstallationService, IPlugi
             AgentBuildSummaryMapper.Create(build, package),
             runtime is null ? null : ToRunResponse(runtime))
         {
+            AccessRisk = Agents.AgentAccessPolicy.Summary(Agents.AgentAccessPolicy.Assess(manifest,
+                DeserializeGrant(grant.RequiredCapabilitiesJson), DeserializeGrant(grant.EventSubscriptionsJson),
+                DeserializeGrant(grant.NetworkAccessJson))),
             RequiredCapabilities = DeserializeGrant(grant.RequiredCapabilitiesJson),
             PublicInternetGranted = RuntimeInternetGrant.IsGranted(package.ManifestJson, grant),
-            PublicInternetRequested = DeserializeManifest(package.ManifestJson).Requires.Any(x => x.Name == CSweet.Agent.SDK.RuntimePermissions.PublicInternet),
+            PublicInternetRequested = manifest.Requires.Any(x => x.Name == CSweet.Agent.SDK.RuntimePermissions.PublicInternet),
             GrantRevision = grant.GrantRevision,
             ImageUrl = catalog.ImageUrl,
             AccentColor = catalog.AccentColor,
@@ -1987,9 +1991,9 @@ public sealed class AgentInstallationService : IAgentInstallationService, IPlugi
             RevisionStatus = installation.RevisionStatus.ToString(),
             SetupState = installation.SetupState.ToString(),
             SetupFlowId = installation.SetupFlowId,
-            HasNativeApiKeyAccounts = DeserializeManifest(package.ManifestJson).Kind == "remote-mcp",
-            ConnectionDeclarations = package.PluginKind == PluginKind.Connector ? DeserializeManifest(package.ManifestJson).Connections : [],
-            Accounts = DeserializeManifest(package.ManifestJson).Accounts,
+            HasNativeApiKeyAccounts = manifest.Kind == "remote-mcp",
+            ConnectionDeclarations = package.PluginKind == PluginKind.Connector ? manifest.Connections : [],
+            Accounts = manifest.Accounts,
             SetupStepId = installation.SetupStepId
         };
     }

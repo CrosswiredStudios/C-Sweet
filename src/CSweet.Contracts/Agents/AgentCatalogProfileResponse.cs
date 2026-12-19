@@ -12,4 +12,9 @@ public sealed record AgentCatalogProfileResponse(
     IReadOnlyList<string> Publications,
     PluginWebAccess WebAccess,
     IReadOnlyList<PluginCredentialBinding> Credentials,
-    IReadOnlyList<PluginConnectionDeclaration> Connections);
+    IReadOnlyList<PluginConnectionDeclaration> Connections)
+{
+    public AgentRiskSummary? RequestedRisk { get; init; }
+}
+
+public sealed record AgentRiskSummary(string Level, string Reason);

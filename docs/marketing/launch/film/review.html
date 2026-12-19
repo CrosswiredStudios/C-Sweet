@@ -48,11 +48,11 @@ footer{border-top:1px solid var(--line);padding-top:8px;margin-top:24px}
 </style>
 <main>
 <header><span class="logo"><img alt="C" src="data:image/svg+xml;base64,@LOGO@">-Sweet</span>
-<span class="small">Film A &nbsp; / &nbsp; First cut &nbsp; · &nbsp; 01:32</span></header>
-<h1>Can you send me <em>the link?</em></h1>
+<span class="small">Film A &nbsp; / &nbsp; @EDITION@ &nbsp; · &nbsp; @RUNTIME@</span></header>
+<h1>@HEADLINE@</h1>
 <div class="grid">
 <section aria-label="Film player">
-<video controls playsinline preload="metadata" poster="data:image/jpeg;base64,@POSTER@" src="C-Sweet-Mira-v1.mp4"></video>
+<video controls playsinline preload="metadata" poster="data:image/jpeg;base64,@POSTER@" src="C-Sweet-Mira-@VERSION@.mp4"></video>
 <div class="bar"><output id="clock">00:00</output><b id="shot"></b><button id="cc" aria-pressed="false">CC off</button></div>
 <article id="quote"></article>
 <form>
@@ -63,11 +63,11 @@ footer{border-top:1px solid var(--line);padding-top:8px;margin-top:24px}
 </form>
 <ol id="notes"></ol>
 </section>
-<aside class="side"><div><h2>Scenes</h2><a href="C-Sweet-Mira-v1.mp4" download>Save MP4</a></div>
+<aside class="side"><div><h2>Scenes</h2><a href="C-Sweet-Mira-@VERSION@.mp4" download>Save MP4</a></div>
 <nav aria-label="Go to scene"></nav>
 <p>Choose a scene to jump there. Start typing to pause the film and mark the time. Notes stay in this browser. Download a copy to share.</p></aside>
 </div>
-<footer><p>Blue Kiln Pottery is fictional. This illustrated film uses synthetic voices and shows a sample workflow, website and payment. No booking or filing took place.</p></footer>
+<footer><p>Blue Kiln Pottery is fictional. This illustrated film uses synthetic voices. @DISCLAIMER@</p></footer>
 </main>
 <script>
 const chapters=@CHAPTERS@, captions=@CAPTIONS@;
@@ -78,7 +78,7 @@ track.kind='captions';track.label='English';track.srclang='en';track.src=URL.cre
 const two=n=>String(Math.floor(n)).padStart(2,'0'),tc=t=>two(t/60)+':'+two(t%60);
 const scene=t=>chapters.find(x=>x.end>t)||chapters.at(-1);
 const title=t=>tc(t)+'   '+scene(t).id+' · '+scene(t).name;
-const key='csweet.mira.review.1';
+const key='csweet.mira.review.@NAMESPACE@';
 let last=null,marked=null,notes=[];
 try{notes=JSON.parse(localStorage.getItem(key)||'[]')}catch{}
 function button(s,fn){const b=document.createElement('button');b.type='button';b.textContent=s;b.onclick=fn;return b}
@@ -107,7 +107,7 @@ function update(){
   }
 }
 player.ontimeupdate=update;player.onseeked=update;update();
-player.onerror=()=>{get('status').textContent='Open this page beside C-Sweet-Mira-v1.mp4 in a browser with H.264 playback.'};
+player.onerror=()=>{get('status').textContent='Open this page beside C-Sweet-Mira-@VERSION@.mp4 in a browser with H.264 playback.'};
 get('cc').onclick=()=>{
   const on=track.track.mode!=='showing';
   for(const t of player.textTracks)if(t.kind!=='chapters')t.mode='disabled';
@@ -142,9 +142,9 @@ document.querySelector('form').onsubmit=e=>{
   notes.push({time:marked??player.currentTime,body:field.value.trim()});field.value='';marked=null;field.blur();get('save').textContent='Save note';save();
 };
 get('export').onclick=()=>{
-  const lines=['Mira at Blue Kiln Pottery · First cut',...notes.map(n=>title(n.time)+'\n'+n.body)];
+  const lines=['Mira at Blue Kiln Pottery · @EDITION@',...notes.map(n=>title(n.time)+'\n'+n.body)];
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([lines.join('\n\n')],{type:'text/plain'}));
-  a.download='Mira-review-notes.txt';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),10000);
+  a.download='@NOTES@.txt';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),10000);
 };
 list();
 </script>

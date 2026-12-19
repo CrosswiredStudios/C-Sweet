@@ -228,6 +228,7 @@ public sealed class AgentUpdateService : IAgentUpdateService
             checkedAt,
             error)
         {
+            RequestedRisk = update?.RequestedRisk,
             UpdateApproach = update?.PackageSourceMode ?? "SourceBuild"
         };
     }

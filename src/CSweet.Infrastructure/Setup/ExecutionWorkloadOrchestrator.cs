@@ -730,9 +730,16 @@ public sealed partial class ExecutionWorkloadOrchestrator(
         var staleAt = now.Subtract(HeartbeatFreshness);
         var pool = await dbContext.ExecutionPools.AsNoTracking()
             .SingleAsync(x => x.Id == assignment.ExecutionPoolId, cancellationToken);
-        var activeInPool = await dbContext.ExecutionWorkloadAssignments.AsNoTracking()
-            .CountAsync(x => x.ExecutionPoolId == assignment.ExecutionPoolId && ActiveStatuses.Contains(x.Status),
-                cancellationToken);
+        // Cancellation fences the assignment immediately. A donor still occupies its
+        // Office slot until the runtime manager confirms remote shutdown. Count that
+        // reservation at both limits so a later candidate cannot take it mid-handoff.
+        var occupied = dbContext.ExecutionWorkloadAssignments.AsNoTracking()
+            .Where(x => ActiveStatuses.Contains(x.Status) ||
+                (x.Status == ExecutionAssignmentStatus.Cancelled &&
+                 x.WorkloadKind == ExecutionWorkloadKind.Runtime &&
+                 x.AgentRuntimeInstance!.Status == AgentRuntimeStatus.Stopping &&
+                 x.AgentRuntimeInstance.Reason == AgentRuntimeManager.OnDemandCapacityReleaseReason));
+        var activeInPool = await occupied.CountAsync(x => x.ExecutionPoolId == assignment.ExecutionPoolId, cancellationToken);
         if (activeInPool >= pool.MaximumActiveWorkloads || !PoolAllows(pool, assignment.BusinessId)) return null;
         var nodes = await dbContext.OfficesForPlacement(now)
             .Include(x => x.ExecutionPool)
@@ -754,8 +761,8 @@ public sealed partial class ExecutionWorkloadOrchestrator(
             .ToList();
         if (nodes.Count == 0) return null;
         var nodeIds = nodes.Select(x => x.Id).ToArray();
-        var reservations = await dbContext.ExecutionWorkloadAssignments.AsNoTracking()
-            .Where(x => x.ExecutionNodeId != null && nodeIds.Contains(x.ExecutionNodeId.Value) && ActiveStatuses.Contains(x.Status))
+        var reservations = await occupied
+            .Where(x => x.ExecutionNodeId != null && nodeIds.Contains(x.ExecutionNodeId.Value))
             .GroupBy(x => x.ExecutionNodeId!.Value)
             .Select(group => new NodeReservation(
                 group.Key,

@@ -19,7 +19,14 @@
                     <img src="@CandidateImage" alt="@_candidate.Name" loading="lazy" referrerpolicy="no-referrer" @onerror="() => _imageFailed = true" />
                     <div><span class="candidate-kicker">@L["OverviewHiringCandidateCard.RecommendedAgent"]</span><strong>@_candidate.Name</strong><span>@_candidate.Publisher</span><span>@(_candidate.Price is { } price ? $"{price:0.##} {_candidate.Currency}" : "Cost unavailable")</span></div>
                 </div>
-                @if (!string.IsNullOrWhiteSpace(Recommendation.SelectionRationale))
+                @if (_candidate.AccessAssessment is { } access)
+                {
+                    <div>
+                        <AgentRiskBadge Level="@access.Risk.ToString()" Reason="@access.Reason" />
+                        <p>@Recommendation.SelectionRationale</p>
+                    </div>
+                }
+                else if (!string.IsNullOrWhiteSpace(Recommendation.SelectionRationale))
                 {
                     <details class="candidate-rationale"><summary>@L["OverviewHiringCandidateCard.WhyThisAgent"]</summary><p>@Recommendation.SelectionRationale</p></details>
                 }

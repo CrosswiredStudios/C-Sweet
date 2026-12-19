@@ -9,6 +9,7 @@ namespace CSweet.Infrastructure.Llm;
 public sealed partial class InferenceBudgetService(CSweetDbContext source, Microsoft.Extensions.Configuration.IConfiguration? configuration = null,
     DeepSeekAgentPricing? agentPricing = null)
 {
+    internal const string MissingAttribution = "This request needs current work and billing attribution.";
     // PostgreSQL coordinates independent hosts. Non-relational test stores lack transactions.
     private static readonly SemaphoreSlim TestStoreLock = new(1);
     private CSweetDbContext Open() => new((DbContextOptions<CSweetDbContext>)source.GetService<IDbContextOptions>());
@@ -49,7 +50,7 @@ public sealed partial class InferenceBudgetService(CSweetDbContext source, Micro
             var call = await db.AgentRunLogs.AsNoTracking().SingleAsync(x => x.Id == receiptId && x.OrganizationId == org, ct);
             if (call.CompletedAt.HasValue || call.MemoryErasedAt.HasValue || call.AttributionKind == "Unknown" && call.AgentWorkItemId.HasValue && call.WorkstreamId is null ||
                 call.Model is not null && call.Model != model)
-                throw new InferenceBudgetException("This request needs current work and billing attribution.");
+                throw new InferenceBudgetException(MissingAttribution);
             if (call.TaskRunId.HasValue && !call.WorkItemId.HasValue ||
                 call.AgentWorkItemId is null && call.AgentInstallationId.HasValue && call.WorkstreamId is null &&
                 await db.AgentWorkItems.AnyAsync(x => x.OrganizationId == org.ToString() &&

@@ -14,6 +14,79 @@ public sealed class InferenceSourceAttributionTests
     private static readonly DateTimeOffset Now = DateTimeOffset.Parse("2026-10-16T23:00:00Z");
 
     [Theory]
+    [InlineData(CSweet.Contracts.Core.ResourceChangeEvents.Requested, "pending")]
+    [InlineData(CSweet.Contracts.Core.ResourceChangeEvents.Requested, "decided")]
+    [InlineData(CSweet.Contracts.Core.ResourceChangeEvents.Requested, "wrong-manager")]
+    [InlineData(CSweet.Contracts.Core.ResourceChangeEvents.Decided, "decided")]
+    [InlineData(CSweet.Contracts.Core.StaffingReplenishmentEvents.Requested, "pending")]
+    [InlineData(CSweet.Contracts.Core.StaffingReplenishmentEvents.Decided, "decided")]
+    [InlineData(CSweet.Agent.SDK.ProjectHealthEvents.ReviewDue, "health")]
+    [InlineData(CSweet.Agent.SDK.ProjectHealthEvents.IncidentChanged, "health")]
+    [InlineData(CSweet.Agent.SDK.ProjectHealthEvents.OwnerReportRequested, "health")]
+    public async Task ProjectEventsFollowTheAuthoritativeSource(string name, string scenario)
+    {
+        await using var db = WorkEfficiencyTests.Database();
+        var org = Guid.NewGuid(); var project = Guid.NewGuid(); var installation = Guid.NewGuid();
+        var requester = Guid.NewGuid(); var manager = Guid.NewGuid(); var id = Guid.NewGuid();
+        var refill = name.Contains("replenishment");
+        var requestId = refill ? Guid.NewGuid() : id;
+        db.AddRange(new Workstream { Id = project, OrganizationId = org },
+            new OrganizationUser { Id = manager, OrganizationId = org, IsActive = true,
+                AgentInstallationId = scenario == "wrong-manager" ? Guid.NewGuid() : installation },
+            new ResourceChangeRequestRecord { Id = id, OrganizationId = org, WorkstreamId = project,
+                ManagerOrganizationUserId = manager, RequesterOrganizationUserId = requester,
+                Status = scenario == "decided" ? ResourceChangeRequestStatus.Approved : ResourceChangeRequestStatus.Pending });
+        if (refill) db.StaffingReplenishmentRequests.Add(new() { Id = requestId, OrganizationId = org,
+            SourceResourceChangeRequestId = id, RequesterOrganizationUserId = requester, ManagerOrganizationUserId = manager });
+        if (scenario == "health") db.ProjectIncidents.Add(new() { Id = id, WorkstreamId = project, OrganizationId = org });
+        var source = new AgentPlatformEventOutboxItem { Id = Guid.NewGuid(), OrganizationId = org,
+            EventType = name, IdempotencyKey = "review", OccurredAt = Now.AddMinutes(-1),
+            DataJson = System.Text.Json.JsonSerializer.Serialize(new { requestId, organizationId = org,
+                managerOrganizationUserId = manager, requesterOrganizationUserId = requester,
+                workstreamId = refill ? (Guid?)null : project, incidentId = id }) };
+        var work = new AgentWorkItem { Id = Guid.NewGuid(), OrganizationId = org.ToString(), AgentInstallationId = installation,
+            SourceType = "platform-event", SourceId = source.Id.ToString(), Name = name, Kind = AgentWorkKind.Event,
+            IdempotencyKey = $"review:{installation:D}" };
+        db.AddRange(source, work);
+        await db.SaveChangesAsync();
+        var call = new AgentRunLog { OrganizationId = org, AgentInstallationId = installation, StartedAt = Now };
+        await InferenceAttribution.CaptureAsync(db, call, work.Id);
+        var stale = name == CSweet.Contracts.Core.ResourceChangeEvents.Requested && scenario != "pending";
+        Assert.Equal(stale ? "Unknown" : scenario == "health" ? "ProjectHealth" : "Staffing", call.AttributionKind);
+        Assert.Equal(stale ? (Guid?)null : project, call.WorkstreamId);
+    }
+
+    [Theory]
+    [InlineData("project")]
+    [InlineData("foreign-project")]
+    [InlineData("wrong-recipient")]
+    [InlineData("malformed")]
+    [InlineData("wrong-key")]
+    [InlineData("unknown-event")]
+    public async Task HiringRequiresExactOutboxEvidenceAndPreservesProjectBilling(string scenario)
+    {
+        await using var db = WorkEfficiencyTests.Database();
+        var org = Guid.NewGuid(); var project = Guid.NewGuid(); var installation = Guid.NewGuid();
+        var source = new AgentPlatformEventOutboxItem { Id = Guid.NewGuid(), OrganizationId = org,
+            EventType = scenario == "unknown-event" ? "other" : CSweet.Contracts.Core.HiringEvents.RecommendationFulfilled,
+            IdempotencyKey = "hire", OccurredAt = Now.AddMinutes(-1),
+            TargetInstallationId = scenario == "wrong-recipient" ? Guid.NewGuid() : installation,
+            DataJson = scenario == "malformed" ? "{" : System.Text.Json.JsonSerializer.Serialize(new {
+                organizationId = org, recommendationId = Guid.NewGuid(),
+                workstreamId = scenario is "project" or "foreign-project" ? project : (Guid?)null }) };
+        var work = new AgentWorkItem { Id = Guid.NewGuid(), OrganizationId = org.ToString(), AgentInstallationId = installation,
+            SourceType = "platform-event", SourceId = source.Id.ToString(), Name = source.EventType, Kind = AgentWorkKind.Event,
+            IdempotencyKey = scenario == "wrong-key" ? "other" : $"hire:{installation:D}" };
+        db.AddRange(source, work, new Workstream { Id = project, OrganizationId = scenario == "foreign-project" ? Guid.NewGuid() : org });
+        await db.SaveChangesAsync();
+        var call = new AgentRunLog { OrganizationId = org, AgentInstallationId = installation,
+            StartedAt = Now, AttributionKind = "BusinessOverhead" };
+        await InferenceAttribution.CaptureAsync(db, call, work.Id);
+        Assert.Equal(scenario == "project" ? "Hiring" : "Unknown", call.AttributionKind);
+        Assert.Equal(scenario == "project" ? project : (Guid?)null, call.WorkstreamId);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task Coordination_UsesExactDelivery_AfterSessionAdvances_AndPreservesTaskOwnership(bool taskSource)

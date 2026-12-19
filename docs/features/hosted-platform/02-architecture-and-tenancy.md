@@ -2,8 +2,9 @@
 
 [Overview](README.md) · [Office](03-office-connectivity.md) · [Models](04-model-connectivity.md) · [Security](05-security-and-data.md)
 
-**Status: Proposed hosted architecture.** Existing symbols are identified in the
-[source map](11-evidence-and-sources.md); new components below are design concepts.
+**Managed Headquarters runs in a dedicated Linux VM per order.** The diagram
+also shows proposed model connectors and billing capabilities. See the
+[source map](11-evidence-and-sources.md) for implementation evidence.
 
 ## Three responsibilities
 
@@ -45,16 +46,15 @@ flowchart TB
 A shared ingress or database server is possible. Neither diagram grouping nor
 hostname routing is an authorization boundary by itself.
 
-The proposed Marketplace purchase flow uses Hosting as an independently deployable
-web service. Market owns the paid entitlement and Hosting verifies it before
-allocating resources. See [purchase and fulfillment](12-marketplace-hosted-purchase.md)
-for service ownership, retry behavior and the owned-PC validation sequence.
+Market verifies payment and sends the order to CSweet.Hosting, an independently
+deployable web service. See [purchase and fulfillment](12-marketplace-hosted-purchase.md)
+for service ownership, retries and readiness checks.
 
 ## Customer isolation model
 
-The proposed initial hosted model is **separate application deployment and database
-per Headquarters**, with shared physical/cloud infrastructure. This avoids treating
-the current application's business/organization filters as proof of SaaS isolation.
+The [TrueNAS deployment](13-linux-headquarters-deployment.md) gives each
+Headquarters its own application and PostgreSQL database on shared physical
+hardware. The table describes isolation requirements for other hosting options.
 
 | Resource | Proposed isolation |
 |---|---|
@@ -122,15 +122,12 @@ Cleanup never deletes resources belonging to an unrelated operation/customer.
 
 ## Hosted bootstrap and authentication
 
-The current first-visitor administrator claim is unsuitable for publicly exposed
-fresh tenants. Provision the authorized owner before publishing the route, and
-disable open first-run claiming in hosted mode. Customer authentication remains
-required even behind Tailscale or a reverse proxy.
-
-Use an OIDC-capable account boundary so a provider such as Cognito is replaceable.
-The exact initial identity provider is an open decision. Customer membership,
-subscription, and Headquarters-local privileges remain separate checks. Cookies
-must not inadvertently grant sibling tenant access through a shared parent domain.
+Hosting reserves the purchaser’s Market identity during bootstrap.
+[`HostedWebTenant.From`](../../../src/CSweet.Api/Auth/HostedWebSignIn.cs) reads the
+reserved owner and deployment ID and validates the workspace hostname.
+`HostedWebSignIn` uses OpenID Connect with the C-Sweet account issuer.
+The purchaser signs in to complete first-run setup. Subscription status and
+Headquarters permissions remain separate checks.
 
 ## Model selection is independent of placement
 

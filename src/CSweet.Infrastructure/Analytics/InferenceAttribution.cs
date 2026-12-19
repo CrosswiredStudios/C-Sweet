@@ -15,6 +15,9 @@ public static class InferenceAttribution
         CancellationToken ct = default, int? attemptNumber = null)
     {
         if (log.OrganizationId is not { } organizationId) return;
+        // A work-bound call must earn its attribution from the current platform records.
+        if (workId.HasValue && log.WorkItemId is null && log.WorkstreamId is null)
+            log.AttributionKind = "Unknown";
         log.BenchmarkTrialId ??= await db.BenchmarkTrials.AsNoTracking().Where(x => x.OrganizationId == organizationId)
             .Select(x => (Guid?)x.Id).SingleOrDefaultAsync(ct);
         if (log.AgentInstallationId is { } installationId)
@@ -107,7 +110,7 @@ public static class InferenceAttribution
             }
             log.AncestorWorkItemIdsJson = JsonSerializer.Serialize(ancestors);
         }
-        if (log.WorkItemId is null && log.WorkstreamId is null && log.AttributionKind != "BusinessConversation")
+        if (log.WorkItemId is null && log.WorkstreamId is null && log.AttributionKind is not ("BusinessConversation" or "BusinessOverhead"))
             log.AttributionKind = workId.HasValue ? "Unknown" : "BusinessOverhead";
     }
 }

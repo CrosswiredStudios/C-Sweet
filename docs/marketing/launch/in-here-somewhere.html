@@ -1,0 +1,334 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>It’s in here somewhere. — C-Sweet interview film</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#30213d;--blue:#333fa2;--coral:#af3f27;--lilac:#e4dffc;--mint:#bfe9df;--peach:#ffbd99;--paper:#fffaf3;--line:#dbd1d3}
+body{margin:0;color:var(--ink);background:#dedbe5;font:16px/1.39 "Segoe UI",Arial,sans-serif}
+nav{display:flex;align-items:center;gap:12px;position:sticky;top:0;background:var(--ink);color:white;padding:12px max(3vw,calc((100vw - 816px)/2));z-index:2;font-size:14px}
+nav b{margin-right:auto}
+button{border:0;border-radius:5px;background:var(--lilac);color:var(--ink);padding:9px 13px;font:600 14px "Segoe UI",Arial;cursor:pointer}
+button:last-child{background:var(--mint)}
+button:disabled{opacity:.55;cursor:default}
+article{max-width:8.5in;min-height:11in;margin:28px auto;padding:44px 57px 35px;background:var(--paper);box-shadow:0 6px 24px #30263f16;display:flex;flex-direction:column}
+header,footer,.k,time,.cue,.legend{font:700 13px/1.3 Consolas,monospace;letter-spacing:1.1px;text-transform:uppercase}
+header,footer{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header{margin-bottom:25px;color:var(--blue)}
+header strong{font:800 24px/1 "Segoe UI",Arial;text-transform:none;letter-spacing:-1.1px;color:var(--ink)}
+footer{border-top:1px solid var(--line);padding-top:12px;margin-top:auto;font-size:12px;color:#62546c}
+h1,h2,h3,p,blockquote,figure{margin:0}
+h1,h2,h3,blockquote,.lead,.end{font-family:Georgia,serif;font-weight:400;line-height:1.14}
+h1{font-size:62px;line-height:1.04;letter-spacing:-2.9px}
+h2{font-size:44px;letter-spacing:-1.6px;margin-bottom:10px}
+h3{font-size:26px;letter-spacing:-.55px;margin:0 0 7px}
+.lead{font-size:22px;line-height:1.29}
+p+p,blockquote+p,p+blockquote{margin-top:7px}
+.k,time,.cue{color:var(--coral)}
+.k{margin-bottom:8px}
+section{padding:16px 0;border-top:1px solid var(--line)}
+.intro{padding-bottom:20px}
+.hero{display:grid;grid-template-columns:1.4fr 1fr;align-items:center;gap:20px;margin:5px 0 25px}
+.hero .lead{margin-top:18px}
+figure{background:var(--lilac);padding:22px 22px 0;border-radius:125px 125px 0 0}
+.phone{border:6px solid var(--ink);border-bottom:0;border-radius:33px 33px 0 0;padding:13px 14px 21px;background:var(--paper)}
+.phone:before{content:"";display:block;width:52px;height:7px;background:var(--ink);border-radius:4px;margin:0 auto 20px}
+.phone span{display:block;font-weight:600;line-height:1.23;border-radius:14px 14px 14px 3px;margin:9px 0 0;padding:10px 13px;font-size:15px}
+.a{background:var(--peach)}.b{background:var(--mint)}.c{background:var(--lilac)}
+aside{padding:16px 20px;margin:0 0 18px;background:var(--lilac)}
+aside.mint{background:var(--mint)}
+aside .k{color:var(--ink)}
+.strip{display:grid;grid-template-columns:110px 1fr;gap:18px}
+.strip time{padding-top:4px;letter-spacing:.45px}
+blockquote{font-size:21px;line-height:1.26;color:var(--blue)}
+blockquote+blockquote{margin-top:5px}
+.legend{color:var(--blue);margin:12px 0 0;font-size:12px}
+.end{font-size:24px;letter-spacing:-.3px}
+article+article{font-size:15.5px;line-height:1.34;padding-top:36px}article+article header{margin-bottom:19px}article+article section{padding:12px 0}article+article .intro{padding-bottom:15px}article:last-child h2{font-size:38px}article:last-child .lead{font-size:20px}article:last-child aside{padding:13px 18px;margin-bottom:13px}
+.cue{display:inline-block;min-width:82px;font-size:12px}
+.scene p{padding-left:85px;text-indent:-85px}
+.scene .cue{text-indent:0}
+.scene .team{color:var(--blue)}
+.scene h3 span{display:inline-block;margin-right:10px;width:31px;height:31px;border-radius:50%;text-align:center;font:700 16px/31px "Segoe UI",Arial;vertical-align:3px}
+.scene p+p{margin-top:5px}
+.small{font-size:14.5px}
+a{color:var(--blue)}
+[contenteditable=true]:focus{outline:2px dashed var(--blue);outline-offset:3px}
+@media screen and (max-width:730px){
+nav{flex-wrap:wrap;gap:6px}nav b{width:100%}article{padding:28px 6%;min-height:auto;margin:12px auto}
+.hero,.strip,.pair{grid-template-columns:1fr;gap:9px}figure{display:none}h1{font-size:48px}h2{font-size:35px}header,footer{font-size:11px}header strong{font-size:21px;white-space:nowrap}footer{margin-top:17px}
+.scene p{padding:0;text-indent:0}.scene .cue{min-width:69px}
+}
+@page{size:letter;margin:0}
+@media print{
+body{background:white;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+nav{display:none}article{margin:0;box-shadow:none;break-after:page}article:last-child{break-after:auto}
+[contenteditable=true]:focus{outline:none}
+}
+
+.read{font-size:15.4px;line-height:1.32}
+.read header{margin-bottom:17px}
+.read h2{font-size:36px;letter-spacing:-1px}
+.read .intro{padding-bottom:11px}
+.read .k{font-size:12px;letter-spacing:.8px}
+.lines{border-top:1px solid var(--line);padding:10px 0 14px}
+.lines p{display:grid;grid-template-columns:104px 1fr;gap:9px}
+.lines p+p{margin-top:7px}
+.lines b{font:700 12.5px/1.4 Consolas,monospace;text-transform:uppercase;color:var(--coral);padding-top:2px}
+.lines .ai b,.lines .screen b{color:var(--blue)}
+.lines .ai{color:#26368b}
+.lines .screen span{background:var(--mint);padding:3px 8px;font-weight:600}
+.lines .direction{display:block;color:#574c60;font:italic 15.4px/1.27 Georgia,serif;margin-left:113px;border-left:3px solid #f4a478;padding-left:11px}
+.lines .host b{color:var(--ink)}
+.read footer{font-size:11px;letter-spacing:.7px}
+@media screen and (max-width:730px){.read h2{font-size:31px}.lines p{display:block}.lines b{display:block;margin-bottom:2px}.lines .direction{margin-left:0}.lines p+p{margin-top:12px}}
+</style>
+</head>
+<body>
+<nav aria-label="Script controls"><b id="status" aria-live="polite">C-Sweet interview film</b><button id="edit">Edit text</button><button id="save" disabled>Save a copy</button><button id="print">Print / PDF</button></nav>
+<main>
+<article>
+<header><strong>C-Sweet</strong><span>Film pitch &nbsp; / &nbsp; 10:00</span></header>
+<div class="hero">
+<div><h1>It’s in here<br>somewhere.</h1>
+<p class="lead">Ask three people about the business they’ve always wanted to start. Watch them reach for their phones.</p></div>
+<figure aria-label="Three possible things saved on a phone"><div class="phone"><span class="a">Photos<br>Dad’s 60th</span><span class="b">Notes<br>Bike thing?</span><span class="c">Sketches<br>Otis asleep again</span></div></figure>
+</div>
+<div class="intro"><p class="lead">A picture from a family party. A list written on a lunch break. Forty drawings of the same dog. Each one is as far as somebody got.</p></div>
+<section>
+<h3>The pitch</h3>
+<p>We sit beside each person at home. We ask to see the idea, hear where they stopped and slide over a laptop. One tests a price. One tries to break a booking page. One sees her dog on a mug and starts planning a store.</p>
+<p>Watch for the hand that reaches back for the keyboard. A minute ago they were asking us what to type. Now they want the team to change something. That’s our shot.</p>
+</section>
+<aside class="mint"><div class="k">Who belongs in the film</div>
+<p>Three people in the U.S. who have never run a business. Each has a private idea, a day-to-day reason it matters and a reason they’ve held back. No launch, business registration, public offer, clients, orders, bookings or sales. A hobby is plenty.</p></aside>
+<section>
+<h3>One week later, back on the phone</h3>
+<p>We call each person once. Did the draft leave the kitchen table? Maybe one sent a text. Maybe one changed the idea. Maybe one still has a very good reason to wait. Give the last word to the person whose answer tells us the most.</p>
+</section>
+<footer><span>From “I” to “we.”</span><span>Concept &nbsp; 01 / 08</span></footer>
+</article>
+
+<article>
+<header><strong>C-Sweet</strong><span>Interview script &nbsp; / &nbsp; 0:00–1:30</span></header>
+<div class="intro"><h2>“Can I see?”</h2>
+<p>Film three separate conversations. Intercut them here. Use first names, everyday occupations and towns with permission. The names below are fictional.</p>
+<div class="legend">Host prompts in blue. Pages 3–6 are fictional table reads for producers only.</div></div>
+<section class="strip"><time>0:00–0:12</time><div>
+<blockquote>“You’ve got a picture of it?”</blockquote>
+<p>Open mid-conversation. A thumb scrolls too far, doubles back. Stay for the search. Cut to the photo just as they find it. Hear the next person over the picture.</p>
+<blockquote>“What am I looking at here?”</blockquote>
+</div></section>
+<section class="strip"><time>0:12–0:42</time><div>
+<h3>Three ideas in their own words</h3>
+<blockquote>“So, what’s the business you’d love to start?”</blockquote>
+<p><b>Jess.</b> Someone who decorated their dad’s birthday wants to rent out party backdrops. Let them point out what they made.</p>
+<p><b>Marcus.</b> A shift worker who fixes the family’s bikes wants to offer weekend tune-ups. Find the part they love doing.</p>
+<p><b>Nina.</b> Someone who sketches their own dog wants to take pet portrait commissions. Ask to see their favorite pair of ears.</p>
+</div></section>
+<section class="strip"><time>0:42–1:10</time><div>
+<blockquote>“When’s the last time you thought, ‘Okay, I’m actually gonna do this’? What happened?”</blockquote>
+<p>Follow their story. If they say money, ask what they almost bought. For time, walk through last Saturday. If they laugh off a fear, give them a second before you speak.</p>
+<blockquote>“What part have you been trying to figure out by yourself?”</blockquote>
+</div></section>
+<section class="strip"><time>1:10–1:30</time><div>
+<h3>Turn the laptop around</h3>
+<blockquote>“Wanna try something? This is C-Sweet. We set you up with an AI team. Here’s your Chief of Staff. You tell them what you need, they line up the work, and you get to look it over. Where do you wanna start?”</blockquote>
+<p>Show the real conversation window. Hand over the keyboard. Keep the first question they ask us, even if it’s about cost.</p>
+</div></section>
+<footer><span>Three separate interviews</span><span>First visit &nbsp; 02 / 08</span></footer>
+</article>
+
+<article class="read">
+<header><strong>C-Sweet</strong><span>Jess &nbsp; / &nbsp; 1:30–3:30</span></header>
+<div class="intro"><div class="k">The party backdrop &nbsp; / &nbsp; Fictional dialogue</div>
+<h2>“That’s my car payment.”</h2><p>Jess opens the shopping cart she keeps closing. Three stands, a fabric arch and a set of lights. The interviewer sits on her side of the table.</p></div>
+<div class="lines">
+<p class="host"><b>Host</b><span>You’ve got all that picked out. What happens when you get to the bottom?</span></p>
+<p class="guest"><b>Jess</b><span>Six hundred and twelve dollars. That’s my car payment. My sister says I should rent these things out, but she also thinks I should go on The Voice.</span></p>
+<p class="host"><b>Host</b><span>What do you want to ask?</span></p>
+<p class="guest"><b>Jess</b><span>It’s gonna tell me to write a business plan, isn’t it?</span></p>
+<p class="host"><b>Host</b><span>Let’s see.</span></p>
+<p class="guest"><b>Jess</b><span>I made this backdrop for my dad’s sixtieth. Is there a way to find out if somebody would actually rent one without buying all this stuff?</span></p>
+<p class="ai"><b>Chief</b><span>What did you use for your dad’s?</span></p>
+<p class="guest"><b>Jess</b><span>Two curtain rods and my brother. He held the whole thing up for the pictures.</span></p>
+<p class="direction">She zooms out. There’s a hand at the edge of the photo.</p>
+<p class="ai"><b>Chief</b><span>Let’s use that photo to test the idea. What would you need to know before you’d spend anything?</span></p>
+<p class="guest"><b>Jess</b><span>Whether people would pay. Everybody loves it when it’s free.</span></p>
+<p class="ai"><b>Chief</b><span>What price are you wondering about?</span></p>
+<p class="guest"><b>Jess</b><span>Maybe $150 if I come set it up? I don’t even know if that’s enough.</span></p>
+<p class="ai"><b>Chief</b><span>Let’s test that price. I’ll draft a question you can send privately. We can work out costs before you quote anyone.</span></p>
+<p class="screen"><b>Draft</b><span>“I’m thinking of renting out a backdrop like this for $150, including setup. Would you want one?”</span></p>
+<p class="guest"><b>Jess</b><span>See, my sister’s gonna say yes to that. Ask her what she paid for the one at the baby shower. And did she have to go pick it up?</span></p>
+<p class="screen"><b>Draft</b><span>“Hey, what did that backdrop at the shower run you? Did they set it up or did you have to go get it? I’m thinking about doing this.”</span></p>
+<p class="guest"><b>Jess</b><span>Oh. I can send that right now.</span></p>
+<p class="host"><b>Host</b><span>What about the cart?</span></p>
+<p class="guest"><b>Jess</b><span>That can sit there. I’ve got three people I can ask tonight.</span></p>
+<p class="guest"><b>Jess</b><span>Actually, can you make me a little sheet to put their answers in? Put mileage on there, too. I’m not driving clear across town for free.</span></p>
+</div>
+<footer><span>Illustrative scene only &nbsp; / &nbsp; Blue text is from C-Sweet</span><span>Table read &nbsp; 03 / 08</span></footer>
+</article>
+<article class="read">
+<header><strong>C-Sweet</strong><span>Marcus &nbsp; / &nbsp; 3:30–5:30</span></header>
+<div class="intro"><div class="k">Weekend bike tune-ups &nbsp; / &nbsp; Fictional dialogue</div>
+<h2>“I don’t get to pick my Saturdays.”</h2><p>Marcus repairs his family’s bikes. His phone says “bike thing???” in Notes. He opens his work schedule alongside C-Sweet.</p></div>
+<div class="lines">
+<p class="guest"><b>Marcus</b><span>I’m pretty sure I can fix a bike. It’s all the stuff around the bike.</span></p>
+<p class="host"><b>Host</b><span>Like what?</span></p>
+<p class="guest"><b>Marcus</b><span>Say you book Saturday and my supervisor calls me in. Now your kid’s in my driveway, I’m at the warehouse and my wife’s answering the door.</span></p>
+<p class="guest"><b>Marcus</b><span>Can you make me something where people can ask about a tune-up? I don’t know if I’m off till Thursday night.</span></p>
+<p class="ai"><b>Chief</b><span>I can have the web team draft a page. Should people pick a time or leave their name so you can reach out?</span></p>
+<p class="guest"><b>Marcus</b><span>I guess leave a name. I don’t want to spend all Friday calling people either.</span></p>
+<p class="ai"><b>Chief</b><span>What if you open one spot when you know you’re free? Until then, people can ask to hear about the next one.</span></p>
+<p class="guest"><b>Marcus</b><span>Okay, but show me what they’d see. I don’t want anybody thinking they’re booked.</span></p>
+<p class="direction">Later. Open the web team’s private preview on his phone. He reads the button.</p>
+<p class="screen"><b>Website</b><span>“Join the waitlist.”</span></p>
+<p class="guest"><b>Marcus</b><span>No. Waitlist sounds like I’ve got a line around the block. It’s just me in the garage. Can it say “Tell me when there’s a Saturday”?</span></p>
+<p class="ai"><b>Web agent</b><span>I changed the button. Under it I put “You don’t have an appointment yet.”</span></p>
+<p class="guest"><b>Marcus</b><span>Okay. Now pretend I’m off. Saturday at ten. One bike.</span></p>
+<p class="direction">He takes the test slot on his phone, then refreshes the page on the laptop.</p>
+<p class="guest"><b>Marcus</b><span>Oh, it’s gone. Do that again.</span></p>
+<p class="host"><b>Host</b><span>What are you checking?</span></p>
+<p class="guest"><b>Marcus</b><span>If two people can grab it. Hang on, I wanna try it the other way around.</span></p>
+<p class="direction">Reset the test. He books on the laptop first. The phone shows the slot is taken.</p>
+<p class="guest"><b>Marcus</b><span>Huh. I figured I’d have to sit there watching my phone.</span></p>
+<p class="host"><b>Host</b><span>And if they call you in after you say yes?</span></p>
+<p class="guest"><b>Marcus</b><span>I still have to call somebody. Put a spot for a phone number on there. I can handle one phone call.</span></p>
+<p class="guest"><b>Marcus</b><span>Actually, I know I’m off next Saturday. Can we get this ready for then?</span></p>
+</div>
+<footer><span>Illustrative scene only &nbsp; / &nbsp; Blue text is from C-Sweet</span><span>Table read &nbsp; 04 / 08</span></footer>
+</article>
+<article class="read">
+<header><strong>C-Sweet</strong><span>Nina &nbsp; / &nbsp; 5:30–7:25</span></header>
+<div class="intro"><div class="k">Pet portraits &nbsp; / &nbsp; Fictional dialogue</div>
+<h2>“I was thinking, like, an envelope.”</h2><p>Nina draws her dog Otis. She has never asked someone to pay for a portrait. Give the website reveal and the merchandise idea separate pauses.</p></div>
+<div class="lines">
+<p class="guest"><b>Nina</b><span>If I put “now taking commissions” on my Instagram and nobody asks, I still have to see everybody at work on Monday.</span></p>
+<p class="host"><b>Host</b><span>Who’d you be comfortable showing it to?</span></p>
+<p class="guest"><b>Nina</b><span>My dad. But he’s biased. He calls this dog his grandson.</span></p>
+<p class="guest"><b>Nina</b><span>I want to show my dad what a real website would look like with this one drawing. Can you make me one? Keep it private, though.</span></p>
+<p class="ai"><b>Chief</b><span>We’ll keep it private. What would somebody need to send you?</span></p>
+<p class="guest"><b>Nina</b><span>A picture where you can see both ears. And tell me something weird the dog does. Otis takes one sock out of the dryer every single time.</span></p>
+<p class="direction">Later. The team’s private website preview opens. Otis has a sock in his mouth.</p>
+<p class="screen"><b>Website</b><span>“I’ll draw your dog. Tell me what they get away with.”  /  Request a portrait</span></p>
+<p class="guest"><b>Nina</b><span>Oh, I like that. Wait. Can I see that on my phone?</span></p>
+<p class="host"><b>Host</b><span>What are you doing?</span></p>
+<p class="guest"><b>Nina</b><span>I’m just looking at it without the rest of the computer around it. It looks like a place you could actually order from.</span></p>
+<p class="ai"><b>Product agent</b><span>You mentioned your dad. Would he want the original drawing, or would he use a coffee mug with Otis on it? You could offer the same portrait on a T-shirt or a beach towel, too.</span></p>
+<p class="direction">Stay on Nina. Keep the silence. Let her be the one to ask for a closer look.</p>
+<p class="guest"><b>Nina</b><span>Wait. My drawing?</span></p>
+<p class="ai"><b>Product agent</b><span>Yes. Want to see Otis on a mug?</span></p>
+<p class="guest"><b>Nina</b><span>Oh my God. Yes.</span></p>
+<p class="direction">A private mockup. The sock peeks out beside the handle.</p>
+<p class="guest"><b>Nina</b><span>That’s my dog on a coffee mug. My dad would take that to work every day. I swear that never crossed my mind. I was thinking, like, an envelope.</span></p>
+<p class="guest"><b>Nina</b><span>Does the T-shirt have the sock too?</span></p>
+<p class="ai"><b>Product agent</b><span>It can. Which one would you try first?</span></p>
+<p class="guest"><b>Nina</b><span>The mug. Hang on, though. How many mugs do I have to buy?</span></p>
+</div>
+<footer><span>Illustrative scene only &nbsp; / &nbsp; Blue text is from C-Sweet</span><span>Table read &nbsp; 05 / 08</span></footer>
+</article>
+<article class="read">
+<header><strong>C-Sweet</strong><span>Nina &nbsp; / &nbsp; 7:25–9:30</span></header>
+<div class="intro"><div class="k">A second look at the shop &nbsp; / &nbsp; Fictional dialogue</div>
+<h2>“Who’s going to mail all that?”</h2><p>Proposed Printful integration. Keep “Concept demo / Simulated order” visible throughout a mock sequence. No real order, charge or shipment.</p></div>
+<div class="lines">
+<p class="ai"><b>Chief</b><span>You can have a single mug made when somebody orders it. I’d hire an e-commerce developer agent to connect the site we built to Printful.</span></p>
+<p class="guest"><b>Nina</b><span>I don’t even own a printer. Who’s going to mail all that?</span></p>
+<p class="ai"><b>Chief</b><span>Printful prints it, packs it and ships it to the customer. You’d pay for the product and shipping. Want to see how one order would work?</span></p>
+<p class="guest"><b>Nina</b><span>Yeah. Hire the agent for a test. Don’t spend anything on mugs. And what if I’m still drawing the dog when they order?</span></p>
+<p class="direction">She reviews the proposed hire and permissions. Cut to a later test with sample data.</p>
+<p class="ai"><b>Developer</b><span>Here’s a test order. They’ve paid for a portrait and a mug. All we’ve got is their photo.</span></p>
+<p class="guest"><b>Nina</b><span>Please tell me that’s not what’s going on the mug.</span></p>
+<p class="ai"><b>Developer</b><span>No. The site waits for your finished drawing. Who gets the final say on the proof?</span></p>
+<p class="guest"><b>Nina</b><span>They do. But I want to check the ears first.</span></p>
+<p class="direction">Nina places the finished art, adjusts the crop and releases the proof. She switches to the customer’s view and taps “Approve my mug.”</p>
+<p class="guest"><b>Nina</b><span>Now do I go over to that other site and order it?</span></p>
+<p class="ai"><b>Developer</b><span>Your site automatically sends the order to Printful. See the order number? That’s one mug with the approved drawing going to the customer’s address.</span></p>
+<p class="guest"><b>Nina</b><span>And when they ask me where it is?</span></p>
+<p class="ai"><b>Developer</b><span>Let’s simulate Printful shipping it. Open the order on your site again.</span></p>
+<p class="screen"><b>Website</b><span>“Your mug has shipped.”  /  Track package</span></p>
+<p class="guest"><b>Nina</b><span>Right there? They can just come back here and check?</span></p>
+<p class="direction">She taps the tracking link. Give her time to try another scenario.</p>
+<p class="guest"><b>Nina</b><span>Wait a minute. If my dad breaks his mug, can he come back in six months and get another one without me drawing Otis again?</span></p>
+<p class="ai"><b>Developer</b><span>We can offer a reorder if they choose to save the artwork.</span></p>
+<p class="guest"><b>Nina</b><span>Put “Get another one” right there. Show me what I’d make after shipping. I could start with portraits and mugs. The towels can wait.</span></p>
+</div>
+<footer><span>Illustrative scene only &nbsp; / &nbsp; Blue text is from C-Sweet</span><span>Table read &nbsp; 06 / 08</span></footer>
+</article>
+<article>
+<header><strong>C-Sweet</strong><span>One week later &nbsp; / &nbsp; 9:30–10:00</span></header>
+<div class="intro"><h2>“Hey, what happened?”</h2>
+<p class="lead">Come back on their phones. Three short calls, one question each. Use their own next steps from the first visit.</p></div>
+<section class="strip"><time>9:30–9:38</time><div>
+<blockquote>“Jess, did you ever find out what that backdrop cost?”</blockquote>
+<p>If the conversation changed her mind, let her say how. The cart can still be full.</p>
+</div></section>
+<section class="strip"><time>9:38–9:46</time><div>
+<blockquote>“Marcus, what happened Thursday night?”</blockquote>
+<p>Find out whether he chose a Saturday. Keep the reason either way.</p>
+</div></section>
+<section class="strip"><time>9:46–9:55</time><div>
+<blockquote>“Nina, did you show your dad?”</blockquote>
+<p>If she has something to share, bring back “Can I see?” End on what she chooses to show. Leave room for the laugh or the long pause.</p>
+</div></section>
+<aside class="mint"><div class="k">9:55–10:00 &nbsp; / &nbsp; End card</div><p class="end">C-Sweet. What would you ask your team to do first?</p><p class="small">Explore the developer preview at <a href="https://github.com/CrosswiredStudios/C-Sweet">github.com/CrosswiredStudios/C-Sweet</a></p></aside>
+<section>
+<h3>Before the mug scene goes on camera</h3>
+<p><b>Show what actually happens.</b> The suggested hire and shop connection are proposed features for this story. Verify them in the filming build. If the real agent doesn’t suggest merchandise, keep the conversation honest. Show the example separately as a labeled concept, without cutting a reaction over it.</p>
+<p><b>Test the whole order privately.</b> With a test store and simulated payments, check the approved art, destination, costs and owner permissions. Retrying approval should create just one order. Simulate shipment and confirm the right customer sees their own tracking link when available. Keep live fulfillment disabled.</p>
+<p class="small">Provider references &nbsp; <a href="https://developers.printful.com/docs/">Printful orders and shipment events</a>, <a href="https://www.printful.com/make-your-own-mug">mugs</a>, <a href="https://www.printful.com/t-shirt-printing">T-shirts</a> and <a href="https://www.printful.com/custom/collections/beachwear/sublimated-towel">beach towels</a>. <a href="https://help.prusa3d.com/article/where-can-you-get-3d-models_2179?product=mk3">Printables.com</a> is Prusa’s 3D model library.</p>
+</section>
+<footer><span>Keep the ending open</span><span>Follow-up &nbsp; 07 / 08</span></footer>
+</article>
+<article>
+<header><strong>C-Sweet</strong><span>Field guide &nbsp; / &nbsp; Producer and host</span></header>
+<div class="intro"><h2>Bring the idea you’ve been sitting on.</h2>
+<p class="lead">Recruit through local libraries, community groups and neighborhood boards. Look for different ages, regions, working lives and levels of comfort with technology.</p></div>
+<aside><div class="k">Casting invitation</div>
+<p>“Got an idea you keep coming back to? We’re filming a short C-Sweet ad with three people who’ve never started a business. We’d love to hear your idea, see something you’ve saved and watch you try an AI tool for the first time. You can tell us what you hate, too. Interested in a quick call?”</p></aside>
+<section>
+<h3>Before you book anyone</h3>
+<p>Ask what they’ve tried and whether they’ve ever run a business or offered this for sale. Confirm the idea is private. Replace our examples with their stories. Save their first C-Sweet session for camera.</p>
+<p>Pay for time regardless of feedback and disclose it in the film. Get consent for filming, screen capture, ad use and follow-up. Show one cleared item. Hide private details, notifications and other people’s faces unless cleared.</p>
+</section>
+<section>
+<h3>Set up a real, private demo</h3>
+<p>Use separate demo workspaces. Check models, Office, installed agents and permissions. With an unrelated idea, test the Chief of Staff conversation, a real assignment, a private draft and a requested change. Disable spending, sending, publishing and booking. Leave their actual ideas untouched until they sit down.</p>
+<p>If the build only supports a plan, film the plan. Label setup and time jumps. If something stalls, ask what they expected and come back when the work is ready. Never ask them to repeat a first reaction.</p>
+</section>
+<section>
+<h3>At the table</h3>
+<p>Sit shoulder to shoulder. Keep the laptop closed at first. Record a wide shot, a close face and clean room sound. Let the music drop away while they read. Ask one question, wait five seconds and follow their words. If they ask for help, give it and keep it in the cut.</p>
+</section>
+<aside class="mint"><div class="k">Pocket prompts &nbsp; / &nbsp; Pick one at a time</div>
+<p>“What were you about to say?” &nbsp; “Where did you get stuck?”<br>“What did you have to figure out yourself?” &nbsp; “Anything catch you off guard?”<br>“What would you keep?” &nbsp; “What would make you leave it alone for now?”</p></aside>
+<footer><span>First visit 45–60 min &nbsp; / &nbsp; Follow-up 5 min</span><span>Field guide &nbsp; 08 / 08</span></footer>
+</article>
+</main>
+<script>
+const main=document.querySelector('main'),edit=document.querySelector('#edit'),save=document.querySelector('#save'),statusText=document.querySelector('#status');
+const targets=main.querySelectorAll('p:not(.lines p),.lines p span,.lines .direction,h1,h2,h3,blockquote,time,figure span,.k,.legend');
+let editing=false,dirty=false;
+function toggleEdit(on){
+  editing=on;
+  targets.forEach(el=>{if(on)el.setAttribute('contenteditable','true');else el.removeAttribute('contenteditable')});
+  edit.textContent=on?'Finish editing':'Edit text';
+  statusText.textContent=on?'Click text to edit. Save a copy to keep changes.':dirty?'Unsaved changes':'C-Sweet interview film';
+}
+edit.onclick=()=>toggleEdit(!editing);
+main.oninput=()=>{dirty=true;save.disabled=false};
+main.onpaste=e=>{if(editing){e.preventDefault();document.execCommand('insertText',false,e.clipboardData.getData('text/plain'))}};
+main.onkeydown=e=>{if(editing&&e.key==='Enter'){e.preventDefault();document.execCommand('insertLineBreak')}};
+save.onclick=()=>{
+  dirty=false;toggleEdit(false);save.disabled=true;
+  const link=document.createElement('a');
+  link.href=URL.createObjectURL(new Blob(['<!doctype html>\n',document.documentElement.outerHTML],{type:'text/html;charset=utf-8'}));
+  link.download='C-Sweet-interview-script.html';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+};
+document.querySelector('#print').onclick=()=>window.print();
+window.onbeforeunload=e=>{if(dirty){e.preventDefault();e.returnValue=''}};
+</script>
+</body>
+</html>

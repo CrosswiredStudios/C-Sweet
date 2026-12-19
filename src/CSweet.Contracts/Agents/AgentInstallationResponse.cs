@@ -24,6 +24,7 @@ public sealed record AgentInstallationResponse(
     AgentBuildSummaryResponse? Build = null,
     AgentRuntimeRunResponse? LatestRuntime = null)
 {
+    public AgentRiskSummary? AccessRisk { get; init; }
     public bool PublicInternetGranted { get; init; }
     public bool PublicInternetRequested { get; init; }
     public long GrantRevision { get; init; }

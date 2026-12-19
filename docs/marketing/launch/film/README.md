@@ -1,4 +1,28 @@
-# Can you send me the link?
+# Mira’s first pottery class
+
+[Watch cut 2](../../../../output/film/C-Sweet-Mira-v2.mp4) · [Review by scene](../../../../output/film/Mira-review-v2.html) · [English captions](../../../../output/film/Mira-v2.en.vtt) · [Dialogue and scene timing](story-v2.cjs)
+
+Cut 2 runs 2:57. Mira opens at the wheel. Evelyn starts the website and marketing work in parallel. The team reports back at 1:37. Eight students checking in at 2:08 represent $520 in class sales at $65 per student. The same seats are counted once. The tax preparer arrives at 2:27, and Mira reviews a draft before the final return to the studio. The website release is on hold for review.
+
+The conversations, bookings, financial records and agent activity are illustrative. Theo prepares a checklist for the owner. The tax preparer requests read-only access and leaves filing to Mira. No accounts were connected, no posts were published and no returns were filed.
+
+### Rebuild cut 2
+
+Use the same prerequisites and cached base model as the first cut below. These additional voices come from the same model revision. The two cuts have separate render folders, outputs and review notes.
+
+```powershell
+hf download onnx-community/Kokoro-82M-v1.0-ONNX voices/am_michael.bin voices/am_fenrir.bin voices/af_kore.bin voices/af_nova.bin voices/af_sky.bin voices/bf_isabella.bin --revision 1939ad2a8e416c0acfeecc08a694d14ef25f2231 --local-dir .artifacts/mira-cut-v2/voice-model --max-workers 3
+node docs/marketing/launch/film/story-v2.cjs
+python docs/marketing/launch/film/speak.py --v2
+node docs/marketing/launch/film/story-v2.cjs --time
+node docs/marketing/launch/film/render.cjs --v2
+python -B docs/marketing/launch/film/score.py --v2
+node docs/marketing/launch/film/finish.cjs --v2
+```
+
+The timing pass reads the recorded durations and adds pauses between speakers. After dialogue changes, review [picture cues](scenes-v2.js), [music and captions](longcut.py) and the scene timing printed by the script. The score follows this 177-second edit. Run the renderer with `--v2 --study` to generate proof sheets.
+
+## First cut · Can you send me the link?
 
 [Watch the film](../../../../output/film/C-Sweet-Mira-v1.mp4) · [Review by scene](../../../../output/film/Mira-review-v1.html) · [English captions](../../../../output/film/Mira-v1.en.vtt)
 

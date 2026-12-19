@@ -77,6 +77,13 @@ public sealed partial class AgentAttentionSchedulerTests
 
         var work = Assert.Single(await db.AgentWorkItems.Where(x => x.Name == AgentAttentionEvents.ReviewDue).ToListAsync());
         Assert.Contains(latestCorrelation.ToString("N"), work.IdempotencyKey, StringComparison.Ordinal);
+        var receipt = new AgentRunLog { OrganizationId = organizationId, AgentInstallationId = installationId, StartedAt = now };
+        await Infrastructure.Analytics.InferenceAttribution.CaptureAsync(db, receipt, work.Id);
+        Assert.Equal("BusinessOverhead", receipt.AttributionKind);
+        work.SourceId = Guid.NewGuid().ToString();
+        await db.SaveChangesAsync();
+        await Infrastructure.Analytics.InferenceAttribution.CaptureAsync(db, receipt, work.Id);
+        Assert.Equal("Unknown", receipt.AttributionKind);
         Assert.Null(installation.Schedule.PendingAttentionReason);
     }
 
@@ -138,6 +145,9 @@ public sealed partial class AgentAttentionSchedulerTests
         var work = Assert.Single(await db.AgentWorkItems.Where(x =>
             x.Name == AgentAttentionEvents.ReviewDue).ToListAsync());
         Assert.Equal(AgentWorkStatus.Pending, work.Status);
+        var receipt = new AgentRunLog { OrganizationId = organizationId, AgentInstallationId = installationId, StartedAt = now };
+        await Infrastructure.Analytics.InferenceAttribution.CaptureAsync(db, receipt, work.Id);
+        Assert.Equal("BusinessOverhead", receipt.AttributionKind);
         var schedule = await db.AgentSchedules.SingleAsync();
         Assert.Equal(now.AddMinutes(5), schedule.NextAttentionReviewAt);
         Assert.Equal(now, schedule.LastAttentionReviewAt);

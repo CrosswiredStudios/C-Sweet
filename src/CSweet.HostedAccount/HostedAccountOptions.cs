@@ -7,13 +7,14 @@
 public sealed class HostedAccountOptions
 {
     public const string SectionName = "Installation";
+    public const string OfficialIssuer = "https://account.c-sweet.com/";
 
     /// <summary>Shows the Hosted choice at first run. Off in production until hosted onboarding is accepted.</summary>
     public bool LinkingEnabled { get; set; }
     public string? ReservedOwnerSubject { get; set; }
 
     /// <summary>The C-Sweet account issuer. Every linked installation trusts only this address.</summary>
-    public string Issuer { get; set; } = "https://account.c-sweet.com/";
+    public string Issuer { get; set; } = OfficialIssuer;
 
     public string ClientId { get; set; } = "csweet-hq";
 

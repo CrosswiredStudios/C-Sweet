@@ -1,5 +1,16 @@
 # Hosted onboarding and phone access
 
+## Automatic hosted relay
+
+On a fresh installation, **C-Sweet account** saves the official connection service as part of registration. **Local account** leaves managed connections off. Administrators can change the selection under **Settings → Connections**. `InstallationLinkSignal` wakes `MobileRelayConnectorService` when either the link or the selection commits. A saved official selection and an active link to `https://account.c-sweet.com/` are required for automatic provisioning. A default plugin service URL alone does not enable it.
+
+1. `HostedAccountClient.AuthorizeRelayAsync` signs a request with the installation key. Market verifies the active installation and returns a two-minute authorization for its public key and ID.
+2. Headquarters connects outbound to `https://mobile.c-sweet.app/` and signs the relay's challenge for `hq-{installationId:N}`. The dedicated relay checks both proofs. Plugin sign-in uses `https://connections.c-sweet.com` independently.
+3. After attachment, Headquarters publishes the route and its protected TLS identity's public pin to Market. **Check phone setup** reports readiness. Each new phone still needs approval in **Settings → Phones**.
+4. A restart or dropped connection obtains a fresh authorization and keeps the same route and TLS pin. Changing to self-hosting or disabling connections stops the automatic connector. Existing manual routes still use the operator settings for their selected service.
+
+Roll out Market's `/api/installations/{installationId}/relay/authorize` endpoint and the dedicated relay with `MobileRelay:AllowDirectoryRoutes` and the matching directory ticket public key before releasing Headquarters. Verify a new installation with no static route, a restart, and a phone on cellular. The milestones below include historical pilot instructions.
+
 These four deliveries are the first implementation sequence. Hosted uses the C-Sweet Marketplace for accounts, the directory for discovery, and the official relay for remote access. Headquarters runs on the operator's machine. Private starts with the existing local administrator flow.
 
 Use the same named installation throughout the walkthroughs, for example **Northstar Headquarters**. Record each gate in the [acceptance register](acceptance-and-operations.md). The [identity guide](identity-and-installation-linking.md) specifies the linking protocol.
@@ -97,7 +108,7 @@ Use the same named installation throughout the walkthroughs, for example **North
 
 - **Link an existing installation (IL-11, first cut).** Settings → C-Sweet account shows the active link and, when it points at a different issuer than `Installation:Issuer` (for example the local Market after switching to `https://account.c-sweet.com/`), offers **Link again** through the same Market approval as hosted first run. The administrator confirms with the local password. One transaction adds the C-Sweet login (a different account of the same issuer replaces the old one; an account already used by another person is refused), retires the old link, records the new one and its owner directory publication, and drops directory rows of other issuers' accounts. The relay connector reattaches with the new installation without a restart. Until relinked, the directory publisher and relay connector stay idle instead of sending the old installation to the new issuer. Disconnect, Market-side retirement of the old installation and tests over a database are still open.
 - **Phone:** select **HostedDebug** in the IDE to debug against the live account service, or **Release** for a production build. Both use `https://account.c-sweet.com/` by default. The signed-in directory provides the selected Headquarters’ relay address. HostedDebug keeps its own saved sign-in and phone enrollment.
-- **Order of the run:** deploy the Market (issuer on, relay ticket key, WAF skip for `/connect/`, `/api/installations`, `/api/directory`); point Headquarters at the live issuer and link again; read the route key and installation id from Headquarters' log; deploy the mobile relay with them (`mobile.c-sweet.app`, WAF skip); set `MobileRelay:Origin` and restart Headquarters; build the phone with `HostedDebug`, sign in, approve the phone, then turn Wi-Fi off and repeat the TS-13 checks.
+- **Order of the run:** deploy Market and the dedicated mobile relay as above. Register a new Headquarters with a C-Sweet account. Build the phone with `HostedDebug`, sign in, approve the phone, then turn Wi-Fi off and repeat the TS-13 checks.
 
 **Owner walkthrough.** With inbound HQ access closed, turn off phone Wi-Fi and select Northstar. Approve the new owner's phone from a trusted HQ browser session. Confirm the phone shows the same businesses as that HQ. Change a business display name at HQ and refresh the phone to prove current data. Stop the connector; the instance remains discoverable and shows unavailable. Restart, reconnect, then revoke that phone in HQ. Its next read fails while the local browser and the other HQ continue working. Repeat on both platforms.
 

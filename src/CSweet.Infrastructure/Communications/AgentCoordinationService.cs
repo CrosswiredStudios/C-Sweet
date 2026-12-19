@@ -1,4 +1,5 @@
 using CSweet.Infrastructure.WorkManagement;
+using CSweet.Infrastructure.Analytics;
 using System.Text.Json;
 using System.Security.Cryptography;
 using System.Text;
@@ -620,6 +621,7 @@ public sealed class AgentCoordinationService(
         var sessions = await db.AgentCoordinationSessions.AsNoTracking()
             .Where(x => x.Status == DomainStatus.Failed && x.UpdatedAt <= cutoff &&
                 x.FinalSummary != null && (x.FinalSummary.Contains("retryable=true") ||
+                    x.SourceKind == "Board" && x.WorkstreamId == null && x.FinalSummary.Contains(InferenceAttributionRecovery.Denial) ||
                     x.FinalSummary.Contains("code=platform.capability.unavailable") ||
                     x.FinalSummary.Contains(AgentWorkInbox.DeadlineElapsedBeforeClaimReason) ||
                     x.FinalSummary.Contains(Core.MemoryRuntimeResetRequiredException.SafeMessage) ||
@@ -710,6 +712,25 @@ public sealed class AgentCoordinationService(
                     if (target != session.TargetInstallationId) continue;
                 }
                 catch (Exception error) when (error is UnauthorizedAccessException or InvalidOperationException) { continue; }
+            }
+            else if (failed.LastError?.StartsWith(InferenceAttributionRecovery.Denial, StringComparison.Ordinal) == true)
+            {
+                // Resume the same unanswered turn once. A new revision gets a new
+                // delivery ID but keeps the invitation and its causation ID.
+                if (attempts != 1 || failed.Name != AgentCoordinationEvents.TurnRequested ||
+                    failed.OrganizationId != session.OrganizationId.ToString() ||
+                    session.CurrentAgentWorkItemId != null || session.TeamId == null ||
+                    !Guid.TryParse(failed.CausationId, out var prior) ||
+                    !await db.AgentCoordinationTurns.AnyAsync(t => t.SessionId == session.Id &&
+                        t.Id == prior && t.Ordinal == session.NextTurnOrdinal - 1, cancellationToken) ||
+                    !await db.WorkBoards.AnyAsync(b => b.Id == session.SourceBoardId && b.OrganizationId == session.OrganizationId &&
+                        (b.ManagerOrganizationUserId == session.InitiatorOrganizationUserId ||
+                         b.ManagerOrganizationUserId == session.TargetOrganizationUserId), cancellationToken) ||
+                    await db.TeamMemberships.Where(m => m.OrganizationId == session.OrganizationId && m.TeamId == session.TeamId &&
+                        m.EndedAt == null && (m.OrganizationUserId == session.InitiatorOrganizationUserId ||
+                            m.OrganizationUserId == session.TargetOrganizationUserId))
+                        .Select(m => m.OrganizationUserId).Distinct().CountAsync(cancellationToken) != 2 ||
+                    !await InferenceAttributionRecovery.CanRetryAsync(db, failed, cancellationToken)) continue;
             }
             else if (IsUnavailableInference(failed.LastError) || IsRetryableProviderFailure(failed.LastError))
             {
@@ -822,9 +843,11 @@ public sealed class AgentCoordinationService(
         var speakerId = retryTarget ? session.TargetOrganizationUserId : session.InitiatorOrganizationUserId;
         var wasFailed = session.Status == DomainStatus.Failed;
         var now = DateTimeOffset.UtcNow;
-        if (wasFailed && session.SourceKind == "Board" && AgentWorkFailure.IsModelReplyFailure(session.FinalSummary) &&
-            session.Turns.Any(t => t.Ordinal == 0 && t.SpeakerOrganizationUserId == session.InitiatorOrganizationUserId &&
-                t.ArtifactType == WorkContributions.RequestType))
+        if (wasFailed && session.SourceKind == "Board" &&
+            (failedDelivery?.LastError?.StartsWith(InferenceAttributionRecovery.Denial, StringComparison.Ordinal) == true ||
+             AgentWorkFailure.IsModelReplyFailure(session.FinalSummary) &&
+             session.Turns.Any(t => t.Ordinal == 0 && t.SpeakerOrganizationUserId == session.InitiatorOrganizationUserId &&
+                t.ArtifactType == WorkContributions.RequestType)))
         {
             var prefix = $"coordination-failed:{session.Id:N}:";
             foreach (var notice in await db.UserNotifications.Where(n => n.OrganizationId == organizationId &&

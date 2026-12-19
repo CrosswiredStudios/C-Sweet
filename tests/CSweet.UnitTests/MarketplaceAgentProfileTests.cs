@@ -21,8 +21,11 @@ public sealed class MarketplaceAgentProfileTests
         var profile = new AgentCatalogProfileResponse("local:test", "1.0.0",
             [new() { Name = "executive.operations", Description = "Coordinate <script>unsafe</script> priorities" }],
             [new() { Name = "platform.organization.snapshot.read.v1", Scope = "organization", Purpose = "Inspect reporting lines" }],
-            ["com.csweet.workforce.changed.v1"], [], new(), [], []);
+            ["com.csweet.workforce.changed.v1"], [], new(), [], [])
+            { RequestedRisk = new("Low", "Internal business data") };
         var html = await Render(new() { [nameof(MarketplaceAgentProfile.Profile)] = profile });
+        Assert.Contains("Low risk", html);
+        Assert.Contains("Internal business data", html);
         Assert.Contains("What this agent can do", html);
         Assert.Contains("Access it will request", html);
         Assert.Contains("Business &amp; platform", html);

@@ -2,8 +2,9 @@
 
 [Overview](README.md) · [Architecture](02-architecture-and-tenancy.md) · [Pricing](06-pricing-and-economics.md)
 
-**Status: Proposed experience.** Product direction is agreed; screens, quotas, and
-prices below are examples for review, not existing UI or final commercial terms.
+**Managed Headquarters is implemented.** Follow the [Market purchase guide](12-marketplace-hosted-purchase.md)
+for current screens and pilot limits. The journeys below illustrate the wider
+product design, including proposed charges and model options.
 
 ## Customer promise
 

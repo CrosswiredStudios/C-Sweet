@@ -6,6 +6,7 @@ using CSweet.Contracts.Auth;
 using CSweet.Domain.Core;
 using CSweet.Domain.Setup;
 using CSweet.Infrastructure.Persistence;
+using CSweet.Infrastructure.Setup;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.WebUtilities;
@@ -29,6 +30,7 @@ public sealed class AuthenticationService : IAuthenticationService
     private readonly SignInManager<ApplicationUser> _signInManager;
     private readonly RoleManager<IdentityRole<Guid>> _roleManager;
     private readonly CSweetDbContext _dbContext;
+    private readonly ConnectionServiceSelectionStore _connections;
     private readonly IAccountEmailSender _emailSender;
     private readonly IEmailDeliveryProfileService _emailDeliveryProfiles;
     private readonly IAuditEventWriter _auditWriter;
@@ -39,6 +41,7 @@ public sealed class AuthenticationService : IAuthenticationService
         SignInManager<ApplicationUser> signInManager,
         RoleManager<IdentityRole<Guid>> roleManager,
         CSweetDbContext dbContext,
+        ConnectionServiceSelectionStore connections,
         IAccountEmailSender emailSender,
         IEmailDeliveryProfileService emailDeliveryProfiles,
         IAuditEventWriter auditWriter,
@@ -48,6 +51,7 @@ public sealed class AuthenticationService : IAuthenticationService
         _signInManager = signInManager;
         _roleManager = roleManager;
         _dbContext = dbContext;
+        _connections = connections;
         _emailSender = emailSender;
         _emailDeliveryProfiles = emailDeliveryProfiles;
         _auditWriter = auditWriter;
@@ -100,12 +104,26 @@ public sealed class AuthenticationService : IAuthenticationService
         return new UserPreferencesResponse(user.PreferredLanguage, user.TimeZoneId);
     }
 
-    public async Task<AuthActionResponse> RegisterAsync(RegisterAdminRequest request, CancellationToken cancellationToken = default)
+    public Task<AuthActionResponse> RegisterAsync(RegisterAdminRequest request, CancellationToken cancellationToken = default) =>
+        RegisterInitialAdministratorAsync(request, null, cancellationToken);
+
+    public Task<AuthActionResponse> RegisterHostedAsync(RegisterAdminRequest request, HostedAdministratorLink link, CancellationToken cancellationToken = default) =>
+        RegisterInitialAdministratorAsync(request with { Email = link.Email }, link, cancellationToken);
+
+    private async Task<AuthActionResponse> RegisterInitialAdministratorAsync(
+        RegisterAdminRequest request, HostedAdministratorLink? link, CancellationToken cancellationToken)
     {
         await RegistrationLock.WaitAsync(cancellationToken);
         try
         {
-            return await RegisterCoreAsync(request, cancellationToken);
+            // Commit the administrator, optional account link and connection default together.
+            await using var transaction = _dbContext.Database.IsRelational()
+                ? await _dbContext.Database.BeginTransactionAsync(cancellationToken)
+                : null;
+            var result = await RegisterCoreAsync(request, link, cancellationToken);
+            if (result.Succeeded && transaction is not null)
+                await transaction.CommitAsync(cancellationToken);
+            return result;
         }
         finally
         {
@@ -113,66 +131,42 @@ public sealed class AuthenticationService : IAuthenticationService
         }
     }
 
-    public async Task<AuthActionResponse> RegisterHostedAsync(RegisterAdminRequest request, HostedAdministratorLink link, CancellationToken cancellationToken = default)
+    private async Task<IdentityResult> LinkInitialAdministratorAsync(
+        ApplicationUser user, HostedAdministratorLink link, CancellationToken token)
     {
-        await RegistrationLock.WaitAsync(cancellationToken);
-        try
+        // C-Sweet verified this address before approving the link.
+        user.EmailConfirmed = true;
+        var updated = await _userManager.UpdateAsync(user);
+        if (!updated.Succeeded) return updated;
+
+        var login = await _userManager.AddLoginAsync(user, new UserLoginInfo(link.Issuer, link.Subject, HostedLoginProviderDisplayName));
+        if (!login.Succeeded) return login;
+
+        _dbContext.InstallationLinks.Add(new InstallationLink
         {
-            // Administrator, external login and installation link commit together or not at all.
-            var transaction = _dbContext.Database.IsRelational()
-                ? await _dbContext.Database.BeginTransactionAsync(cancellationToken)
-                : null;
-            await using (transaction)
-            {
-                var result = await RegisterCoreAsync(request with { Email = link.Email }, cancellationToken, async (user, token) =>
-                {
-                    // C-Sweet verified this address before approving the link.
-                    user.EmailConfirmed = true;
-                    var updated = await _userManager.UpdateAsync(user);
-                    if (!updated.Succeeded) return updated;
-
-                    var login = await _userManager.AddLoginAsync(user, new UserLoginInfo(link.Issuer, link.Subject, HostedLoginProviderDisplayName));
-                    if (!login.Succeeded) return login;
-
-                    _dbContext.InstallationLinks.Add(new InstallationLink
-                    {
-                        Id = Guid.NewGuid(),
-                        Issuer = link.Issuer,
-                        InstallationId = link.InstallationId,
-                        DisplayName = link.InstallationName,
-                        ProtectedInstallationKey = Convert.ToBase64String(_installationKeyProtector.Protect(link.PrivateKey)),
-                        LinkedByApplicationUserId = user.Id,
-                        LinkedAt = DateTimeOffset.UtcNow,
-                        State = InstallationLinkState.Active
-                    });
-                    // Directory outbox (IL-12): the owner appears in their C-Sweet "My Headquarters" list once published.
-                    _dbContext.DirectoryPublications.Add(new DirectoryPublication
-                    {
-                        Id = Guid.NewGuid(),
-                        Subject = link.Subject,
-                        ApplicationUserId = user.Id,
-                        Role = DirectoryOwnerRole,
-                        State = DirectoryPublicationState.Active,
-                        Revision = 1,
-                        NextAttemptAt = DateTimeOffset.UtcNow,
-                        UpdatedAt = DateTimeOffset.UtcNow
-                    });
-                    await _dbContext.SaveChangesAsync(token);
-                    return IdentityResult.Success;
-                }, passwordless: link.Passwordless);
-
-                if (result.Succeeded && transaction is not null)
-                {
-                    await transaction.CommitAsync(cancellationToken);
-                }
-
-                return result;
-            }
-        }
-        finally
+            Id = Guid.NewGuid(),
+            Issuer = link.Issuer,
+            InstallationId = link.InstallationId,
+            DisplayName = link.InstallationName,
+            ProtectedInstallationKey = Convert.ToBase64String(_installationKeyProtector.Protect(link.PrivateKey)),
+            LinkedByApplicationUserId = user.Id,
+            LinkedAt = DateTimeOffset.UtcNow,
+            State = InstallationLinkState.Active
+        });
+        // Directory outbox (IL-12): the owner appears in their C-Sweet "My Headquarters" list once published.
+        _dbContext.DirectoryPublications.Add(new DirectoryPublication
         {
-            RegistrationLock.Release();
-        }
+            Id = Guid.NewGuid(),
+            Subject = link.Subject,
+            ApplicationUserId = user.Id,
+            Role = DirectoryOwnerRole,
+            State = DirectoryPublicationState.Active,
+            Revision = 1,
+            NextAttemptAt = DateTimeOffset.UtcNow,
+            UpdatedAt = DateTimeOffset.UtcNow
+        });
+        await _dbContext.SaveChangesAsync(token);
+        return IdentityResult.Success;
     }
 
     public async Task<AuthActionResponse> LinkExistingAsync(Guid administratorId, string password, HostedAdministratorLink link, CancellationToken cancellationToken = default)
@@ -265,9 +259,10 @@ public sealed class AuthenticationService : IAuthenticationService
 
     private async Task<AuthActionResponse> RegisterCoreAsync(
         RegisterAdminRequest request,
-        CancellationToken cancellationToken,
-        Func<ApplicationUser, CancellationToken, Task<IdentityResult>>? afterCreate = null, bool passwordless = false)
+        HostedAdministratorLink? link,
+        CancellationToken cancellationToken)
     {
+        var passwordless = link?.Passwordless == true;
         var displayName = request.DisplayName.Trim();
         if (string.IsNullOrWhiteSpace(displayName) || displayName.Length > 160)
         {
@@ -321,15 +316,16 @@ public sealed class AuthenticationService : IAuthenticationService
         await _userManager.AddToRoleAsync(user, AdministratorRole);
         await ReconcileExistingOrganizationsAsync(user, cancellationToken);
 
-        if (afterCreate is not null)
+        if (link is not null)
         {
-            var linked = await afterCreate(user, cancellationToken);
+            var linked = await LinkInitialAdministratorAsync(user, link, cancellationToken);
             if (!linked.Succeeded)
             {
                 return IdentityFailure(linked);
             }
         }
 
+        await _connections.InitializeForRegistrationAsync(user.Id, link is not null, cancellationToken);
         var recoveryCodes = passwordless ? Array.Empty<string>() : await ReplaceRecoveryCodesAsync(user, cancellationToken);
         if (!passwordless) await _signInManager.SignInAsync(user, isPersistent: false);
 
