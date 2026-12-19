@@ -738,6 +738,7 @@ public sealed partial class GitWorkspaceCapabilityHandler(
             input.AssignmentRevision, GitMergeCapabilities.Review, cancellationToken);
         var publication = await LatestPublicationAsync(
             organizationId, input.WorkItemId, input.AssignmentRevision, cancellationToken);
+        string? sourceContext = null;
         GitValidationResult? preflight = null;
         string? targetCommit = null;
         var reviewedItem = await db.CoreWorkTasks.AsNoTracking().SingleAsync(x => x.Id == input.WorkItemId && x.OrganizationId == organizationId, cancellationToken);
@@ -753,6 +754,9 @@ public sealed partial class GitWorkspaceCapabilityHandler(
                 "inspect", "technical-review:" + publication.Id.ToString("N")), cancellationToken);
             if (refs.SourceCommitSha != publication.CommitSha) throw new InvalidOperationException("The task branch changed; publish and review its current commit.");
             targetCommit = refs.TargetCommitSha;
+            if (input.IncludeSourceContext && input.DiffRead == null)
+                sourceContext = await CSweet.Infrastructure.WorkManagement.RepositoryPipelineReview.SourceContextAsync(
+                    deliveryHost, repository, publication, cancellationToken);
             if (input.DiffRead == null)
                 preflight = await CSweet.Infrastructure.WorkManagement.RepositoryPipelineReview.CheckAsync(
                     db, deliveryHost, organizationId, plan.WorkstreamId, publication.RepositoryId,
@@ -786,7 +790,7 @@ public sealed partial class GitWorkspaceCapabilityHandler(
             Uri.TryCreate(publication.PullRequestUrl, UriKind.Absolute, out var pr) ? pr : null,
             input.IncludePatch && input.DiffRead is null ? patch : "",
             evidence, ["Passing QA for the exact candidate SHA"], publication.Status.ToString())
-        { ImplementationEvidence = (JsonSerializer.Deserialize<GitValidationResult[]>(publication.ValidationResultsJson, JsonOptions) ?? [])
+        { SourceContext = sourceContext, ImplementationEvidence = (JsonSerializer.Deserialize<GitValidationResult[]>(publication.ValidationResultsJson, JsonOptions) ?? [])
               .Where(result => result.Command != CSweet.Agent.SDK.RepositoryPipelinePreflight.Receipt)
               .Concat(preflight == null ? [] : new[] { preflight }).ToArray(),
           TargetCommitSha = targetCommit, TargetBranch = publication.TargetBranch, SourceBranch = publication.TicketBranch,
@@ -974,7 +978,7 @@ public sealed partial class GitWorkspaceCapabilityHandler(
         var deliverySpec = JsonSerializer.Deserialize<WorkItemDeliverySpecification>(item.DeliverySpecificationJson ?? "null", JsonOptions);
         if (deliverySpec?.DeliveryPlanId.HasValue == true)
             await CSweet.Infrastructure.WorkManagement.WorkDeliveryTaskAuthorization.RequireAsync(db, item, cancellationToken);
-        if (string.Equals(activeStageKey, "quality", StringComparison.Ordinal))
+        if (activeStageKey is "quality" or ReviewVerification.Stage)
         {
             expectedCommitSha = await (
                 from publication in db.SourceControlPublications.AsNoTracking()
@@ -992,13 +996,13 @@ public sealed partial class GitWorkspaceCapabilityHandler(
                     ? (await CSweet.Infrastructure.WorkManagement.IntegratedCandidateResubmission.CurrentPublicationAsync(db, item, cancellationToken))?.CommitSha : null)
                 ?? throw new InvalidOperationException("QA cannot prepare a workspace until an exact source publication exists.");
             expectedCommitSha = ValidateCommitSha(expectedCommitSha);
-            if (deliverySpec?.DeliveryPlanId.HasValue == true)
+            if (activeStageKey == "quality" && deliverySpec?.DeliveryPlanId.HasValue == true)
                 expectedCommitSha = await db.WorkTaskIntegrationReceipts.AsNoTracking().Where(x => x.OrganizationId == organizationId && x.WorkItemId == item.Id &&
                     x.Status == "Completed" && db.SourceControlPublications.Any(p => p.Id == x.PublicationId && p.CommitSha == expectedCommitSha))
                     .OrderByDescending(x => x.CreatedAt).Select(x => x.CandidateCommitSha).FirstOrDefaultAsync(cancellationToken)
                     ?? throw new InvalidOperationException("QA requires the exact story commit confirmed by trusted task integration.");
         }
-        return new AssignmentContext(item, teamId, repository, policy, expectedCommitSha, IsQualityReview: activeStageKey == "quality");
+        return new AssignmentContext(item, teamId, repository, policy, expectedCommitSha, IsQualityReview: activeStageKey is "quality" or ReviewVerification.Stage);
     }
 
     private async Task<WorkspaceContext> RequireWorkspaceContextAsync(

@@ -54,7 +54,7 @@ public sealed partial class WorkOrchestrationService
         var last = stage.Attempts.MaxBy(a => a.Attempt);
         if (stage.StageType != WorkOrchestrationStageType.AgentExecution || stage.Status != WorkStageExecutionStatus.Blocked ||
             last == null || last.Id != request.ExpectedAttemptId || last.Status != WorkExecutionAttemptStatus.Completed ||
-            stage.Attempts.Count >= policy.Stages.Single(s => s.Key == stage.StageKey).MaximumAttempts ||
+            stage.Attempts.Count >= policy.Stages.Single(s => s.Key == WorkOrchestrator.PolicyKey(stage)).MaximumAttempts ||
             stage.LastOutcomeCode != "blocked" || last.ResultJson is null ||
             JsonSerializer.Deserialize<Wire.WorkExecutionOutcomeV1>(last.ResultJson, JsonOptions) is not
                 { Disposition: Wire.WorkExecutionDispositions.Blocked, OutcomeCode: "blocked" } outcome ||

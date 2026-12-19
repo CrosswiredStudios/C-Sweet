@@ -43,6 +43,31 @@ public static class RepositoryPipelineReview
         return guests.ToArray();
     }
 
+    // Use the same trusted immutable snapshot as preflight. Include unchanged files, and
+    // make truncation explicit so a missing excerpt cannot be mistaken for missing code.
+    public static async Task<string> SourceContextAsync(ITrustedSourceControlHostClient host,
+        CSweet.Domain.Setup.SourceControlRepository repository, CSweet.Domain.Setup.SourceControlPublication publication,
+        CancellationToken ct)
+    {
+        var source = await ToolchainTrustedSource.PrepareAsync(host, repository, publication.OrganizationId, repository.Id,
+            publication.Id, publication.CommitSha, WebPreviewBundle.MaximumTotalBytes, ct);
+        var files = RepositoryBuild.Files(source.Archive);
+        if (RepositoryBuild.Manifest(files) != source.Sha256) throw new InvalidDataException("Candidate source changed.");
+        var changed = JsonSerializer.Deserialize<string[]>(publication.ChangedFilesJson)!.ToHashSet(StringComparer.Ordinal);
+        var budget = 64000;
+        var documents = new List<object>();
+        foreach (var (path, file) in files.OrderBy(f => changed.Contains(f.Key)).ThenBy(f => f.Key, StringComparer.Ordinal))
+        {
+            if (documents.Count == 256) break;
+            if (path.Split('/').Any(part => part.StartsWith('.')) || file.Content.Contains((byte)0)) continue;
+            var length = Math.Min(budget, file.Content.Length);
+            var text = System.Text.Encoding.UTF8.GetString(file.Content, 0, length);
+            documents.Add(new { path, changed = changed.Contains(path), text, truncated = length < file.Content.Length });
+            budget -= length;
+        }
+        return JsonSerializer.Serialize(new { publication.CommitSha, source.Sha256, fileCount = files.Count, documents });
+    }
+
     // Reopen the immutable publication on initial and final review, independently of the author's receipts.
     public static async Task<GitValidationResult?> CheckAsync(CSweetDbContext db, ITrustedSourceControlHostClient host,
         Guid org, Guid project, Guid repositoryId, Guid publication, string commit, string? planningJson, CancellationToken ct)

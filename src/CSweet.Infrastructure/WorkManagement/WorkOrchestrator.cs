@@ -98,6 +98,7 @@ public sealed partial class WorkOrchestrator(
                      .Where(x => x.Attempts.Any(a => a.Status is WorkExecutionAttemptStatus.Pending or WorkExecutionAttemptStatus.Running)).ToList())
             await ReconcileAttemptAsync(execution, policy, stage, now, cancellationToken);
 
+        await RecoverVerificationsAsync(execution, policy, now, cancellationToken);
         await RecoverTimeoutDiagnosticsAsync(execution, now, cancellationToken);
 
         foreach (var stage in execution.Items.SelectMany(x => x.Stages)
@@ -113,7 +114,7 @@ public sealed partial class WorkOrchestrator(
             .ToList();
         foreach (var stage in advancing)
         {
-            var definition = policy.Stages.Single(x => x.Key == stage.StageKey);
+            var definition = policy.Stages.Single(x => x.Key == PolicyKey(stage));
             if (stage.StageType == WorkOrchestrationStageType.Terminal)
                 CompleteTerminal(execution, stage, definition, now);
             else
@@ -363,6 +364,11 @@ public sealed partial class WorkOrchestrator(
                 return;
             }
         }
+        else if (stage.StageKey == Shared.ReviewVerification.Stage && outcome is { Disposition: Shared.WorkExecutionDispositions.Completed })
+        {
+            error = await AcceptMeasurementAsync(execution, policy, stage, attempt, outcome, now, cancellationToken);
+            if (error is null) return;
+        }
         else error = ValidateOutcome(policy, stage, attempt, outcome);
         if (error is null)
             error = await RecordQualityValidationAsync(
@@ -395,13 +401,27 @@ public sealed partial class WorkOrchestrator(
         stage.LastError = outcome.Disposition is Shared.WorkExecutionDispositions.Blocked or Shared.WorkExecutionDispositions.Failed
             ? outcome.Summary : null;
         if (IsBusyQaInspection(stage, outcome) &&
-            RetryAttemptCount(stage) < policy.Stages.Single(s => s.Key == stage.StageKey).MaximumAttempts)
+            RetryAttemptCount(stage) < policy.Stages.Single(s => s.Key == PolicyKey(stage)).MaximumAttempts)
         {
             ScheduleRetryOrFail(execution, policy, stage, outcome.Summary, now);
             stage.LastOutcomeCode = "repository-busy";
             AddEvent(execution, stage.ItemExecutionId, stage.Id, attempt.Id, "stage.repository-busy.retry-scheduled",
                 new { stage.RetryAt, operation = "git.workspace.inspect.v2" });
             return;
+        }
+        // Resolve new measurement requests before emitting a manager incident. A retained
+        // stop is reconsidered by the same checks on every subsequent reconciliation.
+        if (stage.StageKey == "technical-review" && outcome.Disposition == Shared.WorkExecutionDispositions.Blocked &&
+            outcome.Output.ValueKind == JsonValueKind.Object && outcome.Output.TryGetProperty("verificationRequest", out _))
+        {
+            Block(stage, outcome.Summary, now);
+            await RecoverVerificationsAsync(execution, policy, now, cancellationToken, stage.ItemExecutionId);
+            if (stage.ItemExecution!.CurrentStageKey == Shared.ReviewVerification.Stage)
+            {
+                AddEvent(execution, stage.ItemExecutionId, stage.Id, attempt.Id,
+                    "attempt.result.accepted", new { outcome.Disposition, outcome.OutcomeCode, outcome.Summary });
+                return;
+            }
         }
         if (outcome.Disposition is Shared.WorkExecutionDispositions.Blocked or Shared.WorkExecutionDispositions.Failed &&
             stage.AgentInstallationId is { } installationId &&
@@ -763,7 +783,7 @@ public sealed partial class WorkOrchestrator(
         // Compete with manager assignment edits on the same concurrency token.
         // A stale dispatch rolls back its inbox work and grants with the transaction.
         execution.Revision++;
-        var definition = policy.Stages.Single(x => x.Key == stage.StageKey);
+        var definition = policy.Stages.Single(x => x.Key == PolicyKey(stage));
         var installationId = stage.AgentInstallationId
             ?? throw new InvalidOperationException("Agent stage lacks an exact installation assignment.");
         var attemptNumber = stage.Attempts.Count + 1;
@@ -840,7 +860,7 @@ public sealed partial class WorkOrchestrator(
             evidence = [.. evidence, timeout];
         var assignmentSnapshot = JsonSerializer.Deserialize<List<AssignmentSnapshot>>(
                 execution.AssignmentSnapshotJson, JsonOptions)?.SingleOrDefault(x =>
-                x.WorkItemId == item.Id && x.StageKey == stage.StageKey)
+                x.WorkItemId == item.Id && x.StageKey == PolicyKey(stage))
             ?? throw new InvalidOperationException("The exact stage assignment snapshot is unavailable.");
         var assignmentRequirements = string.IsNullOrWhiteSpace(assignmentSnapshot.RequirementsJson)
             ? null
@@ -864,7 +884,7 @@ public sealed partial class WorkOrchestrator(
             }, JsonOptions), JsonSerializer.SerializeToElement(new Shared.WorkExecutionInputV1(
                 board.WorkstreamId, board.TeamId, item.PlanningRevision, planning)
             {
-                AllowedOutcomeCodes = policy.Transitions.Where(x => x.FromStageKey == stage.StageKey)
+                AllowedOutcomeCodes = policy.Transitions.Where(x => x.FromStageKey == PolicyKey(stage))
                     .Select(x => x.OutcomeCode).Distinct(StringComparer.Ordinal).ToArray(),
                 AssignmentRequirements = assignmentRequirements,
                 AssignmentSelection = assignmentSelection
@@ -873,9 +893,27 @@ public sealed partial class WorkOrchestrator(
             OrganizationUserId = stage.OrganizationUserId ?? Guid.Empty,
             AgentInstallationId = installationId,
             PlanningRevision = item.PlanningRevision,
-            PermittedOutcomes = policy.Transitions.Where(x => x.FromStageKey == stage.StageKey)
+            PermittedOutcomes = policy.Transitions.Where(x => x.FromStageKey == PolicyKey(stage))
                 .Select(x => x.OutcomeCode).Distinct().ToArray()
         };
+        if (stage.StageKey == Shared.ReviewVerification.Stage)
+        {
+            var check = await MeasurementAsync(execution, stage, cancellationToken);
+            if (check == null || !await SupportsMeasurementAsync(execution.OrganizationId, installationId,
+                Shared.ReviewVerification.VerifierSkill, cancellationToken))
+            {
+                Block(stage, "The verification assignment, publication or authority changed. Reconcile the current review.", now);
+                await WorkOrchestrationBoardState.SaveBoardChangesAsync(db, execution, now, cancellationToken);
+                await transaction.CommitAsync(cancellationToken);
+                return;
+            }
+            assignment = assignment with { Verification = check, PermittedOutcomes = [Shared.ReviewVerification.Measured],
+                Input = JsonSerializer.SerializeToElement(assignment.Input.Deserialize<Shared.WorkExecutionInputV1>(JsonOptions)! with
+                    { AllowedOutcomeCodes = [Shared.ReviewVerification.Measured] }, JsonOptions),
+                Instructions = "Measure the requested criterion independently on the exact pre-integration source. Return evidence only." };
+        }
+        if (stage.StageKey == "technical-review")
+            assignment = assignment with { Evidence = [.. assignment.Evidence, .. await ReviewContextAsync(stage, cancellationToken)] };
         var capability = Shared.WorkManagementCapabilityNames.ExecutionRun;
         if (deliverySpecification?.DeliveryPlanId.HasValue == true)
         {
@@ -1009,7 +1047,7 @@ public sealed partial class WorkOrchestrator(
                 JsonSerializer.Deserialize<string[]>(approvedJson ?? "[]", JsonOptions) ?? []);
         }
         EnsureAttemptGrants(
-            execution, item.Id, installationId, attempt.Id, stage.StageKey, now, workspaceActions);
+            execution, item.Id, installationId, attempt.Id, PolicyKey(stage), now, workspaceActions);
         AddEvent(execution, stage.ItemExecutionId, stage.Id, attempt.Id,
             "attempt.dispatched", new { workId = work.Id, installationId, attempt = attemptNumber });
         await WorkOrchestrationBoardState.SaveBoardChangesAsync(db, execution, now, cancellationToken);
@@ -1203,7 +1241,7 @@ public sealed partial class WorkOrchestrator(
     internal static bool IsBusyQaInspection(WorkStageExecution stage, Shared.WorkExecutionOutcomeV1 outcome, bool legacy = false)
     {
         const string prefix = "QA could not invoke git.workspace.inspect.v2 (Conflict): ";
-        if (stage.StageKey != "quality" || stage.StageType != WorkOrchestrationStageType.AgentExecution ||
+        if (PolicyKey(stage) != "quality" || stage.StageType != WorkOrchestrationStageType.AgentExecution ||
             stage.PrincipalKind != WorkOrchestrationPrincipalKind.AgentInstallation || stage.AgentInstallationId is null ||
             outcome is not { Disposition: Shared.WorkExecutionDispositions.Blocked, OutcomeCode: "blocked" } ||
             outcome.Output.ValueKind != JsonValueKind.Object || !outcome.Output.TryGetProperty("qaProcessingError", out var reason) ||
@@ -1243,7 +1281,7 @@ public sealed partial class WorkOrchestrator(
             execution.UpdatedAt = now; execution.Revision++;
             return;
         }
-        var definition = policy.Stages.Single(x => x.Key == stage.StageKey);
+        var definition = policy.Stages.Single(x => x.Key == PolicyKey(stage));
         var retryAttempts = RetryAttemptCount(stage);
         if (retryAttempts >= definition.MaximumAttempts)
         {
@@ -1271,7 +1309,7 @@ public sealed partial class WorkOrchestrator(
         if (outcome.Disposition == Shared.WorkExecutionDispositions.Completed &&
             !policy.Transitions.Any(x => x.FromStageKey == stage.StageKey && x.OutcomeCode == outcome.OutcomeCode))
             return $"Unknown outcome '{outcome.OutcomeCode}' for stage '{stage.StageKey}'.";
-        var schema = policy.Stages.Single(x => x.Key == stage.StageKey).OutputSchemaJson;
+        var schema = policy.Stages.Single(x => x.Key == PolicyKey(stage)).OutputSchemaJson;
         return ValidateBasicSchema(schema, outcome.Output);
     }
 
@@ -1345,9 +1383,9 @@ public sealed partial class WorkOrchestrator(
                 (x.ItemExecution!.SprintExecution!.OrganizationId == execution.OrganizationId || x.DeliveryExecution!.Plan!.OrganizationId == execution.OrganizationId), cancellationToken) >= policy.OrganizationConcurrencyLimit) return false;
         if (await db.WorkStageExecutions.CountAsync(x => active.Contains(x.Status) &&
                 (x.ItemExecution!.SprintExecution!.BoardId == execution.BoardId || x.DeliveryExecution!.BoardId == execution.BoardId), cancellationToken) >= policy.BoardConcurrencyLimit) return false;
-        var definition = policy.Stages.Single(x => x.Key == stage.StageKey);
+        var definition = policy.Stages.Single(x => x.Key == PolicyKey(stage));
         var stageLimit = definition.ConcurrencyLimit ?? policy.DefaultStageConcurrencyLimit;
-        if (await db.WorkStageExecutions.CountAsync(x => active.Contains(x.Status) && x.StageKey == stage.StageKey &&
+        if (await db.WorkStageExecutions.CountAsync(x => active.Contains(x.Status) && (x.StageKey == definition.Key || definition.Key == "quality" && x.StageKey == Shared.ReviewVerification.Stage) &&
                 (x.ItemExecution!.SprintExecution!.BoardId == execution.BoardId || x.DeliveryExecution!.BoardId == execution.BoardId), cancellationToken) >= stageLimit) return false;
         if (definition.ColumnId.HasValue)
         {

@@ -31,7 +31,7 @@ public sealed class DeepSeekExecutionJourneyTests(ITestOutputHelper output)
     private const string VerifyCanvas = "node verify.cjs";
     private const string VerifyControls = "node verify-controls.cjs";
     private static readonly string[] Inputs = ["old-0.txt", "old-1.txt", "old-2.txt", "old-3.txt", "old-4.txt"];
-    private const int ShorteningContextWindow = 56_000;
+    private const int ShorteningContextWindow = 36_000;
     private const int EvictionContextWindow = 20_000;
 
     [Theory, Trait("Category", "AgentHarness")]
@@ -97,7 +97,9 @@ public sealed class DeepSeekExecutionJourneyTests(ITestOutputHelper output)
             for (var i = 0; i < Inputs.Length; i++)
             {
                 using var writer = new StreamWriter(zip.CreateEntry(Inputs[i]).Open());
-                await writer.WriteAsync(string.Concat(Enumerable.Range(0, 1200).Select(n => $"Record {i}-{n} from the workspace.\n")));
+                // Keep each file below the source overview threshold (12,000 characters).
+                // Several full results must reach the history compactor to exercise tool-pair retention.
+                await writer.WriteAsync(string.Concat(Enumerable.Range(0, 240).Select(n => $"Record {i}-{n} from the workspace.\n")));
             }
             await WriteFixture("inspect.cjs", """
                 const fs = require('node:fs');

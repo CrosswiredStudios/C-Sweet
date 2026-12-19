@@ -248,7 +248,7 @@ public sealed partial class WorkOrchestrator
             if (state.Error is { } error) { StopInput(run, stage, wait, error, now); continue; }
             if (state.Evidence is null)
             {
-                var timeout = policy.Stages.Single(s => s.Key == stage.StageKey).TimeoutSeconds;
+                var timeout = policy.Stages.Single(s => s.Key == PolicyKey(stage)).TimeoutSeconds;
                 if (stage.UpdatedAt.AddSeconds(timeout) <= now)
                     await NotifyOwnerAsync(run, stage, "overdue", now, ct);
                 continue;

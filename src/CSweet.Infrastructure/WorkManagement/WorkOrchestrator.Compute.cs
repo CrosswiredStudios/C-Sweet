@@ -36,7 +36,7 @@ public sealed partial class WorkOrchestrator
     internal string? AcceptComputePreparationWait(WorkSprintExecution execution, WorkStageExecution stage,
         WorkExecutionAttempt attempt, WorkExecutionOutcomeV1 outcome, DateTimeOffset now)
     {
-        if (stage.StageKey is not ("quality" or "specialist-execution") || stage.AgentInstallationId is null ||
+        if (stage.StageKey is not ("quality" or "specialist-execution" or ReviewVerification.Stage) || stage.AgentInstallationId is null ||
             outcome.Disposition != WorkExecutionDispositions.Completed || outcome.StageExecutionId != stage.Id || outcome.AttemptId != attempt.Id)
             return "Only the assigned QA attempt can wait for browser compute preparation.";
         QaComputePreparationWait? wait;
@@ -58,7 +58,7 @@ public sealed partial class WorkOrchestrator
     internal async Task<string?> AcceptComputeWaitAsync(WorkSprintExecution execution, WorkStageExecution stage,
         WorkExecutionAttempt attempt, WorkExecutionOutcomeV1 outcome, DateTimeOffset now, CancellationToken token)
     {
-        if (stage.StageKey is not ("quality" or "specialist-execution") || stage.AgentInstallationId is null || outcome.Disposition != WorkExecutionDispositions.Completed ||
+        if (stage.StageKey is not ("quality" or "specialist-execution" or ReviewVerification.Stage) || stage.AgentInstallationId is null || outcome.Disposition != WorkExecutionDispositions.Completed ||
             outcome.StageExecutionId != stage.Id || outcome.AttemptId != attempt.Id)
             return "Only the assigned QA attempt can wait for its browser compute.";
         QaComputeWait? wait;

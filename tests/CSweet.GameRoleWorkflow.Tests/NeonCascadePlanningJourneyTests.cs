@@ -464,7 +464,10 @@ public sealed partial class FreshTeamSprintJourneyTests
                 Assert.Equal(team.StoryAnswer.SessionId, published[5].ProposalCoordinationSessionId);
             }
             Assert.Single(regenerated);
-            Assert.Empty(JsonSerializer.Deserialize<WorkItemPlanningSpecification>(published[^1].PlanningSpecificationJson!, JsonSerializerOptions.Web)!.DependencyItemIds);
+            var lastDependencies = JsonSerializer.Deserialize<WorkItemPlanningSpecification>(
+                published[^1].PlanningSpecificationJson!, JsonSerializerOptions.Web)!.DependencyItemIds;
+            if (reassignSmoke) Assert.Equal([published[0].Id], lastDependencies);
+            else Assert.Empty(lastDependencies);
             Assert.Equal([published[0].Id], JsonSerializer.Deserialize<WorkItemPlanningSpecification>(published[1].PlanningSpecificationJson!, JsonSerializerOptions.Web)!.DependencyItemIds);
             return;
         }
@@ -484,8 +487,9 @@ public sealed partial class FreshTeamSprintJourneyTests
         var specs = published.Select(t => JsonSerializer.Deserialize<WorkItemPlanningSpecification>(t.PlanningSpecificationJson!, JsonSerializerOptions.Web)!).ToArray();
         Assert.Empty(specs[0].DependencyItemIds);
         foreach (var index in new[] { 1, 2, 3 }) Assert.Equal([published[0].Id], specs[index].DependencyItemIds);
-        Assert.Equal([published[3].Id], specs[4].DependencyItemIds);
-        Assert.Equal(new[] { 1, 2, 3, 4 }.Select(i => published[i].Id).Order(), specs[5].DependencyItemIds.Order());
+        // The collision task consumes both the paddle implementation and the web build setup.
+        Assert.Equal(new[] { published[3].Id, published[0].Id }.Order(), specs[4].DependencyItemIds.Order());
+        Assert.Equal(published.Take(5).Select(t => t.Id).Order(), specs[5].DependencyItemIds.Order());
         if (sharedCriterion)
         {
             Assert.Single(specs[5].AcceptanceCriteria, c => c == criteria[0]);

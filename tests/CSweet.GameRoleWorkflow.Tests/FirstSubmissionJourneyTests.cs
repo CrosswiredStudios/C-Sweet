@@ -421,7 +421,8 @@ public sealed partial class FreshTeamSprintJourneyTests
             for (int i = 0; i < criteria.Length; i++) Assert.Contains(criteria[i], specs[criterionOwners[i]].AcceptanceCriteria);
             Assert.DoesNotContain(criteria[1], specs[titles[0]].AcceptanceCriteria);
             var ids = published.ToDictionary(task => task.Title, task => task.Id);
-            Assert.Equal(ids[titles[2]], Assert.Single(specs[flashOverride].DependencyItemIds));
+            // The canvas consumer needs both its controlled hit and the declared repository setup.
+            Assert.Equal(new[] { ids[titles[0]], ids[titles[2]] }.Order(), specs[flashOverride].DependencyItemIds.Order());
             Assert.True(new[] { ids[titles[0]], ids[audioOwner], ids[flashOverride] }.ToHashSet()
                 .SetEquals(specs[titles[4]].DependencyItemIds));
         }
