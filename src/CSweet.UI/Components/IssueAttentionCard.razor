@@ -2,7 +2,18 @@
 @using CSweet.UI.Components.Projects
 @inject IAppLocalizer L
 
-@if (Item.RequiresUserAction && Item.Status == "Open" && Item.PipelineReviewRevision is long revision && Item.WorkstreamId is Guid pipelineProject)
+@if (Item.RequiresUserAction && Item.Status == "Open" && Item.SoftwareReview is { Requests.Count: > 0 } software && Item.WorkstreamId is Guid softwareProject)
+{
+    <AttentionRequestCard Kind="AttentionKind.Approval" Compact="InActivity" Name="@Item.ProjectName"
+                          Context="Permission request" Prompt="@Item.Title">
+        <BodyContent>
+            <SoftwareDecisionCard @key="(OrganizationId, softwareProject, string.Join('|', software.Requests.Select(r => r.Choice)))"
+                                  OrganizationId="OrganizationId" ProjectId="softwareProject" Review="software"
+                                  RefreshRequested="RefreshRequested" />
+        </BodyContent>
+    </AttentionRequestCard>
+}
+else if (Item.RequiresUserAction && Item.Status == "Open" && Item.PipelineReviewRevision is long revision && Item.WorkstreamId is Guid pipelineProject)
 {
     <AttentionRequestCard Kind="AttentionKind.Approval" Compact="InActivity" Name="@Item.ProjectName"
                           Context="Project delivery" Prompt="@Item.Title">

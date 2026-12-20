@@ -139,7 +139,7 @@ public sealed class ComputeDispatchAuthorizer(CSweetDbContext db, ComputeBroker 
                         }
                     }
                     if (await ComputeSoftware.CheckAsync(db, environment, operation, now,
-                        mode == ComputeDispatchMode.Execute, token) is string reason)
+                        mode == ComputeDispatchMode.Execute, token, verified => workload = verified) is string reason)
                         return await BlockAsync(reason);
                     if (energizing)
                     {

@@ -8,6 +8,7 @@ using CSweet.Compute.Contracts;
 using CSweet.Domain.Compute;
 using CSweet.Domain.Core;
 using CSweet.Domain.Setup;
+using CSweet.Domain.WorkManagement;
 using CSweet.Infrastructure.Compute;
 using CSweet.Infrastructure.Persistence;
 using CSweet.Infrastructure.WorkManagement;
@@ -136,19 +137,28 @@ public sealed partial class AgentRuntimeManagerTests
     {
         var reviews = new SoftwareReviews(db, fixture.Organization, fixture.Workstream, DateTimeOffset.UtcNow);
         var queue = (await reviews.ReadAsync(null, default)).Reviews.Items;
-        Assert.Equal(2, queue.Length);
+        Assert.Single(queue);
         Assert.All(queue, item => { Assert.Equal("Pending", item.State); Assert.Null(item.Reviewer); });
         Assert.Contains(queue, item => item.Item.Source == "guest:/usr/bin/docker");
         await reviews.DecideAsync(owner, null, new(queue.Select(item => new SoftwareChoice(item.Id, item.Revision)).ToArray(),
-            "Approved", "Approve the exact workspace image and tool for this project"), default);
+            "Approved", "Approve the extra tool for this project"), default);
     }
 
+    [Theory, Trait("Category", "AgentHarness")]
+    [InlineData("fresh")]
+    [InlineData("pending")]
+    [InlineData("missing")]
+    [InlineData("declined")]
+    public Task VerifiedOfficeResumesTheSameTestComputerWithoutAnOwnerGrant(string scenario) =>
+        VerifyHiredOfficePlacementAsync(new ComputeBrokerTests.Fixture(), automatic: scenario);
+
     internal static async Task<Guid?> VerifyHiredOfficePlacementAsync(ComputeBrokerTests.Fixture storage,
-        Func<ICSweetAgent>? createEmployee = null, Action<AgentTestRuntime>? configurePlatform = null, string architecture = "x64")
+        Func<ICSweetAgent>? createEmployee = null, Action<AgentTestRuntime>? configurePlatform = null, string architecture = "x64",
+        string? automatic = null)
     {
         await using var fixture = storage;
         await fixture.SeedAsync(false);
-        var reviewer = await RegisterWorkspaceImageAsync(fixture);
+        var reviewer = automatic == null ? await RegisterWorkspaceImageAsync(fixture) : await ComputeSoftwareTests.AddOwnerAsync(fixture);
         using var nodeKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
         var clock = TimeProvider.System;
         var now = clock.GetUtcNow();
@@ -219,7 +229,7 @@ public sealed partial class AgentRuntimeManagerTests
             await using var restarted = new CSweetDbContext(fixture.Options, fleetOptions: Microsoft.Extensions.Options.Options.Create(fleet), runtimeOptions: pinnedImages);
             var registry = new ComputeRegistry(restarted, clock, new AuditExecutionContextAccessor());
             var broker = new ComputeBroker(restarted, registry, clock, fixture.Ledger);
-            var employee = createEmployee?.Invoke() ?? new ProjectWorkspaceRequester(architecture);
+            var employee = createEmployee?.Invoke() ?? new ProjectWorkspaceRequester(architecture, automatic != null);
             var handler = new ComputeCapabilityHandler(broker, Defaults(restarted));
             var capabilities = new HashSet<string> { InfrastructureActions.Read, InfrastructureActions.Provision };
             var session = new AgentSession("session", employee.AgentId, fixture.Installation.ToString("D"),
@@ -247,6 +257,83 @@ public sealed partial class AgentRuntimeManagerTests
             var authorizer = new ComputeDispatchAuthorizer(restarted, broker, signer, clock);
             Assert.Null(await authorizer.ClaimAsync(op.Id, default));
             Assert.Null(await authorizer.ClaimOfficeWorkAsync(Guid.NewGuid(), signer, default));
+            if (automatic != null)
+            {
+                var original = await restarted.ComputeEnvironments.SingleAsync();
+                var reviews = new SoftwareReviews(restarted, fixture.Organization, fixture.Workstream, now);
+                if (delivery == 0)
+                {
+                    Assert.Equal("Pending", op.Status);
+                    Assert.Empty(await restarted.Set<ProjectSoftware>().ToListAsync());
+                    if (automatic != "fresh")
+                    {
+                        // Retain the old software hold before restarting the platform and redelivering.
+                        await reviews.RequireAsync(fixture.Installation, op.Id, [ComputeSoftware.Image(template, digest)], default);
+                        await restarted.SaveChangesAsync();
+                        if (automatic is "declined" or "missing")
+                        {
+                            var item = Assert.Single((await reviews.ReadAsync(null, default)).Reviews.Items);
+                            await reviews.DecideAsync(reviewer, null, new([new(item.Id, item.Revision)],
+                                automatic == "declined" ? "Declined" : "Approved", "Owner decision"), default);
+                        }
+                        op.Status = "Blocked";
+                        original.LastFailureCode = op.FailureCode = automatic == "missing" ? ComputeSoftware.Missing : ComputeSoftware.Pending;
+                        await restarted.SaveChangesAsync();
+                    }
+                    continue;
+                }
+                var originalWake = await restarted.ComputeProviderWakes.SingleAsync();
+                Assert.Equal(op.Id, originalWake.OperationId);
+                if (automatic == "pending")
+                {
+                    var receipt = JsonSerializer.Deserialize<ComputeTemplate>(op.TemplateJson!, ComputeProtocol.Json)!;
+                    var stale = now + OfficeComputePlacement.MaximumHeartbeatAge + TimeSpan.FromSeconds(1);
+                    Assert.Equal(ComputeSoftware.Missing, await ComputeSoftware.CheckAsync(restarted, original, op, stale, true, default));
+
+                    // The public template name includes only a prefix of the disk digest.
+                    var changed = digest[..^1] + "b";
+                    Assert.Equal(template, OfficeComputePlacement.TemplateId(changed));
+                    Assert.False(await OfficeComputePlacement.VerifiedImageAsync(restarted, original,
+                        receipt with { ImageDigest = changed }, now, default));
+                    var node = await restarted.ExecutionNodes.AsTracking().SingleAsync(x => x.Id == office.Id);
+                    node.ComputeCapacityJson = node.ComputeCapacityJson!.Replace(digest, changed, StringComparison.Ordinal);
+                    await restarted.SaveChangesAsync();
+                    await ComputeSoftware.RecoverOfficeAsync(restarted, office.Id, now, default);
+                    Assert.Equal("Blocked", op.Status);
+                    Assert.Equal("Pending", Assert.Single((await reviews.ReadAsync(null, default)).Reviews.Items).State);
+                    Assert.Equal(0, op.Attempts);
+                    await OfficeComputePlacement.ApplyOfferAsync(restarted, node, offer, now, default,
+                        new() { CombinedInstallImage = installed });
+                    await restarted.SaveChangesAsync();
+                }
+                await ComputeSoftware.RecoverOfficeAsync(restarted, office.Id, now, default);
+                var revision = originalWake.Revision;
+                await ComputeSoftware.RecoverOfficeAsync(restarted, office.Id, now, default);
+                Assert.Equal(revision, originalWake.Revision);
+                var history = (await reviews.ReadAsync(null, default)).Reviews.Items;
+                if (automatic == "fresh") Assert.Empty(history);
+                else
+                {
+                    var item = Assert.Single(history);
+                    Assert.Equal(op.Id, item.OperationId);
+                    Assert.Equal(automatic switch { "declined" => "Declined", "missing" => "Approved", _ => "Superseded" }, item.State);
+                    Assert.Equal(automatic == "pending" ? null : (Guid?)reviewer, item.DecidedBy);
+                }
+                Assert.Empty(await OverviewIssueReader.PipelineAttentionAsync(restarted, fixture.Organization, reviewer, default, now));
+                var resumed = await authorizer.ClaimOfficeWorkAsync(office.Id, signer, default);
+                Assert.Null(await authorizer.ClaimOfficeWorkAsync(office.Id, signer, default));
+                if (automatic == "declined")
+                {
+                    Assert.Null(resumed);
+                    Assert.Empty(signer.Claims);
+                    return null;
+                }
+                Assert.NotNull(resumed);
+                Assert.Equal(op.Id, Assert.Single(signer.Claims).OperationId);
+                Assert.Equal(original.Id, op.EnvironmentId);
+                Assert.Equal(1, op.Attempts);
+                return original.Id;
+            }
             if (delivery == 0)
             {
                 Assert.Equal(ComputeSoftware.Pending, op.FailureCode);
@@ -481,7 +568,7 @@ public sealed partial class AgentRuntimeManagerTests
         Assert.Equal("required_os_unavailable", unavailable.ErrorCode);
     }
 
-    private sealed class ProjectWorkspaceRequester(string architecture) : ICSweetAgent
+    private sealed class ProjectWorkspaceRequester(string architecture, bool testing = false) : ICSweetAgent
     {
         public string AgentId => "office-compute-test";
         public string Version => "1.0.0";
@@ -490,7 +577,7 @@ public sealed partial class AgentRuntimeManagerTests
             var defaults = await context.Platform.Compute.GetDefaultsAsync(token);
             Assert.Equal("Ready", defaults.State);
             var project = defaults.WorkstreamId!.Value;
-            var key = $"project:{project:N}:developer:{context.InstallationId}:generation:0";
+            var key = testing ? $"project-test:{project:N}" : $"project:{project:N}:developer:{context.InstallationId}:generation:0";
             await context.Platform.Compute.ProvisionAsync(new(project, key, key,
                 new("linux", architecture, defaults.TemplateId!, new(2, 2048, 20480), 0)), token);
         }

@@ -1,8 +1,28 @@
 @using CSweet.WorkManagement.Contracts
 @inject HttpClient Http
+@inject IAppLocalizer L
 
-<section aria-label="Tool and library approvals" class="panel" style="overflow-wrap:anywhere">
-    <h3>Tools and libraries</h3>
+@if (!Expanded)
+{
+    var pending = _queue?.Reviews.Items.Count(x => x.State == "Pending") ?? 0;
+    var decider = _queue is { } current && !(current.Policy.ExpiresAt <= DateTimeOffset.UtcNow)
+        ? current.Candidates.FirstOrDefault(x => x.InstallationId == current.Policy.InstallationId)?.Name : null;
+    <button class="software-summary" type="button" @onclick="Open" data-attention="@(pending > 0 || _error != null ? "true" : "false")">
+        <span class="symbol"><MudIcon Icon="@Icons.Material.Outlined.Inventory2" /></span>
+        <span><strong>@L["Delivery.Tools"]</strong>
+            @if (_error != null) { @_error }
+            else if (_queue != null)
+            {
+                @(decider ?? L["Delivery.AskMe"]) <span>· @L.Format("Delivery.Pending", new { count = pending })</span>
+                @if (_queue.Reviews.Next != null) { <span> · @L["Common.ShowMore"]</span> }
+            }
+            else { @L["Common.Loading"] }
+        </span>
+        <MudIcon Icon="@Icons.Material.Outlined.ChevronRight" Size="Size.Small" />
+    </button>
+}
+<section aria-label="@L["Delivery.Tools"]" class="software-review" hidden="@(!Expanded)">
+    <h3>@L["Delivery.Tools"]</h3>
     @if (_error != null) { <p role="alert">@_error</p> }
     <MudButton Disabled="_busy" OnClick="Reload">Refresh decisions</MudButton>
     @if (_queue is { } queue)
@@ -50,7 +70,8 @@
                 @if (item.Item.DependencyPath != null) { <p>@item.Item.DependencyPath</p> }
                 <p>@item.Item.Source <code>@item.Item.Integrity</code></p>
                 @if (item.Reviewer != null) { <p>Delegated to @(active?.Name ?? item.Reviewer.ToString()). You can decide now.</p> }
-                @if (item.DecidedBy != null) { <p>@item.DecidedBy · @item.UpdatedAt.ToLocalTime() · @item.Reason</p> }
+                @if (item.State == "Superseded") { <p>@item.Reason</p> }
+                else if (item.DecidedBy != null) { <p>@item.DecidedBy · @item.UpdatedAt.ToLocalTime() · @item.Reason</p> }
                 @if (item.State == "Pending")
                 {
                     <label><input type="checkbox" checked="@_selected.Contains(item.Id)" @onchange="e => Select(item.Id, e.Value is true)" /> Include in decision</label>
@@ -60,7 +81,7 @@
                 {
                     <MudButton Disabled="_busy" OnClick='() => Decide("Revoked", item)'>Revoke use</MudButton>
                 }
-                else
+                else if (item.State is "Declined" or "Alternatives" or "Revoked")
                 {
                     <MudButton Disabled="_busy" OnClick='() => Decide("Reopen", item)'>Reopen for my review</MudButton>
                 }
@@ -85,6 +106,8 @@
 
 @code {
     [Parameter, EditorRequired] public string Api { get; set; } = "";
+    [Parameter] public bool Expanded { get; set; } = true;
+    [Parameter] public EventCallback Open { get; set; }
     private SoftwareQueue? _queue;
     private readonly HashSet<Guid> _selected = [];
     private Guid? _agent;

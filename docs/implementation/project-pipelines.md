@@ -4,9 +4,22 @@ This guide describes the current provider-based implementation. See the
 [agent-managed build plan](agent-managed-builds/README.md) for the proposed replacement,
 including how existing pipelines and QA reservations migrate.
 
+## Inspect delivery
+
+The **Delivery** tab opens in **Release overview**. `ProjectReleases` features the most recently
+updated active plan, then falls back to paused, draft and historical plans in that order.
+**View release** (or **Releases** for multiple plans) opens all plans, their checks, review forms,
+recovery controls and history. **Delivery evidence** opens the project’s searchable evidence and previews.
+
+`ProjectBuildRuns` shows the six most recent pipeline runs. **Show more** reveals the rest of the
+current snapshot. Expand a row or switch to **Build inspector** to examine a run alongside the list.
+The time shown is the run’s creation time. A newer successful run can use a different commit.
+Check the exact commit and the Development and QA links before relying on a deployment.
+Switching layouts does not submit a decision, retry a run or reload the pipeline.
+
 ## Set up a project
 
-Use the project's Delivery view and expand **Pipelines and environments**. Check the repository, certified provider,
+In either layout, open **Build setup** and expand the pipeline definition. Check the repository, certified provider,
 recipe, configuration, target, and site directory. The assigned builder can activate a first certified pipeline under
 existing project authority. Owners retain activation, pause, retry and independent source review controls.
 Activation applies to future managed integrations. It does not replay old merges, provision machines, or publish releases.
@@ -79,6 +92,19 @@ stay with the owner. Delegated authority is checked again before dispatch.
 Delivery. The card clears when the underlying decision is resolved. See
 [repository pipeline review and delegation](agent-managed-builds/runtime.md#pipeline-review-and-delegation)
 for the scope of each decision. A failed build holding a QA reservation also offers a link to diagnostics.
+
+`OverviewIssueReader.SoftwareAttentionAsync` shows current owners up to ten outstanding requests at
+a time. `SoftwareReviews.OwnerPendingAsync` leaves active delegated requests with their reviewer.
+Referrals, expired or lost authority and a 24-hour timeout return decisions to the owner.
+`SoftwareDecisionCard` submits only the displayed, selected IDs and revisions through the same
+software decision endpoint as Delivery. **Allow once** applies to the listed operation only.
+**Allow for this project** permits matching future uses. **Ask for another option** and **Decline**
+return the decision and note to the requester. Owners can still intervene in Delivery.
+
+The [built-in Office test computer](agent-managed-builds/runtime.md#automatic-office-verification)
+is verified automatically. Its operating system needs no project decision. Other compute images
+still require their exact `ComputeImageInventory` and project approval. Approving an image
+alone cannot authorize an arbitrary command.
 
 For a package failure, `IssueAttentionCard` and `ProjectPipelinesPanel` use the same
 `PipelinePackageDecision`. The Overview build ID identifies when a new review is needed.
@@ -193,6 +219,26 @@ and unmet product criteria continue through the defect path.
 | Game and software QA | Verify the pinned candidate, identify the exact tested bytes, and retain independent evidence. |
 | Producer and director | Share the current dev build on request and label QA as unconfirmed. Require matching independent playtest evidence before proactive demo outreach. |
 | Developers, creative specialists, product, architecture and staffing | Use the shared SDK guidance for planning and handoffs. Keep local author validation separate from independent acceptance. |
+
+## Playing a build
+
+The portfolio's **Latest deliverable** link prefers the displayed build's ready,
+unexpired hosted URL. For a packaged site it opens `/play/{buildId}` under the
+project and starts the site in `ProjectBuildPlayer` without the build picker.
+`BuildPreview.LoadAsync` retrieves the authorized package and verifies it before
+either player renders it. The Delivery tab offers the latest package download.
+
+**Play Latest Build** on Overview and Work opens `/organizations/{organizationId}/projects/{projectId}/play`
+in a new tab. A successful task can be played while the story is open and QA is pending.
+`ProjectBuildCatalog.ReadAsync` checks for an accessible pinned site, a ready unexpired HTTP(S) preview
+or a recognized binary in the build outputs. A project with only documents or failed builds has no play action.
+
+`GameDemoPackage.ListAsync` checks current membership again when the player opens. The picker shows up
+to 12 successful builds, newest first. QA status comes from the matching run, reservation and review stage.
+Opening the player leaves the Development deployment and QA queue unchanged. Web packages open in an
+opaque-origin iframe after `BuildPreview.Create` verifies the archive against the API's SHA-256 ETag.
+Cross-origin clients need access to that header. Hosted previews open via a link. Downloadable builds
+retain their declared file paths in the ZIP and must be run locally.
 
 Authorized project members can open `/organizations/{organizationId}/projects/{projectId}/development`.
 A build-specific demo link stays pinned when development advances. The sandboxed browser preview supports simple
