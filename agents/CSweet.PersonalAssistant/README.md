@@ -1,6 +1,8 @@
 # C-Sweet Personal Assistant
 
-Standalone protocol-v2 SDK agent, bundled with C-Sweet and installed once per user outside business employment. Version **0.2.0**, package ID com.csweet.personal-assistant, SDK package **5.9.0**.
+[Version 0.2.1](releases/0.2.1.md) uses Agent SDK 5.66.0 to retry transient lease renewal failures within the confirmed lease.
+
+Standalone protocol-v2 SDK agent, bundled with C-Sweet and installed once per user outside business employment. Version **0.2.1**, package ID com.csweet.personal-assistant, SDK package **5.66.0**.
 
 PersonalAssistantAgent handles typed conversation and repository-analysis callbacks. IPersonalAssistantReasoner separates reasoning from callback validation and transport. PersonalAssistantReasoner uses AgentRuntimeContext.CreateChatClient; provider credentials, repositories, staging storage, business provisioning, and documents remain in the control plane.
 
@@ -17,3 +19,5 @@ The platform embeds this project's manifest, build properties, and source files 
 ## Existing project onboarding
 
 Prepare separate project profiles for already-created projects from authorized bounded repository excerpts. Include purpose, category, technology, documented current state, uncertainties and actual source evidence. Do not infer or change business identity, staff projects or execute repository code.
+
+For an existing user installation, select **Personal Assistant · Update** in Installed Agents. Select it again after the signed build finishes to activate the release while the assistant is idle. The update retains the same installation, profile, grants and configuration. A changed access manifest requires separate review.

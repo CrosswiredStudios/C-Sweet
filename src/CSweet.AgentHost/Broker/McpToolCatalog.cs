@@ -989,6 +989,7 @@ public sealed class McpToolCatalog(
                   "type":["object","null"],"required":["sourceFingerprint","validations"],
                   "properties":{
                     "sourceFingerprint":{"type":"string","pattern":"^[a-fA-F0-9]{64}$"},
+                    "environmentFingerprint":{"type":["string","null"],"pattern":"^[a-fA-F0-9]{64}$"},
                     "validations":{
                       "type":"array","maxItems":16,
                       "items":{

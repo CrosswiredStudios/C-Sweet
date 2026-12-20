@@ -9,6 +9,7 @@
 @using CSweet.Contracts.Setup
 @inject ISnackbar Snackbar
 @inject IAgentApiClient AgentApi
+@inject PersonalAssistantApiClient AssistantApi
 @inject ILlmProviderApiClient LlmProviderApi
 @inject IAgentRuntimeSettingsApiClient AgentRuntimeSettingsApi
 @inject IBusinessOnboardingApiClient BusinessOnboardingApi
@@ -32,6 +33,9 @@
             </MudButton>
             <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@_isBusy" OnClick="OpenImportDialog" StartIcon="@Icons.Material.Filled.Add">
                 @L["Agents.ImportAgent"]
+            </MudButton>
+            <MudButton Variant="Variant.Outlined" Disabled="@(_isBusy || _isManagingInstallation)" OnClick="UpdateAssistantAsync">
+                @L["NavMenu.PersonalAssistant"] · @L["AgentProviderMigrationDialog.Update"]
             </MudButton>
             <MudTooltip Text="@L["Agents.FetchUpdates"]">
                 <MudIconButton Icon="@Icons.Material.Filled.Refresh" Color="Color.Secondary" aria-label="@L["Agents.FetchUpdates"]" Disabled="@(_isBusy || _isLoading || _isCheckingUpdates)" OnClick="FetchUpdatesAsync" />
@@ -943,6 +947,18 @@
         {
             ResumeDefinitionBuildTracking();
         }
+    }
+
+    private async Task UpdateAssistantAsync()
+    {
+        if (_isManagingInstallation) return;
+        _isManagingInstallation = true;
+        try
+        {
+            SetInstallationMessage(await AssistantApi.SendAsync<string>(HttpMethod.Post, "api/personal-assistant/update", null), true);
+        }
+        catch (Exception exception) { SetInstallationMessage(exception.Message, false); }
+        finally { _isManagingInstallation = false; }
     }
 
     private async Task FetchUpdatesAsync()

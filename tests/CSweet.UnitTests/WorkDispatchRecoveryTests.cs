@@ -224,9 +224,13 @@ public sealed partial class WorkDispatchRecoveryTests
             x.EventType == Shared.WorkstreamEventNames.WorkItemChangedV1).ToListAsync());
     }
     [Theory]
-    [InlineData("specialist-execution")]
-    [InlineData("technical-review")]
-    public async Task Completed_worker_result_advances_once_and_survives_a_fresh_reconciliation(string stageKey)
+    [InlineData("specialist-execution", "completed", null)]
+    [InlineData("technical-review", "completed", null)]
+    [InlineData("technical-review", "rejected", "Technical review requested changes")]
+    [InlineData("technical-review", "changes_requested", "Technical review requested changes")]
+    [InlineData("quality", "failed", "QA failed")]
+    public async Task Completed_worker_result_advances_once_and_survives_a_fresh_reconciliation(
+        string stageKey, string code, string? heading)
     {
         await using var db = CreateDb();
         var state = await Seed(db, 1);
@@ -241,7 +245,7 @@ public sealed partial class WorkDispatchRecoveryTests
         state.Policy.Transitions.Add(new WorkOrchestrationTransition
         {
             Id = Guid.NewGuid(), PolicyRevisionId = state.Policy.Id,
-            FromStageKey = state.Stage.StageKey, OutcomeCode = "completed", ToStageKey = "producer-review"
+            FromStageKey = state.Stage.StageKey, OutcomeCode = code, ToStageKey = "producer-review"
         });
         db.Add(state.Policy.Stages.Last());
         db.Add(state.Policy.Transitions.Last());
@@ -254,9 +258,21 @@ public sealed partial class WorkDispatchRecoveryTests
         await Dispatch(orchestrator, state);
         var attempt = Assert.Single(db.WorkExecutionAttempts);
         var work = Assert.Single(db.AgentWorkItems);
+        var sha = new string('a', 40);
+        if (stageKey == "quality")
+        {
+            var item = state.Stage.ItemExecution!.WorkItem!;
+            var workspace = new SourceControlWorkspace { Id = Guid.NewGuid(), OrganizationId = state.Execution.OrganizationId,
+                WorkItemId = item.Id, AssignmentRevision = item.AssignmentRevision };
+            db.AddRange(workspace, new SourceControlPublication { Id = Guid.NewGuid(), OrganizationId = state.Execution.OrganizationId,
+                WorkspaceId = workspace.Id, CommitSha = sha, Status = SourceControlPublicationStatus.AwaitingValidation });
+        }
         var outcome = new Shared.WorkExecutionOutcomeV1(state.Stage.Id, attempt.Id,
-            Shared.WorkExecutionDispositions.Completed, "completed", "Plan submitted.",
-            JsonSerializer.SerializeToElement(new { artifactId = Guid.NewGuid(), findings = new[] { "Review evidence is attached." } }), [], []);
+            Shared.WorkExecutionDispositions.Completed, code, heading is null ? "Plan submitted." : "Restart needs attention.",
+            JsonSerializer.SerializeToElement(new { artifactId = Guid.NewGuid(),
+                findings = heading is null ? new[] { "Review evidence is attached." } : Array.Empty<string>() }),
+            stageKey == "quality" ? [new Shared.WorkExecutionEvidence("commit", "Candidate", sha)] : [],
+            ["The previous score remains visible."]);
         work.Status = AgentWorkStatus.Completed;
         work.ProtectedResult = protection.CreateProtector("CSweet.AgentWorkInbox.v1").Protect(
             JsonSerializer.SerializeToUtf8Bytes(new AgentWorkCompletion(true,
@@ -283,11 +299,19 @@ public sealed partial class WorkDispatchRecoveryTests
         Assert.Single(await db.WorkOrchestrationEvents.Where(x => x.EventType == "attempt.result.accepted").ToListAsync());
         Assert.Single(await db.AgentWorkItems.ToListAsync());
         Assert.Equal(1, runtime.Wakes);
-        if (stageKey == "technical-review")
+        if (stageKey is "technical-review" or "quality")
         {
+            if (stageKey == "quality") Assert.Equal(sha, Assert.Single(await db.SourceControlValidations.ToListAsync()).CommitSha);
             var comment = Assert.Single(await db.WorkItemComments.ToListAsync());
             Assert.Equal("review.result", comment.Kind);
-            Assert.Contains("Review evidence is attached.", comment.Body);
+            if (heading is null) Assert.Contains("Review evidence is attached.", comment.Body);
+            else
+            {
+                Assert.StartsWith(heading, comment.Body);
+                Assert.Contains("The previous score remains visible.", comment.Body);
+                Assert.Contains("The next workflow stage is Review.", comment.Body);
+                Assert.DoesNotContain("Infrastructure interruption", comment.Body);
+            }
             Assert.Equal(attempt.Id.ToString("D"), comment.CausationId);
             Assert.Single(await db.WorkItemActivities.Where(x => x.EventType == "comment.created").ToListAsync());
             Assert.Single(await db.ApplicationRealtimeOutbox.ToListAsync(), e =>

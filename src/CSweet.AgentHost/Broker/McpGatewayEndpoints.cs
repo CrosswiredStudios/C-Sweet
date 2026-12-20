@@ -163,6 +163,14 @@ public static class McpGatewayEndpoints
             {
                 throw; // Unreachable: the filter only logs.
             }
+            catch (Exception exception) when (method == "csweet/work/renew" &&
+                WorkExecutionConflictRetry.IsAttemptConflict(exception))
+            {
+                // Older SDKs already handle 503 for renewals. Never imply a revocation
+                // or advertise replay for a general capability mutation.
+                return RpcError(id, -32005, "The work lease update conflicted with another write. Retry the same renewal.",
+                    StatusCodes.Status503ServiceUnavailable);
+            }
             catch (UnauthorizedAccessException exception)
             {
                 return RpcError(id, -32003, exception.Message, StatusCodes.Status403Forbidden);

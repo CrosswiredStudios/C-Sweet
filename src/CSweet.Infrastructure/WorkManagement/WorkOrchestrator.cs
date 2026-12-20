@@ -395,7 +395,7 @@ public sealed partial class WorkOrchestrator(
         attempt.ResultJson = JsonSerializer.Serialize(outcome, JsonOptions);
         if (stage.StageKey is "technical-review" or "quality" or "merge-decision" &&
             outcome!.Disposition == Shared.WorkExecutionDispositions.Completed)
-            await RecordReviewDiscussionAsync(execution, stage, attempt, outcome, now, cancellationToken);
+            await RecordReviewDiscussionAsync(execution, policy, stage, attempt, outcome, now, cancellationToken);
         await RevokeAttemptGrantsAsync(execution, stage, now, cancellationToken);
         stage.LastOutcomeCode = outcome!.OutcomeCode; stage.LastSummary = outcome.Summary; stage.UpdatedAt = now;
         stage.LastError = outcome.Disposition is Shared.WorkExecutionDispositions.Blocked or Shared.WorkExecutionDispositions.Failed
@@ -468,7 +468,7 @@ public sealed partial class WorkOrchestrator(
             "attempt.result.accepted", new { outcome.Disposition, outcome.OutcomeCode, outcome.Summary });
     }
 
-    private async Task RecordReviewDiscussionAsync(WorkSprintExecution execution, WorkStageExecution stage,
+    private async Task RecordReviewDiscussionAsync(WorkSprintExecution execution, WorkOrchestrationPolicyRevision policy, WorkStageExecution stage,
         WorkExecutionAttempt attempt, Shared.WorkExecutionOutcomeV1 outcome, DateTimeOffset now, CancellationToken token)
     {
         var integrationRework = stage.StageKey == "task-integration" &&
@@ -480,7 +480,24 @@ public sealed partial class WorkOrchestrator(
         if (await db.WorkItemComments.AnyAsync(c => c.WorkItemId == stage.ItemExecution!.WorkItemId && c.IdempotencyKey == key, token)) return;
         static string Preview(string value, int limit) => value.Length <= limit ? value :
             value[..(char.IsHighSurrogate(value[limit - 1]) ? limit - 1 : limit)].TrimEnd() + "…";
-        var body = $"{stage.StageKey}: {outcome.OutcomeCode}\n\n{Preview(outcome.Summary, 500)}";
+        var heading = (stage.StageKey, outcome.OutcomeCode) switch
+        {
+            ("technical-review", "rejected" or "changes_requested" or "failed") => "Technical review requested changes",
+            ("quality", "failed") => "QA failed",
+            ("quality", "rejected" or "changes_requested") => "QA requested changes",
+            _ => $"{stage.StageKey}: {outcome.OutcomeCode}"
+        };
+        var body = $"{heading}\n\n{Preview(outcome.Summary, 500)}";
+        if (stage.StageKey is "technical-review" or "quality" &&
+            outcome.OutcomeCode is "failed" or "rejected" or "changes_requested" &&
+            TaskIntegrationRework.Transition(policy, stage, outcome.OutcomeCode) is { } transition)
+        {
+            var decision = WorkReworkPolicy.Evaluate(stage, transition, outcome.OutcomeCode, outcome.Output);
+            var next = policy.Stages.FirstOrDefault(s => s.Key == transition.ToStageKey)?.Name;
+            body += decision.Allowed
+                ? $"\n\nThe next workflow stage is {Preview(string.IsNullOrWhiteSpace(next) ? transition.ToStageKey : next, 120)}."
+                : $"\n\n{decision.Reason}";
+        }
         if (stage.StageKey == "technical-review" && outcome.Output.ValueKind == JsonValueKind.Object &&
             outcome.Output.TryGetProperty("resolutions", out var resolutions) && resolutions.ValueKind == JsonValueKind.Array)
             foreach (var resolution in resolutions.EnumerateArray())
@@ -491,7 +508,11 @@ public sealed partial class WorkOrchestrator(
                     if (body.Length < 950) body += $"\n\nResolved {Preview(id.GetString()!, 32)}: {Preview(reason.GetString()!, 180)}";
         var findings = outcome.Diagnostics ?? [];
         if (outcome.Output.ValueKind == JsonValueKind.Object && outcome.Output.TryGetProperty("findings", out var entries) && entries.ValueKind == JsonValueKind.Array)
-            findings = entries.EnumerateArray().Where(e => e.ValueKind == JsonValueKind.String).Select(e => e.GetString()!).ToArray();
+        {
+            var details = entries.EnumerateArray().Where(e => e.ValueKind == JsonValueKind.String)
+                .Select(e => e.GetString()!).Where(f => !string.IsNullOrWhiteSpace(f)).ToArray();
+            if (details.Length > 0) findings = details;
+        }
         if (findings.Count > 0) body += "\n\n" + string.Join("\n", findings.Take(3).Select((f, index) => $"{index + 1}. {Preview(f, 300)}"));
         if (findings.Count > 3 || findings.Any(f => f.Length > 300) || outcome.Summary.Length > 500)
             body += "\n\nFull findings are retained in this ticket's execution history.";
@@ -1134,7 +1155,7 @@ public sealed partial class WorkOrchestrator(
             result.Disposition, result.OutcomeCode, result.Summary, result.Output, [], result.Diagnostics), JsonOptions);
         db.WorkExecutionAttempts.Add(attempt);
         if (result.OutcomeCode == "integration_conflicts")
-            await RecordReviewDiscussionAsync(execution, stage, attempt,
+            await RecordReviewDiscussionAsync(execution, policy, stage, attempt,
                 JsonSerializer.Deserialize<Shared.WorkExecutionOutcomeV1>(attempt.ResultJson!, JsonOptions)!, now, cancellationToken);
         stage.LastOutcomeCode = result.OutcomeCode; stage.LastSummary = result.Summary;
         if (result.Disposition == Shared.WorkExecutionDispositions.Blocked)

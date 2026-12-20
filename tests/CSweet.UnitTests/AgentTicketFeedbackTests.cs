@@ -37,6 +37,7 @@ public sealed class AgentTicketFeedbackTests
     [Theory]
     [InlineData("development.progress")]
     [InlineData("development.infrastructure")]
+    [InlineData("runtime.lease_renewal")]
     public async Task Development_checkpoints_respect_bounded_platform_retry_without_repeated_issue_escalation(string code)
     {
         await using var db = CreateDb();
@@ -56,6 +57,32 @@ public sealed class AgentTicketFeedbackTests
             "checkpoint-exhausted", error, false, now.AddMinutes(4), default));
         await db.SaveChangesAsync();
         Assert.Equal(WorkTaskStatus.Blocked, ticket.Status);
+    }
+
+    [Fact]
+    public async Task Ticket19_renewal_failure_discloses_only_the_verified_checkpoint_and_next_action()
+    {
+        await using var db = CreateDb();
+        var (ticket, owner, _) = Seed(db, false);
+        var now = DateTimeOffset.UtcNow;
+        var installation = owner.AgentInstallationId!.Value;
+        db.SourceControlWorkspaces.Add(new() { Id = Guid.NewGuid(), OrganizationId = ticket.OrganizationId,
+            WorkItemId = ticket.Id, AssignmentRevision = ticket.AssignmentRevision, AgentInstallationId = installation,
+            CheckpointAt = now, CheckpointDigest = new string('a', 40) });
+        await db.SaveChangesAsync();
+        const string error = "agent-failure:v1;code=runtime.lease_renewal;retryable=true;httpStatus=500;exceptionMessage=secret";
+        for (var i = 0; i < 2; i++)
+        {
+            await AgentTicketFeedback.RecordFailureAsync(db, ticket, installation, "same-work", error, true, now, default);
+            await db.SaveChangesAsync();
+        }
+        var body = Assert.Single(db.WorkItemComments).Body;
+        Assert.Contains("HTTP 500", body);
+        Assert.Contains("no review or QA verdict", body);
+        Assert.Contains("retry this stage automatically", body);
+        Assert.Contains("aaaaaaaaaaaa", body);
+        Assert.DoesNotContain("secret", body);
+        Assert.Single(db.WorkItemActivities.Where(a => a.EventType == "agent.ticket.failed"));
     }
 
     [Fact]

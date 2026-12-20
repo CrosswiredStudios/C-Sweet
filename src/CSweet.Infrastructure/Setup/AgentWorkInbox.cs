@@ -504,7 +504,7 @@ public sealed partial class AgentWorkInbox(
         int attemptNumber,
         string leaseToken,
         CancellationToken cancellationToken) =>
-        WorkExecutionConflictRetry.RunAsync(db,
+        WorkExecutionConflictRetry.WriteAttemptAsync(db, workId, attemptNumber,
             () => RenewCoreAsync(session, workId, attemptNumber, leaseToken, cancellationToken), cancellationToken);
 
     private async Task<DateTimeOffset> RenewCoreAsync(
@@ -608,7 +608,7 @@ public sealed partial class AgentWorkInbox(
         long sequence,
         JsonElement value,
         CancellationToken cancellationToken) =>
-        WorkExecutionConflictRetry.RunAsync(db,
+        WorkExecutionConflictRetry.WriteAttemptAsync(db, workId, attemptNumber,
             () => AppendProgressCoreAsync(session, workId, attemptNumber, leaseToken, sequence, value, cancellationToken), cancellationToken);
 
     private async Task AppendProgressCoreAsync(
@@ -696,6 +696,7 @@ public sealed partial class AgentWorkInbox(
             var key = $"agent-work-claim:{session.OrganizationId}:{session.AgentInstallationId:D}";
             await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({key},0))", cancellationToken);
         }
+        await WorkExecutionConflictRetry.LockAttemptAsync(db, workId, attemptNumber, cancellationToken);
         var bytes = JsonSerializer.SerializeToUtf8Bytes(completion);
         if (bytes.Length > MaximumResultBytes)
             throw new InvalidOperationException($"Agent work results may not exceed {MaximumResultBytes} bytes.");
@@ -791,7 +792,7 @@ public sealed partial class AgentWorkInbox(
         string leaseToken,
         string error,
         CancellationToken cancellationToken) =>
-        WorkExecutionConflictRetry.RunAsync(db,
+        WorkExecutionConflictRetry.WriteAttemptAsync(db, workId, attemptNumber,
             () => FailCoreAsync(session, workId, attemptNumber, leaseToken, error, cancellationToken), cancellationToken);
 
     private async Task FailCoreAsync(

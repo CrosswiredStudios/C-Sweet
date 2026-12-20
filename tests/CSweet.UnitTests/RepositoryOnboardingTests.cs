@@ -153,6 +153,69 @@ public sealed class RepositoryOnboardingTests : IDisposable
     }
 
     [Fact]
+    public async Task BundledUpdatePreservesTheOwnerAndGrantsAndOnlyActivatesAnIdleVerifiedBuildOnce()
+    {
+        await using var db = Database();
+        var user = Guid.NewGuid();
+        var options = Options.Create(new AgentRuntimeManagerOptions { SourceArchiveStorePath = Path.Combine(root, "updates") });
+        var audit = new NoAudit();
+        var builds = new AgentBuildService(db, null!, audit, NullLogger<AgentBuildService>.Instance);
+        var installer = new BundledPersonalAssistantInstaller(db,
+            new PluginArchiveImportService(db, new PluginManifestReader(), audit, options), null!);
+        using var zip = new ZipArchive(BundledPersonalAssistantInstaller.CreateSourceArchive(), ZipArchiveMode.Read);
+        using var reader = new StreamReader(zip.GetEntry("csweet-plugin.json")!.Open());
+        var old = System.Text.Json.Nodes.JsonNode.Parse(await reader.ReadToEndAsync())!.AsObject();
+        old["version"] = "0.2.0";
+        var package = new AgentPackageVersion
+        {
+            Id = Guid.NewGuid(), Version = "0.2.0", AgentId = PersonalAssistantCapabilities.AgentId,
+            Status = AgentPackageVersionStatus.Failed, PublisherId = "com.csweet", PluginKind = PluginKind.Agent,
+            ManifestJson = old.ToJsonString(), PackageSource = new AgentPackageSource { Id = Guid.NewGuid(), IsBundled = true }
+        };
+        var id = Guid.NewGuid();
+        db.Users.Add(new ApplicationUser { Id = user });
+        db.PersonalAssistantProfiles.Add(new PersonalAssistantProfile { ApplicationUserId = user, AgentInstallationId = id, Name = "Nova" });
+        db.AgentInstallations.Add(new AgentInstallation
+        {
+            Id = id, OwnerApplicationUserId = user, Scope = PluginInstallationScope.User,
+            BusinessId = PersonalAssistantCapabilities.UserScope(user), PackageVersion = package,
+            Grant = new AgentInstallationGrant { Id = Guid.NewGuid(), RequiredCapabilitiesJson = "[]" },
+            Configuration = new AgentInstallationConfiguration { Id = Guid.NewGuid(), Revision = 4, SettingsJson = "{}" }
+        });
+        await db.SaveChangesAsync();
+        Task<string> Update() => installer.UpdateAsync(user, builds, audit, default);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => installer.UpdateAsync(Guid.NewGuid(), builds, audit, default));
+        await Update();
+        db.ChangeTracker.Clear();
+        await Update();
+        var next = await db.AgentPackageVersions.FindAsync(Assert.Single(db.AgentBuildJobs).PackageVersionId);
+        Assert.Equal(package.Id, Assert.Single(db.AgentInstallations).PackageVersionId);
+        next!.Status = AgentPackageVersionStatus.Built;
+        await db.SaveChangesAsync();
+        await Assert.ThrowsAsync<InvalidOperationException>(Update);
+        next.PackageDigest = new string('a', 64);
+        next.ArtifactSignature = "signed";
+        var work = new AgentWorkItem { Id = Guid.NewGuid(), AgentInstallationId = id, Status = AgentWorkStatus.Leased };
+        db.AgentWorkItems.Add(work);
+        await db.SaveChangesAsync();
+        await Assert.ThrowsAsync<InvalidOperationException>(Update);
+        work.Status = AgentWorkStatus.Completed;
+        await db.SaveChangesAsync();
+        await Update();
+        db.ChangeTracker.Clear();
+        await Update();
+        var installed = await db.AgentInstallations.Include(x => x.Configuration).Include(x => x.Grant).SingleAsync();
+        Assert.Equal(id, installed.Id);
+        Assert.Equal(next.Id, installed.PackageVersionId);
+        Assert.Equal(2, installed.RevisionNumber);
+        Assert.Equal(user, installed.OwnerApplicationUserId);
+        Assert.Equal("Nova", Assert.Single(db.PersonalAssistantProfiles).Name);
+        Assert.Equal(4, installed.Configuration!.Revision);
+        Assert.Equal("[]", installed.Grant!.RequiredCapabilitiesJson);
+        Assert.Single(db.ApplicationRealtimeOutbox);
+    }
+
+    [Fact]
     public async Task FirstRunInstallsBundledSdkAgentThroughStandardPipelineAndQueuesReplaySafeChat()
     {
         await using var db = Database(); var user = Guid.NewGuid(); var provider = Guid.NewGuid();

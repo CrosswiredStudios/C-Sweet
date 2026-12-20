@@ -312,6 +312,38 @@ public sealed partial class FreshTeamSprintJourneyTests(Xunit.Abstractions.ITest
         Assert.Single(await platform.Db.WorkOrchestrationEvents.Where(e => e.EventType == "stage.executor-update.recovery").ToArrayAsync());
     }
 
+    [Theory, Trait("Category", "AgentHarness")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Ticket19_exhausted_renewal_resumes_the_same_assignment_once_after_restart(bool software)
+    {
+        var model = new FirstSprintModel(false);
+        await using var platform = new FreshTeamSprintPlatform(useSoftwareDeveloper: software);
+        await platform.OpenAsync(model.Pitch);
+        var team = new PlanningTeam(platform, model);
+        await team.StartHostsAsync();
+        await team.PlanAsync();
+        var first = Assert.IsType<CSweet.Infrastructure.Setup.ClaimedAgentWork>(await platform.ClaimAsync());
+        var before = first.Payload.Deserialize<WorkExecutionAssignment>(JsonSerializerOptions.Web)!;
+        await platform.ReportRenewalInterruptionAsync(first);
+        await team.RestartAndRedeliverAsync();
+        var retry = Assert.IsType<CSweet.Infrastructure.Setup.ClaimedAgentWork>(await platform.ClaimAsync());
+        var after = retry.Payload.Deserialize<WorkExecutionAssignment>(JsonSerializerOptions.Web)!;
+        Assert.Equal(before.StageExecutionId, after.StageExecutionId);
+        Assert.Equal(before.AssignmentRevision, after.AssignmentRevision);
+        Assert.Equal(before.ItemId, after.ItemId);
+        Assert.Equal(before.Attempt + 1, after.Attempt);
+        Assert.Equal(platform.Engineer.OrganizationUserId, after.OrganizationUserId);
+        Assert.Equal(platform.Engineer.AgentInstallationId,
+            (await platform.Db.AgentWorkItems.SingleAsync(w => w.Id == retry.WorkId)).AgentInstallationId);
+        Assert.Null(await platform.ClaimAsync());
+        var comments = await platform.Db.WorkItemComments.Where(c => c.WorkItemId == before.TaskItemId).ToListAsync();
+        Assert.Contains("HTTP 500", Assert.Single(comments, c => c.Kind == "agent.failure").Body);
+        Assert.Single(comments, c => c.Kind == "agent.recovery");
+        Assert.DoesNotContain(comments, c => c.Kind == "review.result");
+        Assert.Equal(2, await platform.Db.WorkExecutionAttempts.CountAsync(a => a.StageExecutionId == before.StageExecutionId));
+    }
+
     [Fact, Trait("Category", "AgentHarness")]
     public async Task Repeated_unnamed_timeout_gets_one_manager_diagnosis_on_original_assignment()
     {

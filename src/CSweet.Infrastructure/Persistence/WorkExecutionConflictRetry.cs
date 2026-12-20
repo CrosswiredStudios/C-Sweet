@@ -2,14 +2,52 @@ using CSweet.Domain.Analytics;
 using CSweet.Domain.Core;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
+using Npgsql;
 
 namespace CSweet.Infrastructure.Persistence;
 
 /// <summary>Replays a database-only operation after a competing execution projection wins.</summary>
 public static class WorkExecutionConflictRetry
 {
+    // Hold the lock from before the first lease read through the save of the
+    // confirmation, execution interval and progress. Transaction scope releases
+    // queued writers on cancellation, rollback and loss of a host connection.
+    internal static Task LockAttemptAsync(CSweetDbContext db, Guid workId, int number, CancellationToken token)
+    {
+        if (!db.Database.IsNpgsql()) return Task.CompletedTask;
+        var key = $"agent-work-attempt:{workId:D}:{number}";
+        return db.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT pg_advisory_xact_lock(hashtextextended({key}, 0))", token);
+    }
+
+    internal static Task<T> WriteAttemptAsync<T>(CSweetDbContext db, Guid workId, int number,
+        Func<Task<T>> operation, CancellationToken token) =>
+        RunAsync(db, async () =>
+        {
+            if (!db.Database.IsNpgsql()) return await operation();
+            var ownTransaction = db.Database.CurrentTransaction is null && System.Transactions.Transaction.Current is null;
+            await using var transaction = ownTransaction ? await db.Database.BeginTransactionAsync(token) : null;
+            await LockAttemptAsync(db, workId, number, token);
+            var result = await operation();
+            if (transaction is not null) await transaction.CommitAsync(token);
+            return result;
+        }, token, retryAbortedTransaction: true);
+
+    internal static Task WriteAttemptAsync(CSweetDbContext db, Guid workId, int number,
+        Func<Task> operation, CancellationToken token) =>
+        WriteAttemptAsync(db, workId, number, async () => { await operation(); return true; }, token);
+
+    // Only retry transactions PostgreSQL explicitly aborted, never an unknown commit outcome.
+    public static bool IsAttemptConflict(Exception error) => error switch
+    {
+        DbUpdateConcurrencyException conflict => conflict.Entries.Count > 0 && conflict.Entries.All(IsReplayable),
+        DbUpdateException { InnerException: PostgresException pg } => IsAttemptConflict(pg),
+        PostgresException pg => pg.SqlState is PostgresErrorCodes.SerializationFailure or PostgresErrorCodes.DeadlockDetected,
+        _ => false
+    };
+
     public static async Task<T> RunAsync<T>(CSweetDbContext db, Func<Task<T>> operation,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, bool retryAbortedTransaction = false)
     {
         // Never discard a caller's pending changes or replay part of its transaction.
         // Each operation must perform its reads/authorization again and commit atomically.
@@ -19,9 +57,9 @@ public static class WorkExecutionConflictRetry
         {
             cancellationToken.ThrowIfCancellationRequested();
             try { return await operation(); }
-            catch (DbUpdateConcurrencyException exception) when (canRetry && attempt < 3 &&
-                db.Database.CurrentTransaction is null && exception.Entries.Count > 0 &&
-                exception.Entries.All(IsReplayable))
+            catch (Exception exception) when (canRetry && attempt < 3 &&
+                db.Database.CurrentTransaction is null && (retryAbortedTransaction || exception is DbUpdateConcurrencyException) &&
+                IsAttemptConflict(exception))
             {
                 // SaveChanges rolled back the source mutation, intervals and outbox together.
                 // Remove all failed-save additions too, rather than reusing their stale revisions.

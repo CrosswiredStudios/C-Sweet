@@ -41,6 +41,7 @@ public sealed class WorkspaceSyncSchemaTests
     [InlineData("unknown-command-class")]
     [InlineData("invalid-input-fingerprint")]
     [InlineData("invalid-source-fingerprint")]
+    [InlineData("invalid-environment-fingerprint")]
     [InlineData("unbounded-validations")]
     [InlineData("unbounded-command")]
     [InlineData("unknown-summary-field")]
@@ -55,6 +56,7 @@ public sealed class WorkspaceSyncSchemaTests
             case "unknown-command-class": payload["commandClass"] = "shell"; break;
             case "invalid-input-fingerprint": payload["inputFingerprint"] = "not-a-digest"; break;
             case "invalid-source-fingerprint": summary["sourceFingerprint"] = new string('z', 64); break;
+            case "invalid-environment-fingerprint": summary["environmentFingerprint"] = "stale"; break;
             case "unbounded-validations":
                 summary["validations"] = new JsonArray(Enumerable.Range(0, 17)
                     .Select(_ => JsonSerializer.SerializeToNode(new WorkspaceValidationReceipt("npm test", true, 0), WebJson)).ToArray());
@@ -104,5 +106,6 @@ public sealed class WorkspaceSyncSchemaTests
         CommandClass = commandClass,
         InputFingerprint = new string('a', 64),
         ResumeSummary = new(new string('b', 64), [new("npm test", true, 0), new("npm run build", false, 1)])
+            { EnvironmentFingerprint = new string('c', 64) }
     };
 }

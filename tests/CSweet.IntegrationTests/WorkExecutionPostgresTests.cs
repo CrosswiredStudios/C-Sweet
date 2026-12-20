@@ -158,7 +158,7 @@ public sealed class WorkExecutionPostgresTests
             var session = new McpAgentSession { OrganizationId = org.Id.ToString(), AgentInstallationId = install.Id,
                 RuntimeInstanceId = runtime.Id };
             const string leaseToken = "test-lease";
-            foreach (var operation in new[] { "progress", "renew", "fail", "complete", "cancelled", "queue", "exhausted", "pending", "transaction" })
+            foreach (var operation in new[] { "progress", "renew", "fail", "complete", "cancelled", "queue", "exhausted", "pending", "transaction", "ticket19" })
             {
                 var work = new AgentWorkItem { Id = Guid.NewGuid(), OrganizationId = org.Id.ToString(), AgentInstallationId = install.Id,
                     Kind = AgentWorkKind.Capability, Status = AgentWorkStatus.Leased, CreatedAt = clock.Now, AttemptCount = 1,
@@ -186,6 +186,45 @@ public sealed class WorkExecutionPostgresTests
                 }
                 var inbox = new AgentWorkInbox(stale, new EphemeralDataProtectionProvider(), clock);
                 var value = JsonSerializer.SerializeToElement(new { Delta = "Planning the fix" });
+                if (operation == "ticket19")
+                {
+                    // Keep the first progress write open on one connection. Other hosts
+                    // must wait for this attempt, while a different lease can still renew.
+                    await using var writer = new CSweetDbContext(options, executionClock: clock);
+                    await using var tx = await writer.Database.BeginTransactionAsync();
+                    await new AgentWorkInbox(writer, new EphemeralDataProtectionProvider(), clock)
+                        .AppendProgressAsync(session, work.Id, 1, leaseToken, 337, value, default);
+                    using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+                    // Distinguish a queued attempt from writers simply blocking on a stale row at save.
+                    var key = $"agent-work-attempt:{work.Id:D}:1";
+                    Assert.False(await stale.Database.SqlQuery<bool>(
+                        $"SELECT pg_try_advisory_xact_lock(hashtextextended({key}, 0)) AS \"Value\"").SingleAsync(timeout.Token));
+                    async Task WriteAsync(Guid id, int sequence)
+                    {
+                        await using var db = new CSweetDbContext(options, executionClock: clock);
+                        var host = new AgentWorkInbox(db, new EphemeralDataProtectionProvider(), clock);
+                        if (sequence == 0) await host.RenewAsync(session, id, 1, leaseToken, timeout.Token);
+                        else await host.AppendProgressAsync(session, id, 1, leaseToken, sequence, value, timeout.Token);
+                    }
+                    var renewals = Enumerable.Range(0, 4).Select(_ => WriteAsync(work.Id, 0)).ToArray();
+                    var progress = WriteAsync(work.Id, 338);
+                    var other = await seed.AgentWorkItems.Where(x => x.IdempotencyKey == "renew").Select(x => x.Id).SingleAsync();
+                    await WriteAsync(other, 0);
+                    Assert.False(progress.IsCompleted);
+                    Assert.All(renewals, t => Assert.False(t.IsCompleted));
+                    await tx.CommitAsync();
+                    await Task.WhenAll(renewals.Append(progress));
+                    await Task.WhenAll(WriteAsync(work.Id, 339), WriteAsync(work.Id, 339), WriteAsync(work.Id, 0));
+                    await using var retained = new CSweetDbContext(options, executionClock: clock);
+                    Assert.Equal(new long[] { 337, 338, 339 }, await retained.AgentWorkProgress
+                        .Where(p => p.AgentWorkAttemptId == attempt.Id).OrderBy(p => p.Sequence).Select(p => p.Sequence).ToArrayAsync());
+                    var active = await retained.AgentWorkAttempts.SingleAsync(x => x.AgentWorkItemId == work.Id);
+                    Assert.Equal(attempt.Id, active.Id);
+                    Assert.Null(active.FinishedAt);
+                    Assert.Equal(clock.Now.AddMinutes(3), active.LeaseExpiresAt);
+                    Assert.Single(await retained.WorkExecutionIntervals.Where(x => x.AgentWorkAttemptId == attempt.Id).ToListAsync());
+                    continue;
+                }
                 switch (operation)
                 {
                     case "progress": await inbox.AppendProgressAsync(session, work.Id, 1, leaseToken, 1, value, default); break;

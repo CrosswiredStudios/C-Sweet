@@ -14,6 +14,7 @@ public sealed partial class GitWorkspaceCapabilityHandler
     {
         ValidateIdempotencyKey(input.IdempotencyKey);
         if (input.ResumeSummary is { } summary && (summary.SourceFingerprint is not { Length: 64 } || !summary.SourceFingerprint.All(Uri.IsHexDigit) ||
+            summary.EnvironmentFingerprint is { } environment && (environment.Length != 64 || !environment.All(Uri.IsHexDigit)) ||
             summary.Validations is null || summary.Validations.Count > 16 || summary.Validations.Any(x => x is null || x.Command is not { Length: > 0 and <= 512 })))
             throw new ArgumentException("A bounded source-bound resumption summary is required.");
         if (input.CommandClass is not null && input.CommandClass is not ("build" or "test" or "restore" or "analysis") ||
@@ -61,7 +62,10 @@ public sealed partial class GitWorkspaceCapabilityHandler
             return result with { ResourceProfiles = profiles, ResumeSummary = retainedSummary is null ? null : System.Text.Json.JsonSerializer.Deserialize<WorkspaceResumeSummary>(retainedSummary, JsonOptions) };
         }
         var workspaceRecord = await db.SourceControlWorkspaces.SingleAsync(x => x.Id == input.WorkspaceId, ct);
-        workspaceRecord.CheckpointDigest = pushedCommitSha ?? Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(input.Archive!));
+        var digest = pushedCommitSha ?? Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(input.Archive!));
+        // A metadata-free write of a different revision must not inherit the previous checks.
+        if (workspaceRecord.CheckpointDigest != digest) workspaceRecord.CheckpointSummaryJson = null;
+        workspaceRecord.CheckpointDigest = digest;
         workspaceRecord.CheckpointRuntimeId = runtimeId;
         workspaceRecord.CheckpointAt = DateTimeOffset.UtcNow;
         if (input.ResumeSummary is not null) workspaceRecord.CheckpointSummaryJson = System.Text.Json.JsonSerializer.Serialize(input.ResumeSummary, JsonOptions);

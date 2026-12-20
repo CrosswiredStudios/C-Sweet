@@ -3,7 +3,7 @@
   "kind": "agent",
   "id": "com.csweet.personal-assistant",
   "name": "C-Sweet Personal Assistant",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "publisher": { "id": "com.csweet", "name": "C-Sweet" },
   "catalog": { "role": { "key": "personal-assistant", "name": "Personal Assistant" }, "summary": "Private onboarding guidance for one C-Sweet user.", "license": { "spdxId": "LicenseRef-Proprietary" } },
   "rolePolicy": { "baseType": "individual-contributor", "profile": "individual-contributor.v1", "declaredRoleKeys": ["personal-assistant"] },

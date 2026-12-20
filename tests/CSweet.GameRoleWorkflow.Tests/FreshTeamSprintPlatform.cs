@@ -441,6 +441,18 @@ internal sealed class FreshTeamSprintPlatform(bool useSoftwareDeveloper = false,
         await Db.SaveChangesAsync();
     }
 
+    public async Task ReportRenewalInterruptionAsync(ClaimedAgentWork lease)
+    {
+        var inbox = new AgentWorkInbox(Db, protection, clock);
+        foreach (var sequence in new[] { 337, 338, 339 })
+            await inbox.AppendProgressAsync(session, lease.WorkId, lease.Attempt, lease.LeaseToken, sequence,
+                JsonSerializer.SerializeToElement(new { stage = "validation" }), default);
+        await inbox.FailAsync(session, lease.WorkId, lease.Attempt, lease.LeaseToken,
+            "agent-failure:v1;code=runtime.lease_renewal;retryable=true;httpStatus=500", default);
+        await Dispatcher(inbox).PulseAsync();
+        clock.Advance(TimeSpan.FromMinutes(2));
+    }
+
     public async Task ReportTimeoutAsync(ClaimedAgentWork lease, string? command)
     {
         var inbox = new AgentWorkInbox(Db, protection, clock);

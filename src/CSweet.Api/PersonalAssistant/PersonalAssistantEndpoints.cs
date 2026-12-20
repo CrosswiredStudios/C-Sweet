@@ -1,5 +1,8 @@
 using System.Security.Claims;
 using CSweet.Api.Auth;
+using CSweet.Api.Agents;
+using CSweet.Application.Setup;
+using CSweet.Infrastructure.PersonalAssistant;
 using CSweet.Application.PersonalAssistant;
 using CSweet.Contracts.PersonalAssistant;
 using Microsoft.EntityFrameworkCore;
@@ -11,6 +14,10 @@ public static class PersonalAssistantEndpoints
     public static IEndpointRouteBuilder MapPersonalAssistantEndpoints(this IEndpointRouteBuilder endpoints)
     {
         var assistant = endpoints.MapGroup("/api/personal-assistant").RequireAuthorization();
+        assistant.MapPost("/update", (ClaimsPrincipal p, BundledPersonalAssistantInstaller installer,
+            IAgentBuildService builds, IAuditEventWriter audit, CancellationToken t) =>
+            Run(p, u => installer.UpdateAsync(u, builds, audit, t)))
+            .RequireRateLimiting(AgentRateLimiting.BuildPolicy);
         assistant.MapGet("/settings", (ClaimsPrincipal p, IPersonalAssistantService s, CancellationToken t) =>
             Run(p, u => s.GetSettingsAsync(u, t)));
         assistant.MapPut("/settings", (ConfigurePersonalAssistantRequest r, ClaimsPrincipal p, IPersonalAssistantService s, CancellationToken t) =>

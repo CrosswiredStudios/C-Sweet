@@ -252,6 +252,14 @@ public static class AgentTicketFeedback
 
     public static string FailureSentence(string error) => error switch
     {
+        var x when DiagnosticField(x, "code") == "runtime.lease_renewal" =>
+            "Infrastructure interruption. C-Sweet could not renew the work lease" +
+            (int.TryParse(DiagnosticField(x, "httpStatus"), out var status) && status is >= 400 and <= 599
+                ? $" (HTTP {status})." : ".") + " This attempt produced no review or QA verdict.",
+        var x when DiagnosticField(x, "code") == "runtime.work_deadline" =>
+            "The execution deadline elapsed before this attempt could finish.",
+        "The agent work deadline elapsed or was cancelled by the platform." =>
+            "Execution was interrupted. The older runtime did not distinguish a deadline from a failed renewal or cancellation.",
         var x when DiagnosticField(x, "code") is "llm.context_length" or "runtime.repeated_operation" =>
             CSweet.Infrastructure.Setup.AgentWorkFailure.DescribeBlocker(x),
         var x when DiagnosticField(x, "code") == "platform.capability.validation_failed" =>
@@ -330,9 +338,11 @@ public static class AgentTicketFeedback
                 .OrderByDescending(x => x.OccurredAt).Select(x => x.DataJson).FirstOrDefaultAsync(ct);
             using var prior = previous is null ? null : JsonDocument.Parse(previous);
             var sameIssue = prior?.RootElement.GetProperty("fingerprint").GetString() == fingerprint;
+            var renewal = DiagnosticField(error, "code") == "runtime.lease_renewal";
             // A lost runtime heartbeat is not evidence that the developer repeated a coding
             // mistake. Respect the inbox/stage's bounded recovery budget before parking it.
             var blockRepeat = sameIssue && !(willRetry && (error == "The prior runtime lease expired." ||
+                renewal && DiagnosticField(error, "retryable") == "true" ||
                 CSweet.Infrastructure.Setup.AgentWorkFailure.IsWorkspaceCommandTimeout(error) ||
                 CSweet.Infrastructure.Setup.AgentWorkFailure.IsRetryableDevelopmentCheckpoint(error)));
             added = true;
@@ -343,9 +353,20 @@ public static class AgentTicketFeedback
                 ? ReportedReason(error["reported:".Length..]) + " This is now waiting for a manager decision."
                 : FailureSentence(error) + (blockRepeat
                 ? " The same issue happened again, so I’ve blocked the ticket until we resolve it."
+                : willRetry && renewal ? " C-Sweet will retry this stage automatically."
                 : willRetry ? " I’ll retry from the saved work."
                 : awaitingManager ? " This is now waiting for a manager to decide how to proceed."
                 : " This needs attention before I can continue.");
+            if (renewal)
+            {
+                var saved = await db.SourceControlWorkspaces.AsNoTracking()
+                    .Where(w => w.OrganizationId == ticket.OrganizationId && w.WorkItemId == ticket.Id &&
+                        w.AssignmentRevision == ticket.AssignmentRevision && w.AgentInstallationId == installationId &&
+                        w.CheckpointAt <= now && w.CheckpointDigest != null)
+                    .OrderByDescending(w => w.CheckpointAt).Select(w => w.CheckpointDigest).FirstOrDefaultAsync(ct);
+                if (saved is { Length: 40 or 64 } && saved.All(Uri.IsHexDigit))
+                    body += $" Source checkpoint `{saved[..12]}` is saved. The next attempt will recheck which results still apply.";
+            }
             if (evidence is not null)
                 body += $"\n\nExecution attempt {evidence.Attempt}: work `{evidence.WorkId:D}`, runtime `{evidence.RuntimeId:D}`. " +
                     $"Last work heartbeat: {evidence.LastHeartbeatAt:u}; lease expiry: {evidence.LeaseExpiresAt:u}." +
