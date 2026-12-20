@@ -36,6 +36,47 @@ public sealed partial class EpisodeJourney : IDisposable
         Assert.Empty(jobs);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task External_reviewer_can_copy_the_requested_verdict_without_producer_code(bool correction)
+    {
+        var outcome=await ReviewedEpisode(correction:correction,external:true,reviewerName:"Studio externo");
+        Assert.Contains("Compruebe los ángulos.",outcome.Report);
+        Assert.Equal(!correction,(await Chat($"Brief {Code}")).StartsWith("Storyboard",StringComparison.Ordinal));
+        Assert.Empty(jobs);
+    }
+
+    // This participant only sees the public delegation. It never imports the producer's
+    // packet builder, computes a digest or uses a built-in reviewer's response formatter.
+    private sealed class ExternalReviewer(bool correction) : CSweetAgentBase
+    {
+        public override string AgentId => "example.external.reviewer";
+        public override string Version => "1.0.0";
+        public override Task<DelegationIntent> ClassifyDelegationIntentAsync(CommunicationMessageReceivedEvent incoming,
+            AgentRuntimeContext context,CancellationToken token) => Task.FromResult(new DelegationIntent("Other",null,null,null,null));
+        public override Task<DelegationResponse> HandleDelegationReceivedAsync(DelegationSnapshot d,
+            AgentRuntimeContext context,CancellationToken token) =>
+            Task.FromResult<DelegationResponse>(new DelegationResponse.Acceptance("Revisaré la lección."));
+        public override async Task HandleDelegationExecutionAsync(DelegationSnapshot d,CommunicationMessageReceivedEvent msg,
+            AgentEventEnvelope envelope,AgentRuntimeContext context,CancellationToken token)
+        {
+            Assert.Contains("two lines separated by LF",d.IntendedOutcome);
+            Assert.Contains("500",d.IntendedOutcome);
+            var choices=d.IntendedOutcome.Split('"').Where((_,i)=>i%2==1).ToArray();
+            Assert.Equal(2,choices.Length);
+            var line=Assert.Single(choices,x=>x.EndsWith(correction ? " revise" : " clear",StringComparison.Ordinal));
+            await using var stream=context.CreateTurnStream(msg.ConversationId,msg.TurnId,msg.Attempt,"Restricted");
+            await stream.CommitAsync(line+"\nCompruebe los ángulos.",token);
+        }
+        public override Task<Guid?> ResolveDelegationWorkAsync(DelegationSnapshot d,string response,
+            AgentRuntimeContext context,CancellationToken token) => Task.FromResult(d.WorkItemId);
+        public override Task<DelegationResponse.FinalOutcome?> ReviewDelegationOutcomeAsync(DelegationSnapshot d,
+            AgentRuntimeContext context,CancellationToken token) =>
+            Task.FromResult<DelegationResponse.FinalOutcome?>(d.ExecutionEvidence is { Status:"Completed" } e &&
+                e.TurnId==d.ExecutionTurnId ? new(e.Content,true) : null);
+    }
+
     [Fact]
     public async Task Editorial_correction_blocks_all_media_and_cannot_authorize_the_revision()
     {
@@ -66,7 +107,7 @@ public sealed partial class EpisodeJourney : IDisposable
         return Chat($"Revise {code} | {outcome.Feedback.Replace('|',' ')}");
     }
 
-    private async Task<ReviewOutcome> ReviewedEpisode(bool correction=false, bool live=false, string? episodeCode=null,string? develop=null,string reviewerName="Ida")
+    private async Task<ReviewOutcome> ReviewedEpisode(bool correction=false, bool live=false, string? episodeCode=null,string? develop=null,string reviewerName="Ida",bool external=false)
     {
         var code=episodeCode ?? Code;
         database?.Dispose();
@@ -152,7 +193,7 @@ public sealed partial class EpisodeJourney : IDisposable
 
         var reviews=0;
         var endpoint=live ? TestModelEndpoint.FromEnvironment("CSWEET_TEST_MODEL") : null;
-        AgentTestHost Reviewer() => new(new EditorialReviewer
+        AgentTestHost Reviewer() => new(external ? new ExternalReviewer(correction) : new EditorialReviewer
         {
             Model=()=>studio?.Client("reviewer") ?? endpoint?.CreateChatClient() ?? new ModelClient(input=>
             {
@@ -181,7 +222,7 @@ public sealed partial class EpisodeJourney : IDisposable
         var delivery=Guid.NewGuid();
         for(var i=0;i<2;i++)
             Assert.True((await Reviewer().DeliverEventAsync(CommunicationEvents.MessageReceived,incoming,delivery)).Succeeded);
-        if (studio==null && !live) Assert.Equal(1,reviews);
+        if (studio==null && !live) Assert.Equal(external ? 0 : 1,reviews);
         var result=reviewerRuntime.Progress.Last().GetProperty("delta").GetString()!;
         Assert.StartsWith("Editorial v1 ",result);
         var message=new ConversationMessage { Id=Guid.NewGuid(),ConversationId=d.RecipientConversationId,Role=ConversationRole.Assistant,

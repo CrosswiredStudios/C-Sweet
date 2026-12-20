@@ -26,7 +26,8 @@ public sealed class CreativeHandoffJourneyTests
     [InlineData(false, false, true)]
     [InlineData(true, false, true)]
     [InlineData(true, true, true)]
-    public async Task Producer_brief_waits_for_exact_Naomi_review_then_Marcus_accepts_and_replay_is_safe(bool changesRequired, bool requiresDirector, bool separateSources)
+    [InlineData(false, false, false, true)]
+    public async Task Producer_brief_waits_for_exact_Naomi_review_then_Marcus_accepts_and_replay_is_safe(bool changesRequired, bool requiresDirector, bool separateSources, bool invalidDraft = false)
     {
         var organization = Guid.NewGuid(); var director = Guid.NewGuid(); var naomi = Guid.NewGuid(); var producer = Guid.NewGuid();
         var project = Guid.NewGuid(); var team = Guid.NewGuid(); var parentId = Guid.NewGuid(); var childId = Guid.NewGuid();
@@ -94,6 +95,7 @@ public sealed class CreativeHandoffJourneyTests
             .RegisterCapability<JsonElement, JsonElement>(PlatformCapabilities.LlmChatStream, (r, _) => {
                 var system = r.GetProperty("messages")[0].GetProperty("text").GetString()!;
                 if (actor == naomi) { creativeModels++; Assert.Contains("independent-reviewer", system);
+                    if (invalidDraft) return Task.FromResult(E(new { text = "Unparseable review", role = "assistant" }));
                     if (separateSources) Assert.Contains("Keyboard alternative and readable impacts",r.GetProperty("messages")[1].GetProperty("text").GetString());
                     return Task.FromResult(E(new { text = JsonSerializer.Serialize(new { disposition = changesRequired ? "changes-required" : "accepted", summary = "Reviewed exact player experience.", findings = changesRequired ? new[]{"Player promise changed"} : new[]{"The approved player promise is preserved"}, requiredChanges = changesRequired ? new[]{"Restore the approved one-arena scope"} : [], requiresDirector,
                         checklistVersion = "production-brief.v1",
@@ -114,11 +116,41 @@ public sealed class CreativeHandoffJourneyTests
             [new(Guid.NewGuid(), 1, producer, "Continue", "Ready", DateTimeOffset.UtcNow, producerReview)]) { WorkContext = context };
         var blocked = await marcus.HandleCoordinationTurnAsync(request, directorContext, default);
         Assert.Equal("Blocked", blocked.Disposition); Assert.Equal(0, decisions); Assert.Equal(0, directorModels); Assert.NotNull(start);
-        var initial = start!.Artifact!;
-        var transcript = new List<AgentCoordinationTurn> { new(Guid.NewGuid(), 0, director, "Continue", "Review", DateTimeOffset.UtcNow,
+        Assert.Contains("video-game.creative-review.result.v1", start!.InitialMessage);
+        Assert.Contains("draft-correction-required:v1", start.InitialMessage);
+        var initial = start.Artifact!;
+        var transcript = new List<AgentCoordinationTurn> { new(Guid.NewGuid(), 0, director, "Continue", start.InitialMessage, DateTimeOffset.UtcNow,
             new(initial.Type, initial.SchemaVersion, initial.Key, initial.PageOrdinal, initial.IsFinalPage, initial.Payload, "request")) };
         var child = new AgentCoordinationTurnRequest(childId, 1, 1, "Review", "Creative consistency", [], creative, manager, false, transcript) { WorkContext = context };
         var reviewed = await creativeAgent.HandleCoordinationTurnAsync(child, creativeContext, default);
+        if (invalidDraft)
+        {
+            Assert.Equal("Blocked", reviewed.Disposition);
+            var failure = reviewed.Artifact!;
+            Assert.Equal("video-game.creative-review.failure.v1", failure.Type);
+            var wire = new AgentCoordinationArtifact(failure.Type, failure.SchemaVersion, failure.Key,
+                failure.PageOrdinal, failure.IsFinalPage, failure.Payload, "failure");
+            var repliesToFailure = new List<RespondToAgentCoordinationRequest>();
+            directorRuntime.RegisterCapability<RespondToAgentCoordinationRequest, AgentCoordinationSession>(
+                CommunicationCapabilities.CoordinationRespond, (response, _) =>
+                {
+                    repliesToFailure.Add(response);
+                    return Task.FromResult(parent with { Id = childId, Status = "Active" });
+                });
+            var failed = new AgentCoordinationTurn(Guid.NewGuid(), 1, naomi, reviewed.Disposition,
+                "La revisión necesita otra redacción.", DateTimeOffset.UtcNow, wire);
+            var retry = child with { Self = manager, Counterpart = creative, TurnOrdinal = 2, Transcript = [..transcript, failed] };
+            var receiver = new AgentTestHost(marcus, directorRuntime, directorContext.Identity, organization.ToString(), manager.AgentInstallationId.ToString());
+            var sent = await receiver.DeliverCoordinationTurnAsync(retry);
+            Assert.True(sent.Succeeded, sent.Error);
+            var response = Assert.Single(repliesToFailure);
+            Assert.Equal("Continue", response.Disposition);
+            Assert.Equal(initial.Key, response.Artifact!.Key);
+            Assert.Equal(initial.Payload.GetRawText(), response.Artifact.Payload.GetRawText());
+            Assert.Equal(0, decisions);
+            Assert.Equal(0, resumes);
+            return;
+        }
         Assert.Equal("Continue", reviewed.Disposition);
         var result = reviewed.Artifact!;
         transcript.Add(new(Guid.NewGuid(), 1, naomi, "Continue", reviewed.Content, DateTimeOffset.UtcNow,

@@ -23,8 +23,10 @@ namespace CSweet.UnitTests;
 
 public sealed class ArtifactRepositoryInputTests
 {
-    [Fact, Trait("Category", "AgentHarness")]
-    public async Task Corrective_report_waits_for_its_own_promoted_source_and_reauthorizes_the_exact_receipt()
+    [Theory, Trait("Category", "AgentHarness")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Corrective_report_reads_the_next_review_merge_and_reauthorizes_its_inputs(bool reportOnly)
     {
         await using var f = new HierarchicalDeliveryServiceTests.Fixture(false, new DbContextOptionsBuilder<CSweetDbContext>()
             .UseInMemoryDatabase(Guid.NewGuid().ToString()).ConfigureWarnings(w => w.Ignore(InMemoryEventId.TransactionIgnoredWarning)).Options);
@@ -71,6 +73,14 @@ public sealed class ArtifactRepositoryInputTests
         db.AddRange(install, staffing, policy, sprint, run, item);
         var correction = new WorkDeliveryCorrection(Guid.NewGuid(), rejection.Id, "digest", f.Board.Id, parent.ManagerOrganizationUserId,
             "Assigned", 3, [Guid.NewGuid()], prior.Id, plan.Id, [report.Id, f.Task.Id]);
+        var client = DispatchProxy.Create<ITrustedSourceControlHostClient, InputHost>();
+        var host = (InputHost)client;
+        host.ExpectedCommit = new string('e', 40);
+        var rejected = new WorkDeliveryCandidate("digest", parent.ScopeRevision,
+            [new(f.Repositories[0], "csweet/release/initial", "main", host.Head, host.Target, new string('f',40))],
+            [new(prior.Id, Guid.NewGuid(), Guid.NewGuid(), new string('b',64))]);
+        rejection.CandidateJson = WorkDeliveryService.Encode(rejected);
+        if (reportOnly) correction = correction with { RemediationTaskIds = [report.Id] };
         parent.CorrectionsJson = WorkDeliveryService.Encode(new[] { correction });
         var scopes = WorkDeliveryService.Decode<WorkDeliveryScopeSnapshot[]>(plan.ScopesJson);
         var story = scopes.Single(s => s.Scope == "Story");
@@ -80,34 +90,43 @@ public sealed class ArtifactRepositoryInputTests
             ChildPlanningRevisions = new Dictionary<Guid, long> { [report.Id] = 1 },
             ChildDeliveryDigests = new Dictionary<Guid, string> { [report.Id] = WorkDeliveryService.TaskDeliveryDigest(report, [staffing]) }
         };
-        plan.ScopesJson = WorkDeliveryService.Encode(new[] { story, release });
+        if (reportOnly)
+        {
+            release = release with { ChildIds = [report.Id], PredecessorItemIds = [prior.Id, report.Id] };
+            plan.BranchesJson = WorkDeliveryService.Encode(WorkDeliveryService.Decode<WorkDeliveryBranchBinding[]>(plan.BranchesJson)
+                .Where(b => b.Scope == "Release").ToArray());
+        }
+        plan.ScopesJson = WorkDeliveryService.Encode(reportOnly ? new[] { release } : new[] { story, release });
+        var releaseId = (await db.WorkDeliveryExecutions.SingleAsync(e => e.PlanId == plan.Id && e.Scope == "Release")).Id;
         var execution = await db.WorkDeliveryExecutions.SingleAsync(e => e.PlanId == plan.Id && e.Scope == "Story");
         db.AddRange(prior, report, parent, rejection);
         await db.SaveChangesAsync();
-        var client = DispatchProxy.Create<ITrustedSourceControlHostClient, InputHost>();
-        var host = (InputHost)client;
-        host.ExpectedBranch = "csweet/release/initial";
         var inbox = new AgentWorkInbox(db, new EphemeralDataProtectionProvider(), TimeProvider.System);
         Task Pulse() => new WorkOrchestrator(db, inbox, null!, new WorkDispatchRecoveryTests.Runtime(db), [],
             TimeProvider.System, NullLogger<WorkOrchestrator>.Instance, client).PulseAsync();
+        if (reportOnly) host.Target = new string('1',40);
         await Pulse();
         await Pulse();
-        Assert.Contains("source preparation", report.WaitingReason);
+        Assert.Contains(reportOnly ? "branch has moved" : "source preparation", report.WaitingReason);
         Assert.Single(await db.WorkOrchestrationEvents.Where(e => e.EventType == "stage.prerequisite.missing").ToArrayAsync());
         Assert.Empty(await db.WorkExecutionAttempts.ToArrayAsync());
-        Assert.Equal(0, host.Inspections);
-        execution.Status = "Completed";
-        f.Task.Status = WorkTaskStatus.Completed;
-        f.Task.MergeStatus = "Merged";
-        f.Task.MergeCommitSha = new string('d', 40);
-        db.Add(new WorkTaskIntegrationReceipt { Id = Guid.NewGuid(), OrganizationId = f.Org, PlanId = plan.Id, WorkItemId = f.Task.Id,
-            RepositoryId = f.Repositories[0], Status = "Completed", CandidateCommitSha = f.Task.MergeCommitSha });
-        await db.SaveChangesAsync();
-        await Pulse();
-        Assert.Empty(await db.WorkExecutionAttempts.ToArrayAsync());
-        var promotion = new WorkDeliveryPromotion { Id = Guid.NewGuid(), ExecutionId = execution.Id, RepositoryId = f.Repositories[0],
-            Status = "Completed", SourceCommitSha = f.Task.MergeCommitSha, MergeCommitSha = host.Head };
-        db.Add(promotion);
+        Assert.Empty(host.CandidateKeys);
+        if (reportOnly) host.Target = rejected.Repositories.Single().TargetCommitSha;
+        else
+        {
+            Assert.Equal(0, host.Inspections);
+            execution.Status = "Completed";
+            f.Task.Status = WorkTaskStatus.Completed;
+            f.Task.MergeStatus = "Merged";
+            f.Task.MergeCommitSha = new string('d', 40);
+            db.Add(new WorkTaskIntegrationReceipt { Id = Guid.NewGuid(), OrganizationId = f.Org, PlanId = plan.Id, WorkItemId = f.Task.Id,
+                RepositoryId = f.Repositories[0], Status = "Completed", CandidateCommitSha = f.Task.MergeCommitSha });
+            await db.SaveChangesAsync();
+            await Pulse();
+            Assert.Empty(await db.WorkExecutionAttempts.ToArrayAsync());
+            db.Add(new WorkDeliveryPromotion { Id = Guid.NewGuid(), ExecutionId = execution.Id, RepositoryId = f.Repositories[0],
+                Status = "Completed", SourceCommitSha = f.Task.MergeCommitSha, MergeCommitSha = host.Head });
+        }
         await db.SaveChangesAsync();
         db.ChangeTracker.Clear();
         await Pulse();
@@ -126,7 +145,18 @@ public sealed class ArtifactRepositoryInputTests
         var candidate = Assert.IsType<WorkDeliveryCandidate>(assignment.Candidate);
         var repository = Assert.Single(candidate.Repositories);
         Assert.Equal("csweet/release/initial", repository.SourceBranch);
-        Assert.Equal(promotion.MergeCommitSha, repository.CandidateCommitSha);
+        Assert.Equal("main", repository.TargetBranch);
+        Assert.Equal(host.Head, repository.SourceCommitSha);
+        Assert.Equal(host.Target, repository.TargetCommitSha);
+        Assert.Equal(host.ExpectedCommit, repository.CandidateCommitSha);
+        Assert.NotEqual(rejected.Repositories[0].CandidateCommitSha, repository.CandidateCommitSha);
+        var key = $"candidate:{releaseId:N}:{host.Head}:{host.Target}";
+        Assert.Equal(key, Assert.Single(host.CandidateKeys));
+        var evidence = Assert.Single(assignment.Evidence, x => x.Kind == "corrective-release-input.v1");
+        var context = JsonSerializer.Deserialize<JsonElement>(evidence.Value);
+        Assert.Equal(releaseId, context.GetProperty("releaseExecutionId").GetGuid());
+        Assert.Equal(host.ExpectedCommit, context.GetProperty("inputs")[0].GetProperty("reviewCommit").GetString());
+        host.ExpectedBranch = "csweet/candidate/" + Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(key)));
         var service = new WorkDeliveryService(db, new ScopedActionAuthorizationService(db), client, TimeProvider.System, inbox);
         var platform = new AgentTestRuntime().RegisterCapability<ReadWorkDeliveryEvidenceRequest, WorkDeliveryEvidenceResponse>(
             WorkDeliveryCapabilities.Evidence, (request, ct) => service.ReadEvidenceAsync(f.Org, install.Id, request, ct));
@@ -137,13 +167,20 @@ public sealed class ArtifactRepositoryInputTests
             Assert.True(result.Succeeded, result.Error);
         }
         Assert.Single(await db.AgentWorkAttempts.ToArrayAsync());
-        Task<WorkDeliveryCandidate?> Pin() => WorkArtifactRepositoryInput.PinAsync(db, client, report, assignment, default);
+        var review = await service.PrepareCandidateAsync(plan,
+            await db.WorkDeliveryExecutions.SingleAsync(e => e.Id == releaseId), default);
+        Assert.Equal(repository, Assert.Single(review.Repositories));
+        Assert.NotEqual(candidate.Digest, review.Digest);
+        Assert.Equal([key, key], host.CandidateKeys);
+        Task<WorkExecutionAssignment> Pin() => WorkArtifactRepositoryInput.PinAsync(db, client, report, assignment, default);
         db.ChangeTracker.Clear();
         host.Head = new string('b', 40);
         await Assert.ThrowsAsync<InvalidOperationException>(Pin);
         Assert.Equal(candidate.Digest, (await WorkArtifactRepositoryInput.AuthorizeAssignmentAsync(db, report, assignment, default)).Digest);
-        var saved = await db.WorkDeliveryPromotions.SingleAsync();
-        saved.MergeCommitSha = host.Head;
+        if (reportOnly)
+            (await db.WorkDeliveryExecutions.SingleAsync(e => e.Id == rejection.Id)).CandidateJson =
+                WorkDeliveryService.Encode(rejected with { Documents = [] });
+        else (await db.WorkDeliveryPromotions.SingleAsync()).MergeCommitSha = host.Head;
         await db.SaveChangesAsync();
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => WorkArtifactRepositoryInput.AuthorizeAssignmentAsync(db, report, assignment, default));
         (await db.WorkDeliveryPlans.SingleAsync(p => p.Id == parent.Id)).CorrectionsJson = "[]";
@@ -224,7 +261,8 @@ public sealed class ArtifactRepositoryInputTests
             ExecutionId=execution.Id,StageExecutionId=stage.Id,AttemptId=attempt.Id,ItemId=input.Id,BoardId=f.Board.Id,PlanningRevision=1,AssignmentRevision=1,
             DeliveryPlanId=plan.Id,ScopeRevision=plan.ScopeRevision,WorkstreamId=f.Project,StageKey=stage.StageKey,Scope="Task",SprintExecutionId=sprint.Id,SprintId=Guid.NewGuid(),PolicyRevisionId=Guid.NewGuid(),
             Item=JsonSerializer.SerializeToElement(new {}),Input=JsonSerializer.SerializeToElement(new {}),PriorOutcomes=[],Evidence=[]};
-        assignment=assignment with {Candidate=await WorkArtifactRepositoryInput.PinAsync(f.Db,client,input,assignment,default)};
+        assignment=await WorkArtifactRepositoryInput.PinAsync(f.Db,client,input,assignment,default);
+        Assert.DoesNotContain(assignment.Evidence, e => e.Kind == "corrective-release-input.v1");
         Assert.NotNull(assignment.Candidate); Assert.Equal(host.Head,assignment.Candidate.Repositories.Single().CandidateCommitSha);
         var inbox=new AgentWorkInbox(f.Db,new EphemeralDataProtectionProvider(),TimeProvider.System);
         var work=await inbox.EnqueueAsync(f.Org.ToString(),installation,AgentWorkKind.Capability,"work.execution.run.v1",
@@ -308,17 +346,29 @@ public sealed class ArtifactRepositoryInputTests
     public class InputHost : DispatchProxy
     {
         public string ExpectedBranch = "csweet/story/one";
+        public string ExpectedCommit = new('a',40);
+        public string Target = new('c',40);
+        public List<string> CandidateKeys = [];
         public string Head=new('a',40); public int Inspections; public bool WrongCommit;
         protected override object? Invoke(MethodInfo? method, object?[]? args)
         {
             if(method!.Name==nameof(ITrustedSourceControlHostClient.PrepareInternalWorkspaceAsync))
             {
                 var request=(InternalGitWorkspaceRequest)args![0]!;
-                Assert.Equal(ExpectedBranch,request.Branch); Assert.Equal(new string('a',40),request.ExpectedSha);
+                Assert.Equal(ExpectedBranch,request.Branch); Assert.Equal(ExpectedCommit,request.ExpectedSha);
                 return Task.FromResult(new TrustedWorkspaceSnapshot("input",WrongCommit?Head:request.ExpectedSha!,false,[1,2],"file-manifest-digest",1,2));
             }
             if(method!.Name!=nameof(ITrustedSourceControlHostClient.DeliveryBranchAsync)) throw new NotSupportedException(method.Name);
-            Inspections++; return Task.FromResult(new DeliveryBranchResult(Head,new string('c',40),null));
+            var op = (DeliveryBranchOperation)args![0]!;
+            if (op.Operation == "candidate")
+            {
+                Assert.Equal(Head, op.ExpectedSourceSha);
+                Assert.Equal(Target, op.ExpectedTargetSha);
+                CandidateKeys.Add(op.IdempotencyKey);
+                return Task.FromResult(new DeliveryBranchResult(Head, Target, ExpectedCommit));
+            }
+            Assert.Equal("inspect", op.Operation);
+            Inspections++; return Task.FromResult(new DeliveryBranchResult(Head,Target,null));
         }
     }
 }

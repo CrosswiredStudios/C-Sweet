@@ -19,6 +19,12 @@
     gap: 10px;
 }
 
+.review { display: grid; gap: .5rem; line-height: 1.55; overflow-wrap: anywhere; }
+.review ol { padding-inline-start: 1.4rem; list-style: decimal; }
+.review li + li { margin-top: .4rem; }
+.review summary { cursor: pointer; color: var(--wc-accent); font-weight: 500; }
+.review-original { white-space: pre-wrap; margin-top: .5rem; font-size: .87rem; }
+
 /* Heading ------------------------------------------------------------------ */
 
 .comments-heading {

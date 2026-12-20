@@ -6,6 +6,10 @@ namespace CSweet.UI.Components.Projects;
 
 public static class ProjectPresentation
 {
+    public static string BlockedWorkHref(string workHref, ProjectBoardActivity? blocker, int count) =>
+        blocker is null ? workHref : $"{workHref}&board={blocker.BoardId:D}" +
+            (count == 1 ? $"&item={blocker.Id:D}" : "");
+
     public static bool IsRoutineRead(ProjectAuditEntry entry) =>
         entry.Outcome is not ("Failed" or "Error" or "Denied" or "Cancelled" or "Blocked") &&
         (entry.EventType.EndsWith(".read", StringComparison.OrdinalIgnoreCase) ||

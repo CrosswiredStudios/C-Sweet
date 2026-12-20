@@ -31,6 +31,7 @@ public sealed record ProjectPortfolioItem(
 {
     public string? AccountableManagerName { get; init; }
     public int BlockedItems { get; init; }
+    public ProjectBoardActivity? Blocker { get; init; }
     public bool ReleaseReady { get; init; }
     public Guid? IconArtifactId { get; init; }
     public bool CanChangeIcon { get; init; }
@@ -53,7 +54,11 @@ public sealed record ProjectSprintTransition(ProjectCompletedSprint? Last, Proje
 public sealed record ProjectCompletedSprint(Guid Id, Guid BoardId, string Name, DateTimeOffset? CompletedAt);
 public sealed record ProjectPlannedSprint(Guid Id, Guid BoardId, string Name, int TicketCount);
 public sealed record ProjectBoardActivity(Guid Id, Guid BoardId, string Title, string Status, string? Assignee,
-    string? Reason, DateTimeOffset UpdatedAt);
+    string? Reason, DateTimeOffset UpdatedAt)
+{
+    public string? Identifier { get; init; }
+    public WorkManagement.WorkCorrectionProgress? Correction { get; init; }
+}
 public sealed record ProjectSoftwareReview(int Pending, string? Requester, bool ComputeBlocked);
 public sealed record ProjectUsage(long Calls, long Input, long Output, long MissingTokens,
     long MissingPrices, decimal LowUsd, decimal HighUsd)
@@ -132,6 +137,7 @@ public sealed record ProjectInspectionResponse(
     DateTimeOffset GeneratedAt)
 {
     public bool CanRename { get; init; }
+    public ProjectBoardActivity? Blocker { get; init; }
     public bool HasPlayableBuild { get; init; }
     public ProjectPlayableBuild? LatestBuild { get; init; }
     public string? ImportedProjectReviewUri { get; init; }

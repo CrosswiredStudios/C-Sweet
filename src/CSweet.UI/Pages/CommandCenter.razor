@@ -2,6 +2,7 @@
 @using CSweet.Contracts.Core
 @using CSweet.Contracts.Compute
 @using CSweet.Contracts.Realtime
+@using CSweet.UI.Components.Projects
 @inject HttpClient Http
 @inject AppRealtimeState Realtime
 @inject AgentHireOperationState HireOperations
@@ -73,6 +74,16 @@
                             Issues="_issues" IssueError="@_errors.GetValueOrDefault("issues")" BlockedWork="@(_blockedWork ?? [])" BlockedWorkLoaded="@(_blockedWork is not null)" BlockedWorkError="@_errors.GetValueOrDefault("blocked-work")"
                             RefreshRequested="RefreshAsync" DocumentOpened="OpenDocument" />
                     </EmployeePortraitScope>
+                    @if (_portfolio is not null && !_errors.ContainsKey("projects"))
+                    {
+                        @foreach (var project in _portfolio.Projects.Where(p => p.Blocker?.Correction is not null))
+                        {
+                            <section class="team-follow-up" @key="project.Id">
+                                <h3>@L["WorkBoardWorkspace.TeamFollowUp"] · @project.Name</h3>
+                                <ProjectBlocker Ticket="project.Blocker!" WorkHref="@($"/organizations/{OrganizationId}/projects/{project.Id}?tab=work")" />
+                            </section>
+                        }
+                    }
                 }
                 else if (ErrorFor(widget) is { } error)
                 {
@@ -159,12 +170,16 @@
                         {
                             <article class="project-card">
                                 <div class="project-title"><MudLink Href="@($"/organizations/{OrganizationId}/projects/{project.Id}")">@project.Name</MudLink><MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">@(project.Status == "Proposed" && _importedProjects.Any(x => x.ProjectId == project.Id) ? "Setup pending" : project.Status)</MudChip></div>
+                                @if (project.Blocker is { Correction: null } blocker)
+                                {
+                                    <ProjectBlocker Ticket="blocker" WorkHref="@($"/organizations/{OrganizationId}/projects/{project.Id}?tab=work")" />
+                                }
                                 @if (project.LatestLeadUpdate is { } update)
                                 {
                                     <p class="project-update">@update.Data.Summary</p>
                                     <div class="report-footer">@update.ReporterName · @update.PublishedAt.ToLocalTime().ToString("g")</div>
                                 }
-                                else
+                                else if (project.Blocker is null || project.Blocker.Correction is not null)
                                 {
                                     <p class="project-update no-update">@L["CommandCenter.NoLeadUpdateYet"]</p>
                                     <MudText Typo="Typo.caption">@(project.AccountableManagerOrganizationUserId.HasValue ? "The project lead's first recorded update will appear here." : "Assign a project lead to start receiving updates.")</MudText>

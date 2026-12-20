@@ -12,11 +12,17 @@
 <div class="project-health-links" aria-label="@L["ProjectOverview.HealthAriaLabel"]">
     @foreach (var metric in Metrics)
     {
-        <a href="@Link(metric.Tab)"><span>@L[metric.LabelKey]</span><strong>@metric.Count</strong><small>@L[metric.ActionKey] <span aria-hidden="true">↗</span></small></a>
+        var href = metric.LabelKey == "ProjectOverview.Metric.BlockedWork"
+            ? ProjectPresentation.BlockedWorkHref(Link("work"), Project.Blocker, metric.Count) : Link(metric.Tab);
+        <a href="@href"><span>@L[metric.LabelKey]</span><strong>@metric.Count</strong><small>@L[metric.ActionKey] <span aria-hidden="true">↗</span></small></a>
     }
 </div>
 <div class="project-overview-grid">
     <div class="overview-primary">
+        @if (Project.Blocker is { } blocker)
+        {
+            <ProjectBlocker Ticket="blocker" WorkHref="@Link("work")" />
+        }
         <article class="overview-panel brief-panel">
             <div class="overview-heading"><h2>@L["ProjectOverview.Brief.Title"]</h2><span class="eyebrow">@L["ProjectOverview.Brief.Eyebrow"]</span></div>
             <p class="brief-excerpt">@Brief</p>

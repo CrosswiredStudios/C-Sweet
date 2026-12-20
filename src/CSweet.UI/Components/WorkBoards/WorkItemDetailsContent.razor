@@ -13,7 +13,8 @@
     <div class="ticket-editorial-hero">
         <div class="ticket-eyebrow"><MudIcon Icon="@Icons.Material.Outlined.Assignment" Size="Size.Small" />@WorkBoardWorkspacePresentation.TypeLabel(Item)</div>
         <h2>@DisplayTitle(Item)</h2>
-        @if (Item.InputWaitReason is { Length: > 0 } reason)
+        @if (Item.Status is not ("Completed" or "Cancelled") && Item.InputWaitReason is { Length: > 0 } reason &&
+            (Item.WaitingForCompute || !ShowBlocker))
         {
             <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true">
                 @reason
@@ -36,7 +37,36 @@
     <MudTabs Class="ticket-editorial-tabs" KeepPanelsAlive="true" LazyLoadPanels="true" @bind-ActivePanelIndex="_tab" MinimumTabWidth="0" Elevation="0">
         <MudTabPanel Text="@L["WorkItemDetailsContent.Overview"]">
             <div class="ticket-editorial-body">
-                @AttentionContent
+                @if (ShowBlocker)
+                {
+                    <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Class="mb-4">
+                        @if (WorkBoardWorkspacePresentation.BlockerReason(Item) is { } explanation)
+                        {
+                            if (!Item.WaitingForCompute || explanation != Item.InputWaitReason)
+                            {
+                                var preview = DeliveryReviewPresentation.Preview(explanation);
+                                <p class="block-reason">@preview</p>
+                                @if (preview != explanation)
+                                {
+                                    <details class="block-reason">
+                                        <summary>@L["WorkItemDetailsContent.FullReason"]</summary>
+                                        @explanation
+                                    </details>
+                                }
+                            }
+                        }
+                        else { <p>@L["WorkBoardWorkspace.UnknownReason"]</p> }
+                        <CorrectionProgress Progress="Item.Correction" OnSelect="SelectCorrection" />
+                        <p>@L["WorkItemDetailsContent.CheckDiscussion"]</p>
+                        <MudButton Size="Size.Small" OnClick="@(() => _tab = 1)">@L["WorkItemDetailsContent.Discussion"]</MudButton>
+                        @if (Board.Board.WorkstreamId is Guid project && Item.TypeKey == Wire.WorkItemTypeKeys.WorkflowTicketV1)
+                        {
+                            <MudButton Size="Size.Small" Href="@($"/organizations/{Board.Board.OrganizationId:D}/projects/{project:D}?tab=delivery")">@L["Projects.ViewDelivery"]</MudButton>
+                        }
+                        @AttentionContent
+                    </MudAlert>
+                }
+                else { @AttentionContent }
                 <WorkSpendingLink OrganizationId="Board.Board.OrganizationId" TaskId="Item.Id" @key="(Board.Board.OrganizationId, Item.Id)" />
                 <div class="ticket-editorial-grid">
                     <main class="ticket-reading-column">
@@ -116,6 +146,7 @@
         </MudTabPanel>
         <MudTabPanel Text="@DiscussionLabel">
             <div class="ticket-editorial-body ticket-discussion">
+                @if (ShowBlocker) { <CorrectionProgress Progress="Item.Correction" OnSelect="SelectCorrection" /> }
                 @if (_collaboration is not null)
                 {
                     <WorkItemComments @key="(Board.Board.Id, Item.Id)" OrganizationId="Board.Board.OrganizationId" BoardId="Board.Board.Id" ItemId="Item.Id" Collaboration="_collaboration" OnChanged="LoadCollaborationAsync" />
@@ -165,6 +196,9 @@
     private int EvidenceCount => WorkEvidencePresentation.Entries(Evidence).Count;
     private string DisplayTitle(WorkBoardItemResponse item) => WorkBoardPresentation.DisplayTitle(item, Board.Board.WorkstreamId.HasValue);
     private string StateClass => Item.Status switch { "Blocked" or "Failed" => "is-blocked", "Completed" => "is-complete", _ => "" };
+    private bool ShowBlocker => Item.Status == "Failed" || WorkBoardWorkspacePresentation.HasBlocker(Item);
+    private Task SelectCorrection(Guid id) => Board.Items.FirstOrDefault(t => t.Id == id) is { } task
+        ? OnSelectItem.InvokeAsync(task) : Task.CompletedTask;
     private IEnumerable<WorkBoardItemResponse> RelatedItems => Board.Items.Where(x => x.Id != Item.Id &&
         ((Item.Planning?.DependencyItemIds.Contains(x.Id) ?? false) || (x.Planning?.DependencyItemIds.Contains(Item.Id) ?? false))).OrderBy(x => x.Rank);
 

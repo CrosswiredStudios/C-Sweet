@@ -8,8 +8,8 @@ namespace CSweet.Infrastructure.WorkManagement;
 
 public sealed partial class WorkDeliveryService
 {
-    // The manager declares the new evidence graph in a draft. Transfer its review
-    // to the original ticket before activation, leaving previous executions immutable.
+    // Keep the draft review between sprints. Only an open acceptance sprint
+    // needs the review transferred back to its original ticket.
     private async Task<Guid?> BindRepairTicketAsync(WorkDeliveryPlan plan, Guid actor, CancellationToken ct)
     {
         var parents = await db.WorkDeliveryPlans.Include(p => p.Executions).Where(p => p.OrganizationId == plan.OrganizationId &&
@@ -40,25 +40,54 @@ public sealed partial class WorkDeliveryService
         }
         var ticketId = original.TicketWorkflow!.TicketId;
         var acceptance = await SprintAcceptance.ReadAsync(db, plan.OrganizationId, link.BoardId, ct);
-        if (acceptance.SprintFor(ticketId) is not Guid sprintId ||
-            !await db.WorkSprints.AnyAsync(s => s.Id == sprintId && s.BoardId == link.BoardId &&
-                (s.Status == WorkSprintStatus.Active || s.Status == WorkSprintStatus.AwaitingAcceptance), ct)) return null;
+        var reuseTicket = acceptance.SprintFor(ticketId) is Guid sprintId &&
+            await db.WorkSprints.AnyAsync(s => s.Id == sprintId && s.BoardId == link.BoardId &&
+                (s.Status == WorkSprintStatus.Active || s.Status == WorkSprintStatus.AwaitingAcceptance), ct);
         var scopes = Scopes(plan).ToArray();
         var index = Array.FindIndex(scopes, s => s.BoardId == link.BoardId &&
             s.Scope == original.Scope && s.ItemId == original.ItemId);
         if (index < 0) throw new InvalidOperationException("The correction must preserve the original review scope.");
         var next = scopes[index];
         var draftId = next.TicketWorkflow!.TicketId;
+        // A correction can itself be rejected after the sprint closed. Its completed
+        // source stays a prerequisite, never a second deliverable of the new plan.
+        var sources = link.SourceItemIds ?? (link.SourceItemId is Guid source ? [source] : []);
+        var history = next.ChildIds.Intersect(sources).ToHashSet();
+        if (!reuseTicket && history.Count == 0) return null;
         if (draftId == ticketId || scopes.Any(s => s.ChildIds.Contains(draftId) || s.PredecessorItemIds.Contains(draftId)) ||
             !next.Planning.Requirements.SequenceEqual(original.Planning.Requirements) ||
             !next.Planning.AcceptanceCriteria.SequenceEqual(original.Planning.AcceptanceCriteria) ||
             !repairs.All(id => scopes.Any(s => s.ChildIds.Contains(id))))
             throw new InvalidOperationException("The correction must retain the original criteria and bind every repair.");
         await AuthorizeBoardAsync(plan.OrganizationId, actor, link.BoardId, CSweet.Contracts.WorkManagement.WorkBoardActions.Configure, ct);
-        var ticket = await db.CoreWorkTasks.SingleAsync(t => t.Id == ticketId && t.BoardId == link.BoardId &&
-            t.OrganizationId == plan.OrganizationId && t.ArchivedAt == null && t.Status == WorkTaskStatus.Blocked, ct);
         var draft = await db.CoreWorkTasks.SingleAsync(t => t.Id == draftId && t.BoardId == link.BoardId &&
             t.OrganizationId == plan.OrganizationId && t.ArchivedAt == null && !t.IsExecutable, ct);
+        if (history.Count > 0)
+            await RequireReplacedInputsAsync(plan, parent, next, history, repairs, ct);
+        var evidence = next.ChildIds.Except(history).ToArray();
+        if (!reuseTicket)
+        {
+            if (await db.WorkItemApprovals.AnyAsync(a => a.WorkItemId == draftId, ct))
+                throw new InvalidOperationException("Reconcile approvals before changing the draft review evidence.");
+            var review = next.TicketWorkflow with { EvidenceItemIds = evidence };
+            var revised = next.Planning with { Workflow = review.Definition() };
+            draft.PlanningSpecificationJson = Encode(revised);
+            draft.PlanningRevision++;
+            draft.Revision++;
+            draft.UpdatedAt = clock.GetUtcNow();
+            scopes[index] = next with { Planning = revised, TicketWorkflow = review, TicketPlanningRevision = draft.PlanningRevision,
+                PlanningRevision = next.ItemId is null ? draft.PlanningRevision : next.PlanningRevision,
+                ChildIds = evidence, ChildPlanningRevisions = next.ChildPlanningRevisions.Where(e => !history.Contains(e.Key)).ToDictionary() };
+            ValidateTicketGraph(scopes);
+            plan.ScopesJson = Encode(scopes);
+            db.WorkItemActivities.Add(new() { Id = Guid.NewGuid(), OrganizationId = plan.OrganizationId, BoardId = link.BoardId,
+                WorkItemId = draft.Id, Action = "workflow.evidence.replaced", EventType = "work.item.workflow.evidence.replaced",
+                ActorKind = GrantSubjectKind.AutomationIdentity, ActorSubjectId = link.Id, ActorDisplayName = "Delivery orchestration",
+                OccurredAt = draft.UpdatedAt, DataJson = Encode(new { plan.Id, history, repairs }) });
+            return null;
+        }
+        var ticket = await db.CoreWorkTasks.SingleAsync(t => t.Id == ticketId && t.BoardId == link.BoardId &&
+            t.OrganizationId == plan.OrganizationId && t.ArchivedAt == null && t.Status == WorkTaskStatus.Blocked, ct);
         if (await db.WorkItemApprovals.AnyAsync(a => a.WorkItemId == ticketId || a.WorkItemId == draftId, ct) ||
             await db.WorkItemDependencies.AnyAsync(d => d.DependsOnWorkItemId == draftId, ct))
             throw new InvalidOperationException("Reconcile explicit approvals and dependents before replacing a draft review.");
@@ -68,19 +97,6 @@ public sealed partial class WorkDeliveryService
             !previous.DependencyItemIds.All(next.PredecessorItemIds.Concat(repairs).Contains))
             throw new InvalidOperationException("The original review changed. Reconcile it before admitting corrective work.");
 
-        // A superseded report is still a prerequisite. It must not be pinned as
-        // fresh output from the repair plan or submitted as the new report.
-        var sources = link.SourceItemIds ?? (link.SourceItemId is Guid source ? [source] : []);
-        var history = next.ChildIds.Intersect(sources).ToHashSet();
-        foreach (var id in history)
-        {
-            var prior = await db.CoreWorkTasks.AsNoTracking().SingleAsync(t => t.Id == id && t.BoardId == link.BoardId &&
-                t.OrganizationId == plan.OrganizationId && t.Status == WorkTaskStatus.Completed && t.ArchivedAt == null, ct);
-            if (!next.PredecessorItemIds.Contains(id) ||
-                Decode<WorkItemDeliverySpecification>(prior.DeliverySpecificationJson!).DeliveryPlanId != parent.Id)
-                throw new InvalidOperationException("Only completed inputs of the rejected plan may be replaced.");
-        }
-        var evidence = next.ChildIds.Except(history).ToArray();
         var workflow = next.TicketWorkflow with { TicketId = ticketId, EvidenceItemIds = evidence };
         var dependencies = next.PredecessorItemIds.Concat(repairs).Distinct().ToArray();
         var planning = next.Planning with { Workflow = workflow.Definition(), DependencyItemIds = dependencies };
@@ -103,5 +119,28 @@ public sealed partial class WorkDeliveryService
             ActorKind = GrantSubjectKind.AutomationIdentity, ActorSubjectId = link.Id, ActorDisplayName = "Delivery orchestration",
             OccurredAt = ticket.UpdatedAt, DataJson = Encode(new { ticketId, draftId, plan.Id, repairs }) });
         return ticketId;
+    }
+
+    // Recheck the binding at activation. A draft can outlive its task specifications.
+    private async Task RequireReplacedInputsAsync(WorkDeliveryPlan plan, WorkDeliveryPlan parent,
+        WorkDeliveryScopeSnapshot next, HashSet<Guid> history, IReadOnlyList<Guid> repairs, CancellationToken ct)
+    {
+        var items = db.CoreWorkTasks.AsNoTracking().Where(t => t.OrganizationId == plan.OrganizationId &&
+            t.BoardId == next.BoardId && t.ArchivedAt == null && t.IsExecutable);
+        var previous = await items.Include(t => t.StageAssignments).Where(t => history.Contains(t.Id) &&
+            t.Status == WorkTaskStatus.Completed).ToListAsync(ct);
+        var specifications = await items.Where(t => repairs.Contains(t.Id) && t.Status != WorkTaskStatus.Cancelled)
+            .Select(t => t.DeliverySpecificationJson).ToListAsync(ct);
+        var replaced = specifications.OfType<string>().Select(Decode<WorkItemDeliverySpecification>)
+            .Where(d => d.DeliveryPlanId == plan.Id).SelectMany(d => d.DependencyItemIds).ToHashSet();
+        var scopes = Scopes(parent);
+        if (previous.Count != history.Count || !history.IsSubsetOf(next.PredecessorItemIds) ||
+            !history.IsSubsetOf(replaced) || previous.Any(t =>
+                t.DeliverySpecificationJson is null ||
+                Decode<WorkItemDeliverySpecification>(t.DeliverySpecificationJson).DeliveryPlanId != parent.Id ||
+                !scopes.Any(s => s.BoardId == next.BoardId && s.ChildPlanningRevisions.TryGetValue(t.Id, out var revision) &&
+                    revision == t.PlanningRevision &&
+                    s.ChildDeliveryDigests.GetValueOrDefault(t.Id) == TaskDeliveryDigest(t, t.StageAssignments.ToList()))))
+            throw new InvalidOperationException("Every replaced input must be complete, unchanged and linked to its replacement.");
     }
 }

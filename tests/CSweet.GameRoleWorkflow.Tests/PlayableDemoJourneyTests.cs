@@ -955,6 +955,7 @@ public sealed class PlayableDemoJourneyTests
                 ProducerEmployeeId = studio.Gabriel.OrganizationUserId, AcceptedVision = new(1, "scope", "Move a tile",
                     studio.PitchId, studio.RevisionId, "scope", chat, Guid.NewGuid(), Guid.NewGuid(), DateTimeOffset.UtcNow) });
             studio.Connect(ProducerRuntime, studio.Gabriel);
+            studio.ConnectLifecycle(ProducerRuntime);
             studio.Connect(directorRuntime, marcus);
             ProducerRuntime.RegisterCapability<TeamRosterV2Request, TeamRosterV2Response>(PlatformCapabilities.TeamRosterReadV2,
                 (_, _) => Task.FromResult(new TeamRosterV2Response(studio.Roster, studio.Project)));

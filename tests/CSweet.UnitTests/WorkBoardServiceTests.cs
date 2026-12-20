@@ -15,6 +15,37 @@ namespace CSweet.UnitTests;
 public sealed partial class WorkBoardServiceTests
 {
     [Fact]
+    public async Task BoardShowsRecordedBlockerUntilAnAuthorizedRetryClearsIt()
+    {
+        await using var db = CreateDb();
+        var setup = SeedOrganization(db, OrganizationPermissionLevel.Owner);
+        await db.SaveChangesAsync();
+        var service = CreateService(db, new TestAuditEventWriter());
+        var boardId = Assert.Single((await service.ListDirectoryAsync(setup.OrganizationId, setup.ApplicationUserId, new())).Boards).Id;
+        var column = await db.WorkBoardColumns.Where(x => x.BoardId == boardId).FirstAsync();
+        var item = new WorkTask { Id = Guid.NewGuid(), OrganizationId = setup.OrganizationId, BoardId = boardId,
+            BoardColumnId = column.Id, Title = "Test release", Status = WorkTaskStatus.Blocked,
+            BlockReason = "The test environment is unavailable.", WaitingReason = "Waiting for access." };
+        db.Add(item);
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
+        async Task<WorkBoardItemResponse> Read() =>
+            Assert.Single((await service.GetAsync(setup.OrganizationId, boardId, setup.ApplicationUserId))!.Items);
+        var blocked = await Read();
+        Assert.Equal(item.BlockReason, blocked.BlockReason);
+        Assert.Equal(item.WaitingReason, blocked.InputWaitReason);
+        Assert.Null(blocked.SprintId);
+        await service.RetryItemAsync(setup.OrganizationId, boardId, item.Id, setup.ApplicationUserId, blocked.Revision);
+        db.ChangeTracker.Clear();
+        var ready = await Read();
+        Assert.Equal("Ready", ready.Status);
+        Assert.Null(ready.BlockReason);
+        Assert.Null(ready.InputWaitReason);
+        Assert.Equal(item.Id, ready.Id);
+    }
+
+    [Fact]
     public async Task LargeImplementationBriefSurvivesBoardCreationAndRead()
     {
         await using var db = CreateDb();

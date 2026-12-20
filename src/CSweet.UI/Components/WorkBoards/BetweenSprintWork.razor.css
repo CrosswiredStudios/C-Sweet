@@ -1,0 +1,16 @@
+.blockers, .activity, .planning { font-size: .87rem; overflow-wrap: anywhere; }
+.blockers { background: var(--mud-palette-surface); border: 1px solid var(--board-line); border-inline-start: 4px solid var(--mud-palette-warning); border-radius: 10px; padding: 16px 20px 4px; }
+h3 { margin: 0; font-size: 1rem; font-weight: 600; }
+p, small, .activity > span, .planning > span { color: var(--board-muted); }
+p { margin: 4px 0 12px; }
+button, summary { cursor: pointer; color: var(--mud-palette-primary); border: 0; background: transparent; font: inherit; text-align: start; overflow-wrap: anywhere; }
+button:hover, summary:hover, .ticket:hover b { text-decoration: underline; }
+button:focus-visible, summary:focus-visible { outline: 2px solid var(--mud-palette-primary); outline-offset: 3px; }
+.ticket { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 16px; width: 100%; border-top: 1px solid var(--board-line); padding: 14px 0; color: inherit; }
+.ticket:hover { text-decoration: none; }
+.ticket > span { flex: 1 1 250px; display: grid; gap: 4px; min-width: 0; }
+.ticket b { color: var(--mud-palette-primary); font-weight: 600; }
+small { font-size: .79rem; }
+summary { padding-block: 10px; }
+.activity, .planning { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 18px; margin-top: 14px; }
+.activity button, .planning button { padding: 4px 0; }

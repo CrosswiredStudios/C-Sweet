@@ -1,0 +1,56 @@
+{
+  "organization": "57690bee-7720-45df-8f90-bc72ff6a773c",
+  "project": "d1d1d2c3-7706-4be2-9acc-f3fe9965d031",
+  "events": [
+    {
+      "id": "lifecycle-baseline",
+      "observedAt": "2026-12-20T18:47:00Z",
+      "from": "Headquarters",
+      "to": "Owner",
+      "purpose": "Establish the displayed phase and delivery state before the release",
+      "result": "Approved, concept, Production Sprint 2, ticket 15 blocked on application validation, zero builds",
+      "nextOwner": "Gabriel Reyes",
+      "source": "Projects overview and Delivery, board 62410f0a-0a86-45ed-aeb7-8a557a5d5321"
+    },
+    {
+      "id": "lifecycle-inputs",
+      "observedAt": "2026-12-20T18:52:00Z",
+      "from": "Headquarters",
+      "to": "Owner",
+      "purpose": "Check whether the project has reached a verified milestone",
+      "result": "Pitch and brief approved, vision submitted, pre-production and prototype gates pending",
+      "nextOwner": "Gabriel Reyes",
+      "source": "Decisions and Documents, pitch 7c7a2e27-f5d7-46c0-be66-a08dfe13af64, brief 4a8131be-761f-44d1-bf98-16831c8f7849"
+    },
+    {
+      "id": "producer-release-634",
+      "observedAt": "2026-12-20T19:00:05Z",
+      "from": "Release workflow",
+      "to": "Installed Agents",
+      "purpose": "Publish the verified Producer release",
+      "result": "6.34.0 published with Linux bundle SHA-256 33197ca0427ff8083ab239c50d4a2b8766effdbf0d49b08c4f1e3ef8b3d4b3c5",
+      "nextOwner": "Operator",
+      "source": "CSweet.Agent.Producer.VideoGame release v6.34.0, workflow 50666462845"
+    },
+    {
+      "id": "lifecycle-host-verification",
+      "observedAt": "2026-12-20T19:08:45Z",
+      "from": "Operator",
+      "to": "Headquarters",
+      "purpose": "Verify the clean host before replacing the running version",
+      "result": "The API and AgentHost copies matched NuGet Contracts 5.26.0 and SDK 5.68.0. The existing Debug instance still required a restart.",
+      "nextOwner": "Owner",
+      "source": "C-Sweet 1b4051e3, NuGet package metadata and compiled assembly hashes"
+    },
+    {
+      "id": "headquarters-image-lifecycle",
+      "observedAt": "2026-12-20T19:42:35Z",
+      "from": "Release workflow",
+      "to": "Operator",
+      "purpose": "Publish the corrected Headquarters image after the approved dependency change",
+      "result": "Smoke tests passed and image digest sha256:3d892808c22069309383a616c150cc958027763b5b82fbd1ae93ec8dea4342ce was published. The separate local Debug instance had not restarted.",
+      "nextOwner": "Owner",
+      "source": "C-Sweet 3b314ab3, workflow 50670465665 and local process start times at 19:42:54Z"
+    }
+  ]
+}

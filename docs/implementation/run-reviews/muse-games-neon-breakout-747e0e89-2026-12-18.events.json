@@ -421,6 +421,56 @@
       "result": "Both criteria passed in the first QA traversal. One validation was recorded.",
       "nextOwner": "Headquarters",
       "source": "WorkExecutionAttempts f8b859f4-54d3-426b-a2ab-34e14d6886c9"
+    },
+    {
+      "id": "22-returned",
+      "observedAt": "2026-12-20T05:22:43.199923Z",
+      "from": "Victor Lin",
+      "to": "Gabriel Reyes",
+      "purpose": "Review the first increment",
+      "result": "Three findings required corrections to independent verification and wall bounce checks.",
+      "nextOwner": "Gabriel Reyes",
+      "source": "Workflow ticket 565e54d9-75e5-4c84-a990-589e891d527b, execution 7c6776db-7629-4a20-81a1-bd2339a084a9"
+    },
+    {
+      "id": "23-25-completed",
+      "observedAt": "2026-12-20T05:55:07.644264Z",
+      "from": "Delivery team",
+      "to": "Victor Lin",
+      "purpose": "Prepare the corrected increment for another review",
+      "result": "Sprint 3 closed with #23, #24 and #25 complete.",
+      "nextOwner": "Victor Lin",
+      "source": "Production Sprint 3 and WorkDeliveryPlan 4e3c7346-922a-486d-94cd-f487c6ad82fd"
+    },
+    {
+      "id": "26-returned",
+      "observedAt": "2026-12-20T06:13:52.765917Z",
+      "from": "Victor Lin",
+      "to": "Gabriel Reyes",
+      "purpose": "Verify corrected version 427bd459",
+      "result": "Eight findings. The approval document and browser checks still referred to earlier versions.",
+      "nextOwner": "Gabriel Reyes",
+      "source": "Workflow ticket 23842405-bee5-40eb-ade4-e4a527a11458, execution 069c9281-6021-449e-a7b1-0fc20ce80d4d"
+    },
+    {
+      "id": "27-28-bound",
+      "observedAt": "2026-12-20T06:16:57.002863Z",
+      "from": "Gabriel Reyes",
+      "to": "Headquarters",
+      "purpose": "Retain #27 for the correction and #28 for acceptance",
+      "result": "The previous plan paused. The draft counted #23 as both a prerequisite and fresh evidence.",
+      "nextOwner": "Gabriel Reyes",
+      "source": "Correction 72e89971-4097-486d-bad0-6fba7eaf2546, draft 3280f913-328f-4959-b244-cd85bd1573af"
+    },
+    {
+      "id": "27-activation-conflict",
+      "observedAt": "2026-12-20T06:48:40.272678Z",
+      "from": "Headquarters",
+      "to": "Gabriel Reyes",
+      "purpose": "Activate the retained corrective plan",
+      "result": "19 failed control calls from 06:14:39 UTC. #23 belonged to the previous plan. No sprint or worker started for #27.",
+      "nextOwner": "Headquarters for activation recovery, then Gabriel Reyes for staffing",
+      "source": "AuditEvents agent.capability.executed, work.delivery.control.v1, Producer 6.33.2, through 06:50 UTC"
     }
   ]
 }

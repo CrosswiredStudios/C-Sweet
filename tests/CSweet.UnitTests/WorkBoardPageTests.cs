@@ -20,6 +20,28 @@ namespace CSweet.UnitTests;
 public sealed class WorkBoardPageTests
 {
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task BlockedTicketExplainsRetryOnlyWithPermissionAndRefreshesAfterRecovery(bool canRetry)
+    {
+        var reason = "The shared test environment is unavailable.";
+        var api = new BoardApi(false, true) { BlockReason = reason, CanRetry = canRetry };
+        await using var page = new RecoveryPage(api);
+        await page.RenderAsync(BoardApi.ItemId);
+        Assert.Contains("No active sprint", page.Html);
+        Assert.Contains(reason, page.Html);
+        Assert.Contains("Check the discussion for updates", page.Html);
+        Assert.DoesNotContain("waiting for a decision", page.Html);
+        Assert.Equal(canRetry, page.Html.Contains("Retry requests another attempt"));
+        api.BlockReason = null;
+        await page.PublishAsync();
+        await page.WaitForAsync(() => !page.Html.Contains(reason));
+        Assert.DoesNotContain("Retry requests another attempt", page.Html);
+        Assert.DoesNotContain("Blocked work (1)", page.Html);
+        Assert.Contains("Deep-linked ticket description", page.Html);
+    }
+
+    [Theory]
     [InlineData(AppRealtimeEvents.WorkBoardChanged)]
     [InlineData(AppRealtimeEvents.WorkDeliveryChanged)]
     public async Task OpenTicketShowsReviewCommentCountAndActivityOnEventAndRecoversMissedDeletion(string eventType)
@@ -528,6 +550,8 @@ public sealed class WorkBoardPageTests
         public IReadOnlyList<WorkSprintResponse> Sprints { get; set; } = [];
         public Guid? TicketSprintId { get; set; }
         public string TicketTitle { get; set; } = "Requested ticket";
+        public string? BlockReason { get; set; }
+        public bool CanRetry { get; init; }
         private readonly Guid _columnId = Guid.NewGuid();
         public int SprintRequests { get; private set; }
         public static readonly Guid OrganizationId = Guid.NewGuid(), BoardId = Guid.NewGuid(), OtherBoardId = Guid.NewGuid();
@@ -537,6 +561,7 @@ public sealed class WorkBoardPageTests
             var now = DateTimeOffset.UtcNow;
             var summary = new WorkBoardSummaryResponse(BoardId, OrganizationId, projectBoard ? ProjectId : null, "BLAST GRID", "Game delivery", false, false, false,
                 null, 0, 0, 1, now, now, [WorkSprintActions.Read]) { Key = "GAME" };
+            if (CanRetry) summary = summary with { AllowedActions = [WorkSprintActions.Read, WorkItemActions.Move] };
             var path = request.RequestUri!.AbsolutePath;
             var otherBoard = path.Contains(OtherBoardId.ToString());
             if (otherBoard) summary = summary with { Id = OtherBoardId, Name = "Other board" };
@@ -558,7 +583,8 @@ public sealed class WorkBoardPageTests
             else if (endpoint == "collaboration") result = Collaboration;
             else if (endpoint == "board")
                 result = new WorkBoardDetailResponse(summary, [new(_columnId, "Ready", "ToDo", 0, "None", null)], projectBoard
-                    ? [new(ItemId, BoardId, _columnId, null, TicketSprintId, "Task", TicketTitle, "Deep-linked ticket description", "Ready", "Medium", null, 1, 1, null, now, now)] : []);
+                    ? [new(ItemId, BoardId, _columnId, null, TicketSprintId, "Task", TicketTitle, "Deep-linked ticket description",
+                        BlockReason is null ? "Ready" : "Blocked", "Medium", null, 1, 1, null, now, now) { BlockReason = BlockReason }] : []);
             else if (path.EndsWith("/sprints"))
             {
                 SprintRequests++;

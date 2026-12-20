@@ -127,12 +127,7 @@ public sealed partial class WorkDeliveryService
             .Select(x => x.TeamId).ToListAsync(ct);
         if (!await db.TeamRepositoryPolicies.AnyAsync(x => x.OrganizationId == org && x.RepositoryId == repositoryId && teams.Contains(x.TeamId) && x.DisabledAt == null, ct))
             throw new UnauthorizedAccessException("The reviewer requires explicit team access to every requested repository.");
-        var branch = repositoryCandidate.SourceBranch;
-        if (branch != repositoryCandidate.TargetBranch && repositoryCandidate.CandidateCommitSha != repositoryCandidate.SourceCommitSha)
-        {
-            var key = $"candidate:{execution.Id:N}:{repositoryCandidate.SourceCommitSha}:{repositoryCandidate.TargetCommitSha}";
-            branch = "csweet/candidate/" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(key))).ToLowerInvariant();
-        }
+        var branch = CandidateBranch(execution.Id, repositoryCandidate);
         var snapshot = repository.Connection!.Provider == SourceControlProvider.InternalGit
             ? await sourceControl.PrepareInternalWorkspaceAsync(new(org, repositoryId, execution.Id, repositoryCandidate.TargetBranch,
                 branch, repositoryCandidate.CandidateCommitSha, $"delivery-evidence:{execution.Id:N}:{candidate.Digest}"), ct)
@@ -142,5 +137,13 @@ public sealed partial class WorkDeliveryService
         if (snapshot.BaseCommitSha != repositoryCandidate.CandidateCommitSha) throw new InvalidOperationException("The provider returned a different candidate revision.");
         // ArchiveSha256 is the transport ZIP digest; ArtifactSha256 is a distinct file-manifest digest.
         return new(candidate, documents, snapshot.Archive, Convert.ToHexStringLower(SHA256.HashData(snapshot.Archive)), snapshot.BaseCommitSha) { Builds = buildEvidence, Children = children };
+    }
+
+    internal static string CandidateBranch(Guid executionId, WorkDeliveryRepositoryCandidate repository)
+    {
+        if (repository.SourceBranch == repository.TargetBranch || repository.CandidateCommitSha == repository.SourceCommitSha)
+            return repository.SourceBranch;
+        var key = CandidateKey(executionId, repository.SourceCommitSha, repository.TargetCommitSha);
+        return "csweet/candidate/" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(key)));
     }
 }

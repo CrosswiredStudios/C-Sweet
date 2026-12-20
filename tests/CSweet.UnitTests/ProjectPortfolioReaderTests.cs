@@ -54,7 +54,9 @@ public sealed class ProjectPortfolioReaderTests
             Sprint(WorkSprintStatus.Planned, 3), Sprint(WorkSprintStatus.Cancelled, 0), workflow, hidden, archived,
             Ticket(WorkTaskStatus.Ready), Ticket(WorkTaskStatus.Running, last.Id), Ticket(WorkTaskStatus.Cancelled, next.Id));
         await db.SaveChangesAsync();
-        Assert.Null((await Read()).BetweenSprints);
+        var restricted = await Read();
+        Assert.Null(restricted.BetweenSprints);
+        Assert.Null(restricted.Blocker);
         foreach (var action in new[] { WorkBoardActions.Read, WorkItemActions.Read, WorkSprintActions.Read })
             db.ScopedActionGrants.Add(new ScopedActionGrant { Id = Guid.NewGuid(), OrganizationId = org,
                 SubjectKind = GrantSubjectKind.OrganizationUser, SubjectId = owner.Id, ScopeKind = GrantScopeKind.Board,
@@ -69,11 +71,33 @@ public sealed class ProjectPortfolioReaderTests
         Assert.Equal(workflow.Id, visible.BetweenSprints.Activity!.Id);
         Assert.Equal("Reviewer", visible.BetweenSprints.Activity.Assignee);
         Assert.Equal(workflow.BlockReason, visible.BetweenSprints.Activity.Reason);
+        Assert.Equal(workflow.Id, visible.Blocker!.Id);
+        Assert.Equal(workflow.BlockReason, visible.Blocker.Reason);
+
+        var running = Ticket(WorkTaskStatus.Running);
+        var held = Ticket(WorkTaskStatus.Blocked, last.Id);
+        held.Identifier = "PROJ-15";
+        held.BlockReason = "The required test record is missing.";
+        held.AssignedEmployeeId = reviewer.Id;
+        archived.Status = hidden.Status = WorkTaskStatus.Blocked;
+        archived.UpdatedAt = hidden.UpdatedAt = now.AddHours(1);
+        db.AddRange(running, held);
+        await db.SaveChangesAsync();
+        var concurrent = await Read();
+        Assert.Equal(running.Id, concurrent.BetweenSprints!.Activity!.Id);
+        Assert.Equal(held.Id, concurrent.Blocker!.Id);
+        Assert.Equal(held.Identifier, concurrent.Blocker.Identifier);
+        Assert.Equal(held.BlockReason, concurrent.Blocker.Reason);
+        Assert.Equal("Reviewer", concurrent.Blocker.Assignee);
+        held.Status = WorkTaskStatus.Cancelled;
+        running.Status = WorkTaskStatus.Completed;
 
         workflow.Status = WorkTaskStatus.Completed;
         db.Add(Ticket(WorkTaskStatus.Ready, next.Id));
         await db.SaveChangesAsync();
-        var quiet = (await Read()).BetweenSprints!;
+        var completed = await Read();
+        Assert.Null(completed.Blocker);
+        var quiet = completed.BetweenSprints!;
         Assert.Null(quiet.Activity);
         Assert.Equal(1, quiet.Next!.TicketCount);
         next.Status = WorkSprintStatus.Active;
@@ -131,6 +155,7 @@ public sealed class ProjectPortfolioReaderTests
             actor.Id, null, null, null, 0, DateTimeOffset.UtcNow, 0, 0, 0, 0, 0, null);
         await ProjectPortfolioReader.PopulateAsync(db, actor, [summary], default);
         await ProjectPortfolioReader.ReadTransitionsAsync(db, actor.OrganizationId, [Guid.NewGuid()], default);
+        await ProjectPortfolioReader.ReadBlockersAsync(db, actor.OrganizationId, [Guid.NewGuid()], default);
         Assert.Contains(recorder.Queries, q => q.Contains("software-approval-required") && !q.Contains("ItemJson"));
         Assert.True(recorder.Queries.Count(q => q.Contains("ROW_NUMBER()")) >= 3);
         var sql = Assert.Single(recorder.Queries, q => q.Contains("AgentRunLogs"));

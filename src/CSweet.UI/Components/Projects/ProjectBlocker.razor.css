@@ -1,0 +1,8 @@
+.project-blocker { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; background: color-mix(in srgb, var(--mud-palette-warning) 10%, var(--mud-palette-surface)); border-inline-start: 4px solid var(--mud-palette-warning); border-radius: 10px; padding: 12px 16px; color: var(--activity-text); font-size: .87rem; line-height: 1.5; overflow-wrap: anywhere; text-decoration: none; }
+* + .project-blocker { margin-top: 14px; }
+div { flex: 1 1 280px; display: grid; gap: 3px; min-width: 0; }
+small { color: var(--activity-muted); font-size: .79rem; }
+strong, b { font-weight: 600; }
+b { color: var(--activity-accent); }
+.project-blocker:hover b { text-decoration: underline; }
+.project-blocker:focus-visible { outline: 2px solid var(--activity-accent); outline-offset: 3px; }

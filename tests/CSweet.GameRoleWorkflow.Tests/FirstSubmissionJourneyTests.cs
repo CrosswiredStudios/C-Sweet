@@ -392,6 +392,12 @@ public sealed partial class FreshTeamSprintJourneyTests
         Assert.True(published.Count > 0, team.BlockedCoordination ?? "No tickets published on the first submission.");
         if (recipe != null)
         {
+            if (!live)
+            {
+                var owner = published.Single(t => t.Title == titles[0]);
+                Assert.Equal(owner.ProposalItemKey, team.StoryAnswer.Artifact!.Payload
+                    .GetProperty("progressivePlanning").GetProperty("repositorySetupTaskKey").GetString());
+            }
             var acceptance = published.SelectMany(task => JsonSerializer.Deserialize<WorkItemPlanningSpecification>(
                 task.PlanningSpecificationJson!, JsonSerializerOptions.Web)!.AcceptanceCriteria).ToList();
             Assert.Equal(expected ? 1 : 0, acceptance.Count(check => check.Contains(requirement, StringComparison.Ordinal)));

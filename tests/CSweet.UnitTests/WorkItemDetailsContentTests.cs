@@ -18,6 +18,41 @@ namespace CSweet.UnitTests;
 
 public sealed class WorkItemDetailsContentTests
 {
+    [Theory]
+    [InlineData("AutomationIdentity", "delivery-remediation", true)]
+    [InlineData("OrganizationUser", "delivery-remediation", false)]
+    [InlineData("AutomationIdentity", "comment", false)]
+    public async Task OnlyDeliveryFindingsGetAShortReadableReviewWithTheOriginalAvailable(string author, string kind, bool specialized)
+    {
+        await using var f = new Fixture();
+        var digest = new string('b', 64);
+        var marker = $"delivery-finding:{Guid.NewGuid():N}:{digest}:92403654d23f331a";
+        var text = $"{marker}\nVerify commit {new string('a', 40)} instead of commit {new string('c', 40)}.\n" +
+            "Block: Repeat the browser checks.\nBlock: Repeat the browser checks.\nCheck <script>unsafe</script>.";
+        f.Api.Comment = new(Guid.NewGuid(), f.Api.Item.Id, author, Guid.NewGuid(), "Delivery orchestration",
+            text, 1, DateTimeOffset.UtcNow, null) { Kind = kind };
+        await f.Render();
+        await f.SelectTab(1);
+        var html = await f.Html();
+        if (!specialized)
+        {
+            Assert.DoesNotContain("Full review and technical details", html);
+            Assert.Contains(marker, html);
+            return;
+        }
+        var summary = html[..html.IndexOf("Full review and technical details", StringComparison.Ordinal)];
+        Assert.Contains("Changes requested before approval", summary);
+        Assert.Contains("The review cites several versions", summary);
+        Assert.Contains("Verify commit aaaaaaaa", summary);
+        Assert.Contains(">Repeat the browser checks.</li>", summary);
+        Assert.DoesNotContain("Block:", summary);
+        Assert.DoesNotContain("delivery-finding:", summary);
+        Assert.DoesNotContain(digest, summary);
+        Assert.Contains(marker, html);
+        Assert.Contains("&lt;script&gt;unsafe&lt;/script&gt;", html);
+        Assert.DoesNotContain("<script>unsafe", html);
+    }
+
     [Fact]
     public async Task OverviewRetainsPlanningAndUsesOnlyTheSelectedTicketsExactRevisionLinks()
     {
@@ -162,6 +197,7 @@ public sealed class WorkItemDetailsContentTests
         public WorkBoardItemResponse Item { get; }
         public WorkBoardDetailResponse Board { get; }
         public List<string> Requests { get; } = [];
+        public WorkItemCommentResponse? Comment { get; set; }
         public bool DenyReads { get; set; }
         public Api()
         {
@@ -186,7 +222,7 @@ public sealed class WorkItemDetailsContentTests
                 var author = Guid.NewGuid();
                 WorkItemCommentResponse comment = new(Guid.NewGuid(), Item.Id, "OrganizationUser", author, "Victor Lin", "Please verify the integrated GPU path.", 1, DateTimeOffset.UtcNow, null);
                 WorkItemActivityResponse activity = new(Guid.NewGuid(), Board.Board.Id, Item.Id, "item.moved", "work.item.move", "OrganizationUser", author, "Victor Lin", "sensitive-activity-json", DateTimeOffset.UtcNow);
-                return Task.FromResult(Json(new WorkItemCollaborationResponse([comment], [activity], true, author)));
+                return Task.FromResult(Json(new WorkItemCollaborationResponse([Comment ?? comment], [activity], true, author)));
             }
             var evidence = new Wire.WorkExecutionEvidence("artifact-revision", "Technical architecture", JsonSerializer.Serialize(new { artifactId = _artifact, revisionId = Revision, sha256 = "private-sha256" }));
             var stage = new Wire.WorkStageExecutionResponse(Guid.NewGuid(), "review", "Agent", 1, "Completed", "Agent", null, null, null, 1, null, null, null, null, DateTimeOffset.UtcNow)
