@@ -1,4 +1,5 @@
 using System.IO.Compression;
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using CSweet.Contracts.Realtime;
@@ -132,7 +133,27 @@ public sealed class BundledPersonalAssistantInstaller(CSweetDbContext db, IPlugi
         finally { Gate.Release(); }
     }
 
-    internal static MemoryStream CreateSourceArchive()
+    internal static bool IsBundledSource(AgentPackageVersion package) =>
+        package.AgentId == PersonalAssistantCapabilities.AgentId &&
+        package.PackageSource is { IsBundled: true, SourceType: "SourceArchive" };
+
+    // Office accepts a single repository root. Reproduce only the platform's own
+    // embedded source, after checking the original flat archive against the approval.
+    internal static byte[] BuilderSource(AgentPackageVersion package, long maximumBytes)
+    {
+        using var source = CreateSourceArchive();
+        var digest = Convert.ToHexStringLower(SHA256.HashData(source));
+        if (!IsBundledSource(package) || package.CommitSha != digest[..40] ||
+            package.PackageSource!.RepositoryUrl != $"upload://{digest}/csweet-personal-assistant.zip" ||
+            source.Length > maximumBytes)
+            throw new InvalidDataException("The approved bundled assistant source is unavailable.");
+        using var rooted = CreateSourceArchive("source/");
+        if (rooted.Length > maximumBytes)
+            throw new InvalidDataException("The assistant source exceeds the Office build limit.");
+        return rooted.ToArray();
+    }
+
+    internal static MemoryStream CreateSourceArchive(string prefix = "")
     {
         var assembly = typeof(BundledPersonalAssistantInstaller).Assembly;
         var output = new MemoryStream();
@@ -140,7 +161,7 @@ public sealed class BundledPersonalAssistantInstaller(CSweetDbContext db, IPlugi
             foreach (var name in assembly.GetManifestResourceNames().Where(x => x.StartsWith("PersonalAssistant/", StringComparison.Ordinal)).Order())
             {
                 var path = name["PersonalAssistant/".Length..].Replace('\\', '/');
-                var entry = zip.CreateEntry(path, CompressionLevel.Fastest);
+                var entry = zip.CreateEntry(prefix + path, CompressionLevel.Fastest);
                 entry.LastWriteTime = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
                 using var source = assembly.GetManifestResourceStream(name)!;
                 using var destination = entry.Open();

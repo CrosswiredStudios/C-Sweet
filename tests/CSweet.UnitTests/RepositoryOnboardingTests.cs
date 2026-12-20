@@ -1,4 +1,5 @@
 using System.IO.Compression;
+using CSweet.AgentBroker;
 using System.Security.Cryptography;
 using System.Text.Json;
 using CSweet.Application.PersonalAssistant;
@@ -150,6 +151,45 @@ public sealed class RepositoryOnboardingTests : IDisposable
         Assert.NotNull(zip.GetEntry("csweet-plugin.json"));
         Assert.NotNull(zip.GetEntry("src/CSweet.PersonalAssistant/CSweet.PersonalAssistant.csproj"));
         Assert.DoesNotContain(zip.Entries, x => x.FullName.Contains("/bin/") || x.FullName.Contains("/obj/"));
+    }
+
+    [Fact]
+    public async Task AssistantBuildServesOnlyTheApprovedEmbeddedArchiveToItsOwnOfficeJob()
+    {
+        await using var db = Database();
+        var options = Options.Create(new AgentRuntimeManagerOptions { SourceArchiveStorePath = Path.Combine(root, "embedded") });
+        using var source = BundledPersonalAssistantInstaller.CreateSourceArchive();
+        var importer = new PluginArchiveImportService(db, new PluginManifestReader(), new NoAudit(), options);
+        var preview = await importer.PreviewSourceArchiveAsync(source, "csweet-personal-assistant.zip");
+        var package = await db.AgentPackageVersions.Include(x => x.PackageSource).SingleAsync(x => x.Id == preview.ImportId);
+        Assert.Throws<InvalidDataException>(() => BundledPersonalAssistantInstaller.BuilderSource(package, 1024 * 1024));
+        package.PackageSource!.IsBundled = true;
+        var bytes = BundledPersonalAssistantInstaller.BuilderSource(package, 1024 * 1024);
+        var job = Guid.NewGuid();
+        var request = new AgentBuildExecutionRequest(job, package.Id, package.PackageSource.RepositoryUrl,
+            package.CommitSha, package.ProjectPath!, "net10.0", "dotnet-publish-v1", 120, 4096, 100, 100, 1, 1);
+        var broker = new BuilderBrokerOperationHandler(null!, request, null!, null!, NullLogger.Instance, bytes);
+        Task<BrokerOperationResult> Fetch(Guid build, int offset) => broker.HandleAsync(new BrokerOperationContext(job,
+            package.Id, "fetch", "build.fetch", "POST", "/build/fetch", new Dictionary<string,string>(),
+            JsonSerializer.SerializeToUtf8Bytes(new { url = ToolchainTrustedSource.GuestFetch(build, request.CommitSha),
+                offset, maximumBytes = 1024 })), default);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Fetch(Guid.NewGuid(), 0));
+        await Assert.ThrowsAsync<InvalidDataException>(() => Fetch(job, bytes.Length + 1));
+        using var received = new MemoryStream();
+        while (received.Length < bytes.Length)
+        {
+            var response = await Fetch(job, (int)received.Length);
+            Assert.Equal(200, response.StatusCode);
+            Assert.False(response.Body.IsEmpty);
+            received.Write(response.Body.Span);
+        }
+        Assert.Equal(bytes, received.ToArray());
+        using var archive = new ZipArchive(received, ZipArchiveMode.Read);
+        Assert.All(archive.Entries, entry => Assert.StartsWith("source/", entry.FullName));
+        Assert.NotNull(archive.GetEntry("source/csweet-plugin.json"));
+        Assert.NotNull(archive.GetEntry("source/" + package.ProjectPath));
+        package.CommitSha = new string('a', 40);
+        Assert.Throws<InvalidDataException>(() => BundledPersonalAssistantInstaller.BuilderSource(package, 1024 * 1024));
     }
 
     [Fact]

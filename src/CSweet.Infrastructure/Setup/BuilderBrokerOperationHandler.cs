@@ -15,7 +15,8 @@ internal sealed class BuilderBrokerOperationHandler(
     AgentBuildExecutionRequest request,
     BuilderArtifactBrokerStreamHandler artifact,
     IAgentBuildProgressReporter progress,
-    ILogger logger) : IAgentBrokerOperationHandler
+    ILogger logger,
+    byte[]? embeddedSource = null) : IAgentBrokerOperationHandler
 {
     private const int MaximumFetchBytes = 768 * 1024;
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
@@ -37,6 +38,15 @@ internal sealed class BuilderBrokerOperationHandler(
         if (!Uri.TryCreate(fetch.Url, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps ||
             fetch.Offset < 0 || fetch.MaximumBytes is < 1 or > MaximumFetchBytes)
             throw new UnauthorizedAccessException("The builder fetch request is invalid.");
+        // Resolve the job-scoped alias locally. It must never reach the HTTP client.
+        if (embeddedSource is not null && fetch.Url == ToolchainTrustedSource.GuestFetch(request.BuildJobId, request.CommitSha))
+        {
+            if (fetch.Offset > embeddedSource.LongLength)
+                throw new InvalidDataException("The requested source offset exceeds the approved archive.");
+            var count = (int)Math.Min(fetch.MaximumBytes, embeddedSource.LongLength - fetch.Offset);
+            return Result(200, embeddedSource.AsMemory(checked((int)fetch.Offset), count),
+                fetch.Offset + count == embeddedSource.LongLength, "application/zip");
+        }
         if (!IsAllowed(uri)) throw new UnauthorizedAccessException("The builder requested a destination outside its build profile.");
 
         using var response = await SendSafeAsync(uri, fetch.Offset, fetch.MaximumBytes, cancellationToken);
@@ -105,6 +115,8 @@ internal sealed class BuilderBrokerOperationHandler(
         if (uri.Scheme != Uri.UriSchemeHttps || uri.UserInfo.Length != 0 || !uri.IsDefaultPort) return false;
         if (uri.Host.Equals("codeload.github.com", StringComparison.OrdinalIgnoreCase))
         {
+            if (embeddedSource is not null || uri.AbsolutePath.StartsWith("/__csweet_internal__/", StringComparison.OrdinalIgnoreCase))
+                return false;
             if (!Uri.TryCreate(request.RepositoryUrl, UriKind.Absolute, out var repository) ||
                 !repository.Host.Equals("github.com", StringComparison.OrdinalIgnoreCase)) return false;
             var segments = repository.AbsolutePath.Trim('/').Split('/');

@@ -36,6 +36,23 @@ public sealed class AgentBuildJobTests
     }
 
     [Fact]
+    public async Task ProcessNextAsync_UsesJobScopedOfficeSourceOnlyForTheEmbeddedAssistant()
+    {
+        await using var db = CreateDbContext();
+        var (package, job) = await SeedAsync(db);
+        package.AgentId = CSweet.Contracts.PersonalAssistant.PersonalAssistantCapabilities.AgentId;
+        var source = package.PackageSource!;
+        source.SourceType = "SourceArchive";
+        source.IsBundled = true;
+        source.RepositoryUrl = $"upload://{new string('a', 64)}/csweet-personal-assistant.zip";
+        await db.SaveChangesAsync();
+        var executor = new FakeBuildExecutor();
+        Assert.True(await CreateService(db, executor).ProcessNextAsync());
+        Assert.Equal(ToolchainTrustedSource.GuestRepository(job.Id), executor.SourceUrl);
+        Assert.StartsWith("upload://", source.RepositoryUrl);
+    }
+
+    [Fact]
     public async Task ProcessNextAsync_PersistsImmutablePackageAndSuccessfulTransitions()
     {
         await using var dbContext = CreateDbContext();
@@ -46,6 +63,7 @@ public sealed class AgentBuildJobTests
         var processed = await service.ProcessNextAsync();
 
         Assert.True(processed);
+        Assert.Equal(package.PackageSource!.RepositoryUrl, executor.SourceUrl);
         Assert.Equal(AgentBuildStatus.Succeeded, job.Status);
         Assert.Equal(AgentPackageVersionStatus.Built, package.Status);
         Assert.Equal(FakeBuildExecutor.Digest, package.PackageDigest);
@@ -444,6 +462,7 @@ public sealed class AgentBuildJobTests
         public bool CleanupCalled { get; private set; }
         public bool CloneCalled { get; private set; }
         public int CloneCalls { get; private set; }
+        public string? SourceUrl { get; private set; }
 
         public Task<AgentBuildWorkspace> CloneAsync(
             AgentBuildExecutionRequest request,
@@ -451,6 +470,7 @@ public sealed class AgentBuildJobTests
             CancellationToken cancellationToken = default)
         {
             CloneCalled = true;
+            SourceUrl = request.RepositoryUrl;
             CloneCalls++;
             if (CloneFailures.TryDequeue(out var failure))
             {
