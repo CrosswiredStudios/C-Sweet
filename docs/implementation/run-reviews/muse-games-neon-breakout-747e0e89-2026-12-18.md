@@ -122,3 +122,13 @@ The user restarted Headquarters. The operator updated Adrian Silva to 4.11.2 and
 All 17 shared definitions were Built and Available with signed artifacts matching the published releases. All seven existing hires used the selected versions. The separate Personal Assistant was active. All 18 installed bundles matched their recorded digests and contained SDK 5.66.0 from `2c7b55e4`. The OpenHands pilot was published separately and was not installed.
 
 Isolated tests exercised both distinct SDK binaries from the installations. Each passed 44 cases across `PersonalTodoLeaseLifecycleTests` and `McpAgentRuntimeClientTests`. In both executions of `Ticket19_renewal_500_preserves_the_original_lease_and_one_completion`, the scripted HTTP 500 led to an identical renewal and one completion on the original lease. No live fault was injected. Ticket 19 had already reached Done through autonomous recovery and was not replayed.
+
+### December 19, 20:34 Pacific | Test computer awaiting software approval
+
+**Observed.** Victor Lin's build readiness check for execution `7c6776db-7629-4a20-81a1-bd2339a084a9` was waiting for a computer. Office 0.20.6 reported the reserved disk and browser testing support. Provision request `0ff05829-bd47-4e1f-ab9a-d831c6be0f66` was blocked on an untouched request for the operating system. The first generation of environment `2a6bf5bc-74b1-47cd-9909-054de3dcfb9c` had zero dispatch attempts and a retained wake.
+
+**Platform intervention.** Added automatic checks for the built-in Office setup and recovery through `ComputeSoftware.RecoverOfficeAsync`. The harness replayed the saved static site at `cbb4185e321e32d81b3c8c429d5c4f166e072e48` through the preview request with simulated computer and browser responses. The investigation left live work and decisions untouched.
+
+**Autonomous recovery observed.** After the 21:00 Pacific Debug restart, the 21:00:35 Office check-in superseded the original request at revision 2 with no user decision. The same generation 1 provision operation completed at 21:02:03 after dispatch and reconciliation. Two dispatch attempts produced one active computer. No software reviews remained pending for the project. Eleven transfers and the site check each completed once with exit code 0. Generation 14 returned one local preview link. Build readiness recorded `approved` at 21:07:22 and the execution moved to technical review.
+
+**Independent observation.** A read-only request to the resulting local preview returned HTTP 200 with the Neon Breakout title, game canvas and script reference. This checks availability. Gameplay and acceptance remain with the team.
