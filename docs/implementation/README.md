@@ -8,7 +8,7 @@
 > for the current architecture. Docker is still required for trusted development infrastructure;
 > it is no longer an untrusted-agent isolation mechanism.
 
-Last updated: 2026-12-14
+Last updated: 2026-12-19
 
 ## Purpose
 
@@ -19,6 +19,11 @@ The first production goal is not the marketplace. The first production goal is a
 > A user launches C-Sweet through Docker or the developer AppHost, completes first-run system setup, connects to a local or hosted LLM provider, creates their first business, runs a first agent-generated task, and approves the resulting artifact.
 
 ## Document map
+
+[Business setup](features/existing-work-intake.md) covers the new and existing entity
+paths, free California record intake and optional EIN guidance.
+[Add Project](features/manager-led-project-intake.md) proposes one wizard for Overview
+and Projects. Owners assign or hire a manager to lead planning and import existing work.
 
 [Project pipelines and QA deployments](./project-pipelines.md) covers setup, merge triggers, reservations, demo access, and recovery.
 
