@@ -140,7 +140,7 @@ Producer 6.4.2 (prepared, not yet compiled, tested or published):
 - The model no longer returns staffing authority. The submitted envelope is always the template's.
 - Cached drafts and frozen commands have the template envelope restored before dispatch. The
   idempotency key is unchanged.
-- The model returns a key and a name per milestone; other milestone fields are merged in code.
+- For a managed gate plan, the Producer judges which checkpoints fit the approved deliverable. Code selects the Director's matching records and narrows the delegated decisions. Legacy proposals retain the original milestone names and keys unless an owner approves a new plan.
 - A platform `ValidationFailed` is returned to the model once as `evidence.platformRejection`
   under `{cacheKey}:platform-corrected` and a `:platform-corrected` command key. A second
   rejection blocks and quotes the platform message.

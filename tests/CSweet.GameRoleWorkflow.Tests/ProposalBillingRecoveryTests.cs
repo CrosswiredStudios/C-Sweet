@@ -1,4 +1,6 @@
 extern alias Producer;
+extern alias Director;
+using GameDirector = Director::CSweet.Agent.Director.VideoGame.VideoGameDirectorAgent;
 using System.Text.Json;
 using CSweet.Agent.SDK;
 using CSweet.Agent.Testing;
@@ -10,7 +12,15 @@ namespace CSweet.GameRoleWorkflow.Tests;
 public sealed class ProposalBillingRecoveryTests
 {
     [Fact, Trait("Category", "AgentHarness")]
-    public async Task ResumedProposalAndLateOriginalDeliveryShareOneApproval()
+    public Task ResumedProposalAndLateOriginalDeliveryShareOneApproval() => RunProposalAsync(null);
+
+    [Theory, Trait("Category", "AgentHarness")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task Producer_selects_only_applicable_director_milestones_after_restart(bool publicRelease) =>
+        RunProposalAsync(publicRelease);
+
+    private static async Task RunProposalAsync(bool? publicRelease)
     {
         var org = Guid.NewGuid();
         var session = Guid.NewGuid();
@@ -21,6 +31,12 @@ public sealed class ProposalBillingRecoveryTests
             "video-game-production.v2", 8, JsonSerializer.SerializeToElement(new { }),
             new(null, 14, [], ["launch"], [], null), [],
             [new("artifact", Guid.NewGuid(), Guid.NewGuid(), new string('a', 64), "video-game.vision.v1", "Accepted")]);
+        if (publicRelease.HasValue)
+        {
+            var offer = GameDirector.OfferMilestones(DateTimeOffset.UtcNow);
+            template = template with { LifecycleStage = "concept", InitialMilestones = offer.Candidates,
+                AuthorityEnvelope = template.AuthorityEnvelope with { AgentAuthorizedActionKeys = offer.GateActions } };
+        }
         var evidence = template.InitialEvidence.Single();
         var now = DateTimeOffset.UtcNow;
         var original = new AgentCoordinationTurnRequest(session, 1, 1, "Create project", "Review", [],
@@ -50,10 +66,29 @@ public sealed class ProposalBillingRecoveryTests
                 {
                     models++;
                     return Task.FromResult(JsonSerializer.SerializeToElement(new {
-                        text = JsonSerializer.Serialize(template, JsonSerializerOptions.Web), role = "assistant" }));
+                        text = publicRelease is bool launch ? JsonSerializer.Serialize(new {
+                            outcome = "Playable game", rationale = "Keep checkpoints for the approved scope.",
+                            successCriteria = new[] { "Verify the playable loop" },
+                            gateScope = new { preProduction = false, prototype = true, verticalSlice = false, production = false,
+                                alpha = false, beta = false, releaseCandidate = launch, launch, stabilization = false },
+                            profileData = new { }, authorityEnvelope = new { agentAuthorizedActionKeys = new[] { "*" } }
+                        }) : JsonSerializer.Serialize(template, JsonSerializerOptions.Web), role = "assistant" }));
                 })
                 .RegisterCapability<WorkstreamPlanProposalV2Request, MutationResponse>("platform.workstream.plan.propose.v2", (plan, _) =>
                 {
+                    if (publicRelease is bool launch)
+                    {
+                        string[] expected = launch ? ["vision-approved", "prototype-validated", "release-candidate-approved", "launch-approved"]
+                            : ["vision-approved", "prototype-validated"];
+                        Assert.Equal(expected, plan.InitialMilestones.Select(m => m.Key));
+                        var actions = plan.AuthorityEnvelope.AgentAuthorizedActionKeys;
+                        Assert.DoesNotContain("*", actions);
+                        Assert.Contains("gate:prototype-validated:decide", actions);
+                        Assert.DoesNotContain("gate:beta-exit:decide", actions);
+                        Assert.DoesNotContain("gate:launch-approved:decide", actions);
+                        Assert.All(plan.InitialMilestones, m =>
+                            Assert.Equal(template.InitialMilestones.Single(c => c.Key == m.Key).RequiredEvidenceTypeKeys, m.RequiredEvidenceTypeKeys));
+                    }
                     approvals.TryAdd(plan.IdempotencyKey, Guid.NewGuid());
                     return Task.FromResult(new MutationResponse(false, 0, approvals[plan.IdempotencyKey], "Pending"));
                 })

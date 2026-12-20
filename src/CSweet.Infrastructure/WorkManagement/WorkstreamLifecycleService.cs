@@ -51,13 +51,10 @@ public sealed class WorkstreamLifecycleService(CSweetDbContext db, TimeProvider 
             throw new DbUpdateConcurrencyException("The project, phase or profile changed. Refresh the portfolio.");
         var definition = await db.WorkstreamProfileDefinitions.AsNoTracking().SingleAsync(p =>
             p.Key == project.ProfileKey && p.Version == project.ProfileVersion && p.DefinitionDigest == request.ProfileDefinitionDigest, ct);
-        WorkstreamManagedActionExecutor.ValidateLifecycleTransition(definition.DefinitionJson, request.FromStage, request.ToStage);
         var milestones = await db.WorkstreamMilestones.AsNoTracking().Where(m => m.OrganizationId == org && m.WorkstreamId == project.Id)
             .OrderBy(m => m.Position).ToListAsync(ct);
         var source = milestones.Single(m => m.LifecycleStage == request.FromStage);
         var target = milestones.Single(m => m.LifecycleStage == request.ToStage);
-        if (target.Position != source.Position + 1)
-            throw new InvalidOperationException("Progress must follow adjacent milestones of the approved plan.");
         var gates = await db.WorkstreamGates.AsNoTracking().Where(g => g.OrganizationId == org && g.WorkstreamId == project.Id)
             .ToListAsync(ct);
         WorkstreamGateRecord Gate(WorkstreamMilestoneRecord m) => gates.Single(g =>
@@ -73,6 +70,13 @@ public sealed class WorkstreamLifecycleService(CSweetDbContext db, TimeProvider 
         if (envelope is null || envelope.ExpiresAt <= now)
             throw new InvalidOperationException("approval_required:A current project authority envelope is required.");
         var reserved = Keys(envelope.HumanRequiredActionKeysJson);
+        if (from.Status == WorkstreamGateStatuses.NotApplicable || to.Status == WorkstreamGateStatuses.NotApplicable ||
+            target.Position <= source.Position || milestones.Any(m => m.Position > source.Position && m.Position < target.Position &&
+                Gate(m).Status != WorkstreamGateStatuses.NotApplicable))
+            throw new InvalidOperationException("Progress must follow adjacent milestones of the approved plan.");
+        if (Keys(envelope.AgentAuthorizedActionKeysJson).Contains(WorkstreamGatePolicy.Managed))
+            ValidateSelectedPath(definition.DefinitionJson, source.LifecycleStage, target.LifecycleStage, reserved);
+        else WorkstreamManagedActionExecutor.ValidateLifecycleTransition(definition.DefinitionJson, request.FromStage, request.ToStage);
         if (reserved.Overlaps(["*", "work-planning", "lifecycle.advance", WorkstreamCapabilityNames.AdvanceLifecycleV1, target.LifecycleStage,
                 target.Key, $"gate:{to.Key}:decide", $"gate:{from.Key}:decide"]) ||
             Keys(to.RequiredReviewerRoleKeysJson).Contains("human-owner") || Keys(from.RequiredReviewerRoleKeysJson).Contains("human-owner"))
@@ -121,6 +125,27 @@ public sealed class WorkstreamLifecycleService(CSweetDbContext db, TimeProvider 
         await db.SaveChangesAsync(ct);
         if (tx != null) await tx.CommitAsync(ct);
         return result;
+    }
+
+    // A sparse plan may cross unselected profile stages, never an undeclared edge or an owner boundary.
+    private static void ValidateSelectedPath(string json, string from, string to, HashSet<string> reserved)
+    {
+        using var document = JsonDocument.Parse(json);
+        var stages = document.RootElement.GetProperty("lifecycle").GetProperty("stages").EnumerateArray()
+            .Select(s => s.GetProperty("key").GetString()!).ToArray();
+        int start = Array.IndexOf(stages, from), end = Array.IndexOf(stages, to);
+        if (start < 0 || end <= start) throw new InvalidOperationException("Invalid milestone sequence.");
+        for (var i = start + 1; i <= end; i++)
+        {
+            WorkstreamManagedActionExecutor.ValidateLifecycleTransition(json, stages[i - 1], stages[i]);
+            if (reserved.Contains(stages[i]) || document.RootElement.TryGetProperty("milestones", out var definitions) &&
+                definitions.EnumerateArray().Any(m => m.GetProperty("stage").GetString() == stages[i] &&
+                    (reserved.Contains(m.GetProperty("key").GetString()!) ||
+                    reserved.Contains(WorkstreamGatePolicy.Decide(m.GetProperty("key").GetString()!)) ||
+                    m.TryGetProperty("requiredReviewerRoleKeys", out var roles) &&
+                    roles.EnumerateArray().Any(r => r.GetString() == "human-owner"))))
+                throw new InvalidOperationException("approval_required:An intermediate milestone requires human review.");
+        }
     }
 
     private static HashSet<string> Keys(string json) => JsonSerializer.Deserialize<HashSet<string>>(json, Web)!;

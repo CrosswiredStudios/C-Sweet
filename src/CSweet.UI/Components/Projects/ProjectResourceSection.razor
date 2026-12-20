@@ -29,6 +29,16 @@
         {
             <article class="resource-row" @key="resource.Id">
                 <div class="resource-heading"><div><small>@resource.ResourceType</small><h3><a href="@resource.DeepLink">@resource.Title</a></h3></div><span class="resource-status">@resource.Status</span></div>
+                @if (resource.ResourceType == "Gate")
+                {
+                    var progress = ProjectPresentation.Metadata(resource, "SubmissionSummary", "");
+                    var decision = ProjectPresentation.Metadata(resource, "DecisionRationale", "");
+                    @if (!string.IsNullOrWhiteSpace(decision)) { <p>@decision</p> }
+                    @if (resource.Status is "Pending" or "Submitted" or "ChangesRequired" && !string.IsNullOrWhiteSpace(progress) && progress != decision)
+                    {
+                        <p>@progress</p>
+                    }
+                }
                 <div class="resource-summary">
                     @if (resource.ResourceType == "Evaluation" && resource.TypeKey == "video-game.playtest.v1" &&
                         resource.Status == "Completed" && Guid.TryParse(ProjectPresentation.Metadata(resource, "BuildId", ""), out var buildId))

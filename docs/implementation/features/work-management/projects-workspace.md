@@ -72,6 +72,41 @@ for the same build. Preserve pending human decisions.
 handler with retained records. `ProjectLifecycleTests` in the Producer repository
 covers missed acknowledgments and duplicate events on fresh hosts.
 
+## Project gate selection and review
+
+For game production, the Director offers a milestone catalog through
+`VideoGameDirectorAgent.OfferMilestones`. The Producer uses the accepted brief to
+select the relevant checkpoints in `SelectMilestones`. The Director reviews this
+selection with the project proposal. The accepted vision stays linked and launch
+requires the human owner. A private prototype can end at prototype validation.
+`WorkstreamManagedActionExecutor.CreateAsync` records only the proposed milestones.
+`WorkstreamLifecycleService.ValidateSelectedPath` checks every intermediate profile
+edge and reserved stage when the approved plan omits a checkpoint.
+
+`SpecialistAgent.ReviewGatesAsync` evaluates outstanding gates when completed work,
+sprints, builds, accepted documents, evaluations or release evidence change.
+Startup and periodic reviews recover missed events. The manager re-reads the project
+and caches judgment by evidence and completed work. `WorkstreamGateReviewService`
+checks the current accepted revisions, successful build, matching passing evaluation
+and release readiness again before approval. `WorkstreamGovernanceCapabilityHandler`
+records a progress explanation for incomplete work, a submission with exact proof,
+or an explicitly delegated decision. `ProjectResourceSection` shows the explanation.
+A request for changes needs revised evidence. A rejected gate stays closed.
+
+Publish Work Management Contracts 5.27.0 first. Deploy Headquarters and AgentHost,
+then update Producer 6.35.0 and Director 0.19.0 through Installed Agents. Review the
+gate read, submit and decide grants and validation and release subscriptions.
+Existing game projects with submission authority receive a proposed `gatePlan`
+through `workstream.change.v1`. A human owner must approve delegation and retirement
+of untouched, out-of-scope gates. Existing reviews and decisions remain in history.
+A phase update alone never approves a gate.
+
+Run `ProjectLifecycleJourneyTests` and `ProposalBillingRecoveryTests` in the game
+workflow suite. For live judgment on synthetic projects, set `CSWEET_GATE_URL`,
+`CSWEET_GATE_MODEL` and `CSWEET_GATE_OUTPUT_TOKENS` and run
+`Live_manager_selects_and_reviews_demo_gates`. Optionally set
+`CSWEET_GATE_KEY_VARIABLE` to the environment variable holding the API key.
+
 ## Project sections
 
 `ProjectOverview` provides linked health counts, an expandable brief, board/team

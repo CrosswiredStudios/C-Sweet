@@ -249,12 +249,15 @@ public sealed class WorkstreamGovernanceCapabilityHandler(
     private async Task<IReadOnlyList<W.WorkstreamGateSummary>> ReadGatesAsync(
         Guid organizationId, Guid actorId, W.ReadWorkstreamGatesRequest request, CancellationToken token)
     {
-        await RequireVisibleWorkstreamAsync(organizationId, actorId, request.WorkstreamId, false, token);
-        return await db.WorkstreamGates.AsNoTracking().Where(x =>
+        var project = await RequireVisibleWorkstreamAsync(organizationId, actorId, request.WorkstreamId, false, token);
+        var gates = await db.WorkstreamGates.AsNoTracking().Where(x =>
                 x.OrganizationId == organizationId && x.WorkstreamId == request.WorkstreamId &&
                 (!request.GateId.HasValue || x.Id == request.GateId))
             .OrderBy(x => x.DueAt).ThenBy(x => x.Key)
-            .Select(x => MapGate(x)).ToListAsync(token);
+            .ToListAsync(token);
+        if (!request.IncludeReview) return gates.Select(MapGate).ToList();
+        var reviews = await new WorkstreamGateReviewService(db, clock).ReadAsync(project, actorId, gates, token);
+        return gates.Select(g => MapGate(g) with { Review = reviews[g.Id] }).ToList();
     }
 
     private async Task<W.WorkstreamGateSummary> SubmitGateAsync(
@@ -269,6 +272,18 @@ public sealed class WorkstreamGovernanceCapabilityHandler(
             throw new InvalidOperationException("A terminal gate cannot be resubmitted.");
         CSweet.Application.Common.AuthoredText.Required(request.Summary, "Submission summary");
         ValidateText(request.IdempotencyKey, 1, 200, "Idempotency key");
+        await new WorkstreamGateReviewService(db, clock).ValidateAsync(workstream, gate, actorId,
+            request.Evidence, false, request.ProgressOnly, token);
+        if (request.ProgressOnly)
+        {
+            if (gate.SubmissionSummary == request.Summary.Trim()) return MapGate(gate);
+            gate.SubmissionSummary = request.Summary.Trim();
+            gate.Revision++;
+            AddEvent(organizationId, W.WorkstreamEventNames.ChangedV2, workstream, gate.Id, gate.Revision,
+                gate.Key, "gate.progress", new { gate.Id, request.Summary });
+            await db.SaveChangesAsync(token);
+            return MapGate(gate);
+        }
         ValidateEvidence(gate.RequiredEvidenceTypeKeysJson, request.Evidence);
         var now = clock.GetUtcNow();
         gate.Status = W.WorkstreamGateStatuses.Submitted;
@@ -303,7 +318,10 @@ public sealed class WorkstreamGovernanceCapabilityHandler(
         var requiredReviewerRoles = ReadList<string>(gate.RequiredReviewerRoleKeysJson);
         if (requiredReviewerRoles.Contains("human-owner", StringComparer.Ordinal))
             throw new InvalidOperationException("approval_required:This gate requires an authenticated human owner decision.");
-        await RequireAuthorityAsync(organizationId, actorId, workstream.Id, $"gate:{gate.Key}:decide", token);
+        await RequireAuthorityAsync(organizationId, actorId, workstream.Id, W.WorkstreamGatePolicy.Decide(gate.Key), token);
+        await new WorkstreamGateReviewService(db, clock).ValidateAsync(workstream, gate, actorId,
+            ReadList<W.EvidenceReference>(gate.EvidenceJson), true, false, token,
+            negativeDecision: decision != W.WorkstreamGateStatuses.Approved);
         var now = clock.GetUtcNow();
         gate.Status = decision;
         gate.FindingsJson = JsonSerializer.Serialize(request.Findings, JsonOptions);
@@ -342,6 +360,11 @@ public sealed class WorkstreamGovernanceCapabilityHandler(
         var ids = workstreams.Select(x => x.Id).ToList();
         var teams = await db.WorkstreamTeamAssignments.AsNoTracking().Where(x => ids.Contains(x.WorkstreamId) && x.EndsAt == null).ToListAsync(token);
         var gates = await db.WorkstreamGates.AsNoTracking().Where(x => ids.Contains(x.WorkstreamId)).ToListAsync(token);
+        var policies = await db.WorkstreamAuthorityEnvelopes.AsNoTracking()
+            .Where(a => a.OrganizationId == organizationId && ids.Contains(a.WorkstreamId))
+            .Select(a => new { a.WorkstreamId, a.AgentAuthorizedActionKeysJson }).ToListAsync(token);
+        var reviewable = policies.Where(a => ReadList<string>(a.AgentAuthorizedActionKeysJson).Contains("gate-submit"))
+            .Select(a => a.WorkstreamId).ToHashSet();
         var decisions = await db.WorkstreamDecisions.AsNoTracking().Where(x => ids.Contains(x.WorkstreamId) && x.Status == W.DecisionStatuses.Pending).ToListAsync(token);
         var profileDigests = workstreams.Where(x => !string.IsNullOrWhiteSpace(x.ProfileDefinitionDigest))
             .Select(x => x.ProfileDefinitionDigest!).Distinct(StringComparer.Ordinal).ToArray();
@@ -352,7 +375,8 @@ public sealed class WorkstreamGovernanceCapabilityHandler(
                     ? EvaluateStaffingRequirements(definition.DefinitionJson, ReadProfileData(workstream)) : [],
                 definition is null ? null : ReadAssignmentPolicy(definition.DefinitionJson)),
             teams.Where(x => x.WorkstreamId == workstream.Id).OrderByDescending(x => x.StartsAt).Select(MapTeam).FirstOrDefault(),
-            gates.Where(x => x.WorkstreamId == workstream.Id).OrderBy(x => x.DueAt).Select(MapGate).ToList(),
+            gates.Where(x => x.WorkstreamId == workstream.Id).OrderBy(x => x.DueAt)
+                .Select(g => MapGate(g) with { SupportsReview = reviewable.Contains(workstream.Id) }).ToList(),
             decisions.Where(x => x.WorkstreamId == workstream.Id).OrderBy(x => x.DueAt).Select(x => x.Summary).ToList())).ToList());
     }
 
@@ -773,7 +797,7 @@ public sealed class WorkstreamGovernanceCapabilityHandler(
 
     private static W.WorkstreamGateSummary MapGate(WorkstreamGateRecord value) => new(
         value.Id, value.WorkstreamId, value.Key, value.Name, value.LifecycleStage, value.Status, value.Revision, value.DueAt)
-        { HasInitialSubmission = WorkstreamLifecycleService.HasInitialSubmission(value) };
+        { HasInitialSubmission = WorkstreamLifecycleService.HasInitialSubmission(value), SupportsReview = true };
 
     private static W.WorkstreamTeamAssignment MapTeam(WorkstreamTeamAssignmentRecord value) => new(
         value.Id, value.WorkstreamId, value.TeamId, value.StartsAt, value.EndsAt, value.Revision);

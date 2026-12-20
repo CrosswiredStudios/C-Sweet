@@ -126,6 +126,17 @@ public static class WorkstreamInspectionEndpoints
         if (decision == W.WorkstreamGateStatuses.Approved && request.Findings.Any(x => x.Blocking))
             return Results.BadRequest(new { error = "blocking_findings" });
         var now = DateTimeOffset.UtcNow;
+        if (decision == W.WorkstreamGateStatuses.Approved)
+        {
+            try
+            {
+                var service = new Infrastructure.WorkManagement.WorkstreamGateReviewService(db, TimeProvider.System);
+                await service.ValidateAsync(workstream, gate, null,
+                    JsonSerializer.Deserialize<W.EvidenceReference[]>(gate.EvidenceJson, JsonSerializerOptions.Web) ?? [],
+                    true, false, token);
+            }
+            catch (DbUpdateConcurrencyException) { return Results.Conflict(new { error = "stale_gate_evidence" }); }
+        }
         gate.Status = decision;
         gate.FindingsJson = JsonSerializer.Serialize(request.Findings);
         gate.DecisionRationale = request.Rationale.Trim();

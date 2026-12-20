@@ -217,6 +217,13 @@ public sealed class WorkstreamManagedActionExecutor(CSweetDbContext db, TimeProv
             workstream.ProfileVersion = upgrade.Version;
             workstream.ProfileDefinitionDigest = upgrade.DefinitionDigest;
         }
+        else if (request.Changes.TryGetProperty("gatePlan", out var selection))
+        {
+            if (!isHumanOwner || request.Changes.EnumerateObject().Count() != 1)
+                throw new UnauthorizedAccessException("Changing existing gates and delegating decisions requires a separate owner approval.");
+            await new WorkstreamGateReviewService(db, clock).ApplyPlanAsync(workstream,
+                selection.Deserialize<W.WorkstreamGatePlan>(JsonOptions) ?? throw new ArgumentException("Missing gate plan."), actor.Id, token);
+        }
         else ApplyChanges(workstream, profile, request.Changes);
         var completeDelivery = request.Changes.TryGetProperty("deliveryCompletion",out var completion);
         if (completeDelivery)
