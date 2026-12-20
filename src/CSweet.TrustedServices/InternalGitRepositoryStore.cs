@@ -64,6 +64,28 @@ public sealed partial class InternalGitRepositoryStore(IOptions<InternalGitStora
             throw new IOException("Repository storage cannot contain symbolic links.");
     }
 
+    internal static async Task PublishInitializedRepositoryAsync(string staging, string path, CancellationToken ct)
+    {
+        // On Windows a short-lived handle on a file created by git init can prevent
+        // renaming its parent. Retry only the atomic rename under the repository lock.
+        for (var attempt = 0; ; attempt++)
+        {
+            ct.ThrowIfCancellationRequested();
+            RejectLink(staging);
+            try
+            {
+                Directory.Move(staging, path);
+                return;
+            }
+            catch (IOException error) when (OperatingSystem.IsWindows() && attempt < 5 &&
+                ((error.HResult & 0xffff) == 5 || IsSharingViolation(error)) &&
+                Directory.Exists(staging) && !Directory.Exists(path) && !File.Exists(path))
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(25 << attempt), ct);
+            }
+        }
+    }
+
     private string RepositoryPath(Guid organizationId, Guid repositoryId)
     {
         if (organizationId == Guid.Empty || repositoryId == Guid.Empty) throw new ArgumentException("Repository identifiers are required.");
@@ -99,7 +121,7 @@ public sealed partial class InternalGitRepositoryStore(IOptions<InternalGitStora
                 var staging = path + ".creating";
                 if (Directory.Exists(staging)) throw new IOException("Interrupted repository creation requires recovery.");
                 await RunAsync(null, ["init", "--bare", "--template=", $"--initial-branch={request.Name}", staging], cancellationToken);
-                Directory.Move(staging, path);
+                await PublishInitializedRepositoryAsync(staging, path, cancellationToken);
             }
         }
         else if (!Directory.Exists(path)) throw new KeyNotFoundException("Internal repository does not exist.");
