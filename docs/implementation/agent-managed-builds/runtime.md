@@ -190,13 +190,47 @@ multiple operations. Check lease duration for larger projects.
 `ComputeSoftware.CheckAsync` checks the original provision receipt for a project
 environment on any provider. A renamed template cannot change the approved
 image. Provision, start, restart, direct commands, browser checks, package
-restores, build input, evidence and preview operations require current project
-decisions covering the image and every exposed item. Headquarters checks again
+restores, build input, evidence and preview operations require current authority.
+The Office platform checks below cover its built-in test computer. Other providers
+require project decisions for the image and every exposed item. Headquarters checks again
 at signed dispatch, on package cache hits, during mediated transfers and before
-returning results. A command must name an inventoried executable. Changed
+returning results. A general command must name an inventoried executable. Changed
 contents require a new image digest. Prior restore attempts count on retained
 guests because even a failed installation can leave files behind. Stop and
 destroy still require infrastructure authority and remain available during review.
+
+### Automatic Office verification
+
+`OfficeComputePartition.CanProvisionAsync` checks the protected image, signature and
+provider before advertising capacity. `OfficeComputePlacement.ApplyOfferAsync` records
+the full digest from the authenticated offer after matching the approved business
+template and placement. `VerifiedImageAsync` requires the current Office, heartbeat,
+enabled placement, template, architecture, features and full original digest.
+The template name alone is insufficient. A missing or changed offer keeps work on hold.
+
+`OfficeTestSoftware.CoversAsync` restricts use without a registered inventory to lifecycle
+operations, typed browser and archive operations, port publication and the SDK's fixed
+offline test workflow. The latter binds the assigned employee and candidate to the
+project, verifies the upload format, reconstructs the bounded archive from adjacent
+completed transfers and checks the exact static or Node recipe. Node restore must match
+the lockfile. Previously attempted restores, packages, spending, network and link
+permissions keep their independent checks. Arbitrary commands, project Dockerfiles
+and networked installation scripts still require the general inventory path.
+
+`ComputeDispatchAuthorizer` signs the command together with a built-in check. On the
+first transfer, it records the installed test utility hashes and cached container IDs
+inside the verified guest outside project mounts. Later steps check those values again
+before running. Missing or changed tools stop the command. This checks the tools used by
+the managed workflow. It does not certify every file on a general-purpose machine.
+
+`OfficeGatewayService` calls `ComputeSoftware.RecoverOfficeAsync` after recording an
+offer in the same transaction. An eligible unattempted hold resumes with its original
+operation, generation and wake. `SoftwareReviews.CheckPlatformImageAsync` retires the
+matching untouched image request as `Superseded` with an audit entry and no user grant.
+Explicit decisions, referrals and unrelated requests remain in force. Dispatch rechecks
+permissions. The waiting delivery agent reads the same environment on its next wake.
+
+### General environments
 
 A host administrator registers the complete inventory with
 `PUT /api/compute/administration/{organizationId}/inventories/{digest}`, using a
@@ -299,6 +333,17 @@ receipts. The production guest supervisor runs the assembler and linker under
 bubblewrap. The test checks the returned ELF digest and executes the returned
 bytes in a new sandbox. It verifies duplicate result delivery has no effect.
 This test exercises deterministic agent behavior without model inference.
+
+## Office verification on December 19, 2026
+
+These deterministic scenarios exercise the production SDK and platform rules. No
+model judgment is needed. The archive test simulates computer and browser responses.
+
+| AgentHarness scenario | Cases | Observed result |
+|---|---:|---|
+| `VerifiedOfficeResumesTheSameTestComputerWithoutAnOwnerGrant` | 4 | Fresh, pending and previously approved requests dispatched once after replay. A decline stayed blocked. A stale connection or changed disk left the pending request intact. |
+| `VerifiedOfficeRecoversAcrossDatabaseReconnect` | 2 | Fresh and pending requests kept their original operation across a PostgreSQL reconnect and duplicate wake. |
+| `OnlyExactSdkTestStepsReachTheVerifiedOffice` | 2 | Static and lockfile-based projects reached one preview request each. Modified commands were refused. |
 
 ## Verification on December 18, 2026
 

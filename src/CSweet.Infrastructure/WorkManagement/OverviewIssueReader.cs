@@ -210,7 +210,7 @@ public sealed partial class OverviewIssueReader(CSweetDbContext db, IPersonalTod
                 CSweet.Agent.SDK.ManagerWorkRecovery.IsCommitment(task) &&
                 task.WorkContext?.WorkItemId is Guid source && affected.Contains(source));
         }
-        var pipelines = await PipelineAttentionAsync(db, org, actor.OrganizationUserId, ct);
+        var pipelines = await PipelineAttentionAsync(db, org, actor.OrganizationUserId, ct, (clock ?? TimeProvider.System).GetUtcNow());
         return OverviewIssueDirectory.Consolidate(groups.Values.Select(g => g.Build()).Concat(computeBlockers).Concat(pipelines).ToArray());
     }
 

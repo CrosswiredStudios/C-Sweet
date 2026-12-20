@@ -42,12 +42,11 @@ public sealed class SoftwareReviews(CSweetDbContext db, Guid org, Guid project, 
         return eligible.ToArray();
     }
 
-    private async Task<Guid?> DelegateAsync(ProjectSoftwarePolicy? policy, CancellationToken ct) =>
-        policy?.InstallationId is Guid agent && policy.ExpiresAt > now &&
-        (await CandidatesAsync(ct)).Any(a => a.InstallationId == agent) ? agent : null;
-
-    private static bool Covers(ProjectSoftwarePolicy? p, SoftwareItem item, Guid requester) =>
-        p != null && (p.OwnRequests || requester != p.InstallationId) && (item.Kind == "tool" ? p.Tools : p.Libraries);
+    private async Task<SoftwareReviewAuthority> AuthorityAsync(CancellationToken ct)
+    {
+        var policy = Policy(await Policies.AsNoTracking().SingleOrDefaultAsync(ct));
+        return new(policy, policy.InstallationId.HasValue ? await CandidatesAsync(ct) : [], now);
+    }
 
     private void Audit(Guid actor, Guid subject, long revision, object value) =>
         db.Add(new SoftwareAudit { Id = Guid.CreateVersion7(), OrganizationId = org, WorkstreamId = project,
@@ -103,10 +102,18 @@ public sealed class SoftwareReviews(CSweetDbContext db, Guid org, Guid project, 
         await db.SaveChangesAsync(ct);
     }
 
+    internal async Task<IQueryable<ProjectSoftware>> OwnerPendingAsync(CancellationToken ct)
+    {
+        var pending = Rows.AsNoTracking().Where(x => x.State == "Pending");
+        var authority = await AuthorityAsync(ct);
+        return authority.Resolve(pending).Where(x => x.Reviewer == null).Select(x => x.Request);
+    }
+
     public async Task<SoftwareQueue> ReadAsync(Guid? after, CancellationToken ct, Guid? itemId = null)
     {
-        var p = await Policies.SingleOrDefaultAsync(ct);
-        var reviewer = await DelegateAsync(p, ct);
+        var policy = Policy(await Policies.AsNoTracking().SingleOrDefaultAsync(ct));
+        var candidates = await CandidatesAsync(ct);
+        var authority = new SoftwareReviewAuthority(policy, candidates, now);
         var query = Rows.AsNoTracking();
         if (itemId.HasValue) query = query.Where(x => x.Id == itemId);
         // Keep outstanding decisions ahead of history even on projects with many dependencies.
@@ -116,21 +123,47 @@ public sealed class SoftwareReviews(CSweetDbContext db, Guid org, Guid project, 
             query = pending ? query.Where(x => x.State != "Pending" || x.Id.CompareTo(cursor) > 0)
                 : query.Where(x => x.State != "Pending" && x.Id.CompareTo(cursor) > 0);
         }
-        var rows = await query.OrderByDescending(x => x.State == "Pending").ThenBy(x => x.Id).Take(101).ToArrayAsync(ct);
-        return new(Policy(p), await CandidatesAsync(ct), new(rows.Take(100).Select(x => new SoftwareReview(
-            x.Id, Item(x), x.State, x.Revision, x.Requester,
-            x.Reviewer == reviewer && x.PolicyRevision == p?.Revision && x.UpdatedAt.AddHours(24) > now ? reviewer : null,
-            x.DecidedBy, x.Reason, x.UpdatedAt, x.OperationId, x.PolicyRevision)).ToArray(),
-            rows.Length > 100 ? rows[99].Id : null));
+        var rows = await authority.Resolve(query.OrderByDescending(x => x.State == "Pending").ThenBy(x => x.Id).Take(101))
+            .ToArrayAsync(ct);
+        return new(policy, candidates, new(rows.Take(100).Select(assignment =>
+        {
+            var x = assignment.Request;
+            return new SoftwareReview(x.Id, Item(x), x.State, x.Revision, x.Requester, assignment.Reviewer,
+                x.DecidedBy, x.Reason, x.UpdatedAt, x.OperationId, x.PolicyRevision);
+        }).ToArray(), rows.Length > 100 ? rows[99].Request.Id : null));
     }
 
     public async Task<bool> CoveredAsync(Guid operation, SoftwareItem[] items, CancellationToken ct)
     {
+        if (items.Length == 0) return true;
         var keys = items.Select(Identity).Distinct().ToArray();
         var grants = await Rows.AsNoTracking().Where(x => keys.Contains(x.Identity) &&
             (x.State == "Approved" || x.State == "Once" && x.OperationId == operation))
             .Select(x => x.Identity).Distinct().CountAsync(ct);
         return grants == keys.Length;
+    }
+
+    // Platform verification is evidence about the base computer, never a project grant.
+    // Only an untouched request for this operation can be retired during upgrade.
+    internal async Task<bool> CheckPlatformImageAsync(SoftwareItem image, Guid operation, Guid requester,
+        bool reconcile, CancellationToken ct)
+    {
+        var key = Identity(image);
+        var row = await Rows.Where(x => x.Identity == key && x.State != "Once")
+            .OrderByDescending(x => x.UpdatedAt).ThenByDescending(x => x.Id).FirstOrDefaultAsync(ct);
+        if (row == null || row.State is "Approved" or "Superseded") return true;
+        if (row.State != "Pending" || row.DecidedBy != null || row.Reason != null) return false;
+        if (reconcile && row.OperationId == operation && row.Requester == requester)
+        {
+            row.State = "Superseded";
+            row.Reason = "C-Sweet verified the built-in test computer. No project software permission was granted.";
+            row.Reviewer = null;
+            row.UpdatedAt = now;
+            row.Revision++;
+            Audit(Guid.Empty, row.Id, row.Revision, row);
+            await InvalidateAsync(ct);
+        }
+        return true;
     }
 
     // Caller commits requests, wait state and outbox together.
@@ -145,8 +178,7 @@ public sealed class SoftwareReviews(CSweetDbContext db, Guid org, Guid project, 
         previous.InsertRange(0, db.ChangeTracker.Entries<ProjectSoftware>()
             .Where(e => e.State == EntityState.Added && e.Entity.OrganizationId == org && e.Entity.WorkstreamId == project)
             .Select(e => e.Entity));
-        var policy = await Policies.SingleOrDefaultAsync(ct);
-        var reviewer = await DelegateAsync(policy, ct);
+        var authority = await AuthorityAsync(ct);
         bool changed = false;
         string? hold = null;
         foreach (var (key, item) in inventory)
@@ -163,7 +195,7 @@ public sealed class SoftwareReviews(CSweetDbContext db, Guid org, Guid project, 
             if (last?.State == "Pending") continue;
             var row = new ProjectSoftware { Id = Guid.CreateVersion7(), OrganizationId = org, WorkstreamId = project,
                 Requester = requester, Identity = key, OperationId = operation, ItemJson = JsonSerializer.Serialize(item),
-                PolicyRevision = policy?.Revision ?? 0, UpdatedAt = now, Reviewer = Covers(policy, item, requester) ? reviewer : null };
+                PolicyRevision = authority.Revision, UpdatedAt = now, Reviewer = authority.Assign(item, requester) };
             db.Add(row);
             Audit(requester, row.Id, row.Revision, row);
             Notify(row.Reviewer ?? requester, row.Id, row.Revision);
@@ -184,16 +216,14 @@ public sealed class SoftwareReviews(CSweetDbContext db, Guid org, Guid project, 
             string.IsNullOrWhiteSpace(decision.Reason) || decision.Reason.Length > 512)
             throw new ArgumentException("Select items, decision and reason.");
         var ids = decision.Items.Select(x => x.Id).ToArray();
-        var rows = await Rows.Where(x => ids.Contains(x.Id)).ToArrayAsync(ct);
-        var policy = await Policies.SingleOrDefaultAsync(ct);
-        var reviewer = await DelegateAsync(policy, ct);
-        if (rows.Length != ids.Length || rows.Any(row => !decision.Items.Contains(new(row.Id, row.Revision))))
+        var authority = await AuthorityAsync(ct);
+        var assignments = await authority.Resolve(Rows.Where(x => ids.Contains(x.Id))).ToArrayAsync(ct);
+        if (assignments.Length != ids.Length || assignments.Any(x => !decision.Items.Contains(new(x.Request.Id, x.Request.Revision))))
             throw new InvalidOperationException("The software review has changed.");
-        foreach (var row in rows)
+        foreach (var assignment in assignments)
         {
-            if (installation.HasValue && (installation != reviewer || row.Reviewer != installation ||
-                policy?.Revision != row.PolicyRevision || row.UpdatedAt.AddHours(24) <= now ||
-                !Covers(policy, Item(row), row.Requester) || decision.Action is "Revoked" or "Reopen"))
+            var row = assignment.Request;
+            if (installation is Guid reviewer && !authority.CanDecide(assignment, reviewer, Item(row), decision.Action))
                 throw new UnauthorizedAccessException("Only the current authorized reviewer can decide.");
             var allowed = decision.Action switch
             {
@@ -205,8 +235,9 @@ public sealed class SoftwareReviews(CSweetDbContext db, Guid org, Guid project, 
             };
             if (!allowed) throw new InvalidOperationException("Refresh the outstanding software decisions.");
         }
-        foreach (var row in rows)
+        foreach (var assignment in assignments)
         {
+            var row = assignment.Request;
             row.State = decision.Action is "Refer" or "Reopen" ? "Pending" : decision.Action;
             row.Reviewer = null;
             row.DecidedBy = actor;

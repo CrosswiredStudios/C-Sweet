@@ -50,7 +50,8 @@
                 @if (item.Item.DependencyPath != null) { <p>@item.Item.DependencyPath</p> }
                 <p>@item.Item.Source <code>@item.Item.Integrity</code></p>
                 @if (item.Reviewer != null) { <p>Delegated to @(active?.Name ?? item.Reviewer.ToString()). You can decide now.</p> }
-                @if (item.DecidedBy != null) { <p>@item.DecidedBy · @item.UpdatedAt.ToLocalTime() · @item.Reason</p> }
+                @if (item.State == "Superseded") { <p>@item.Reason</p> }
+                else if (item.DecidedBy != null) { <p>@item.DecidedBy · @item.UpdatedAt.ToLocalTime() · @item.Reason</p> }
                 @if (item.State == "Pending")
                 {
                     <label><input type="checkbox" checked="@_selected.Contains(item.Id)" @onchange="e => Select(item.Id, e.Value is true)" /> Include in decision</label>
@@ -60,7 +61,7 @@
                 {
                     <MudButton Disabled="_busy" OnClick='() => Decide("Revoked", item)'>Revoke use</MudButton>
                 }
-                else
+                else if (item.State is "Declined" or "Alternatives" or "Revoked")
                 {
                     <MudButton Disabled="_busy" OnClick='() => Decide("Reopen", item)'>Reopen for my review</MudButton>
                 }

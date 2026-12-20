@@ -132,6 +132,8 @@ public sealed partial class OfficeGatewayService(
                     if (enrollment is not null) enrollment.ReceiptHash = null;
                 }
                 await db.SaveChangesAsync(context.CancellationToken);
+                if (node.ComputeTemplateId != null && node.Status == ExecutionNodeStatus.Ready && node.DrainingAt == null)
+                    await ComputeSoftware.RecoverOfficeAsync(db, node.Id, timeProvider.GetUtcNow(), context.CancellationToken);
                 if (heartbeatTransaction is not null) await heartbeatTransaction.CommitAsync(context.CancellationToken);
 
                 if (!helloDelivered)

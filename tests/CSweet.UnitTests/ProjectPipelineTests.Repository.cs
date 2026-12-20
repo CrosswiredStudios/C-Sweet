@@ -260,7 +260,9 @@ public sealed partial class ProjectPipelineTests
             Assert.Equal("WaitingApproval", run.Status);
             Assert.Empty(db.Set<PipelineSite>());
             Assert.Equal(0, run.Failures);
-            Assert.Contains("libraries", Assert.Single(await OverviewIssueReader.PipelineAttentionAsync(db, org, owner, default)).Title);
+            var softwareCard = Assert.Single(await OverviewIssueReader.PipelineAttentionAsync(db, org, owner, default));
+            Assert.StartsWith("Can ", softwareCard.Title);
+            var review = Assert.IsType<CSweet.Contracts.Core.OverviewSoftwareReview>(softwareCard.SoftwareReview);
             var reviews = new SoftwareReviews(db, org, project, DateTimeOffset.UtcNow);
             if (vm != null)
             {
@@ -271,9 +273,13 @@ public sealed partial class ProjectPipelineTests
             Assert.Null(item.Reviewer);
             await Assert.ThrowsAsync<UnauthorizedAccessException>(() => reviews.SetPolicyAsync(actor,
                 new(0, builder, true, true, true, now.AddDays(1)), default));
-            var choice = new SoftwareDecision([new(item.Id, item.Revision)], "Once", "Test exact candidate");
+            var displayed = Assert.Single(review.Requests);
+            Assert.Equal(item.Item, displayed.Item);
+            Assert.Equal(item.OperationId, displayed.OperationId);
+            var choice = new SoftwareDecision([displayed.Choice], "Once", "Test exact candidate");
             await Assert.ThrowsAsync<UnauthorizedAccessException>(() => reviews.DecideAsync(actor, builder, choice, default));
             await reviews.DecideAsync(owner, null, choice, default);
+            Assert.Empty(await OverviewIssueReader.PipelineAttentionAsync(db, org, owner, default));
             await Assert.ThrowsAsync<InvalidOperationException>(() => reviews.DecideAsync(owner, null, choice, default));
         }
         for (int replay = 0; replay < 2; replay++)

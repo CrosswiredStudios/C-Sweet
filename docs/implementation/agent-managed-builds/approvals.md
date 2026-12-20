@@ -43,6 +43,50 @@ approval independent of hiring, project management and compute permissions.
   Existing item approvals retain only the scope the owner previously authorized.
   Recheck the current policy and request revision when a response arrives.
 
+## Future IT administrator
+
+An owner acting as CEO should be able to hire an IT administrator, get advice
+and decide later which decisions to delegate. Hiring alone grants no authority.
+Keep four questions separate throughout setup, review and recovery.
+
+| Question | Who controls it |
+|---|---|
+| What can the project actually run? | C-Sweet verifies the environment and enforces what is accessible. An agent cannot vouch for its own computer or waive a failed check. |
+| How much risk is acceptable? | The owner sets the security policy. An agent may suggest a stricter or more permissive policy and explain the consequences. |
+| Who can decide? | The owner chooses whether to keep decisions, receive recommendations or delegate specific decisions. Headquarters checks the saved limits on every action. |
+| How should we explain it? | The agent can adjust explanations to the user's questions and stated preferences. Always offer the exact details. Technical fluency grants no permissions and cannot lower safeguards. |
+
+For example, two owners can choose the same strict security policy. One might want
+to review every new program. The other might delegate routine test tools and
+reserve decisions about outside connections or spending. Ask the owner to
+confirm any change to scope, autonomy or security settings in plain language.
+An unanswered suggestion leaves existing settings intact. A CEO agent can
+recommend a delegation under today's rules. Only the human owner can authorize it.
+
+### Extension points
+
+* Today, `SoftwareReviews.SetPolicyAsync` records a project-specific delegation.
+  `SoftwareReviewAuthority` resolves the same assignment for Overview, agent reads
+  and submitted decisions. Use the existing `ProjectPipelineCapabilities.Software`
+  capability and `ProjectPipelineClient.SoftwareAsync` for any qualified reviewer.
+  Keep roles, model prompts and user experience preferences out of authorization.
+  A reviewer can refer the same request to the owner with a reason.
+* A future hiring flow can offer delegation as a separate step. Show the named
+  reviewer, projects, decision types, exceptions, expiry and self-review rules.
+  Support advice without decision rights. A recommendation must leave the
+  request pending. Enforce any new limits in Headquarters before offering them
+  in the UI. The current tools category covers more than routine test tools.
+  Never substitute that broad permission for a narrower choice.
+* [Automatic Office verification](runtime.md#automatic-office-verification)
+  checks the built-in computer and the tools for managed tests independently
+  of who approves project software. A future IT reviewer can help resolve
+  setup problems without receiving host administration rights. General-purpose
+  environments still require an enforced inventory.
+* `IndependentReviewerRespectsOwnerScopeAcrossRestart` exercises the current
+  public callback with a project team member. Extend it for future profiles,
+  owner overrides and policy changes. Identical authority must produce the
+  same permitted actions regardless of explanation style or job title.
+
 ## What the user sees
 
 Use one durable request across **Overview → Needs your approval**, **Project Delivery**

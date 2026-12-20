@@ -46,7 +46,7 @@ public static class ComputeSoftware
 
     // Ask only on admission or at a dispatch boundary. Transfers and re-reads never create new approvals.
     internal static async Task<string?> CheckAsync(CSweetDbContext db, ComputeEnvironment env, ComputeOperation op,
-        DateTimeOffset now, bool request, CancellationToken ct)
+        DateTimeOffset now, bool request, CancellationToken ct, Action<ComputeWorkload>? prepareDispatch = null)
     {
         if (op.OrganizationId != env.OrganizationId || op.InstallationId != env.InstallationId || op.EnvironmentId != env.Id)
             return Missing;
@@ -70,8 +70,17 @@ public static class ComputeSoftware
         var template = JsonSerializer.Deserialize<ComputeTemplate>(json, ComputeProtocol.Json);
         var spec = JsonSerializer.Deserialize<ComputeSpecification>(env.SpecificationJson, ComputeProtocol.Json);
         if (spec == null || template?.Matches(spec) != true || !ValidDigest(template.ImageDigest)) return Missing;
+        var reviews = new SoftwareReviews(db, org, env.WorkstreamId, now);
+        var image = Image(template.Id, template.ImageDigest);
+        var office = OfficeComputePlacement.IsOfficeProvider(env.ProviderId);
+        if (office)
+        {
+            if (!await OfficeComputePlacement.VerifiedImageAsync(db, env, template, now, ct)) return Missing;
+            if (!await reviews.CheckPlatformImageAsync(image, op.Id, env.InstallationId, request, ct)) return Pending;
+        }
         var inventory = await InventoryAsync(db, org, template.ImageDigest, ct);
-        var items = new List<SoftwareItem> { Image(template.Id, template.ImageDigest) };
+        var items = new List<SoftwareItem>();
+        if (!office) items.Add(image);
         if (inventory != null) items.AddRange(inventory);
         var workload = op.WorkloadJson == null ? null :
             JsonSerializer.Deserialize<ComputeWorkload>(op.WorkloadJson, ComputeProtocol.Json)?.Validate(spec.OperatingSystem);
@@ -92,12 +101,15 @@ public static class ComputeSoftware
         }
         var distinct = items.DistinctBy(SoftwareReviews.Identity).Take(2049).ToArray();
         if (distinct.Length > 2048) return Missing;
-        var reviews = new SoftwareReviews(db, org, env.WorkstreamId, now);
         var approved = request
             ? await reviews.RequireAsync(env.InstallationId, op.Id, distinct, ct) == null
             : await reviews.CoveredAsync(op.Id, distinct, ct);
         if (!approved) return Pending;
-        if (inventory == null) return Missing;
+        // A verified base image covers only the built-in operations. General commands
+        // still require a registered, enforced inventory. Never infer it from a filename.
+        if (inventory == null)
+            return office && await OfficeTestSoftware.CoversAsync(db, env, op, spec, template, workload, ct, prepareDispatch)
+                ? null : Missing;
         if (!supervised && workload?.EffectiveCommand is { } command && !inventory.Any(x =>
             x.Kind == "tool" && x.Source == "guest:" + command.Executable)) return Missing;
         return null;
@@ -155,22 +167,61 @@ public static class ComputeSoftware
             build.Revision++;
             build.UpdatedAt = now;
         }
-        var rows = await (from op in db.ComputeOperations.AsTracking()
+        var rows = await Held(db).Where(x => x.Environment.OrganizationId == org &&
+            (project == null || x.Environment.WorkstreamId == project)).ToArrayAsync(ct);
+        foreach (var row in rows) Resume(row, now);
+    }
+
+    // Called in the authenticated heartbeat transaction after the new offer is visible.
+    // Older installations can be waiting for the image decision or for its inventory.
+    public static async Task RecoverOfficeAsync(CSweetDbContext db, Guid office, DateTimeOffset now, CancellationToken ct)
+    {
+        const int limit = 32;
+        var rows = await Held(db).Where(x => x.Environment.ProviderNodeId == office &&
+            OfficeComputePlacement.OfficeProviders.Contains(x.Environment.ProviderId) && x.Environment.LeaseExpiresAt > now &&
+            x.Environment.DesiredState == ComputeDesiredState.Running &&
+            (x.Operation.Action == InfrastructureActions.Provision || x.Operation.Action == InfrastructureActions.Start ||
+                x.Operation.Action == InfrastructureActions.Restart || x.Operation.FailureCode == Missing))
+            .OrderBy(x => x.Operation.NextAttemptAt).ThenBy(x => x.Operation.Id).Take(limit + 1).ToListAsync(ct);
+        foreach (var row in rows.Take(limit))
+        {
+            if (await CheckAsync(db, row.Environment, row.Operation, now, true, ct) == null)
+                Resume(row, now);
+            else if (rows.Count > limit && row.Operation.NextAttemptAt < now)
+            {
+                // A batch of permanent refusals must not starve later holds. Leave the
+                // operation blocked and its wake untouched while rotating the next batch.
+                row.Operation.NextAttemptAt = now;
+                row.Operation.Revision++;
+            }
+        }
+        if (rows.Count > 0) await db.SaveChangesAsync(ct);
+    }
+
+    private sealed class HeldOperation
+    {
+        public required ComputeOperation Operation { get; init; }
+        public required ComputeEnvironment Environment { get; init; }
+        public required ComputeProviderWake Wake { get; init; }
+    }
+
+    private static IQueryable<HeldOperation> Held(CSweetDbContext db) =>
+            from op in db.ComputeOperations.AsTracking()
             join env in db.ComputeEnvironments.AsTracking() on op.EnvironmentId equals env.Id
             join wake in db.ComputeProviderWakes.AsTracking() on op.Id equals wake.Id
-            where op.OrganizationId == org && env.OrganizationId == org && (project == null || env.WorkstreamId == project)
+            where op.OrganizationId == env.OrganizationId && op.InstallationId == env.InstallationId
                 && op.Generation == env.Generation && env.TeardownConfirmedAt == null && op.Status == "Blocked" &&
                 op.Attempts == 0 && op.DispatchLeaseId == null && op.CompletedAt == null &&
                 (op.FailureCode == Pending || op.FailureCode == Missing)
-            select new { op, env, wake }).ToArrayAsync(ct);
-        foreach (var row in rows)
-        {
-            row.op.Status = "Pending";
-            row.env.LastFailureCode = row.op.FailureCode = null;
-            row.op.NextAttemptAt = row.env.UpdatedAt = row.wake.NextAttemptAt = now;
-            row.wake.PublishedAt = null;
-            row.wake.Revision++;
-            row.op.Revision++;
-        }
+            select new HeldOperation { Operation = op, Environment = env, Wake = wake };
+
+    private static void Resume(HeldOperation row, DateTimeOffset now)
+    {
+        row.Operation.Status = "Pending";
+        row.Environment.LastFailureCode = row.Operation.FailureCode = null;
+        row.Operation.NextAttemptAt = row.Environment.UpdatedAt = row.Wake.NextAttemptAt = now;
+        row.Wake.PublishedAt = null;
+        row.Wake.Revision++;
+        row.Operation.Revision++;
     }
 }

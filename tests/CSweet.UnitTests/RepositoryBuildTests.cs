@@ -13,7 +13,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace CSweet.UnitTests;
 
-public sealed class RepositoryBuildTests
+public sealed partial class RepositoryBuildTests
 {
     private readonly DbContextOptions<CSweetDbContext> options = new DbContextOptionsBuilder<CSweetDbContext>()
         .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options;
@@ -36,6 +36,78 @@ public sealed class RepositoryBuildTests
                     RequiredCapabilitiesJson = JsonSerializer.Serialize(new[] { ProjectPipelineCapabilities.Software }) } });
         await db.SaveChangesAsync();
         return new(db, org, project, now);
+    }
+
+    [Fact]
+    public async Task SoftwareOverview_explains_the_test_computer_in_the_owners_language()
+    {
+        await using var db = new CSweetDbContext(options);
+        var reviews = await ArrangeAsync(db);
+        var stream = await db.Workstreams.AsTracking().SingleAsync();
+        stream.Status = WorkstreamStatus.Active;
+        stream.Name = "Demo";
+        var environment = Guid.NewGuid();
+        var operation = Guid.NewGuid();
+        db.Add(new ComputeEnvironment { Id = environment, OrganizationId = org, WorkstreamId = project,
+            InstallationId = installation, DesiredEnvironmentKey = $"project-test:{project:N}",
+            ProviderNodeId = Guid.NewGuid(), ProviderId = OfficeComputePlacement.ProviderId });
+        db.Add(new ComputeOperation { Id = operation, EnvironmentId = environment, OrganizationId = org,
+            InstallationId = installation, Action = InfrastructureActions.Provision, Status = "Blocked", Generation = 1 });
+        var digest = "sha256:" + new string('b', 64);
+        var image = ComputeSoftware.Image(OfficeComputePlacement.TemplateId(digest), digest);
+        await reviews.RequireAsync(installation, operation, [image], default);
+        await db.SaveChangesAsync();
+
+        var card = Assert.Single(await OverviewIssueReader.PipelineAttentionAsync(db, org, owner, default, now));
+        Assert.Equal("Can Reviewer use a C-Sweet computer to test Demo?", card.Title);
+        var request = Assert.Single(card.SoftwareReview!.Requests);
+        Assert.True(request.ForTesting);
+        Assert.True(request.IsOfficeImage);
+        Assert.False(request.InventoryRegistered);
+        Assert.Equal(image, request.Item);
+    }
+
+    [Theory]
+    [InlineData("waiting")]
+    [InlineData("expired")]
+    [InlineData("disabled")]
+    [InlineData("timeout")]
+    [InlineData("referred")]
+    public async Task SoftwareOverview_only_asks_owner_for_current_owner_decisions(string scenario)
+    {
+        await using (var db = new CSweetDbContext(options))
+        {
+            var reviews = await ArrangeAsync(db);
+            (await db.Workstreams.AsTracking().SingleAsync()).Status = WorkstreamStatus.Active;
+            await reviews.SetPolicyAsync(owner, new(0, installation, false, true, false,
+                scenario == "expired" ? now.AddMinutes(1) : now.AddDays(2)), default);
+            await reviews.RequireAsync(requester, Guid.NewGuid(), [Library, Tool], default);
+            await db.SaveChangesAsync();
+            var card = Assert.Single(await OverviewIssueReader.PipelineAttentionAsync(db, org, owner, default, now));
+            var tool = Assert.Single(card.SoftwareReview!.Requests);
+            Assert.Equal(Tool, tool.Item);
+            Assert.Empty(await OverviewIssueReader.PipelineAttentionAsync(db, org, agent, default, now));
+            await reviews.DecideAsync(owner, null, new([tool.Choice], "Approved", "Allow this compiler"), default);
+            Assert.Empty(await OverviewIssueReader.PipelineAttentionAsync(db, org, owner, default, now));
+            if (scenario == "disabled")
+            {
+                (await db.AgentInstallations.AsTracking().SingleAsync()).IsEnabled = false;
+                await db.SaveChangesAsync();
+            }
+            if (scenario == "referred")
+            {
+                var library = (await reviews.ReadAsync(null, default)).Reviews.Items.Single(x => x.Item == Library);
+                await reviews.DecideAsync(agent, installation, Choose(library, "Refer"), default);
+            }
+        }
+
+        await using var fresh = new CSweetDbContext(options);
+        var after = now.AddHours(scenario == "timeout" ? 24 : 1);
+        var cards = await OverviewIssueReader.PipelineAttentionAsync(fresh, org, owner, default, after);
+        if (scenario == "waiting") { Assert.Empty(cards); return; }
+        var request = Assert.Single(Assert.Single(cards).SoftwareReview!.Requests);
+        Assert.Equal(Library, request.Item);
+        if (scenario == "referred") Assert.Equal("test", request.ReviewNote);
     }
 
     [Fact]
