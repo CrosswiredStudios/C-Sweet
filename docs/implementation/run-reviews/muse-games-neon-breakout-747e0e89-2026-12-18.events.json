@@ -133,6 +133,246 @@
       "source": "ProjectIncidentDeliveries 863c9b05-4f91-413e-b211-4c5058361fad revision 13"
     },
     {
+      "id": "17-original",
+      "observedAt": "2026-12-19T18:33:19.732779Z",
+      "from": "Engineer",
+      "to": "Technical reviewer",
+      "purpose": "Publish the first life-loss candidate",
+      "result": "Published 48a9ab69",
+      "nextOwner": "Technical reviewer",
+      "source": "WorkExecutionAttempts f34c41f5-3030-4efd-81dc-09c9ce26b0d0"
+    },
+    {
+      "id": "17-review",
+      "observedAt": "2026-12-19T18:39:10.788500Z",
+      "from": "Technical reviewer",
+      "to": "Headquarters",
+      "purpose": "Review the first candidate",
+      "result": "Approved for integration",
+      "nextOwner": "Headquarters",
+      "source": "WorkExecutionAttempts e51bb826-e058-46b5-b588-dee1548ca65e"
+    },
+    {
+      "id": "17-integration",
+      "observedAt": "2026-12-19T18:39:11.626947Z",
+      "from": "Headquarters",
+      "to": "QA",
+      "purpose": "Integrate the reviewed task",
+      "result": "Integrated 9b2d5a39",
+      "nextOwner": "QA",
+      "source": "WorkExecutionAttempts a0d311f9-a0e1-43d5-b94a-71a85acd18dc"
+    },
+    {
+      "id": "17-qa",
+      "observedAt": "2026-12-19T18:43:07.864345Z",
+      "from": "QA",
+      "to": "Engineer",
+      "purpose": "Validate the integrated candidate",
+      "result": "Life loss observed. Earlier scenario record stale.",
+      "nextOwner": "Engineer",
+      "source": "WorkExecutionAttempts 74e754df-b76e-4cca-b84c-53e6b7b53945"
+    },
+    {
+      "id": "17-repair",
+      "observedAt": "2026-12-19T18:50:28.147259Z",
+      "from": "Engineer",
+      "to": "Technical reviewer",
+      "purpose": "Refresh generated observation evidence",
+      "result": "Published 97a2f82b",
+      "nextOwner": "Technical reviewer",
+      "source": "WorkExecutionAttempts 3be501cb-b9de-4e2f-b91d-47c8fbf5a953"
+    },
+    {
+      "id": "17-request",
+      "observedAt": "2026-12-19T18:54:55.038857Z",
+      "from": "Technical reviewer",
+      "to": "Headquarters",
+      "purpose": "Request independent boundary and rendering evidence",
+      "result": "Blocked before integration. No measurement assignment.",
+      "nextOwner": "Technical reviewer",
+      "source": "WorkExecutionAttempts 9b18f496-2701-47d0-8f0d-93cef92f9ed4"
+    },
+    {
+      "id": "14-sprint-2-qa",
+      "observedAt": "2026-12-19T20:18:50.203468Z",
+      "from": "Rohan Desai",
+      "to": "Headquarters",
+      "purpose": "Verify mouse-only paddle movement",
+      "result": "Ticket 14 completed on 9ecabbae09f4. Tickets 17, 18 and 19 remained open.",
+      "nextOwner": "Independent verifier for ticket 17",
+      "source": "WorkOrchestrationEvents fdcc2965-51be-406d-8598-30270f82d462"
+    },
+    {
+      "id": "planning-first-advice-wake",
+      "observedAt": "2026-12-19T20:36:13.285672Z",
+      "from": "Headquarters",
+      "to": "Gabriel Reyes",
+      "purpose": "Reconsider planning after Victor Lin's first reply on the integration prerequisites",
+      "result": "The same planning card became available again. The technical review still required Chromium evidence.",
+      "nextOwner": "Gabriel Reyes",
+      "source": "AgentCoordinationSessions ae871c94-b841-4cd1-8566-63abaa305825 and WorkItemMutationReceipts for 2462e039-61c8-40c3-8a1b-85583628b735"
+    },
+    {
+      "id": "planning-advice-repeat-22",
+      "observedAt": "2026-12-19T22:34:00Z",
+      "from": "Gabriel Reyes and Victor Lin",
+      "to": "Project planning",
+      "purpose": "Reassess the same integration prerequisites",
+      "result": "22 completed consultations including the first, 22 distinct wakes of the planning card, 72 completed model calls and 1,580,081 reported tokens. No sprint dispatch or project ticket change.",
+      "nextOwner": "Producer maintainer for consultation recurrence and independent verifier for ticket 17 after compatible upgrades",
+      "source": "AgentRunLogs, PluginOperationalStates, WorkItemMutationReceipts and AgentCoordinationSessions through 77068662-0af0-4016-a4bc-451ae21cc2d3"
+    },
+    {
+      "id": "17-upgrades",
+      "observedAt": "2026-12-19T22:49:23.885300Z",
+      "from": "Operator",
+      "to": "Installed Agents",
+      "purpose": "Apply the published updates",
+      "result": "QA 5.12.0, Engineer 4.11.1 and Technical Director 6.25.0 selected on the existing installations. Owner approved the reviewer subscription prompt.",
+      "nextOwner": "Headquarters",
+      "source": "AgentInstallations and AgentPackageVersions"
+    },
+    {
+      "id": "17-dispatch",
+      "observedAt": "2026-12-19T22:51:29.126275Z",
+      "from": "Headquarters",
+      "to": "Rohan Desai",
+      "purpose": "Verify the retained technical review question",
+      "result": "One measurement requested against 97a2f82b and the original publication.",
+      "nextOwner": "Rohan Desai",
+      "source": "WorkOrchestrationEvents 18a41777-6d90-48fa-814c-6b2e97b1bcc4 and WorkExecutionAttempts 5811fa62-5ecf-4ccc-8eb1-68d7a581af25"
+    },
+    {
+      "id": "planning-wait-before-upgrade",
+      "observedAt": "2026-12-19T22:54:04.036899Z",
+      "from": "Gabriel Reyes",
+      "to": "Headquarters",
+      "purpose": "Defer planning until the current uncertainty is resolved",
+      "result": "26 scoped consultations since ticket 14. The original planning card deferred on Producer 6.33.0 until 23:09 UTC. The 6.33.1 fix had only been tested in isolation.",
+      "nextOwner": "Producer",
+      "source": "CoreWorkTasks 2462e039-61c8-40c3-8a1b-85583628b735, AgentCoordinationSessions and AgentRunLogs"
+    },
+    {
+      "id": "planning-producer-6331-install",
+      "observedAt": "2026-12-19T23:03:00.076509Z",
+      "from": "Operator",
+      "to": "Installed Agents",
+      "purpose": "Apply the published planning loop fix to Gabriel Reyes",
+      "result": "Producer 6.33.1 selected on the existing installation. The release bundle matched the published checksum. Grant revision 4 already included the merge permission shown during review. The planning card retained its scheduled review.",
+      "nextOwner": "Headquarters",
+      "source": "AgentInstallations c254a29f-a452-4735-8631-a52555edefe1, AgentInstallationGrants revision 5 and AgentPackageVersions v6.33.1 at 6ca498e5ae0c7f82b9b9b154c08ccd2a1b518405"
+    },
+    {
+      "id": "17-measured",
+      "observedAt": "2026-12-19T23:03:12.510250Z",
+      "from": "Rohan Desai",
+      "to": "Victor Lin",
+      "purpose": "Return the independent measurement on 97a2f82b",
+      "result": "Boundary and decrement observed. Rendered visibility remained inconclusive. Headquarters dispatched review attempt 2.",
+      "nextOwner": "Victor Lin",
+      "source": "WorkOrchestrationEvents 32a49dc9-ee1f-49d4-8f7c-1008a6aef595"
+    },
+    {
+      "id": "17-schema",
+      "observedAt": "2026-12-19T23:03:44.235497Z",
+      "from": "Victor Lin",
+      "to": "Headquarters",
+      "purpose": "Review saved evidence with unchanged source",
+      "result": "The gateway rejected includeSourceContext before the review could invoke Git. No additional QA or promotion.",
+      "nextOwner": "Headquarters maintainer",
+      "source": "WorkExecutionAttempts a11da9b6-0e2c-4e5f-9986-5928b19e2d8d"
+    },
+    {
+      "id": "planning-producer-6331-blocked-wait",
+      "observedAt": "2026-12-19T23:12:21.186477Z",
+      "from": "Gabriel Reyes",
+      "to": "Headquarters",
+      "purpose": "Review the retained planning card after the active stage returned to Blocked",
+      "result": "One claim, one completed model call and one saved wait. No added refine action or new consultation. Gabriel released the claim and scheduled review at 23:27:20 UTC.",
+      "nextOwner": "Producer",
+      "source": "AgentWorkAttempts 0e222d71-6e36-4799-ab9d-aced9af6e483, PluginOperationalStates 24f90ef9-bfb2-4181-bcd8-6638f0fb6611, AgentRunLogs and CoreWorkTasks revision 314"
+    },
+    {
+      "id": "planning-producer-6331-retained-wait",
+      "observedAt": "2026-12-19T23:28:21.634848Z",
+      "from": "Gabriel Reyes",
+      "to": "Headquarters",
+      "purpose": "Recheck the original planning card on another runtime with unchanged execution",
+      "result": "One successful attempt. The saved assessment stood with zero model calls and no consultation or coordination wake. The claim cleared and the next review was scheduled for 23:43:21 UTC.",
+      "nextOwner": "Producer",
+      "source": "AgentWorkAttempts e5e43011-f0e2-46c2-afd6-3f1728eef8ed, AgentRunLogs, PluginOperationalStates, AgentCoordinationSessions, WorkItemMutationReceipts and CoreWorkTasks revision 317"
+    },
+    {
+      "id": "17-schema-recovered",
+      "observedAt": "2026-12-20T01:44:18.583293Z",
+      "from": "Headquarters",
+      "to": "Victor Lin",
+      "purpose": "Resume the retained review after the coordinated Debug restart",
+      "result": "One recovery event referenced publication 15d8ba2f and saved measurement stage f7718038. The third attempt on the same review was claimed at 01:46:26 UTC.",
+      "nextOwner": "Victor Lin",
+      "source": "WorkOrchestrationEvents 64f94977-4e1d-46e4-abf3-538c9689ed3d"
+    },
+    {
+      "id": "17-review-resumed",
+      "observedAt": "2026-12-20T01:49:15.908593Z",
+      "from": "Victor Lin",
+      "to": "C-Sweet integration",
+      "purpose": "Reassess commit 97a2f82b against the new story head with retained Chromium evidence",
+      "result": "Approved. Victor attributed the prefix-pixel variance to shadow blur and cited the independent digit change, boundary check and drawing code.",
+      "nextOwner": "C-Sweet integration",
+      "source": "WorkExecutionAttempts 2f90a10f-6d79-486c-acbc-6a4ed681f125"
+    },
+    {
+      "id": "17-story-conflicts",
+      "observedAt": "2026-12-20T01:49:17.288531Z",
+      "from": "C-Sweet integration",
+      "to": "Adrian Silva",
+      "purpose": "Integrate the candidate against story head 9ecabbae",
+      "result": "Two observation records conflicted. Adrian claimed the repair without a manual requeue.",
+      "nextOwner": "Adrian Silva",
+      "source": "WorkExecutionAttempts a843a579-e98b-4795-8c69-04b69324ea1c"
+    },
+    {
+      "id": "17-replacement",
+      "observedAt": "2026-12-20T01:54:01.074704Z",
+      "from": "Adrian Silva",
+      "to": "Victor Lin",
+      "purpose": "Resolve integration conflicts and regenerate browser observations",
+      "result": "Published 8e8fce71 with all five observation records refreshed and 53 of 53 scenario checks passing, including seven life-loss checks.",
+      "nextOwner": "Victor Lin",
+      "source": "WorkExecutionAttempts e72f3d61-5f83-4f31-bd7a-1b1fb82694c0"
+    },
+    {
+      "id": "17-replacement-review",
+      "observedAt": "2026-12-20T01:58:49.074541Z",
+      "from": "Victor Lin",
+      "to": "C-Sweet integration",
+      "purpose": "Review the replacement against story head 9ecabbae",
+      "result": "Approved commit 8e8fce71 after checking the regenerated evidence and negative control.",
+      "nextOwner": "C-Sweet integration",
+      "source": "WorkExecutionAttempts 8aa82295-fc83-469e-a8b7-109cc92489a8"
+    },
+    {
+      "id": "17-replacement-merge",
+      "observedAt": "2026-12-20T01:58:50.143127Z",
+      "from": "C-Sweet integration",
+      "to": "Rohan Desai",
+      "purpose": "Integrate the reviewed replacement and obtain independent QA",
+      "result": "Integrated 8e8fce71 into 9ecabbae as 01f36dae. Rohan claimed quality at 01:59:33 UTC.",
+      "nextOwner": "Rohan Desai",
+      "source": "WorkTaskIntegrationReceipts c7972b7c-d1fc-4eef-94d2-836d63297a64"
+    },
+    {
+      "id": "17-done",
+      "observedAt": "2026-12-20T02:02:43.136801Z",
+      "from": "Rohan Desai",
+      "to": "Headquarters",
+      "purpose": "Verify the integrated story commit in Chromium",
+      "result": "Passed 53 of 53 scenario checks including 7 of 7 life-loss checks. The rendered digit changed from 3 to 2 with one life-lost event. Both ticket and execution completed. Headquarters dispatched ticket 18.",
+      "nextOwner": "Adrian Silva for ticket 18",
+      "source": "SourceControlValidations 6663e1d5-ae7a-44b3-a04b-4ddac4612f0f and WorkExecutionAttempts bc7189f9-6ce6-4d4c-8852-acd266885488"
+    },
+    {
       "id": "19-interruption",
       "observedAt": "2026-12-20T02:48:48.235421Z",
       "from": "Adrian Silva",
