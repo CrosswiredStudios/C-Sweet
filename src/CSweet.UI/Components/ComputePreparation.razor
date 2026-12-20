@@ -2,6 +2,7 @@
 @implements IDisposable
 @inject IAppLocalizer L
 @inject UserTime Time
+@inject TimeProvider Clock
 
 <section class="compute-type" aria-labelledby="linux-compute-title">
     <div class="type-heading">
@@ -269,7 +270,7 @@
     {
         try
         {
-            await Task.Delay(TimeSpan.FromSeconds(2), _lifetime.Token);
+            await Task.Delay(TimeSpan.FromSeconds(2), Clock, _lifetime.Token);
             await InvokeAsync(() =>
             {
                 if (_disposed || version != _collapseVersion || Setup?.State != "Ready") return;

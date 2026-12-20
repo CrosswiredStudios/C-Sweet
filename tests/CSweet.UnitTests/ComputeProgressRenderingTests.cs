@@ -114,7 +114,11 @@ public sealed class ComputeProgressRenderingTests
     [Fact]
     public async Task CompletionCollapsesAfterTwoSecondsAndNewAttemptExpandsAgain()
     {
-        var services = new ServiceCollection().AddLogging(); services.AddMudServices(); services.AddCSweetLocalization();
+        var clock = new ManualComputeClock(DateTimeOffset.UnixEpoch);
+        var services = new ServiceCollection().AddLogging();
+        services.AddSingleton<TimeProvider>(clock);
+        services.AddMudServices();
+        services.AddCSweetLocalization();
         services.AddSingleton<IJSRuntime, NoJavaScript>(); services.AddSingleton<NavigationManager, Navigation>();
         await using var provider = services.BuildServiceProvider();
         await using var renderer = new HtmlRenderer(provider, provider.GetRequiredService<ILoggerFactory>());
@@ -133,7 +137,9 @@ public sealed class ComputeProgressRenderingTests
                 { Health = "Ready", AttemptId = attemptId }
         })));
         Assert.Contains("Hide preparation", await renderer.Dispatcher.InvokeAsync(component.ToHtmlString));
-        await Task.Delay(2300);
+        await renderer.Dispatcher.InvokeAsync(() => clock.Advance(TimeSpan.FromMilliseconds(1999)));
+        Assert.Contains("Hide preparation", await renderer.Dispatcher.InvokeAsync(component.ToHtmlString));
+        await renderer.Dispatcher.InvokeAsync(() => clock.Advance(TimeSpan.FromMilliseconds(1)));
         Assert.Contains("View preparation", await renderer.Dispatcher.InvokeAsync(component.ToHtmlString));
         await renderer.Dispatcher.InvokeAsync(() => instance!.SetParametersAsync(ParameterView.FromDictionary(new Dictionary<string, object?>
         {
@@ -213,6 +219,7 @@ public sealed class ComputeProgressRenderingTests
     {
         var services = new ServiceCollection().AddLogging(); services.AddMudServices(); services.AddCSweetLocalization();
         services.AddSingleton<IJSRuntime, NoJavaScript>(); services.AddSingleton<NavigationManager, Navigation>();
+        services.AddSingleton(TimeProvider.System);
         services.AddSingleton(new HttpClient(new Handler(status, canManage, legacyLocalSetupEnabled)) { BaseAddress = new("http://localhost/") });
         await using var provider = services.BuildServiceProvider();
         await using var renderer = new HtmlRenderer(provider, provider.GetRequiredService<ILoggerFactory>());
