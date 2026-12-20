@@ -398,6 +398,36 @@ public sealed class WorkBoardWorkspaceTests
     }
 
     [Fact]
+    public async Task BetweenSprintsShowsCurrentWorkAndUnresolvedTicketsWithoutImplyingAnOwnerDecision()
+    {
+        var previous = Sprint("Completed");
+        var next = Sprint("Planned") with { ItemCount = 0 };
+        var blocked = Item("Review the release", previous.Id) with
+        {
+            Status = "Blocked", AssignedDisplayName = "Rae", Identifier = "GAME-22",
+            TypeKey = Wire.WorkItemTypeKeys.WorkflowTicketV1, ExecutionMode = Wire.WorkItemExecutionModes.Container,
+            BlockReason = "Missing <approval> record", InputWaitReason = "build-readiness",
+            Correction = new("Drew", "Draft", [new(Guid.NewGuid(), "GAME-23", "Ready", null)])
+        };
+        var pending = Item("Review the draft") with { Status = "Running", AssignedDisplayName = "Lee" };
+        var items = new[] { pending, blocked, Item("Investigate access") with { Status = "Blocked" },
+            Item("Old review") with { Status = "Completed", BlockReason = "Stale reason" },
+            Item("Closed review") with { Status = "Cancelled", BlockReason = "Stale reason" } };
+        var detail = Detail(items, [WorkSprintActions.Read, WorkItemActions.Read, WorkItemActions.Move]);
+        var (html, requests) = await Render(detail, [previous, next]);
+
+        foreach (var text in new[] { "No active sprint", "Agents can still plan", "Blocked work (2)", "Rae", "#22",
+            "Review the release", "Missing &lt;approval&gt; record", "No reason was recorded.", "Open ticket",
+            "Review the draft", "Lee", "No tickets yet", "GAME-23", "Drew", "Unassigned" }) Assert.Contains(text, html);
+        foreach (var text in new[] { "Stale reason", "0 need attention", "waiting for a decision", "build-readiness",
+            "Search sprint", "Retry", "Preflight" }) Assert.DoesNotContain(text, html);
+        Assert.Empty(requests);
+        var (active, _) = await Render(detail, [previous, next with { Status = "Active" }]);
+        Assert.DoesNotContain("Missing &lt;approval&gt; record", active);
+        Assert.DoesNotContain("No active sprint", active);
+    }
+
+    [Fact]
     public async Task NoSprintIsAnExplicitEmptyStateRatherThanTheWholeBacklog()
     {
         var (html, _) = await Render(Detail([Item("Unscheduled task")], [WorkSprintActions.Read]), [Sprint("Planned")]);

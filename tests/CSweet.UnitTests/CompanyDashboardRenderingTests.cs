@@ -227,6 +227,13 @@ public sealed class CompanyDashboardRenderingTests
     public async Task PopulatedReportsKeepUnknownAmountsUnknownAndEncodeLeadUpdates()
     {
         var html = await Render(true);
+        Assert.Contains("Team follow-up", html);
+        Assert.Contains("The draft counts an earlier result as new work", html);
+        Assert.Contains("WEB-26", html);
+        Assert.Contains("WEB-27", html);
+        Assert.Contains("Planned author", html);
+        Assert.Contains("activate the plan before work can start", html);
+        Assert.Contains("?tab=work&amp;board=", html);
         Assert.DoesNotContain("Hire a finance agent", html);
         Assert.Contains("Not reported", html);
         Assert.Contains("No report for this month yet", html);
@@ -598,7 +605,11 @@ public sealed class CompanyDashboardRenderingTests
                 var id = Guid.NewGuid();
                 result = new ProjectPortfolioResponse(DateTimeOffset.UtcNow, populated ? 1 : 0, populated ? 1 : 0, populated ?
                     [new(id, "Portal", "Launch", "Active", "Delivery", null, null, Guid.NewGuid(), null, null, null, 1, DateTimeOffset.UtcNow, 1, 1, 2, 0, 0, null)
-                    { LatestLeadUpdate = new(new(id, "<script>untrusted</script>"), Guid.NewGuid(), "Lead", DateTimeOffset.UtcNow) }] : []);
+                    { LatestLeadUpdate = new(new(id, "<script>untrusted</script>"), Guid.NewGuid(), "Lead", DateTimeOffset.UtcNow),
+                      BlockedItems = 2, Blocker = new(Guid.NewGuid(), Guid.NewGuid(), "Verify the release", "Blocked",
+                        "Reviewer", "The evidence refers to an earlier release.", DateTimeOffset.UtcNow)
+                        { Identifier = "WEB-26", Correction = new("Manager", "Draft", [new(Guid.NewGuid(), "WEB-27", "Ready", null, "Taylor")])
+                            { DraftIncludesReplacedInput = true } } }] : []);
             }
             else result = new { name = "Example company" };
             return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = JsonContent.Create(result, result.GetType()) });

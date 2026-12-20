@@ -71,7 +71,27 @@
                         }
                         else
                         {
-                            @if (comment.AuthorKind == AgentAuthorKind || comment.AuthorKind == "AutomationIdentity")
+                            @if (DeliveryReviewPresentation.Findings(comment) is { Length: > 0 } findings)
+                            {
+                                <div class="review">
+                                    <strong>@L["WorkItemComments.ChangesRequested"]</strong>
+                                    @if (DeliveryReviewPresentation.CitesMultipleCommits(comment.Body))
+                                    {
+                                        <p>@L["WorkItemComments.MultipleVersions"]</p>
+                                    }
+                                    <ol>
+                                        @foreach (var finding in findings.Take(2))
+                                        {
+                                            <li>@DeliveryReviewPresentation.Preview(finding)</li>
+                                        }
+                                    </ol>
+                                    <details>
+                                        <summary>@L["WorkItemComments.FullReview"] (@findings.Length)</summary>
+                                        <p class="review-original">@comment.Body</p>
+                                    </details>
+                                </div>
+                            }
+                            else if (comment.AuthorKind == AgentAuthorKind || comment.AuthorKind == "AutomationIdentity")
                             {
                                 <ChatMarkdown Content="@comment.Body" />
                             }

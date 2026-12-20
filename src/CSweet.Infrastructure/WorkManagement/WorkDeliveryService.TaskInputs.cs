@@ -50,13 +50,20 @@ public sealed partial class WorkDeliveryService
         var entry = candidate.Repositories.SingleOrDefault(r => r.RepositoryId == repositoryId)
             ?? throw new UnauthorizedAccessException("The requested repository is outside the saved input snapshot.");
         var repository = await RepositoryAsync(org, repositoryId, ct);
+        var branch = entry.SourceBranch;
+        if (entry.SourceBranch != entry.TargetBranch)
+        {
+            var releaseId = await WorkArtifactRepositoryInput.ReleaseExecutionAsync(db, request.PlanId,
+                assignment.BoardId, candidate.ScopeRevision, ct);
+            branch = CandidateBranch(releaseId, entry);
+        }
         var key = $"artifact-input:{assignment.AttemptId:N}:{candidate.Digest}";
         var snapshot = repository.Connection!.Provider == SourceControlProvider.InternalGit
-            ? await sourceControl.PrepareInternalWorkspaceAsync(new(org, repositoryId, assignment.ExecutionId, entry.SourceBranch,
-                entry.SourceBranch, entry.CandidateCommitSha, key), ct)
+            ? await sourceControl.PrepareInternalWorkspaceAsync(new(org, repositoryId, assignment.ExecutionId, entry.TargetBranch,
+                branch, entry.CandidateCommitSha, key), ct)
             : await sourceControl.PrepareWorkspaceAsync(new(repository.Connection.SourceAccessInstallationId!.Value,
                 long.Parse(repository.ExternalRepositoryId, System.Globalization.CultureInfo.InvariantCulture), repository.Owner, repository.Name,
-                entry.SourceBranch, assignment.ExecutionId, entry.SourceBranch, entry.CandidateCommitSha, key), ct);
+                entry.TargetBranch, assignment.ExecutionId, branch, entry.CandidateCommitSha, key), ct);
         if (snapshot.BaseCommitSha != entry.CandidateCommitSha) throw new InvalidOperationException("The provider returned a different repository input commit.");
         if ((await AuthorizeAsync()).Candidate?.Digest != candidate.Digest)
             throw new UnauthorizedAccessException("Repository input authority changed during the snapshot read.");

@@ -69,11 +69,26 @@ public static class WorkBoardWorkspacePresentation
         return CultureInfo.InvariantCulture.TextInfo.ToTitleCase(name.Replace('-', ' '));
     }
 
+    public static bool HasBlocker(WorkBoardItemResponse item) =>
+        item.Status is not ("Completed" or "Cancelled") &&
+        (item.Status == "Blocked" || !string.IsNullOrWhiteSpace(item.BlockReason));
+
+    public static string? BlockerReason(WorkBoardItemResponse item)
+    {
+        if (item.Status is "Completed" or "Cancelled") return null;
+        if (!string.IsNullOrWhiteSpace(item.BlockReason)) return item.BlockReason;
+        // A workflow ticket's wait can be a stage key, not a human-readable explanation.
+        if (item.Status is not ("Blocked" or "Failed") ||
+            item.TypeKey == Wire.WorkItemTypeKeys.WorkflowTicketV1 && !item.WaitingForCompute) return null;
+        return string.IsNullOrWhiteSpace(item.InputWaitReason) ? null : item.InputWaitReason;
+    }
+
     public static string? AttentionReason(WorkBoardItemResponse item, Wire.WorkItemExecutionResponse? execution)
     {
         if (item.Status is "Completed" or "Cancelled") return null;
         if (item.WaitingForCompute) return item.InputWaitReason ?? "Waiting for compute";
-        if (!string.IsNullOrWhiteSpace(execution?.BlockedReason)) return execution.BlockedReason;
+        if (!string.IsNullOrWhiteSpace(execution?.BlockedReason)) return DeliveryReviewPresentation.Preview(execution.BlockedReason);
+        if (BlockerReason(item) is { } reason) return DeliveryReviewPresentation.Preview(reason);
         if (execution?.Status is "Blocked" or "Failed") return $"Execution {execution.Status.ToLowerInvariant()}";
         if (item.Approvals.Any(x => x.PlanningRevision == item.PlanningRevision && x.Status == Wire.WorkItemApprovalStatuses.ChangesRequested))
             return "Approval changes requested";
@@ -82,9 +97,9 @@ public static class WorkBoardWorkspacePresentation
         return item.Status == "Blocked" ? "Work is blocked" : null;
     }
 
-    /// <summary>A blocked or failed ticket can be returned to work by anyone allowed to move it or retry stages.</summary>
+    /// <summary>Follow-ups own their own retry path. Never suggest restarting the rejected review.</summary>
     public static bool CanRetry(WorkBoardItemResponse item, IReadOnlyCollection<string> allowedActions) =>
-        item.Status is "Blocked" or "Failed" &&
+        item.Status is "Blocked" or "Failed" && item.Correction is null &&
         (allowedActions.Contains(WorkItemActions.Move) || allowedActions.Contains(WorkOrchestrationActions.Retry));
 
     public static bool Matches(WorkBoardItemResponse item, string? search) =>

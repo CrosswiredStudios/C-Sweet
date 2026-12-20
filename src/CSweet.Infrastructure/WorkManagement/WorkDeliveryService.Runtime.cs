@@ -1,4 +1,5 @@
 using System.Text.Json;
+using CSweet.Application.SourceControl;
 using CSweet.Contracts.SourceControl;
 using CSweet.Domain.Core;
 using CSweet.Domain.Security;
@@ -268,7 +269,30 @@ public sealed partial class WorkDeliveryService
 
 
 
-    private async Task<WorkDeliveryCandidate> PrepareCandidateAsync(WorkDeliveryPlan plan, WorkDeliveryExecution execution, CancellationToken ct)
+    internal static string CandidateKey(Guid executionId, string source, string target) =>
+        $"candidate:{executionId:N}:{source}:{target}";
+
+    // A report may be needed before the final document set exists. Its repository
+    // snapshot and the later review must use the very same trusted merge operation.
+    internal static async Task<WorkDeliveryRepositoryCandidate> PrepareRepositoryAsync(ITrustedSourceControlHostClient host,
+        WorkDeliveryPlan plan, Guid executionId, SourceControlRepository repository, WorkDeliveryBranchBinding binding,
+        DeliveryBranchResult refs, CancellationToken ct)
+    {
+        var candidate = refs.SourceCommitSha;
+        if (binding.SourceBranch != binding.TargetBranch)
+        {
+            var key = CandidateKey(executionId, refs.SourceCommitSha, refs.TargetCommitSha);
+            var result = await host.DeliveryBranchAsync(Operation(plan, repository, binding, "candidate",
+                key, refs.SourceCommitSha, refs.TargetCommitSha), ct);
+            if (result.Error != null || result.SourceCommitSha != refs.SourceCommitSha ||
+                result.TargetCommitSha != refs.TargetCommitSha || string.IsNullOrEmpty(result.CandidateCommitSha))
+                throw new InvalidOperationException("The provider could not prepare an integrated validation candidate.");
+            candidate = result.CandidateCommitSha;
+        }
+        return new(binding.RepositoryId, binding.SourceBranch, binding.TargetBranch, refs.SourceCommitSha, refs.TargetCommitSha, candidate);
+    }
+
+    internal async Task<WorkDeliveryCandidate> PrepareCandidateAsync(WorkDeliveryPlan plan, WorkDeliveryExecution execution, CancellationToken ct)
     {
         var repositoryCandidates = new List<WorkDeliveryRepositoryCandidate>();
         var selected = Branches(plan).Where(x => x.Scope == execution.Scope && x.ItemId == execution.WorkItemId).ToList();
@@ -284,11 +308,7 @@ public sealed partial class WorkDeliveryService
             }
             var repository = await RepositoryAsync(plan.OrganizationId, binding.RepositoryId, ct);
             var refs = await sourceControl.DeliveryBranchAsync(Operation(plan, repository, binding, "inspect", "inspect:" + execution.Id.ToString("N")), ct);
-            var candidate = binding.SourceBranch == binding.TargetBranch ? refs.SourceCommitSha :
-                (await sourceControl.DeliveryBranchAsync(Operation(plan, repository, binding, "candidate",
-                    $"candidate:{execution.Id:N}:{refs.SourceCommitSha}:{refs.TargetCommitSha}", refs.SourceCommitSha, refs.TargetCommitSha), ct)).CandidateCommitSha
-                ?? throw new InvalidOperationException("The provider could not prepare an integrated validation candidate.");
-            repositoryCandidates.Add(new(binding.RepositoryId, binding.SourceBranch, binding.TargetBranch, refs.SourceCommitSha, refs.TargetCommitSha, candidate));
+            repositoryCandidates.Add(await PrepareRepositoryAsync(sourceControl, plan, execution.Id, repository, binding, refs, ct));
         }
         var descendants = new HashSet<Guid>();
         var collected = new HashSet<Guid>();

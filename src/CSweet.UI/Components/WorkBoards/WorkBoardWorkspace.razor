@@ -94,8 +94,11 @@
         @if (_view == WorkBoardView.Sprint && SelectedSprint is null)
         {
             <div class="view-heading">
-                <h2>@(string.IsNullOrWhiteSpace(SprintError) ? "No active sprint" : "Sprint information unavailable")</h2>
-                <p>@L["WorkBoardWorkspace.ReviewTheBacklogOrChoose"]</p>
+                <h2>@(string.IsNullOrWhiteSpace(SprintError) ? L["Portfolio.NoSprint"] : L["WorkBoardWorkspace.SprintUnavailable"])</h2>
+                @if (BetweenSprints)
+                {
+                    <p>@L["WorkBoardWorkspace.BetweenSprints"]</p>
+                }
             </div>
         }
         else if (_view != WorkBoardView.Sprint)
@@ -129,7 +132,7 @@
                     </div>
                 }
             }
-            @if (_view != WorkBoardView.Sprints)
+            @if (_view != WorkBoardView.Sprints && (_view != WorkBoardView.Sprint || SelectedSprint is not null))
             {
                 <label class="board-search"><MudIcon Icon="@Icons.Material.Outlined.Search" Size="Size.Small" /><input type="search" aria-label="@L["WorkBoardWorkspace.SearchVisibleWork"]" placeholder="@SearchPlaceholder" @bind="_search" @bind:event="oninput" /></label>
                 <button type="button" class="quiet-button attention-filter @(_attentionOnly ? "is-selected" : "")" aria-label="@($"{AttentionCount} need attention")" title="@($"{AttentionCount} need attention")" aria-pressed="@_attentionOnly" @onclick="@(() => _attentionOnly = !_attentionOnly)"><MudIcon Icon="@Icons.Material.Outlined.ErrorOutline" Size="Size.Small" />@AttentionCount</button>
@@ -206,6 +209,11 @@
         }
         else if (_view == WorkBoardView.Sprint && SelectedSprint is null)
         {
+            @if (BetweenSprints)
+            {
+                <BetweenSprintWork Detail="Detail" Sprints="Sprints" OnOpenItem="OnOpenItem" OnOpenSprint="OpenSprintAsync"
+                                   OnLeadership="@(() => SelectViewAsync(WorkBoardView.Leadership))" />
+            }
             <div class="workspace-empty"><button type="button" class="quiet-button" @onclick="@(() => SelectViewAsync(WorkBoardView.Backlog))">View backlog · @BacklogCount</button></div>
         }
         else if (IsLeadershipView)
@@ -215,7 +223,7 @@
         }
         else
         {
-            @if (_view == WorkBoardView.All && CanReadSprints && !Sprints.Any(s => s.Status is "Active" or "AwaitingAcceptance" or "Paused"))
+            @if (_view == WorkBoardView.All && CanReadSprints && string.IsNullOrWhiteSpace(SprintError) && !Sprints.Any(s => s.Status is "Active" or "AwaitingAcceptance" or "Paused"))
             { <p class="board-notice" role="status">No active sprint. This view includes backlog, completed sprints, and work outside a sprint.</p> }
             @if (HasFilters && VisibleItems.Count == 0) { <p class="board-notice" role="status">@L["WorkBoardWorkspace.NoWorkMatchesTheseFilters"] <button type="button" @onclick="ClearFilters">@L["WorkBoardWorkspace.ClearFilters"]</button></p> }
             <div class="workflow-columns" aria-label="@L["WorkBoardWorkspace.WorkBoardColumns"]">
@@ -338,13 +346,15 @@
     private bool CanPlan(WorkSprintResponse sprint) => !Detail.Board.IsArchived && sprint.Status is "Planned" or "Active" && Detail.Board.AllowedActions.Contains(WorkSprintActions.ManageScope);
     private bool CanStart(WorkSprintResponse sprint) => !Detail.Board.IsArchived && sprint.Status == "Planned" && !Sprints.Any(x => x.Status is "Active" or "AwaitingAcceptance" or "Paused") && Detail.Board.AllowedActions.Contains(WorkOrchestrationActions.Start);
     private static bool IsWaitingForInput(WorkBoardItemResponse item) =>
-        item.Status is not ("Completed" or "Cancelled") && !string.IsNullOrWhiteSpace(item.InputWaitReason);
+        item.Status is not ("Completed" or "Cancelled") && !string.IsNullOrWhiteSpace(item.InputWaitReason) &&
+        (item.WaitingForCompute || !Present.HasBlocker(item));
 
     private bool CanReadSprints => Detail.Board.AllowedActions.Contains(WorkSprintActions.Read);
     private bool CanReadExecution => Detail.Board.AllowedActions.Contains(WorkOrchestrationActions.Read);
     private WorkSprintResponse? SelectedSprint => Sprints.FirstOrDefault(x => x.Id == _sprintId);
     internal bool WaitingForActiveSprint => !_disposed && CanReadSprints && !Detail.Board.IsArchived &&
         _view == WorkBoardView.Sprint && SelectedSprint is null;
+    private bool BetweenSprints => WaitingForActiveSprint && string.IsNullOrWhiteSpace(SprintError);
     private IEnumerable<WorkSprintResponse> OrderedSprints => Sprints.OrderBy(x => x.Status switch { "Active" or "AwaitingAcceptance" => 0, "Paused" => 1, "Planned" => 2, _ => 3 }).ThenByDescending(x => x.StartsAt ?? x.CreatedAt);
     private IReadOnlyList<WorkBoardItemResponse> ScopedItems => Present.ScopeItems(Detail.Items, _view, _sprintId);
     // Use the full sprint scope so search and attention filters cannot hide an occupied backlog.

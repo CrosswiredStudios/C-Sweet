@@ -375,17 +375,15 @@
                             @if (!string.IsNullOrWhiteSpace(_retryError)) { <MudText Color="Color.Error">@_retryError</MudText> }
                         </MudStack>
                     }
-                    @if (detailItem.Status is "Blocked" or "Failed")
+                    @if (!_detail.Board.IsArchived && WorkBoardWorkspacePresentation.CanRetry(detailItem, _detail.Board.AllowedActions))
                     {
-                        <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Class="mb-4">
+                        <div class="mt-2">
                             <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween">
-                                <MudText Typo="Typo.body2">@L["WorkBoards.ThisTicketIsBlockedAnd"]</MudText>
-                                @if (WorkBoardWorkspacePresentation.CanRetry(detailItem, _detail.Board.AllowedActions))
-                                { <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Warning" Disabled="_retryPending" StartIcon="@Icons.Material.Outlined.Replay" OnClick="@(() => RetryItemAsync(detailItem))">@L["Common.Retry"]</MudButton> }
+                                <MudText Typo="Typo.body2">@L["WorkBoards.RetryGuidance"]</MudText>
+                                <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Warning" Disabled="_retryPending" StartIcon="@Icons.Material.Outlined.Replay" OnClick="@(() => RetryItemAsync(detailItem))">@L["Common.Retry"]</MudButton>
                             </MudStack>
                             @if (!string.IsNullOrWhiteSpace(_retryError)) { <MudText Typo="Typo.caption" Color="Color.Error">@_retryError</MudText> }
-                            @if (detailItem.Delivery?.DeliveryPlanId.HasValue == true && detailItem.Delivery.DeliveryKind == "Code" &&
-                                WorkBoardWorkspacePresentation.CanRetry(detailItem, _detail.Board.AllowedActions))
+                            @if (detailItem.Delivery?.DeliveryPlanId.HasValue == true && detailItem.Delivery.DeliveryKind == "Code")
                             {
                                 <MudButton Size="Size.Small" Variant="Variant.Outlined" Disabled="_retryPending" OnClick="@(() => InspectIntegratedCandidateAsync(detailItem))">Resubmit existing candidate…</MudButton>
                                 @if (_resubmitItemId == detailItem.Id && _resubmitCandidate is { } candidate)
@@ -402,7 +400,7 @@
                                     </MudStack>
                                 }
                             }
-                        </MudAlert>
+                        </div>
                     }
                 </AttentionContent>
                 <DeliveryContent>

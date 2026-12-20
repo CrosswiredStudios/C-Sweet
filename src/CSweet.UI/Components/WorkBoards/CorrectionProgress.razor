@@ -1,0 +1,42 @@
+@using CSweet.Contracts.WorkManagement
+@inject IAppLocalizer L
+
+@if (Progress is { } progress)
+{
+    <span class="correction">
+        <strong>@L["ProjectReleases.Correction"] · @progress.Manager</strong>
+        @if (progress.PlanStatus == "Draft")
+        {
+            @if (progress.DraftIncludesReplacedInput)
+            {
+                <span>@L["WorkBoardWorkspace.PreviousResult"]</span>
+            }
+            <span>@L["WorkBoardWorkspace.DraftCorrection"]</span>
+        }
+        else
+        {
+            <span>@L["ProjectReleases.CorrectionFollowUp"] · @progress.PlanStatus</span>
+        }
+        @foreach (var task in progress.Tickets)
+        {
+            <span>
+                @if (OnSelect.HasDelegate)
+                {
+                    <button type="button" @onclick="() => OnSelect.InvokeAsync(task.Id)">@task.Identifier ↗</button>
+                }
+                else { @task.Identifier }
+                · @(task.Status is "Ready" or "Backlog" or "Assigned" or "Completed" or "Running" or "Blocked" or "Failed" or "WaitingForApproval"
+                    ? L["Portfolio." + task.Status] : task.Status)
+                @if (task.Assignee is not null) { <span> · @task.Assignee</span> }
+                else if (task.PlannedAuthor is not null && task.Status is "Backlog" or "Ready" or "Assigned")
+                { <span> · @L["WorkBoardWorkspace.PlannedAuthor"] @task.PlannedAuthor</span> }
+                else if (task.Status is not ("Completed" or "Cancelled")) { <span> · @L["ProjectReleases.Owner.Unassigned"]</span> }
+            </span>
+        }
+    </span>
+}
+
+@code {
+    [Parameter] public WorkCorrectionProgress? Progress { get; set; }
+    [Parameter] public EventCallback<Guid> OnSelect { get; set; }
+}

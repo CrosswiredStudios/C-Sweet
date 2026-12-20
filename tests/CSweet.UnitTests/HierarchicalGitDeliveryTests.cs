@@ -1,4 +1,5 @@
 using CSweet.Contracts.SourceControl;
+using CSweet.Infrastructure.WorkManagement;
 using CSweet.TrustedServices;
 using Microsoft.Extensions.Options;
 
@@ -6,6 +7,31 @@ namespace CSweet.UnitTests;
 
 public sealed class HierarchicalGitDeliveryTests : IDisposable
 {
+    [Fact]
+    public async Task CorrectiveReportAndReviewOpenTheSameMergeWithoutPromotingIt()
+    {
+        await store.ExecuteAsync(new(org, repository, "create", "main"));
+        const string source = "csweet/release/repaired";
+        await Ensure(source, "main");
+        await Publish("csweet/task/change", source, "change.txt", "updated");
+        await Promote("csweet/task/change", source, "prepare");
+        var refs = await store.DeliveryBranchAsync(Operation(source, "main", "inspect", "read"));
+        var id = Guid.NewGuid();
+        var key = WorkDeliveryService.CandidateKey(id, refs.SourceCommitSha, refs.TargetCommitSha);
+        var request = Operation(source, "main", "candidate", key) with
+            { ExpectedSourceSha = refs.SourceCommitSha, ExpectedTargetSha = refs.TargetCommitSha };
+        var prepared = await store.DeliveryBranchAsync(request);
+        var commit = Assert.IsType<string>(prepared.CandidateCommitSha);
+        Assert.NotEqual(refs.SourceCommitSha, commit);
+        var branch = WorkDeliveryService.CandidateBranch(id, new(repository, source, "main", refs.SourceCommitSha, refs.TargetCommitSha, commit));
+        var report = await store.PrepareAsync(new(org, repository, Guid.NewGuid(), "main", branch, commit, "report"), artifacts);
+        Assert.Equal(commit, report.BaseCommitSha);
+        Assert.Equal(commit, (await store.DeliveryBranchAsync(request)).CandidateCommitSha);
+        Assert.Equal("updated", await Content(branch, "change.txt"));
+        Assert.Equal(refs.TargetCommitSha, await Head("main"));
+        Assert.Equal(refs.SourceCommitSha, await Head(source));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

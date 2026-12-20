@@ -259,6 +259,12 @@ public sealed record ConfigureWorkBoardColumnsRequest(
     long ExpectedRevision,
     IReadOnlyList<WorkBoardColumnInput> Columns);
 
+public sealed record WorkCorrectionProgress(string Manager, string PlanStatus, IReadOnlyList<WorkCorrectionTicket> Tickets)
+{
+    public bool DraftIncludesReplacedInput { get; init; }
+}
+public sealed record WorkCorrectionTicket(Guid Id, string Identifier, string Status, string? Assignee, string? PlannedAuthor = null);
+
 public sealed record WorkBoardItemResponse(
     Guid Id,
     Guid BoardId,
@@ -287,6 +293,8 @@ public sealed record WorkBoardItemResponse(
     public string ExecutionMode { get; init; } = CSweet.WorkManagement.Contracts.WorkItemExecutionModes.Executable;
     public long PlanningRevision { get; init; }
     public string? Identifier { get; init; }
+    public string? BlockReason { get; init; }
+    public WorkCorrectionProgress? Correction { get; init; }
     public string? InputWaitReason { get; init; }
     public bool WaitingForCompute { get; init; }
     public bool RestoringDependencies { get; init; }

@@ -11,7 +11,7 @@
                     <h2><a href="@Overview">@Project.Name</a></h2>
                     @if (Project.BlockedItems > 0)
                     {
-                        <a class="badge blocked" href="@Work">@L.Format("Projects.BlockedCount", new { count = Project.BlockedItems })</a>
+                        <a class="badge blocked" href="@ProjectPresentation.BlockedWorkHref(Work, Project.Blocker, Project.BlockedItems)">@L.Format("Projects.BlockedCount", new { count = Project.BlockedItems })</a>
                     }
                     else
                     {
@@ -78,8 +78,9 @@
             {
                 <section class="transition">
                     <div>
-                        @if (transition.Activity is { } ticket)
+                        @if (transition.Activity is { } ticket && (ticket.Id != Project.Blocker?.Id || ticket.Status == "Running"))
                         {
+                            @if (Project.Blocker is not null && !Project.HasRestrictedBoards) { <small>@L["Portfolio.NoSprint"]</small> }
                             var live = LiveActivity is null ? null : ActivityPresentation.Create(LiveActivity, DateTimeOffset.UtcNow, false, L);
                             var status = live?.StatusLabel(L) ?? (ticket.Status == "WaitingForApproval" ? L["ActivityCard.State.Waiting"] : L["Portfolio." + ticket.Status]);
                             var detail = live is { State: ActivityState.Waiting } ? live.Action : live?.Item.ActivityLabel ?? ticket.Reason;
@@ -93,7 +94,7 @@
                         else
                         {
                             <a href="@Work"><strong>@L[Project.HasRestrictedBoards ? "Portfolio.Restricted" : "Portfolio.NoSprint"] ↗</strong></a>
-                            @if (!Project.HasRestrictedBoards) { <small>@L["Portfolio.NoActivity"]</small> }
+                            @if (!Project.HasRestrictedBoards) { <small>@L[Project.Blocker is null ? "Portfolio.NoActivity" : "WorkBoardWorkspace.BetweenSprints"]</small> }
                         }
                     </div>
                     <div class="metric">
@@ -166,6 +167,10 @@
             @if (transition.Last is not null) { <span>@L["Projects.CurrentPhase"] · @Project.LifecycleStage</span> }
             @if (Project.TargetDate is { } target) { <span>@L["Projects.TargetDateLabel"] · @Time.Format(target, "MMM d, yyyy")</span> }
         </small>
+    }
+    @if (Project.Sprints.Count == 0 && Project.Blocker is { } blocker)
+    {
+        <ProjectBlocker Ticket="blocker" WorkHref="@Work" />
     }
     @if (Project.SoftwareReview is { Pending: > 0 } review)
     {

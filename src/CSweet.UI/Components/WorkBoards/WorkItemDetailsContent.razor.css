@@ -22,6 +22,8 @@ h2 { font-size: 26px; line-height: 1.25; font-weight: 650; letter-spacing: -.5px
 .editorial-ticket ::deep .ticket-editorial-tabs .mud-tab { min-width: 0; padding: 10px 16px; font-size: 13px; text-transform: none; }
 .editorial-ticket ::deep .ticket-editorial-tabs > .mud-tabs-panels { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .ticket-editorial-body { padding: 28px; overflow-wrap: anywhere; }
+.block-reason { white-space: pre-wrap; margin-bottom: 8px; overflow-wrap: anywhere; }
+.block-reason summary { cursor: pointer; color: var(--mud-palette-primary); }
 .ticket-editorial-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 28px; }
 .ticket-reading-column, .ticket-delivery-sidebar { min-width: 0; }
 .ticket-reading-section + .ticket-reading-section { margin-top: 28px; }

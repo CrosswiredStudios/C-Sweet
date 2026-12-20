@@ -946,8 +946,7 @@ public sealed partial class WorkOrchestrator(
             {
                 try
                 {
-                    assignment = assignment with { Candidate = await WorkArtifactRepositoryInput.PinAsync(
-                        db, repositoryInputs, item, assignment, cancellationToken) };
+                    assignment = await WorkArtifactRepositoryInput.PinAsync(db, repositoryInputs, item, assignment, cancellationToken);
                 }
                 catch (Exception error) when (error is InvalidOperationException or UnauthorizedAccessException)
                 {

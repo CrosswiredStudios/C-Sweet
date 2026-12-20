@@ -12,7 +12,16 @@ namespace CSweet.Infrastructure.WorkManagement;
 internal static class WorkArtifactRepositoryInput
 {
     private sealed record Inputs(WorkDeliveryPlan Plan, WorkDeliveryBranchBinding[] Branches, string Digest,
-        IReadOnlyDictionary<Guid, string>? Promoted = null);
+        IReadOnlyDictionary<Guid, string>? Sources = null, Guid? ReleaseId = null,
+        IReadOnlyDictionary<Guid, string>? Targets = null);
+
+    internal static async Task<Guid> ReleaseExecutionAsync(CSweetDbContext db, Guid planId, Guid boardId,
+        long revision, CancellationToken ct) =>
+        await db.WorkDeliveryExecutions.AsNoTracking().Where(e => e.PlanId == planId && e.BoardId == boardId &&
+            e.ScopeRevision == revision && e.Scope == WorkExecutionScopes.Release && e.WorkItemId == null &&
+            (e.Status == "WaitingForChildren" || e.Status == "WaitingForDependencies" || e.Status == "WaitingForRepairs"))
+            .Select(e => (Guid?)e.Id).SingleOrDefaultAsync(ct)
+        ?? throw new InvalidOperationException("The follow-up review is no longer waiting for this report.");
 
     private static async Task<Inputs> RequireAsync(
         CSweetDbContext db, WorkTask item, CancellationToken ct)
@@ -46,8 +55,8 @@ internal static class WorkArtifactRepositoryInput
         return new(plan, selected.Values.OrderBy(b => b.RepositoryId).ToArray(), WorkDeliveryService.Digest(inputs));
     }
 
-    // The retained document supplies history only. A declared preparation ticket in
-    // the new plan supplies the repository input, after its trusted promotion.
+    // The retained document supplies history only. With code repairs, wait for the
+    // new preparation ticket. A report-only repair may reuse unchanged branch heads.
     private static async Task<Inputs> CorrectiveInputsAsync(CSweetDbContext db, WorkTask item,
         WorkItemDeliverySpecification delivery, WorkDeliveryPlan plan, WorkDeliveryScopeSnapshot? story,
         WorkDeliveryScopeSnapshot[] scopes, WorkDeliveryBranchBinding[] branches, CancellationToken ct)
@@ -76,7 +85,11 @@ internal static class WorkArtifactRepositoryInput
         }
         var release = scopes.SingleOrDefault(s => s.BoardId == item.BoardId && s.Scope == WorkExecutionScopes.Release &&
             s.TicketWorkflow != null && s.ChildDeliveryDigests.ContainsKey(item.Id));
-        if (release == null || story?.TicketWorkflow is not { PromoteOnCompletion: true } prep ||
+        if (release == null || release.ItemId != null) throw new UnauthorizedAccessException(denied);
+        var releaseId = await ReleaseExecutionAsync(db, plan.Id, release.BoardId, plan.ScopeRevision, ct);
+        if (story == null && scopes.Length == 1)
+            return await ReportOnlyInputsAsync(db, plan, parent, correction, delivery, release, releaseId, branches, ct);
+        if (story?.TicketWorkflow is not { PromoteOnCompletion: true } prep ||
             !release.PredecessorItemIds.Contains(prep.TicketId) || story.ChildDeliveryDigests.Count == 0 ||
             !story.ChildDeliveryDigests.Keys.All(correction.RemediationTaskIds!.Contains))
             throw new UnauthorizedAccessException(denied);
@@ -111,7 +124,37 @@ internal static class WorkArtifactRepositoryInput
             selected[target.RepositoryId] = target;
             promoted[target.RepositoryId] = sha;
         }
-        return new(plan, selected.Values.OrderBy(b => b.RepositoryId).ToArray(), WorkDeliveryService.Digest(evidence), promoted);
+        return new(plan, selected.Values.OrderBy(b => b.RepositoryId).ToArray(), WorkDeliveryService.Digest(evidence), promoted, releaseId);
+    }
+
+    private static async Task<Inputs> ReportOnlyInputsAsync(CSweetDbContext db, WorkDeliveryPlan plan, Guid parent,
+        WorkDeliveryCorrection correction, WorkItemDeliverySpecification delivery, WorkDeliveryScopeSnapshot release,
+        Guid releaseId, WorkDeliveryBranchBinding[] branches, CancellationToken ct)
+    {
+        const string denied = "The report must replace a document from the same rejected release without changing its repository inputs.";
+        var rejected = await db.WorkDeliveryExecutions.AsNoTracking().SingleOrDefaultAsync(e => e.Id == correction.ExecutionId &&
+            e.PlanId == parent && e.BoardId == release.BoardId && e.Scope == release.Scope && e.WorkItemId == null &&
+            e.Status == "Blocked", ct);
+        if (rejected == null || WorkDeliveryService.Candidate(rejected) is not { } prior ||
+            prior.ScopeRevision != rejected.ScopeRevision || prior.Digest != correction.CandidateDigest ||
+            delivery.DependencyItemIds.Any(id => !release.PredecessorItemIds.Contains(id) || !prior.Documents.Any(d => d.ItemId == id)) ||
+            !release.ChildDeliveryDigests.Keys.ToHashSet().SetEquals(correction.RemediationTaskIds!) ||
+            branches.Length != prior.Repositories.Count || branches.Any(b => b.Scope != release.Scope || b.ItemId != null ||
+                !prior.Repositories.Any(r => r.RepositoryId == b.RepositoryId && r.SourceBranch == b.SourceBranch && r.TargetBranch == b.TargetBranch)))
+            throw new UnauthorizedAccessException(denied);
+        var ids = release.ChildDeliveryDigests.Keys.ToArray();
+        var tasks = await db.CoreWorkTasks.AsNoTracking().Where(t => ids.Contains(t.Id) && t.IsExecutable &&
+            t.OrganizationId == plan.OrganizationId && t.BoardId == release.BoardId && t.ArchivedAt == null).ToArrayAsync(ct);
+        if (tasks.Length != ids.Length) throw new UnauthorizedAccessException(denied);
+        foreach (var task in tasks)
+        {
+            var (current, binding) = await WorkDeliveryTaskAuthorization.RequireAsync(db, task, ct);
+            if (current.Id != plan.Id || binding != null) throw new UnauthorizedAccessException(denied);
+        }
+        var digest = WorkDeliveryService.Digest(new { correction.Id, correction.Revision, prior.Digest, prior.Repositories, prior.Documents });
+        return new(plan, branches.OrderBy(b => b.RepositoryId).ToArray(), digest,
+            prior.Repositories.ToDictionary(r => r.RepositoryId, r => r.SourceCommitSha), releaseId,
+            prior.Repositories.ToDictionary(r => r.RepositoryId, r => r.TargetCommitSha));
     }
 
     internal static async Task<SourceControlRepository> RepositoryAsync(CSweetDbContext db, Guid org, Guid board, Guid member, Guid repository, CancellationToken ct)
@@ -127,11 +170,11 @@ internal static class WorkArtifactRepositoryInput
         return result;
     }
 
-    internal static async Task<WorkDeliveryCandidate?> PinAsync(CSweetDbContext db, ITrustedSourceControlHostClient? host,
+    internal static async Task<WorkExecutionAssignment> PinAsync(CSweetDbContext db, ITrustedSourceControlHostClient? host,
         WorkTask item, WorkExecutionAssignment assignment, CancellationToken ct)
     {
-        var (plan, branches, dependenciesDigest, promoted) = await RequireAsync(db, item, ct);
-        if (branches.Length == 0) return null; // Ordinary document-only artifact work retains its existing path.
+        var (plan, branches, dependenciesDigest, sources, releaseId, targets) = await RequireAsync(db, item, ct);
+        if (branches.Length == 0) return assignment with { Candidate = null };
         if (host is null) throw new InvalidOperationException("The repository input snapshot service is unavailable.");
         var repositories = new List<WorkDeliveryRepositoryCandidate>();
         foreach (var binding in branches)
@@ -140,12 +183,35 @@ internal static class WorkArtifactRepositoryInput
             var head = await host.DeliveryBranchAsync(WorkDeliveryService.Operation(plan, repository, binding, "inspect", $"artifact-input:{assignment.AttemptId:N}"), ct);
             if (head.Error is not null || head.SourceCommitSha.Length != 40 || !head.SourceCommitSha.All(Uri.IsHexDigit))
                 throw new InvalidOperationException("The approved Story input could not be pinned to an exact commit.");
-            if (promoted != null && promoted[binding.RepositoryId] != head.SourceCommitSha)
-                throw new InvalidOperationException("The corrective branch has moved since the verified source promotion.");
-            repositories.Add(new(binding.RepositoryId, binding.SourceBranch, binding.SourceBranch,
+            if (sources != null && sources[binding.RepositoryId] != head.SourceCommitSha ||
+                targets != null && targets[binding.RepositoryId] != head.TargetCommitSha)
+                throw new InvalidOperationException("The corrective branch has moved since the verified release input.");
+            if (releaseId is Guid id)
+            {
+                if (head.TargetCommitSha.Length != 40 || !head.TargetCommitSha.All(Uri.IsHexDigit))
+                    throw new InvalidOperationException("The release target could not be pinned to an exact commit.");
+                var candidate = await WorkDeliveryService.PrepareRepositoryAsync(host, plan, id, repository, binding, head, ct);
+                if (candidate.CandidateCommitSha.Length != 40 || !candidate.CandidateCommitSha.All(Uri.IsHexDigit))
+                    throw new InvalidOperationException("The release input could not be pinned to an exact commit.");
+                repositories.Add(candidate);
+            }
+            else repositories.Add(new(binding.RepositoryId, binding.SourceBranch, binding.SourceBranch,
                 head.SourceCommitSha, head.SourceCommitSha, head.SourceCommitSha));
         }
-        return new(InputDigest(assignment, repositories, dependenciesDigest), plan.ScopeRevision, repositories, []);
+        var pinned = new WorkDeliveryCandidate(InputDigest(assignment, repositories, dependenciesDigest, releaseId),
+            plan.ScopeRevision, repositories, []);
+        if (releaseId == null) return assignment with { Candidate = pinned };
+        // The findings and earlier document may reference several older snapshots.
+        // Supply the current identity independently of that history and of any test result.
+        var context = new WorkExecutionEvidence("corrective-release-input.v1",
+            "Repository versions prepared for the next review", WorkDeliveryService.Encode(new
+            {
+                releaseExecutionId = releaseId,
+                inputs = repositories.Select(r => new { r.RepositoryId, reviewCommit = r.CandidateCommitSha }),
+                scope = "Prior review versions are historical. The full release digest depends on the finished report.",
+                verification = "This snapshot provides source only. If required test results are missing, request verification for the listed commit."
+            }), "application/json");
+        return assignment with { Candidate = pinned, Evidence = [.. assignment.Evidence, context] };
     }
 
     // Reused by live snapshot reads and completed asynchronous compute handoffs. The latter
@@ -153,24 +219,33 @@ internal static class WorkArtifactRepositoryInput
     internal static async Task<WorkDeliveryCandidate> AuthorizeAssignmentAsync(CSweetDbContext db, WorkTask item,
         WorkExecutionAssignment assignment, CancellationToken ct)
     {
-        var (plan, branches, dependenciesDigest, promoted) = await RequireAsync(db, item, ct);
+        var (plan, branches, dependenciesDigest, sources, releaseId, targets) = await RequireAsync(db, item, ct);
+        // A lease issued before merged inputs were introduced can finish reading
+        // its original source only. Never reinterpret it as a new release snapshot.
+        var sourceOnly = releaseId == null || targets == null && assignment.Candidate is { } saved &&
+            saved.Digest == InputDigest(assignment, saved.Repositories, dependenciesDigest);
         if (assignment.OrganizationId != item.OrganizationId || assignment.TaskItemId != item.Id || assignment.BoardId != item.BoardId ||
             assignment.PlanningRevision != item.PlanningRevision || assignment.AssignmentRevision != item.AssignmentRevision ||
             assignment.DeliveryPlanId != plan.Id || assignment.ScopeRevision != plan.ScopeRevision || assignment.WorkstreamId != plan.WorkstreamId ||
             assignment.Candidate is not { Documents.Count: 0, Repositories.Count: > 0 } candidate || candidate.ScopeRevision != plan.ScopeRevision ||
-            candidate.Digest != InputDigest(assignment, candidate.Repositories, dependenciesDigest) || candidate.Repositories.Count != branches.Length ||
+            candidate.Digest != InputDigest(assignment, candidate.Repositories, dependenciesDigest, sourceOnly ? null : releaseId) ||
+            candidate.Repositories.Count != branches.Length ||
             candidate.Repositories.Select(r => r.RepositoryId).Distinct().Count() != branches.Length ||
-            promoted != null && candidate.Repositories.Any(r => promoted.GetValueOrDefault(r.RepositoryId) != r.CandidateCommitSha) ||
+            sources != null && candidate.Repositories.Any(r => sources.GetValueOrDefault(r.RepositoryId) != r.SourceCommitSha) ||
+            targets != null && candidate.Repositories.Any(r => targets.GetValueOrDefault(r.RepositoryId) != r.TargetCommitSha) ||
             candidate.Repositories.Any(r => !branches.Any(b => b.RepositoryId == r.RepositoryId && b.SourceBranch == r.SourceBranch &&
-                r.SourceBranch == r.TargetBranch && r.SourceCommitSha == r.TargetCommitSha && r.SourceCommitSha == r.CandidateCommitSha)))
+                (sourceOnly ? r.SourceBranch == r.TargetBranch && r.SourceCommitSha == r.TargetCommitSha && r.SourceCommitSha == r.CandidateCommitSha
+                    : b.TargetBranch == r.TargetBranch))))
             throw new UnauthorizedAccessException("The saved repository input no longer belongs to the current accepted assignment.");
         foreach (var repository in candidate.Repositories)
             await RepositoryAsync(db, item.OrganizationId, assignment.BoardId, assignment.OrganizationUserId, repository.RepositoryId, ct);
         return candidate;
     }
 
-    internal static string InputDigest(WorkExecutionAssignment assignment, IReadOnlyList<WorkDeliveryRepositoryCandidate> repositories, string dependenciesDigest) =>
+    internal static string InputDigest(WorkExecutionAssignment assignment, IReadOnlyList<WorkDeliveryRepositoryCandidate> repositories,
+        string dependenciesDigest, Guid? releaseId = null) =>
         WorkDeliveryService.Digest(new { purpose = "artifact-repository-input-v1", assignment.DeliveryPlanId, assignment.ScopeRevision,
             assignment.ExecutionId, assignment.StageExecutionId, assignment.AttemptId, assignment.TaskItemId,
-            assignment.AssignmentRevision, assignment.PlanningRevision, repositories, dependenciesDigest });
+            assignment.AssignmentRevision, assignment.PlanningRevision, repositories,
+            dependenciesDigest = releaseId == null ? dependenciesDigest : WorkDeliveryService.Digest(new { releaseId, dependenciesDigest }) });
 }

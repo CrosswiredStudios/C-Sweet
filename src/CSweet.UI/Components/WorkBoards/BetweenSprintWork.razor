@@ -1,0 +1,83 @@
+@using CSweet.Contracts.WorkManagement
+@using Present = CSweet.UI.Components.WorkBoards.WorkBoardWorkspacePresentation
+@inject IAppLocalizer L
+@inject UserTime Time
+
+@{
+    var planned = Sprints.Where(s => s.Status == "Planned").OrderBy(s => s.StartsAt ?? DateTimeOffset.MaxValue)
+        .ThenBy(s => s.CreatedAt).ThenBy(s => s.Id).ToList();
+    var blocked = Detail.Items.Where(Present.HasBlocker).OrderByDescending(i => i.Status == "Blocked")
+        .ThenByDescending(i => i.UpdatedAt).ThenBy(i => i.Id).ToList();
+    var managerWait = Detail.LinkedCommitments.Where(c => c.OwnerOrganizationUserId.HasValue &&
+        c.OwnerOrganizationUserId == Detail.Board.ManagerOrganizationUserId && c.Status is not ("Completed" or "Cancelled") &&
+        !string.IsNullOrWhiteSpace(c.BlockReason ?? c.WaitingReason)).OrderByDescending(c => c.UpdatedAt).FirstOrDefault();
+    var activity = Detail.Items.Where(i => i.Status is "Running" or "WaitingForApproval" && !Present.HasBlocker(i) &&
+        (i.SprintId is null || planned.Any(s => s.Id == i.SprintId)))
+        .OrderByDescending(i => i.Status == "Running").ThenByDescending(i => i.UpdatedAt).ThenBy(i => i.Id).FirstOrDefault();
+}
+@if (blocked.Count > 0)
+{
+    <section class="blockers" aria-label="@L["ProjectOverview.Metric.BlockedWork"]">
+        <h3>@L["ProjectOverview.Metric.BlockedWork"] (@blocked.Count)</h3>
+        <p>@L["WorkBoardWorkspace.InspectBlocker"]</p>
+        @if (managerWait is not null)
+        {
+            <p><button type="button" @onclick="OnLeadership">@L["LinkedCommitments.Title"] · @managerWait.OwnerDisplayName ↗</button>
+                · @managerWait.Title · @DeliveryReviewPresentation.Preview((managerWait.BlockReason ?? managerWait.WaitingReason)!)
+                @if (managerWait.NextReviewAt is { } review) { <span> · @L["WorkBoardWorkspace.NextReview"] @Time.Format(review)</span> }
+            </p>
+        }
+        @foreach (var item in blocked.Take(3))
+        {
+            @Ticket(item)
+        }
+        @if (blocked.Count > 3)
+        {
+            <details>
+                <summary>@L["WorkBoardWorkspace.MoreBlockers"] (@(blocked.Count - 3))</summary>
+                @foreach (var item in blocked.Skip(3)) { @Ticket(item) }
+            </details>
+        }
+    </section>
+}
+@if (activity is not null)
+{
+    <div class="activity">
+        <span>@L["Portfolio." + activity.Status] · @(activity.AssignedDisplayName ?? L["ProjectReleases.Owner.Unassigned"])</span>
+        <button type="button" @onclick="() => OnOpenItem.InvokeAsync(activity)">@WorkBoardPresentation.DisplayTitle(activity, Detail.Board.WorkstreamId.HasValue) ↗</button>
+    </div>
+}
+<div class="planning">
+    @if (planned.Count == 0)
+    {
+        <span>@L["Portfolio.NextSprint"] · @L["Portfolio.NotPlanned"]</span>
+    }
+    @foreach (var sprint in planned)
+    {
+        <button type="button" @key="sprint.Id" @onclick="() => OnOpenSprint.InvokeAsync(sprint.Id)">
+            @sprint.Name · @L["Portfolio.Planned"] · @(sprint.ItemCount == 0 ? L["Portfolio.NoTickets"] : L.Format("Portfolio.Tickets", new { count = sprint.ItemCount })) ↗
+        </button>
+    }
+    @if (Detail.LinkedCommitments.Any(c => c.Status is not ("Completed" or "Cancelled")))
+    {
+        <button type="button" @onclick="OnLeadership">@L["LinkedCommitments.Title"] ↗</button>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public WorkBoardDetailResponse Detail { get; set; } = default!;
+    [Parameter, EditorRequired] public IReadOnlyList<WorkSprintResponse> Sprints { get; set; } = [];
+    [Parameter] public EventCallback<WorkBoardItemResponse> OnOpenItem { get; set; }
+    [Parameter] public EventCallback<Guid> OnOpenSprint { get; set; }
+    [Parameter] public EventCallback OnLeadership { get; set; }
+
+    private RenderFragment Ticket(WorkBoardItemResponse item) => @<button type="button" class="ticket" @key="item.Id" @onclick="() => OnOpenItem.InvokeAsync(item)">
+        <span>
+            <strong>@Present.ShortIdentifier(item, Detail.Board.Key) · @WorkBoardPresentation.DisplayTitle(item, Detail.Board.WorkstreamId.HasValue)</strong>
+            <small>@(item.AssignedDisplayName ?? L["ProjectReleases.Owner.Unassigned"]) · @(Sprints.FirstOrDefault(s => s.Id == item.SprintId)?.Name ?? L["WorkBoardWorkspace.OutsideSprint"]) · @Time.Format(item.UpdatedAt)</small>
+            <span>@(Present.BlockerReason(item) is { } reason ? DeliveryReviewPresentation.Preview(reason, 240) : L["WorkBoardWorkspace.UnknownReason"])</span>
+            <CorrectionProgress Progress="item.Correction" />
+        </span>
+        <b>@L["Portfolio.OpenTicket"] →</b>
+    </button>;
+}

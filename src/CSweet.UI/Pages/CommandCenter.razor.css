@@ -31,6 +31,8 @@
 .widget-controls ::deep .attention-refresh:disabled { transition:color 0s 300ms, opacity 0s 300ms; }
 .drag-handle { display: inline-flex; cursor: grab; color: var(--mud-palette-text-secondary); }
 .widget-content { padding: 20px 24px; }
+.team-follow-up { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--mud-palette-divider); }
+.team-follow-up h3 { font-size: .95rem; font-weight: 600; overflow-wrap: anywhere; }
 .approval-row { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 14px 0; border-bottom: 1px solid var(--mud-palette-divider); }
 .approval-row:first-child { padding-top: 0; }
 .approval-row > div { min-width: 0; overflow-wrap: anywhere; }

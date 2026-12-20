@@ -8,7 +8,7 @@ namespace CSweet.Infrastructure.WorkManagement;
 
 public sealed partial class WorkDeliveryService
 {
-    private static IReadOnlyList<WorkDeliveryCorrection> Corrections(WorkDeliveryPlan plan) =>
+    internal static IReadOnlyList<WorkDeliveryCorrection> Corrections(WorkDeliveryPlan plan) =>
         Decode<WorkDeliveryCorrection[]>(plan.CorrectionsJson);
 
     // Called inside the same transaction as the negative verdict, findings and outbox.

@@ -1,0 +1,19 @@
+@using CSweet.Contracts.Core
+@using CSweet.UI.Components.WorkBoards
+@inject IAppLocalizer L
+@inject UserTime Time
+
+<a class="project-blocker" href="@ProjectPresentation.BlockedWorkHref(WorkHref, Ticket, 1)">
+    <div>
+        <small>@L["ProjectOverview.Metric.BlockedWork"] · @(Ticket.Assignee ?? L["ProjectReleases.Owner.Unassigned"]) · @Time.Format(Ticket.UpdatedAt)</small>
+        <strong>@if (!string.IsNullOrWhiteSpace(Ticket.Identifier)) { <span>@Ticket.Identifier · </span> }@Ticket.Title</strong>
+        <span>@(string.IsNullOrWhiteSpace(Ticket.Reason) ? L["WorkBoardWorkspace.UnknownReason"] : DeliveryReviewPresentation.Preview(Ticket.Reason))</span>
+        <CorrectionProgress Progress="Ticket.Correction" />
+    </div>
+    <b>@L["Portfolio.OpenTicket"] →</b>
+</a>
+
+@code {
+    [Parameter, EditorRequired] public ProjectBoardActivity Ticket { get; set; } = default!;
+    [Parameter, EditorRequired] public string WorkHref { get; set; } = "";
+}

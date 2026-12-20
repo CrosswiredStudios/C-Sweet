@@ -12,6 +12,56 @@ namespace CSweet.Api.Core;
 
 internal static class ProjectPortfolioReader
 {
+    internal static async Task<Func<Guid, string, bool>> ReadBoardPermissionsAsync(
+        CSweetDbContext db, OrganizationUser actor, CancellationToken token)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var grants = await db.ScopedActionGrants.AsNoTracking().Where(x => x.OrganizationId == actor.OrganizationId &&
+            x.SubjectKind == GrantSubjectKind.OrganizationUser && x.SubjectId == actor.Id && x.RevokedAt == null &&
+            (x.ExpiresAt == null || x.ExpiresAt > now) &&
+            (x.ScopeKind == GrantScopeKind.Organization || x.ScopeKind == GrantScopeKind.Board))
+            .Select(x => new { x.Action, x.ScopeKind, x.ScopeId }).ToListAsync(token);
+        return (board, action) => grants.Any(g => g.Action == action &&
+            (g.ScopeKind == GrantScopeKind.Organization || g.ScopeId == board));
+    }
+
+    // An open ticket can still be blocked after its sprint ends. Keep it separate from current
+    // activity so a running review on another ticket cannot displace the explanation.
+    internal static async Task<Dictionary<Guid, ProjectBoardActivity>> ReadBlockersAsync(
+        CSweetDbContext db, Guid org, Guid[] readableBoards, CancellationToken token, Guid? viewer = null)
+    {
+        if (readableBoards.Length == 0) return [];
+        var blockers = await db.CoreWorkTasks.AsNoTracking().Where(t => t.OrganizationId == org &&
+                t.BoardId.HasValue && readableBoards.Contains(t.BoardId.Value) && t.ArchivedAt == null &&
+                t.Status != WorkTaskStatus.Completed && t.Status != WorkTaskStatus.Cancelled &&
+                (t.Status == WorkTaskStatus.Blocked || !string.IsNullOrWhiteSpace(t.BlockReason)))
+            .GroupBy(t => t.Board!.WorkstreamId!.Value)
+            .Select(g => g.OrderByDescending(t => t.Status == WorkTaskStatus.Blocked)
+                .ThenByDescending(t => t.UpdatedAt).ThenBy(t => t.Id)
+                .Select(t => new { Project = t.Board!.WorkstreamId!.Value, t.Id, t.BoardId, t.Identifier, t.Title, t.Status, t.UpdatedAt,
+                    Assignee = t.AssignedEmployee!.OrganizationId == org ? t.AssignedEmployee.DisplayName : null,
+                    Reason = !string.IsNullOrWhiteSpace(t.BlockReason) ? t.BlockReason :
+                        t.TypeKey == CSweet.WorkManagement.Contracts.WorkItemTypeKeys.WorkflowTicketV1 ? null : t.WaitingReason
+                }).First())
+            .ToDictionaryAsync(t => t.Project, t => new ProjectBoardActivity(t.Id, t.BoardId!.Value,
+                t.Title, t.Status.ToString(), t.Assignee, Preview(t.Reason), t.UpdatedAt) { Identifier = t.Identifier }, token);
+        if (viewer.HasValue)
+        {
+            var reviews = blockers.Values.Where(t => t.Status == "Blocked").ToDictionary(t => t.Id, t => t.BoardId);
+            var progress = await WorkCorrectionProgressReader.ReadAsync(db, org, viewer.Value, reviews, token);
+            foreach (var (project, item) in blockers)
+                if (progress.TryGetValue(item.Id, out var correction)) blockers[project] = item with { Correction = correction };
+        }
+        return blockers;
+    }
+
+    private static string? Preview(string? reason)
+    {
+        if (reason is not { Length: > 400 }) return reason;
+        var boundary = reason.LastIndexOf(' ', 399);
+        return reason[..(boundary >= 300 ? boundary : char.IsHighSurrogate(reason[399]) ? 399 : 400)] + "…";
+    }
+
     internal static async Task<IReadOnlyList<ProjectPortfolioItem>> PopulateAsync(CSweetDbContext db,
         OrganizationUser actor, IReadOnlyList<ProjectPortfolioItem> projects, CancellationToken token)
     {
@@ -31,19 +81,14 @@ internal static class ProjectPortfolioReader
             orderby u.DisplayName, u.Id
             select new { a.WorkstreamId, u.Id, u.DisplayName, Role = m.TeamRole!.Name ?? u.Role!.Name }).ToListAsync(token);
 
-        var grants = await db.ScopedActionGrants.AsNoTracking().Where(x => x.OrganizationId == org &&
-            x.SubjectKind == GrantSubjectKind.OrganizationUser && x.SubjectId == actor.Id && x.RevokedAt == null &&
-            (x.ExpiresAt == null || x.ExpiresAt > now) &&
-            (x.ScopeKind == GrantScopeKind.Organization || x.ScopeKind == GrantScopeKind.Board))
-            .Select(x => new { x.Action, x.ScopeKind, x.ScopeId }).ToListAsync(token);
-        bool Allowed(Guid board, string action) => grants.Any(g => g.Action == action &&
-            (g.ScopeKind == GrantScopeKind.Organization || g.ScopeId == board));
+        var allowed = await ReadBoardPermissionsAsync(db, actor, token);
         var boards = await db.WorkBoards.AsNoTracking().Where(b => b.OrganizationId == org &&
             b.Kind == WorkBoardKind.Standard && b.ArchivedAt == null && b.WorkstreamId.HasValue && ids.Contains(b.WorkstreamId.Value))
             .Select(b => new { b.Id, Project = b.WorkstreamId!.Value }).ToListAsync(token);
-        var readable = boards.Where(b => Allowed(b.Id, WorkBoardActions.Read) && Allowed(b.Id, WorkSprintActions.Read) &&
-            Allowed(b.Id, WorkItemActions.Read)).ToDictionary(b => b.Id, b => b.Project);
+        var readable = boards.Where(b => allowed(b.Id, WorkBoardActions.Read) && allowed(b.Id, WorkSprintActions.Read) &&
+            allowed(b.Id, WorkItemActions.Read)).ToDictionary(b => b.Id, b => b.Project);
         var boardIds = readable.Keys.ToArray();
+        var blockers = await ReadBlockersAsync(db, org, boardIds, token, actor.Id);
         var sprints = await db.WorkSprints.AsNoTracking().Where(s => s.OrganizationId == org && boardIds.Contains(s.BoardId) &&
             (s.Status == WorkSprintStatus.Active || s.Status == WorkSprintStatus.Paused || s.Status == WorkSprintStatus.AwaitingAcceptance))
             .OrderByDescending(s => s.Status == WorkSprintStatus.Active).ThenByDescending(s => s.StartedAt).ThenBy(s => s.Id)
@@ -98,7 +143,7 @@ internal static class ProjectPortfolioReader
                 t.Description, t.Status.ToString(), t.Assignee, t.EstimatePoints, t.BlockReason,
                 usage.GetValueOrDefault((project, t.Id)))).ToList();
             WorkSprintForecastResponse? forecast = null;
-            if (sprint.Status == WorkSprintStatus.Active && tickets.Count != 0 && Allowed(sprint.BoardId, WorkSprintActions.ReadReports))
+            if (sprint.Status == WorkSprintStatus.Active && tickets.Count != 0 && allowed(sprint.BoardId, WorkSprintActions.ReadReports))
             {
                 var report = await WorkSprintReportBuilder.BuildAsync(db, org, sprint.BoardId, token);
                 if (report.ActiveForecast?.SprintId == sprint.Id) forecast = report.ActiveForecast;
@@ -136,6 +181,7 @@ internal static class ProjectPortfolioReader
                 HasGenAiProvider = provider, Usage = admin ? Total(byProject[p.Id]) : null,
                 HasRestrictedBoards = boards.Any(b => b.Project == p.Id && !readable.ContainsKey(b.Id)),
                 Sprints = current.GetValueOrDefault(p.Id) ?? [], LatestBuild = build,
+                Blocker = blockers.GetValueOrDefault(p.Id),
                 BetweenSprints = transitions.GetValueOrDefault(p.Id), SoftwareReview = reviews.GetValueOrDefault(p.Id),
                 LatestDocumentId = doc?.Id, LatestDocumentTitle = doc?.Title,
                 Members = members.Where(m => m.WorkstreamId == p.Id).DistinctBy(m => m.Id)
@@ -182,7 +228,7 @@ internal static class ProjectPortfolioReader
                         t.BlockReason ?? (t.TypeKey == CSweet.WorkManagement.Contracts.WorkItemTypeKeys.WorkflowTicketV1
                             ? null : t.WaitingReason) }).First())
             .ToDictionaryAsync(t => t.Project, t => new ProjectBoardActivity(t.Id, t.BoardId!.Value, t.Title,
-                t.Status.ToString(), t.Assignee, t.Reason is { Length: > 200 } text ? text[..200] + "…" : t.Reason, t.UpdatedAt), token);
+                t.Status.ToString(), t.Assignee, Preview(t.Reason), t.UpdatedAt), token);
         return last.Keys.Union(next.Keys).Union(activity.Keys).ToDictionary(id => id, id =>
             new ProjectSprintTransition(last.GetValueOrDefault(id), next.GetValueOrDefault(id), activity.GetValueOrDefault(id)));
     }

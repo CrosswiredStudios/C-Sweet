@@ -1,8 +1,10 @@
 using CSweet.Api.Auth;
 using CSweet.Application.Setup;
 using CSweet.Contracts.Core;
+using CSweet.Contracts.WorkManagement;
 using CSweet.Domain.Core;
 using CSweet.Domain.Setup;
+using CSweet.Domain.WorkManagement;
 using CSweet.Infrastructure.Persistence;
 using CSweet.Infrastructure.Core;
 using Microsoft.EntityFrameworkCore;
@@ -42,10 +44,10 @@ public static class WorkstreamInspectionEndpoints
                 x.ProfileKey, x.ProfileVersion, x.AccountableManagerOrganizationUserId,
                 x.TargetDate, x.BudgetAmount, x.BudgetCurrency, x.Revision, x.UpdatedAt, x.IconArtifactId,
                 AccountableManagerName = db.CoreOrganizationUsers.Where(user => user.OrganizationId == organizationId && user.Id == x.AccountableManagerOrganizationUserId).Select(user => user.DisplayName).FirstOrDefault(),
-                BlockedItems = db.CoreWorkTasks.Count(item => item.OrganizationId == organizationId && item.BoardId.HasValue &&
-                    db.WorkBoards.Any(board => board.Id == item.BoardId && board.WorkstreamId == x.Id) &&
+                BlockedItems = db.CoreWorkTasks.Count(item => item.OrganizationId == organizationId && item.BoardId.HasValue && item.ArchivedAt == null &&
+                    db.WorkBoards.Any(board => board.Id == item.BoardId && board.WorkstreamId == x.Id && board.ArchivedAt == null && board.Kind == WorkBoardKind.Standard) &&
                     item.Status != WorkTaskStatus.Completed && item.Status != WorkTaskStatus.Cancelled &&
-                    (item.Status == WorkTaskStatus.Blocked || item.BlockReason != null && item.BlockReason != "")),
+                    (item.Status == WorkTaskStatus.Blocked || !string.IsNullOrWhiteSpace(item.BlockReason))),
                 ReleaseReady = db.ReleaseReadinessRecords.Any(readiness => readiness.WorkstreamId == x.Id && readiness.Status == "Ready"),
                 ActiveTeams = db.WorkstreamTeamAssignments.Count(team => team.WorkstreamId == x.Id && team.EndsAt == null),
                 Boards = db.WorkBoards.Count(board => board.OrganizationId == organizationId && board.WorkstreamId == x.Id),
@@ -80,6 +82,17 @@ public static class WorkstreamInspectionEndpoints
                 IconArtifactId = x.IconArtifactId, LatestLeadUpdate = updates.GetValueOrDefault(x.Id),
                 AccountableManagerName = x.AccountableManagerName, BlockedItems = x.BlockedItems, ReleaseReady = x.ReleaseReady
             }).ToList();
+        if (!includePortfolio && summaries.Any(p => p.BlockedItems > 0))
+        {
+            var affected = summaries.Where(p => p.BlockedItems > 0).Select(p => p.Id).ToArray();
+            var boards = await db.WorkBoards.AsNoTracking().Where(b => b.OrganizationId == organizationId &&
+                b.Kind == WorkBoardKind.Standard && b.ArchivedAt == null && b.WorkstreamId.HasValue &&
+                affected.Contains(b.WorkstreamId.Value)).Select(b => b.Id).ToArrayAsync(token);
+            var allowed = await ProjectPortfolioReader.ReadBoardPermissionsAsync(db, actor, token);
+            var readable = boards.Where(id => allowed(id, WorkBoardActions.Read) && allowed(id, WorkItemActions.Read)).ToArray();
+            var blockers = await ProjectPortfolioReader.ReadBlockersAsync(db, organizationId, readable, token, actor.Id);
+            summaries = summaries.Select(p => p with { Blocker = blockers.GetValueOrDefault(p.Id) }).ToList();
+        }
         return Results.Ok(new ProjectPortfolioResponse(
             DateTimeOffset.UtcNow,
             projects.Count,
@@ -196,7 +209,21 @@ public static class WorkstreamInspectionEndpoints
         var boardIds = boards.Select(x => x.Id).ToList();
         var workItems = await db.CoreWorkTasks.AsNoTracking().Where(x => x.OrganizationId == organizationId && x.BoardId.HasValue && boardIds.Contains(x.BoardId.Value))
             .Select(x => new { x.Id, x.BoardId, x.Identifier, x.Title, Status = x.Status.ToString(), x.TypeKey, x.Priority, x.AssignedEmployeeId,
-                x.AssignedAgentInstallationId, x.BlockReason, x.DueDate, x.Revision, x.UpdatedAt }).ToListAsync(token);
+                x.AssignedAgentInstallationId, x.BlockReason, x.DueDate, x.Revision, x.UpdatedAt, x.ArchivedAt }).ToListAsync(token);
+        var currentBoards = boards.Where(b => b.Kind == WorkBoardKind.Standard && b.ArchivedAt == null)
+            .Select(b => b.Id).ToHashSet();
+        var blocked = workItems.Where(x => x.ArchivedAt == null && currentBoards.Contains(x.BoardId!.Value) &&
+            x.Status is not ("Completed" or "Cancelled") &&
+            (x.Status == "Blocked" || !string.IsNullOrWhiteSpace(x.BlockReason))).ToList();
+        ProjectBoardActivity? blocker = null;
+        if (blocked.Count > 0)
+        {
+            var allowed = await ProjectPortfolioReader.ReadBoardPermissionsAsync(db, actor, token);
+            var readable = blocked.Select(x => x.BoardId!.Value).Distinct().Where(id =>
+                allowed(id, WorkBoardActions.Read) && allowed(id, WorkItemActions.Read)).ToArray();
+            blocker = (await ProjectPortfolioReader.ReadBlockersAsync(db, organizationId, readable, token, actor.Id))
+                .GetValueOrDefault(workstreamId);
+        }
         var sprints = await db.WorkSprints.AsNoTracking().Where(x => boardIds.Contains(x.BoardId))
             .Select(x => new { x.Id, x.BoardId, x.Name, Status = x.Status.ToString(), x.StartsAt, x.EndsAt, x.Revision }).ToListAsync(token);
 
@@ -325,7 +352,7 @@ public static class WorkstreamInspectionEndpoints
                     workstream.IconArtifactId }),
             new ProjectHealthSummary(
                 workItems.Count(x => x.Status is not ("Completed" or "Cancelled")),
-                workItems.Count(x => x.Status == "Blocked" || !string.IsNullOrWhiteSpace(x.BlockReason)),
+                blocked.Count,
                 gates.Count(x => x.Status is "Pending" or "Submitted" or "ChangesRequired"),
                 decisions.Count(x => x.Status == "Pending"), artifacts.Count(x => x.Status == "InReview"),
                 builds.Count(x => x.Status == "Failed"), validations.Count(x => x.Status is "Failed" or "Blocked"),
@@ -339,6 +366,7 @@ public static class WorkstreamInspectionEndpoints
             DateTimeOffset.UtcNow)
         {
             HasPlayableBuild = latestBuild != null,
+            Blocker = blocker,
             LatestBuild = latestBuild,
             ImportedProject = import,
             ImportedProjectReviewUri = importDraftId is { } draftId ? $"/organizations/{organizationId:D}/onboarding?draft={draftId:D}" : null,

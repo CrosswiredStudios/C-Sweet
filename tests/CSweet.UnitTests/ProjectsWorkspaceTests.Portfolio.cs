@@ -38,6 +38,41 @@ public sealed partial class ProjectsWorkspaceTests
     }
 
     [Fact]
+    public async Task BlockedTicketRemainsReachableAlongsideActivityAndAppearsOnlyOnceWhenIdle()
+    {
+        var api = new Api();
+        var now = DateTimeOffset.UtcNow;
+        var blocked = new ProjectBoardActivity(Guid.NewGuid(), Guid.NewGuid(), "Publish the release",
+            "Blocked", "Robin", "Needs <review>", now) { Identifier = "WEB-31",
+                Correction = new("Morgan", "Draft", [new(Guid.NewGuid(), "WEB-32", "Ready", null)]) };
+        var running = new ProjectBoardActivity(Guid.NewGuid(), Guid.NewGuid(), "Review changes",
+            "Running", "Chris", null, now);
+        var href = $"/organizations/{api.OrganizationId}/projects/{api.ProjectId}";
+        var ticketLink = $"{href}?tab=work&amp;board={blocked.BoardId}&amp;item={blocked.Id}";
+        var project = new ProjectPortfolioItem(api.ProjectId, "Release", "", "Active", "Development",
+            null, null, api.ManagerId, null, null, null, 1, now, 1, 2, 2, 0, 0, null)
+        {
+            BlockedItems = 1, Blocker = blocked, BetweenSprints = new(null, null, running)
+        };
+        Task<string> Card(ProjectPortfolioItem item) => Render<ProjectPortfolioCard>(api,
+            new() { ["OrganizationId"] = api.OrganizationId, ["Project"] = item });
+        var html = await Card(project);
+        foreach (var text in new[] { "WEB-31", blocked.Title, "Robin", "Needs &lt;review&gt;", ticketLink,
+            running.Title, "Chris", "Not planned yet", "Morgan", "WEB-32", "Unassigned",
+            "activate the plan before work can start" }) Assert.Contains(text, html);
+        Assert.Contains($"class=\"badge blocked\" href=\"{ticketLink}\"", html);
+        var idle = await Card(project with { BetweenSprints = new(null, null, blocked) });
+        Assert.Equal(2, idle.Split(blocked.Title).Length);
+        Assert.Contains("No active sprint", idle);
+        Assert.DoesNotContain("No tickets in progress", idle);
+        var inspection = new ProjectInspectionResponse(Resource(), new(2, 1, 0, 0, 0, 0, 0, false),
+            [], [], [], [], [], [], [], now) { Blocker = blocked };
+        var overview = await Render<ProjectOverview>(api, new() { ["Project"] = inspection, ["ProjectHref"] = href });
+        Assert.Contains(ticketLink, overview);
+        Assert.Contains("Needs &lt;review&gt;", overview);
+    }
+
+    [Fact]
     public async Task BetweenSprintsSeparatesPlannedScopeFromTheCurrentWaitAndOwnerReview()
     {
         var api = new Api();

@@ -247,6 +247,20 @@ assigned ticket. Ready backlog alone does not indicate activity. `Projects`
 matches running tickets to Overview activity by project, board and ticket,
 so a queued agent can be distinguished from one executing a task.
 
+`ProjectPortfolioReader.ReadBlockersAsync` independently selects the latest
+visible open blocker, including work outside the current sprint. A running
+ticket cannot displace it. `ProjectBlocker` links to that specific ticket.
+`BetweenSprintWork` shows the board's open blockers, scheduled scope and
+visible manager follow-up when no sprint is selected.
+
+`WorkCorrectionProgressReader.ReadAsync` joins the rejected execution to its
+explicit follow-up plan and replacement tasks on readable boards. It requires
+delivery read access. `CorrectionProgress` separates the plan manager, intended
+author and current assignment. `CommandCenter` shows linked corrections as team
+follow-up alongside the existing user decision queue. `WorkItemComments` formats
+automation comments of kind `delivery-remediation` with a short list and expandable
+original text. Stored receipts, ordinary discussions and retry permissions remain intact.
+
 `ProjectPortfolioReader.ReadSoftwareReviewsAsync` summarizes pending software
 decisions for human organization owners. A compute block requires the linked
 operation to be blocked for software approval in the current generation of

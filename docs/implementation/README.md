@@ -50,6 +50,9 @@ Office compute setup and the remaining acceptance checks for private and hosted 
 incident and new-flow scenarios, and the Codex and Claude Code development workflow from a local
 `dotnet test` run through pull-request and release verification.
 
+[Agent interoperability](agent-interoperability.md) covers explicit handoffs, independent
+participants, draft correction, and checks for assumptions about another agent's wording.
+
 [Automatic agent memory and work recovery](features/automatic-agent-continuity-and-recovery.md)
 proposes SDK-owned continuity, automatic journals, connected work history, shared memory prompt
 composition and verified recovery through public interactions, with third-party compatibility,

@@ -827,6 +827,7 @@ public sealed partial class WorkBoardService(
             : CSweet.WorkManagement.Contracts.WorkItemExecutionModes.Container,
         PlanningRevision = item.PlanningRevision,
         Identifier = item.Identifier,
+        BlockReason = item.Status is WorkTaskStatus.Completed or WorkTaskStatus.Cancelled ? null : item.BlockReason,
         InputWaitReason = item.WaitingReason,
         DependencyItemIds = item.Dependencies.Select(x => x.DependsOnWorkItemId).ToArray(),
         AccountableOrganizationUserId = item.AccountableOrganizationUserId,
@@ -1175,7 +1176,7 @@ public sealed partial class WorkBoardService(
         var preference = await db.WorkBoardUserPreferences.AsNoTracking().SingleOrDefaultAsync(x =>
             x.BoardId == board.Id && x.OrganizationUserId == memberId, cancellationToken);
         var count = await db.CoreWorkTasks.CountAsync(x =>
-            x.BoardId == board.Id &&
+            x.OrganizationId == board.OrganizationId && x.BoardId == board.Id && x.ArchivedAt == null &&
             x.Status != WorkTaskStatus.Completed &&
             x.Status != WorkTaskStatus.Cancelled, cancellationToken);
         var canReadItems = HasActionForBoard(grants, WorkItemActions.Read, board.Id);
@@ -1184,13 +1185,22 @@ public sealed partial class WorkBoardService(
                 .Include(x => x.Approvals)
                 .Include(x => x.Dependencies)
                 .Include(x => x.StageAssignments)
-                .Where(x => x.BoardId == board.Id && x.BoardColumnId != null)
+                .Where(x => x.OrganizationId == board.OrganizationId && x.BoardId == board.Id &&
+                    x.BoardColumnId != null && x.ArchivedAt == null)
                 .OrderBy(x => x.BoardColumnId)
                 .ThenBy(x => x.BoardRank)
                 .ToListAsync(cancellationToken)
             : [];
         var items = await ResolveCardOwnersAsync(board.OrganizationId, board.Id,
             itemRows.Select(ToItemResponse).ToList(), cancellationToken);
+        if (board.Kind == WorkBoardKind.Standard && board.ArchivedAt == null && board.WorkstreamId.HasValue)
+        {
+            var reviews = items.Where(i => i.Status == "Blocked" && i.TypeKey == CSweet.WorkManagement.Contracts.WorkItemTypeKeys.WorkflowTicketV1)
+                .ToDictionary(i => i.Id, i => i.BoardId);
+            var progress = await WorkCorrectionProgressReader.ReadAsync(db, board.OrganizationId, memberId, reviews, cancellationToken);
+            if (progress.Count > 0)
+                items = items.Select(i => i with { Correction = progress.GetValueOrDefault(i.Id) }).ToList();
+        }
         return new WorkBoardDetailResponse(
             ToSummary(board, memberId, grants, all, preference?.IsFavorite ?? false,
                 preference?.LastVisitedAt, count),
