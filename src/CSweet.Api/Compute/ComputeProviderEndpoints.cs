@@ -12,6 +12,10 @@ namespace CSweet.Api.Compute;
 
 public static class ComputeProviderEndpoints
 {
+    // Kestrel charges HTTP/1.1 chunk framing against its wire limit. Leave room for
+    // framing so ReceiveAsync can enforce the exact payload limit and return 413.
+    private const int MaintenanceFramingAllowanceBytes = 8 * 1024;
+
     public const string MaintenanceRatePolicy = "compute-provider-maintenance";
     public const string DependencyRatePolicy = "compute-provider-dependency-permissions";
     public const string EvidenceRatePolicy = "compute-provider-evidence-parts";
@@ -46,7 +50,8 @@ public static class ComputeProviderEndpoints
         endpoints.MapPost(ComputeMaintenanceTransport.Path, ReceiveAsync)
             // Signature/enrollment verification is the sole authority; cookies or agent credentials do not authorize evidence.
             .AllowAnonymous().RequireRateLimiting(MaintenanceRatePolicy)
-            .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(ComputeMaintenanceTransport.MaximumRequestBytes));
+            .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(
+                ComputeMaintenanceTransport.MaximumRequestBytes + MaintenanceFramingAllowanceBytes));
         endpoints.MapPost(ComputeResultTransport.Path, ComputeResultEndpoint.ReceiveAsync)
             .AllowAnonymous().RequireRateLimiting(MaintenanceRatePolicy)
             .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(ComputeResultTransport.MaximumRequestBytes));

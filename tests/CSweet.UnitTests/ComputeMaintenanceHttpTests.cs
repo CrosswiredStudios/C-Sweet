@@ -160,6 +160,11 @@ public sealed class ComputeMaintenanceHttpTests
         using var declaredRequest = new HttpRequestMessage(HttpMethod.Post, url) { Content = declared };
         declaredRequest.Headers.ExpectContinue = true;
         using (var response = await client.SendAsync(declaredRequest)) Assert.Equal(HttpStatusCode.RequestEntityTooLarge, response.StatusCode);
+        // A chunked body exactly at the payload limit must reach JSON validation.
+        using var atLimit = new ChunkedContent(new byte[ComputeMaintenanceTransport.MaximumRequestBytes]);
+        atLimit.Headers.ContentType = new MediaTypeHeaderValue("application/json");
+        using var boundaryClient = server.RawClient();
+        using (var response = await boundaryClient.PostAsync(url, atLimit)) Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         using var chunked = new ChunkedContent(oversized); chunked.Headers.ContentType = new MediaTypeHeaderValue("application/json");
         using var chunkClient = server.RawClient();
         using (var response = await chunkClient.PostAsync(url, chunked)) Assert.Equal(HttpStatusCode.RequestEntityTooLarge, response.StatusCode);
