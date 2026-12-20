@@ -514,5 +514,13 @@
   "Agents.Remove.RemovedWithWarnings": "882a3632804c",
   "Agents.Configure.TimedOut": "9ff9ea1b50bf",
   "Agents.Configure.MissingRequired": "7d4ec2b889b6",
-  "Agents.Configure.Saved": "3b02459e3cbf"
+  "Agents.Configure.Saved": "3b02459e3cbf",
+  "ChiefHiringSettings.Review": "cd849aa2c33b",
+  "AgentRisk.Label": "fb65c8f90130",
+  "AgentRisk.Unclassified": "5df4906ad095",
+  "AgentRisk.Pending": "b1eb48ea840c",
+  "AgentRisk.Change": "ea3e76177add",
+  "AgentRisk.Confirm": "5933f8b0ab9d",
+  "AgentRisk.Update": "117b4c1ce3ce",
+  "AgentRisk.Cancel": "77dfd2135f4d"
 }

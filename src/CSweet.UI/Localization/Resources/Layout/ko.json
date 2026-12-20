@@ -40,5 +40,7 @@
   "ExecutionCapacityAlert.Connecting.Body": "오피스가 아직 시작 중이거나 다시 연결 중일 수 있습니다. 에이전트 실행이 준비되면 이 상태가 자동으로 업데이트됩니다.",
   "ExecutionCapacityAlert.Unavailable.Title": "에이전트 실행 용량을 사용할 수 없습니다.",
   "ExecutionCapacityAlert.Unavailable.Body": "오피스가 빌드나 에이전트를 실행할 준비가 되지 않았습니다. 오피스를 열어 연결 상태를 확인하고 문제를 해결하세요.",
-  "ExecutionCapacityAlert.OpenOffices": "오피스 열기"
+  "ExecutionCapacityAlert.OpenOffices": "오피스 열기",
+  "NavMenu.BusinessAffairs": "비즈니스 관리",
+  "NavMenu.Finance": "재무"
 }

@@ -119,5 +119,10 @@
   "AgentQuestionCard.YourResponse": "195759356a80",
   "AgentQuestionCard.SomethingElse2": "48f88ac322a0",
   "AgentQuestionCard.ViewConversation": "a172d360642e",
-  "AgentQuestionCard.CouldNotConfirmYourResponse": "bd4a8ba895fd"
+  "AgentQuestionCard.CouldNotConfirmYourResponse": "bd4a8ba895fd",
+  "PendingAgentQuestions.Impact": "30b756174282",
+  "PendingAgentQuestions.NextStep": "fb2dbad141ac",
+  "PendingAgentQuestions.TechnicalDetails": "4be37be90bfc",
+  "PendingAgentQuestions.WaitingForManagerReview": "2770802da8cf",
+  "PendingAgentQuestions.ChooseAction": "e82323b6b84a"
 }

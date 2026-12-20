@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using CSweet.Contracts.Plugins;
+using CSweet.UI.Localization;
 using CSweet.UI.Pages;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
@@ -20,7 +21,9 @@ public sealed class ManagedConnectionIdentityUiTests
     [InlineData(true, "https://custom.example", "Custom self-hosted service")]
     public async Task ConfiguredOriginAndAppOwnedIdentityStayVisibleBeforeAndAfterPairing(bool paired, string origin, string label)
     {
-        var services = new ServiceCollection().AddLogging(); services.AddMudServices();
+        var services = new ServiceCollection().AddLogging();
+        services.AddMudServices();
+        services.AddCSweetLocalization();
         services.AddSingleton<NavigationManager, Navigation>(); services.AddSingleton<IJSRuntime, NoJavaScript>();
         using var http = new HttpClient(new StatusHandler(new(true, paired, origin, "https://host.example/settings/plugins/managed-return")))
         { BaseAddress = new("https://host.example/") };

@@ -120,5 +120,10 @@
   "AgentQuestionCard.YourResponse": "您的回复",
   "AgentQuestionCard.SomethingElse2": "其他",
   "AgentQuestionCard.ViewConversation": "查看对话",
-  "AgentQuestionCard.CouldNotConfirmYourResponse": "无法确认您的回复。您可以放心重试。"
+  "AgentQuestionCard.CouldNotConfirmYourResponse": "无法确认您的回复。您可以放心重试。",
+  "PendingAgentQuestions.Impact": "影响范围",
+  "PendingAgentQuestions.NextStep": "您可以采取的措施",
+  "PendingAgentQuestions.TechnicalDetails": "技术详情",
+  "PendingAgentQuestions.WaitingForManagerReview": "等待经理审核",
+  "PendingAgentQuestions.ChooseAction": "选择操作"
 }

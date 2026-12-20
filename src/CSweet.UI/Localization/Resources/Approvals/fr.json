@@ -120,5 +120,10 @@
   "AgentQuestionCard.YourResponse": "Votre réponse",
   "AgentQuestionCard.SomethingElse2": "Autre chose",
   "AgentQuestionCard.ViewConversation": "Voir la conversation",
-  "AgentQuestionCard.CouldNotConfirmYourResponse": "Impossible de confirmer votre réponse. Vous pouvez réessayer sans risque."
+  "AgentQuestionCard.CouldNotConfirmYourResponse": "Impossible de confirmer votre réponse. Vous pouvez réessayer sans risque.",
+  "PendingAgentQuestions.Impact": "Éléments concernés",
+  "PendingAgentQuestions.NextStep": "Ce que vous pouvez faire",
+  "PendingAgentQuestions.TechnicalDetails": "Détails techniques",
+  "PendingAgentQuestions.WaitingForManagerReview": "En attente de l’examen du responsable",
+  "PendingAgentQuestions.ChooseAction": "Choisir une action"
 }

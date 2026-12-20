@@ -40,5 +40,7 @@
   "ExecutionCapacityAlert.Connecting.Body": "オフィスが起動中または再接続中の可能性があります。エージェントの実行準備が整うと、このステータスは自動的に更新されます。",
   "ExecutionCapacityAlert.Unavailable.Title": "エージェントの実行キャパシティを利用できません。",
   "ExecutionCapacityAlert.Unavailable.Body": "オフィスでビルドやエージェントを実行する準備ができていません。「オフィス」を開いて接続状況を確認し、問題を解決してください。",
-  "ExecutionCapacityAlert.OpenOffices": "オフィスを開く"
+  "ExecutionCapacityAlert.OpenOffices": "オフィスを開く",
+  "NavMenu.BusinessAffairs": "事業管理",
+  "NavMenu.Finance": "財務"
 }

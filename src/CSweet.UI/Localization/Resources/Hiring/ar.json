@@ -80,5 +80,8 @@
   "AgentHireOperationTray.OpenBusiness": "فتح الشركة",
   "AgentHireOperationTray.BackgroundOperationProgress": "تقدّم العملية في الخلفية",
   "AgentHireOperationTray.DismissHiringNotification": "تجاهل إشعار التوظيف",
-  "AgentHireOperationTray.DismissOnboardingNotification": "تجاهل إشعار الإعداد الأولي"
+  "AgentHireOperationTray.DismissOnboardingNotification": "تجاهل إشعار الإعداد الأولي",
+  "AutomaticHiringControl.RetryScheduled": "ستُعاد المحاولة تلقائيًا بعد {time}. يمكنك إعادة المحاولة يدويًا عند انتهاء فترة الانتظار.",
+  "AutomaticHiringControl.Retry": "إعادة محاولة التوظيف",
+  "AutomaticHiringControl.Retrying": "جارٍ إعادة المحاولة…"
 }

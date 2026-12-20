@@ -40,5 +40,7 @@
   "ExecutionCapacityAlert.Connecting.Body": "قد يكون المكتب لا يزال قيد التشغيل أو إعادة الاتصال. تتحدّث هذه الحالة تلقائيًا عندما يصبح تنفيذ الوكلاء جاهزًا.",
   "ExecutionCapacityAlert.Unavailable.Title": "سعة تنفيذ الوكلاء غير متاحة.",
   "ExecutionCapacityAlert.Unavailable.Body": "المكتب غير جاهز لتشغيل عمليات البناء أو الوكلاء. افتح المكاتب للتحقق من حالة الاتصال وحل أي مشكلات.",
-  "ExecutionCapacityAlert.OpenOffices": "فتح المكاتب"
+  "ExecutionCapacityAlert.OpenOffices": "فتح المكاتب",
+  "NavMenu.BusinessAffairs": "شؤون الشركة",
+  "NavMenu.Finance": "المالية"
 }

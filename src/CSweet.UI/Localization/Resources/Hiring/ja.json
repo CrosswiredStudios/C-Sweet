@@ -80,5 +80,8 @@
   "AgentHireOperationTray.OpenBusiness": "ビジネスを開く",
   "AgentHireOperationTray.BackgroundOperationProgress": "バックグラウンド処理の進捗",
   "AgentHireOperationTray.DismissHiringNotification": "採用の通知を閉じる",
-  "AgentHireOperationTray.DismissOnboardingNotification": "オンボーディングの通知を閉じる"
+  "AgentHireOperationTray.DismissOnboardingNotification": "オンボーディングの通知を閉じる",
+  "AutomaticHiringControl.RetryScheduled": "{time}以降に自動で再試行します。待機時間が終わると手動でも再試行できます。",
+  "AutomaticHiringControl.Retry": "採用を再試行",
+  "AutomaticHiringControl.Retrying": "再試行中…"
 }

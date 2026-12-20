@@ -260,5 +260,6 @@
   "Plugins.Installed.UpdateVerificationFailed": "준비된 업데이트가 검증에 실패했습니다: {detail}",
   "Plugins.Installed.Updated": "v{version}(으)로 업데이트되었습니다.",
   "Plugins.Installed.UpdatedReconnect": "v{version}(으)로 업데이트되었습니다. 저장된 키와 에이전트 권한은 새 리비전으로 이전되지 않습니다. API 키 계정을 열어 키를 저장하고 에이전트에 다시 권한을 부여하세요.",
-  "Plugins.Installed.ApiKeyAccounts": "API 키 계정"
+  "Plugins.Installed.ApiKeyAccounts": "API 키 계정",
+  "Plugins.Import.ToolInstalled": "문서 도구가 설치되었습니다. 선택한 비즈니스에서 문서를 열어 사용하세요."
 }

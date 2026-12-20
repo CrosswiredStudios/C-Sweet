@@ -515,5 +515,13 @@
   "Agents.Remove.RemovedWithWarnings": "에이전트 정의가 제거되었지만 {count, plural, other {캐시된 아티팩트 #개}}를 삭제할 수 없습니다. 자세한 내용은 애플리케이션 로그를 확인하세요.",
   "Agents.Configure.TimedOut": "구성 요청 시간이 초과되었습니다. 다시 시도하세요.",
   "Agents.Configure.MissingRequired": "필수 설정을 완료하세요: {fields}.",
-  "Agents.Configure.Saved": "전역 에이전트 기본값이 저장되었습니다. 중지된 에이전트는 계속 중지된 상태로 유지됩니다."
+  "Agents.Configure.Saved": "전역 에이전트 기본값이 저장되었습니다. 중지된 에이전트는 계속 중지된 상태로 유지됩니다.",
+  "ChiefHiringSettings.Review": "위험도가 높거나 분류되지 않은 경우 직접 검토해야 합니다. 회사 예산과 필수 승인 요건은 계속 적용됩니다.",
+  "AgentRisk.Label": "위험도 {risk}",
+  "AgentRisk.Unclassified": "미분류 접근 권한",
+  "AgentRisk.Pending": "프로필에서 접근 위험 확인",
+  "AgentRisk.Change": "요청한 접근 권한이 {current}에서 {next}(으)로 변경됩니다",
+  "AgentRisk.Confirm": "요청한 접근 권한 검토",
+  "AgentRisk.Update": "업데이트 승인",
+  "AgentRisk.Cancel": "취소"
 }

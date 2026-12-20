@@ -260,5 +260,6 @@
   "Plugins.Installed.UpdateVerificationFailed": "La mise à jour préparée a échoué à la vérification : {detail}",
   "Plugins.Installed.Updated": "Mis à jour vers v{version}.",
   "Plugins.Installed.UpdatedReconnect": "Mis à jour vers v{version}. Les clés enregistrées et les autorisations des agents ne sont pas reportées sur une nouvelle révision : ouvrez Comptes à clé API pour enregistrer la clé et autoriser à nouveau les agents.",
-  "Plugins.Installed.ApiKeyAccounts": "Comptes à clé API"
+  "Plugins.Installed.ApiKeyAccounts": "Comptes à clé API",
+  "Plugins.Import.ToolInstalled": "Outil de gestion de documents installé. Ouvrez Documents dans l’entreprise sélectionnée pour l’utiliser."
 }

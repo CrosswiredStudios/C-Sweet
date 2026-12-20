@@ -515,5 +515,13 @@
   "Agents.Remove.RemovedWithWarnings": "تمت إزالة تعريف الوكيل، لكن تعذّر حذف {count, plural, zero {# عنصر مخزّن مؤقتًا} one {عنصر واحد مخزّن مؤقتًا} two {عنصرين مخزّنين مؤقتًا} few {# عناصر مخزّنة مؤقتًا} many {# عنصرًا مخزّنًا مؤقتًا} other {# عنصر مخزّن مؤقتًا}}. راجع سجلات التطبيق للاطلاع على التفاصيل.",
   "Agents.Configure.TimedOut": "انتهت مهلة طلب التكوين. حاول مرة أخرى.",
   "Agents.Configure.MissingRequired": "أكمل الإعدادات المطلوبة: {fields}.",
-  "Agents.Configure.Saved": "تم حفظ الإعدادات الافتراضية العامة للوكلاء. يظل الوكلاء المتوقفون متوقفين."
+  "Agents.Configure.Saved": "تم حفظ الإعدادات الافتراضية العامة للوكلاء. يظل الوكلاء المتوقفون متوقفين.",
+  "ChiefHiringSettings.Review": "تتطلب المخاطر الأعلى وغير المصنفة مراجعتك. تظل ميزانيات الشركة والموافقات الإلزامية سارية.",
+  "AgentRisk.Label": "مستوى الخطر {risk}",
+  "AgentRisk.Unclassified": "صلاحيات وصول غير مصنفة",
+  "AgentRisk.Pending": "عرض الملف الشخصي لمعرفة مخاطر الوصول",
+  "AgentRisk.Change": "تتغير صلاحيات الوصول المطلوبة من {current} إلى {next}",
+  "AgentRisk.Confirm": "مراجعة صلاحيات الوصول المطلوبة",
+  "AgentRisk.Update": "الموافقة على التحديث",
+  "AgentRisk.Cancel": "إلغاء"
 }

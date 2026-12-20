@@ -432,5 +432,6 @@
   "IncidentResolutionChoices.DirectionAriaLabel": "Ihre Behebung des Hindernisses",
   "IncidentResolutionChoices.SendResponse": "Antwort senden",
   "IncidentResolutionChoices.Error.SendFailed": "Ihre ausgewählte Behebung konnte nicht gesendet werden. Aktualisieren Sie den aktuellen Bericht und versuchen Sie es erneut.",
-  "IncidentResolutionChoices.Error.Unconfirmed": "Ihre Antwort konnte nicht bestätigt werden. Sie können es gefahrlos erneut versuchen."
+  "IncidentResolutionChoices.Error.Unconfirmed": "Ihre Antwort konnte nicht bestätigt werden. Sie können es gefahrlos erneut versuchen.",
+  "ProjectResourceSection.OpenDemo": "Spielbare Demo öffnen"
 }

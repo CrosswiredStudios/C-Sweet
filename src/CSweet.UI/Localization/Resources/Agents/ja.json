@@ -515,5 +515,13 @@
   "Agents.Remove.RemovedWithWarnings": "エージェント定義を削除しましたが、{count, plural, other {#件のキャッシュ済みアーティファクト}}を削除できませんでした。詳細はアプリケーションのログを参照してください。",
   "Agents.Configure.TimedOut": "構成のリクエストがタイムアウトしました。もう一度お試しください。",
   "Agents.Configure.MissingRequired": "必須の設定を入力してください: {fields}。",
-  "Agents.Configure.Saved": "グローバルのエージェント既定値を保存しました。停止中のエージェントは停止したままです。"
+  "Agents.Configure.Saved": "グローバルのエージェント既定値を保存しました。停止中のエージェントは停止したままです。",
+  "ChiefHiringSettings.Review": "リスクが高い場合や未分類の場合は、確認が必要です。会社の予算と必須の承認は引き続き適用されます。",
+  "AgentRisk.Label": "リスクレベルは{risk}",
+  "AgentRisk.Unclassified": "未分類のアクセス権",
+  "AgentRisk.Pending": "プロフィールでアクセスのリスクを確認",
+  "AgentRisk.Change": "リクエストされたアクセス権が{current}から{next}に変わります",
+  "AgentRisk.Confirm": "リクエストされたアクセス権を確認",
+  "AgentRisk.Update": "更新を承認",
+  "AgentRisk.Cancel": "キャンセル"
 }

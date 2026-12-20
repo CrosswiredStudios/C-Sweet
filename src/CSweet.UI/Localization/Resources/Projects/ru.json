@@ -432,5 +432,6 @@
   "IncidentResolutionChoices.DirectionAriaLabel": "Ваш способ устранения блокера",
   "IncidentResolutionChoices.SendResponse": "Отправить ответ",
   "IncidentResolutionChoices.Error.SendFailed": "Не удалось отправить выбранное исправление. Обновите текущий отчёт и повторите попытку.",
-  "IncidentResolutionChoices.Error.Unconfirmed": "Не удалось подтвердить ваш ответ. Можно безопасно повторить попытку."
+  "IncidentResolutionChoices.Error.Unconfirmed": "Не удалось подтвердить ваш ответ. Можно безопасно повторить попытку.",
+  "ProjectResourceSection.OpenDemo": "Открыть игровую демоверсию"
 }

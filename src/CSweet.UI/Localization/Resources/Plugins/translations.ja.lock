@@ -259,5 +259,6 @@
   "Plugins.Installed.UpdateVerificationFailed": "f9683db284dd",
   "Plugins.Installed.Updated": "6d83df49f4b2",
   "Plugins.Installed.UpdatedReconnect": "1515ccfb0032",
-  "Plugins.Installed.ApiKeyAccounts": "33df8190e5b0"
+  "Plugins.Installed.ApiKeyAccounts": "33df8190e5b0",
+  "Plugins.Import.ToolInstalled": "263367f3170f"
 }

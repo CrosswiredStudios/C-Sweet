@@ -515,5 +515,13 @@
   "Agents.Remove.RemovedWithWarnings": "Définition de l’agent supprimée, mais {count, plural, one {# artefact en cache n’a pas pu être supprimé} other {# artefacts en cache n’ont pas pu être supprimés}}. Consultez les journaux de l’application pour plus de détails.",
   "Agents.Configure.TimedOut": "La requête de configuration a expiré. Réessayez.",
   "Agents.Configure.MissingRequired": "Renseignez les paramètres obligatoires : {fields}.",
-  "Agents.Configure.Saved": "Valeurs par défaut globales de l’agent enregistrées. Les agents arrêtés restent arrêtés."
+  "Agents.Configure.Saved": "Valeurs par défaut globales de l’agent enregistrées. Les agents arrêtés restent arrêtés.",
+  "ChiefHiringSettings.Review": "Les risques plus élevés ou non classés nécessitent votre examen. Les budgets de l’entreprise et les approbations obligatoires restent en vigueur.",
+  "AgentRisk.Label": "Risque {risk}",
+  "AgentRisk.Unclassified": "Accès non classé",
+  "AgentRisk.Pending": "Consulter le profil pour évaluer le risque d’accès",
+  "AgentRisk.Change": "L’accès demandé passe de {current} à {next}",
+  "AgentRisk.Confirm": "Examiner l’accès demandé",
+  "AgentRisk.Update": "Approuver la mise à jour",
+  "AgentRisk.Cancel": "Annuler"
 }

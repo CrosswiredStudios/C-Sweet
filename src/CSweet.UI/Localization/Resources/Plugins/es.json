@@ -260,5 +260,6 @@
   "Plugins.Installed.UpdateVerificationFailed": "La actualización preparada no superó la verificación: {detail}",
   "Plugins.Installed.Updated": "Actualizado a v{version}.",
   "Plugins.Installed.UpdatedReconnect": "Actualizado a v{version}. Las claves guardadas y los permisos de los agentes no se transfieren a una revisión nueva: abra Cuentas con clave de API para guardar la clave y volver a autorizar a los agentes.",
-  "Plugins.Installed.ApiKeyAccounts": "Cuentas con clave de API"
+  "Plugins.Installed.ApiKeyAccounts": "Cuentas con clave de API",
+  "Plugins.Import.ToolInstalled": "Herramienta de documentos instalada. Abre Documentos en la empresa seleccionada para usarla."
 }

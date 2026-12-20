@@ -160,5 +160,11 @@
   "Communications.SendingAndConversationActionsAre": ". Senden und Unterhaltungsaktionen sind deaktiviert.",
   "CommunicationSettings.Discord": "Discord",
   "DecisionPrompt.More": "Mehr",
-  "DecisionPrompt.ReadFullQuestion": "Die vollständige Frage in Kommunikation lesen"
+  "DecisionPrompt.ReadFullQuestion": "Die vollständige Frage in Kommunikation lesen",
+  "Communications.Decision.FollowUpQueued": "Ihre Frage steht im Gespräch. Die Antwort des Mitarbeiters wird hier angezeigt.",
+  "Communications.Decision.FollowUpStopped": "Die Antwort wurde unterbrochen. Öffnen Sie das Gespräch, um den Status zu prüfen oder es erneut zu versuchen.",
+  "Communications.Decision.FollowUpBusy": "Dieser Mitarbeiter beantwortet gerade eine andere Nachricht. Senden Sie Ihre Frage erneut, sobald die Antwort vorliegt.",
+  "Communications.Decision.OpenConversation": "Gespräch öffnen",
+  "Communications.Decision.Discussing": "Rückfrage zu dieser Entscheidung",
+  "Communications.Decision.EndFollowUp": "Zurück zu regulären Nachrichten"
 }

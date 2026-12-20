@@ -159,5 +159,11 @@
   "Communications.SendingAndConversationActionsAre": "c62308f9e515",
   "CommunicationSettings.Discord": "bccc14ee7da1",
   "DecisionPrompt.More": "4bab2d8fe13f",
-  "DecisionPrompt.ReadFullQuestion": "fe773124c30c"
+  "DecisionPrompt.ReadFullQuestion": "fe773124c30c",
+  "Communications.Decision.FollowUpQueued": "11a0bcfe75c9",
+  "Communications.Decision.FollowUpStopped": "5acfa1913f57",
+  "Communications.Decision.FollowUpBusy": "838cabf85f07",
+  "Communications.Decision.OpenConversation": "c1e01db47d9c",
+  "Communications.Decision.Discussing": "912af878971c",
+  "Communications.Decision.EndFollowUp": "e1db999a8ecb"
 }

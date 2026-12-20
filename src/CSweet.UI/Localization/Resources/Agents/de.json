@@ -515,5 +515,13 @@
   "Agents.Remove.RemovedWithWarnings": "Agent-Definition entfernt, aber {count, plural, one {# zwischengespeichertes Artefakt konnte} other {# zwischengespeicherte Artefakte konnten}} nicht gelöscht werden. Details finden Sie in den Anwendungsprotokollen.",
   "Agents.Configure.TimedOut": "Die Konfigurationsanfrage ist abgelaufen. Versuchen Sie es erneut.",
   "Agents.Configure.MissingRequired": "Füllen Sie die erforderlichen Einstellungen aus: {fields}.",
-  "Agents.Configure.Saved": "Globale Agent-Standardwerte gespeichert. Gestoppte Agenten bleiben gestoppt."
+  "Agents.Configure.Saved": "Globale Agent-Standardwerte gespeichert. Gestoppte Agenten bleiben gestoppt.",
+  "ChiefHiringSettings.Review": "Höhere und nicht eingestufte Risiken müssen Sie prüfen. Unternehmensbudgets und vorgeschriebene Genehmigungen gelten weiterhin.",
+  "AgentRisk.Label": "Risiko {risk}",
+  "AgentRisk.Unclassified": "Nicht eingestufter Zugriff",
+  "AgentRisk.Pending": "Zugriffsrisiko im Profil ansehen",
+  "AgentRisk.Change": "Der angeforderte Zugriff ändert sich von {current} zu {next}",
+  "AgentRisk.Confirm": "Angeforderten Zugriff prüfen",
+  "AgentRisk.Update": "Update genehmigen",
+  "AgentRisk.Cancel": "Abbrechen"
 }

@@ -184,6 +184,12 @@ public sealed class ModelsDevPricingTests
             ParameterView.FromDictionary(new Dictionary<string, object?> { ["Model"] = model, ["Saved"] = true }))).ToHtmlString());
         Assert.Contains(message, html);
         if (state == "BoundedText") Assert.Contains("$0.79", html);
+        if (state == "NeedsMaximum")
+        {
+            Assert.Contains("flash", html);
+            Assert.Contains("When a spending limit applies", html);
+            Assert.DoesNotContain(hasPrice ? "No listed price" : "has a listed price", html);
+        }
     }
 
     [Theory]

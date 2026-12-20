@@ -80,5 +80,8 @@
   "AgentHireOperationTray.OpenBusiness": "Unternehmen öffnen",
   "AgentHireOperationTray.BackgroundOperationProgress": "Fortschritt des Hintergrundvorgangs",
   "AgentHireOperationTray.DismissHiringNotification": "Einstellungsbenachrichtigung schließen",
-  "AgentHireOperationTray.DismissOnboardingNotification": "Onboarding-Benachrichtigung schließen"
+  "AgentHireOperationTray.DismissOnboardingNotification": "Onboarding-Benachrichtigung schließen",
+  "AutomaticHiringControl.RetryScheduled": "Automatischer Neuversuch nach {time}. Nach Ablauf der Wartezeit können Sie es manuell erneut versuchen.",
+  "AutomaticHiringControl.Retry": "Einstellung erneut versuchen",
+  "AutomaticHiringControl.Retrying": "Erneuter Versuch…"
 }

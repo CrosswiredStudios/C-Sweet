@@ -120,5 +120,10 @@
   "AgentQuestionCard.YourResponse": "ردّك",
   "AgentQuestionCard.SomethingElse2": "شيء آخر",
   "AgentQuestionCard.ViewConversation": "عرض المحادثة",
-  "AgentQuestionCard.CouldNotConfirmYourResponse": "تعذّر تأكيد ردّك. يمكنك المحاولة مرة أخرى بأمان."
+  "AgentQuestionCard.CouldNotConfirmYourResponse": "تعذّر تأكيد ردّك. يمكنك المحاولة مرة أخرى بأمان.",
+  "PendingAgentQuestions.Impact": "العناصر المتأثرة",
+  "PendingAgentQuestions.NextStep": "ما يمكنك فعله",
+  "PendingAgentQuestions.TechnicalDetails": "التفاصيل التقنية",
+  "PendingAgentQuestions.WaitingForManagerReview": "في انتظار مراجعة المدير",
+  "PendingAgentQuestions.ChooseAction": "اختر إجراءً"
 }

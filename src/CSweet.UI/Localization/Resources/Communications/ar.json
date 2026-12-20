@@ -160,5 +160,11 @@
   "Communications.SendingAndConversationActionsAre": ". إجراءات الإرسال والمحادثة معطّلة.",
   "CommunicationSettings.Discord": "Discord",
   "DecisionPrompt.More": "المزيد",
-  "DecisionPrompt.ReadFullQuestion": "اقرأ السؤال كاملًا في التواصل"
+  "DecisionPrompt.ReadFullQuestion": "اقرأ السؤال كاملًا في التواصل",
+  "Communications.Decision.FollowUpQueued": "أُضيف سؤالك إلى المحادثة. سيظهر رد الموظف هنا.",
+  "Communications.Decision.FollowUpStopped": "توقف الرد. افتح المحادثة لمعرفة حالته أو لإعادة المحاولة.",
+  "Communications.Decision.FollowUpBusy": "يرد هذا الموظف على رسالة أخرى. أرسل سؤالك مجددًا عند وصول الرد.",
+  "Communications.Decision.OpenConversation": "فتح المحادثة",
+  "Communications.Decision.Discussing": "متابعة هذا القرار",
+  "Communications.Decision.EndFollowUp": "العودة إلى الرسائل العادية"
 }

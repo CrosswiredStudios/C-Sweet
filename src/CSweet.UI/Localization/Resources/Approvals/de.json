@@ -120,5 +120,10 @@
   "AgentQuestionCard.YourResponse": "Ihre Antwort",
   "AgentQuestionCard.SomethingElse2": "Etwas anderes",
   "AgentQuestionCard.ViewConversation": "Unterhaltung anzeigen",
-  "AgentQuestionCard.CouldNotConfirmYourResponse": "Ihre Antwort konnte nicht bestätigt werden. Sie können es gefahrlos erneut versuchen."
+  "AgentQuestionCard.CouldNotConfirmYourResponse": "Ihre Antwort konnte nicht bestätigt werden. Sie können es gefahrlos erneut versuchen.",
+  "PendingAgentQuestions.Impact": "Auswirkungen",
+  "PendingAgentQuestions.NextStep": "Was Sie tun können",
+  "PendingAgentQuestions.TechnicalDetails": "Technische Details",
+  "PendingAgentQuestions.WaitingForManagerReview": "Warten auf Prüfung durch die Führungskraft",
+  "PendingAgentQuestions.ChooseAction": "Aktion auswählen"
 }
