@@ -75,3 +75,11 @@ The operator requested a release after ticket 19 was already Done. NuGet publish
 At this checkpoint 15 definitions were Built and Available. Their release commits, tags, bundle digests, artifact signatures and six existing hires matched the selected releases. The two developer packages await the Headquarters checkpoint schema. The user-scoped Personal Assistant was separate from the 17 definitions. Its previous 0.2.0 build had failed on the Office node. The bundled 0.2.1 update requires an authorized build and activation from Installed Agents. No one replayed a ticket or modified company work for this rollout.
 
 The isolated release checkout passed 240 focused unit tests, both ticket 19 restart cases and the PostgreSQL concurrency test. The broader fresh-team suite passed 112 cases and skipped 12 opt-in live cases. All four failures in `Selected_recipe_deliverable_reaches_one_published_ticket` also reproduced on the previous Headquarters source with the same SDK and agent inputs.
+
+### December 19, 21:04 Pacific | Operator verification after the Debug restart
+
+The user restarted Headquarters. The operator updated Adrian Silva to 4.11.2 and Daniel Kim to 2.10.2 through Installed Agents. Office built Personal Assistant 0.2.1 on the first attempt. Activation preserved the existing user installation, owner, settings and grants.
+
+All 17 shared definitions were Built and Available with signed artifacts matching the published releases. All seven existing hires used the selected versions. The separate Personal Assistant was active. All 18 installed bundles matched their recorded digests and contained SDK 5.66.0 from `2c7b55e4`. The OpenHands pilot was published separately and was not installed.
+
+Isolated tests exercised both distinct SDK binaries from the installations. Each passed 44 cases across `PersonalTodoLeaseLifecycleTests` and `McpAgentRuntimeClientTests`. In both executions of `Ticket19_renewal_500_preserves_the_original_lease_and_one_completion`, the scripted HTTP 500 led to an identical renewal and one completion on the original lease. No live fault was injected. Ticket 19 had already reached Done through autonomous recovery and was not replayed.
