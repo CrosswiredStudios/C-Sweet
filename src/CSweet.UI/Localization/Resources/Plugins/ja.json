@@ -260,5 +260,6 @@
   "Plugins.Installed.UpdateVerificationFailed": "ステージされた更新は検証に失敗しました: {detail}",
   "Plugins.Installed.Updated": "v{version} に更新しました。",
   "Plugins.Installed.UpdatedReconnect": "v{version} に更新しました。保存済みのキーとエージェントの許可は新しいリビジョンに引き継がれません。API キーアカウントを開いてキーを保存し、エージェントに再度許可してください。",
-  "Plugins.Installed.ApiKeyAccounts": "API キーアカウント"
+  "Plugins.Installed.ApiKeyAccounts": "API キーアカウント",
+  "Plugins.Import.ToolInstalled": "ドキュメントツールをインストールしました。選択したビジネスの「ドキュメント」を開くと使用できます。"
 }

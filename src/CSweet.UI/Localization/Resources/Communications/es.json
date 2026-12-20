@@ -160,5 +160,11 @@
   "Communications.SendingAndConversationActionsAre": ". El envío y las acciones de la conversación están deshabilitados.",
   "CommunicationSettings.Discord": "Discord",
   "DecisionPrompt.More": "Más",
-  "DecisionPrompt.ReadFullQuestion": "Leer la pregunta completa en Comunicaciones"
+  "DecisionPrompt.ReadFullQuestion": "Leer la pregunta completa en Comunicaciones",
+  "Communications.Decision.FollowUpQueued": "Tu pregunta está en la conversación. La respuesta del empleado aparecerá aquí.",
+  "Communications.Decision.FollowUpStopped": "La respuesta se interrumpió. Abre la conversación para ver su estado o volver a intentarlo.",
+  "Communications.Decision.FollowUpBusy": "Este empleado está respondiendo a otro mensaje. Vuelve a enviar tu pregunta cuando llegue la respuesta.",
+  "Communications.Decision.OpenConversation": "Abrir conversación",
+  "Communications.Decision.Discussing": "Seguimiento de esta decisión",
+  "Communications.Decision.EndFollowUp": "Volver a los mensajes habituales"
 }

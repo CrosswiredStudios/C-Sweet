@@ -432,5 +432,6 @@
   "IncidentResolutionChoices.DirectionAriaLabel": "حلّك للعائق",
   "IncidentResolutionChoices.SendResponse": "إرسال الرد",
   "IncidentResolutionChoices.Error.SendFailed": "تعذّر إرسال الإصلاح الذي اخترته. حدّث التقرير الحالي وحاول مرة أخرى.",
-  "IncidentResolutionChoices.Error.Unconfirmed": "تعذّر تأكيد ردّك. يمكنك المحاولة مرة أخرى بأمان."
+  "IncidentResolutionChoices.Error.Unconfirmed": "تعذّر تأكيد ردّك. يمكنك المحاولة مرة أخرى بأمان.",
+  "ProjectResourceSection.OpenDemo": "فتح العرض التجريبي القابل للعب"
 }

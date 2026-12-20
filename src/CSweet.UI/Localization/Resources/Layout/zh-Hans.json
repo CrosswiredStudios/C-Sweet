@@ -40,5 +40,7 @@
   "ExecutionCapacityAlert.Connecting.Body": "办公室可能仍在启动或重新连接。智能体执行就绪后，此状态会自动更新。",
   "ExecutionCapacityAlert.Unavailable.Title": "智能体执行容量不可用。",
   "ExecutionCapacityAlert.Unavailable.Body": "办公室尚未就绪，无法运行构建或智能体。请打开“办公室”检查连接状态并解决问题。",
-  "ExecutionCapacityAlert.OpenOffices": "打开办公室"
+  "ExecutionCapacityAlert.OpenOffices": "打开办公室",
+  "NavMenu.BusinessAffairs": "企业事务",
+  "NavMenu.Finance": "财务"
 }

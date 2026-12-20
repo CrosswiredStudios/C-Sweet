@@ -120,5 +120,10 @@
   "AgentQuestionCard.YourResponse": "Ваш ответ",
   "AgentQuestionCard.SomethingElse2": "Другое",
   "AgentQuestionCard.ViewConversation": "Открыть беседу",
-  "AgentQuestionCard.CouldNotConfirmYourResponse": "Не удалось подтвердить ваш ответ. Можно безопасно повторить попытку."
+  "AgentQuestionCard.CouldNotConfirmYourResponse": "Не удалось подтвердить ваш ответ. Можно безопасно повторить попытку.",
+  "PendingAgentQuestions.Impact": "На что это влияет",
+  "PendingAgentQuestions.NextStep": "Что можно сделать",
+  "PendingAgentQuestions.TechnicalDetails": "Технические сведения",
+  "PendingAgentQuestions.WaitingForManagerReview": "Ожидается проверка руководителем",
+  "PendingAgentQuestions.ChooseAction": "Выберите действие"
 }

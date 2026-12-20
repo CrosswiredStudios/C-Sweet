@@ -260,5 +260,6 @@
   "Plugins.Installed.UpdateVerificationFailed": "A atualização preparada falhou na verificação: {detail}",
   "Plugins.Installed.Updated": "Atualizado para v{version}.",
   "Plugins.Installed.UpdatedReconnect": "Atualizado para v{version}. Chaves salvas e permissões de agentes não são transferidas para uma nova revisão: abra Contas com chave de API para salvar a chave e autorizar os agentes novamente.",
-  "Plugins.Installed.ApiKeyAccounts": "Contas com chave de API"
+  "Plugins.Installed.ApiKeyAccounts": "Contas com chave de API",
+  "Plugins.Import.ToolInstalled": "Ferramenta de documentos instalada. Abra Documentos na empresa selecionada para usá-la."
 }

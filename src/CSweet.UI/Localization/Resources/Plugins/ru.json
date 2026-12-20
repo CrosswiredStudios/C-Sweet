@@ -260,5 +260,6 @@
   "Plugins.Installed.UpdateVerificationFailed": "Подготовленное обновление не прошло проверку: {detail}",
   "Plugins.Installed.Updated": "Обновлено до v{version}.",
   "Plugins.Installed.UpdatedReconnect": "Обновлено до v{version}. Сохранённые ключи и разрешения агентов не переносятся в новую ревизию: откройте «Учётные записи с API-ключом», чтобы сохранить ключ и снова выдать разрешения агентам.",
-  "Plugins.Installed.ApiKeyAccounts": "Учётные записи с API-ключом"
+  "Plugins.Installed.ApiKeyAccounts": "Учётные записи с API-ключом",
+  "Plugins.Import.ToolInstalled": "Инструмент для документов установлен. Чтобы воспользоваться им, откройте раздел «Документы» в выбранном бизнесе."
 }

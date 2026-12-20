@@ -80,5 +80,8 @@
   "AgentHireOperationTray.OpenBusiness": "Открыть бизнес",
   "AgentHireOperationTray.BackgroundOperationProgress": "Ход фоновой операции",
   "AgentHireOperationTray.DismissHiringNotification": "Скрыть уведомление о найме",
-  "AgentHireOperationTray.DismissOnboardingNotification": "Скрыть уведомление о вводе в должность"
+  "AgentHireOperationTray.DismissOnboardingNotification": "Скрыть уведомление о вводе в должность",
+  "AutomaticHiringControl.RetryScheduled": "Автоматическая повторная попытка после {time}. По окончании ожидания можно повторить попытку вручную.",
+  "AutomaticHiringControl.Retry": "Повторить найм",
+  "AutomaticHiringControl.Retrying": "Повторная попытка…"
 }

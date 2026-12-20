@@ -142,14 +142,15 @@ public sealed class ProjectBoardAccessTests
 
     [Theory]
     [InlineData(7, true, true, true)]
+    [InlineData(7, true, true, false, "third-party.v1")]
     [InlineData(6, true, true, false)]
     [InlineData(7, false, true, false)]
     [InlineData(7, true, false, false)]
     public async Task Only_an_approved_shared_studio_authorizes_a_producer_on_multiple_games(
-        int version, bool directorEnabled, bool member, bool expected)
+        int version, bool directorEnabled, bool member, bool expected, string profile = "video-game-production.v2")
     {
         var s = await SeedAsync();
-        s.Project.ProfileKey = "video-game-production.v2";
+        s.Project.ProfileKey = profile;
         s.Project.ProfileVersion = version;
         var director = s.Db.CoreOrganizationUsers.Single(x => x.Id == s.Team.LeadOrganizationUserId);
         s.Db.AgentInstallations.Add(new() { Id = director.AgentInstallationId!.Value,

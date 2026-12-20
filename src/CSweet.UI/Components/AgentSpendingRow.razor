@@ -21,6 +21,16 @@
         @if (Model.FundingStatus == "BoundedText")
         { <MudText Typo="Typo.caption">Includes reasoning and employee-run functions. Files, images and provider-hosted tools need separate billing terms.</MudText> }
     }
+    else if (Model is { FundingStatus: "NeedsMaximum", ListPrice: not null })
+    {
+        <MudText><strong>@Model.Id</strong> has a listed price, but the verified maximum charge is missing.</MudText>
+        <MudText Typo="Typo.body2">When a spending limit applies, choose a model with a verified maximum per request.</MudText>
+    }
+    else if (Model is { FundingStatus: "NeedsMaximum" })
+    {
+        <MudText>Check the selected model and provider. No listed price is available for <strong>@Model.Id</strong>.</MudText>
+        <MudText Typo="Typo.body2">When a spending limit applies, choose a model with a listed price and a verified maximum per request.</MudText>
+    }
     else
     {
         <MudText>Requests can incur provider charges. When a spending limit applies, paid work needs a listed price and a verified maximum per request.</MudText>

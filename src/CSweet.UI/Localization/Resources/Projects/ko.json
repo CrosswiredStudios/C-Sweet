@@ -432,5 +432,6 @@
   "IncidentResolutionChoices.DirectionAriaLabel": "내 차단 요인 해결 방법",
   "IncidentResolutionChoices.SendResponse": "응답 보내기",
   "IncidentResolutionChoices.Error.SendFailed": "선택한 해결 방법을 보낼 수 없습니다. 현재 보고서를 새로 고친 후 다시 시도하세요.",
-  "IncidentResolutionChoices.Error.Unconfirmed": "응답을 확인할 수 없습니다. 안전하게 다시 시도할 수 있습니다."
+  "IncidentResolutionChoices.Error.Unconfirmed": "응답을 확인할 수 없습니다. 안전하게 다시 시도할 수 있습니다.",
+  "ProjectResourceSection.OpenDemo": "플레이 가능한 데모 열기"
 }

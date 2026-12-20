@@ -80,5 +80,8 @@
   "AgentHireOperationTray.OpenBusiness": "Abrir empresa",
   "AgentHireOperationTray.BackgroundOperationProgress": "Progresso da operação em segundo plano",
   "AgentHireOperationTray.DismissHiringNotification": "Dispensar notificação de contratação",
-  "AgentHireOperationTray.DismissOnboardingNotification": "Dispensar notificação de integração"
+  "AgentHireOperationTray.DismissOnboardingNotification": "Dispensar notificação de integração",
+  "AutomaticHiringControl.RetryScheduled": "Nova tentativa automática após {time}. Você pode tentar de novo manualmente quando a espera terminar.",
+  "AutomaticHiringControl.Retry": "Tentar contratar novamente",
+  "AutomaticHiringControl.Retrying": "Tentando novamente…"
 }

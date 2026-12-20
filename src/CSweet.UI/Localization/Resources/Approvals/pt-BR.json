@@ -120,5 +120,10 @@
   "AgentQuestionCard.YourResponse": "Sua resposta",
   "AgentQuestionCard.SomethingElse2": "Outra coisa",
   "AgentQuestionCard.ViewConversation": "Ver conversa",
-  "AgentQuestionCard.CouldNotConfirmYourResponse": "Não foi possível confirmar sua resposta. Você pode tentar novamente com segurança."
+  "AgentQuestionCard.CouldNotConfirmYourResponse": "Não foi possível confirmar sua resposta. Você pode tentar novamente com segurança.",
+  "PendingAgentQuestions.Impact": "O que isso afeta",
+  "PendingAgentQuestions.NextStep": "O que você pode fazer",
+  "PendingAgentQuestions.TechnicalDetails": "Detalhes técnicos",
+  "PendingAgentQuestions.WaitingForManagerReview": "Aguardando análise do gerente",
+  "PendingAgentQuestions.ChooseAction": "Escolha uma ação"
 }

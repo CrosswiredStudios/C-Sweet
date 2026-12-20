@@ -160,5 +160,11 @@
   "Communications.SendingAndConversationActionsAre": "。发送和对话操作已禁用。",
   "CommunicationSettings.Discord": "Discord",
   "DecisionPrompt.More": "更多",
-  "DecisionPrompt.ReadFullQuestion": "在“沟通”中阅读完整问题"
+  "DecisionPrompt.ReadFullQuestion": "在“沟通”中阅读完整问题",
+  "Communications.Decision.FollowUpQueued": "您的问题已添加到对话中。员工的回复将在此处显示。",
+  "Communications.Decision.FollowUpStopped": "回复已中断。打开对话查看状态或重试。",
+  "Communications.Decision.FollowUpBusy": "此员工正在回复另一条消息。请在收到回复后重新发送问题。",
+  "Communications.Decision.OpenConversation": "打开对话",
+  "Communications.Decision.Discussing": "跟进此决策",
+  "Communications.Decision.EndFollowUp": "返回常规消息"
 }

@@ -260,5 +260,6 @@
   "Plugins.Installed.UpdateVerificationFailed": "暂存的更新未通过验证：{detail}",
   "Plugins.Installed.Updated": "已更新到 v{version}。",
   "Plugins.Installed.UpdatedReconnect": "已更新到 v{version}。已保存的密钥和代理授权不会转移到新修订版：请打开“API 密钥账户”重新保存密钥并再次授权代理。",
-  "Plugins.Installed.ApiKeyAccounts": "API 密钥账户"
+  "Plugins.Installed.ApiKeyAccounts": "API 密钥账户",
+  "Plugins.Import.ToolInstalled": "文档工具已安装。打开所选企业中的“文档”即可使用。"
 }

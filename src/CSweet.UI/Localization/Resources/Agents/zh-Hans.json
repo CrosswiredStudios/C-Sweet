@@ -515,5 +515,13 @@
   "Agents.Remove.RemovedWithWarnings": "智能体定义已移除，但有 {count, plural, other {# 个缓存工件}}无法删除。详情请参阅应用程序日志。",
   "Agents.Configure.TimedOut": "配置请求超时。请重试。",
   "Agents.Configure.MissingRequired": "请完成必需的设置：{fields}。",
-  "Agents.Configure.Saved": "全局智能体默认值已保存。已停止的智能体将保持停止状态。"
+  "Agents.Configure.Saved": "全局智能体默认值已保存。已停止的智能体将保持停止状态。",
+  "ChiefHiringSettings.Review": "较高风险和未分类风险需要您审核。企业预算和强制审批要求仍然适用。",
+  "AgentRisk.Label": "风险等级为{risk}",
+  "AgentRisk.Unclassified": "未分类的访问权限",
+  "AgentRisk.Pending": "查看个人资料了解访问风险",
+  "AgentRisk.Change": "申请的访问权限从{current}变为{next}",
+  "AgentRisk.Confirm": "审核申请的访问权限",
+  "AgentRisk.Update": "批准更新",
+  "AgentRisk.Cancel": "取消"
 }

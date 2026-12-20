@@ -80,5 +80,8 @@
   "AgentHireOperationTray.OpenBusiness": "打开企业",
   "AgentHireOperationTray.BackgroundOperationProgress": "后台操作进度",
   "AgentHireOperationTray.DismissHiringNotification": "关闭雇用通知",
-  "AgentHireOperationTray.DismissOnboardingNotification": "关闭入职通知"
+  "AgentHireOperationTray.DismissOnboardingNotification": "关闭入职通知",
+  "AutomaticHiringControl.RetryScheduled": "将在{time}后自动重试。等待结束后，您可以手动重试。",
+  "AutomaticHiringControl.Retry": "重新尝试雇用",
+  "AutomaticHiringControl.Retrying": "正在重试…"
 }

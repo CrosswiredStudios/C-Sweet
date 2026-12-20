@@ -117,6 +117,28 @@ public sealed class GitHubWorkspaceOperationTests : IDisposable
     }
 
     [Fact]
+    public async Task RepositoryPublicationSurvivesATemporaryHandleAndNeverReplacesAnExistingRepository()
+    {
+        var staging = Path.Combine(root, "test.git.creating");
+        var target = Path.Combine(root, "test.git");
+        Directory.CreateDirectory(staging);
+        var head = Path.Combine(staging, "HEAD");
+        await File.WriteAllTextAsync(head, "ref: refs/heads/main");
+        Task publication;
+        using (File.Open(head, FileMode.Open, FileAccess.Read, FileShare.Read))
+            publication = InternalGitRepositoryStore.PublishInitializedRepositoryAsync(staging, target, default);
+        await publication;
+        Assert.False(Directory.Exists(staging));
+
+        Directory.CreateDirectory(staging);
+        await File.WriteAllTextAsync(head, "another repository");
+        await Assert.ThrowsAsync<IOException>(() =>
+            InternalGitRepositoryStore.PublishInitializedRepositoryAsync(staging, target, default));
+        Assert.Equal("ref: refs/heads/main", await File.ReadAllTextAsync(Path.Combine(target, "HEAD")));
+        Assert.Equal("another repository", await File.ReadAllTextAsync(head));
+    }
+
+    [Fact]
     public async Task InvalidManifestCannotReachRemotePush()
     {
         var request = await RequestAsync(("code.txt", "feature"));

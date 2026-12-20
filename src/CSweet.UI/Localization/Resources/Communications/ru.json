@@ -160,5 +160,11 @@
   "Communications.SendingAndConversationActionsAre": ". Отправка сообщений и действия с беседой отключены.",
   "CommunicationSettings.Discord": "Discord",
   "DecisionPrompt.More": "Ещё",
-  "DecisionPrompt.ReadFullQuestion": "Прочитать вопрос полностью в разделе «Коммуникации»"
+  "DecisionPrompt.ReadFullQuestion": "Прочитать вопрос полностью в разделе «Коммуникации»",
+  "Communications.Decision.FollowUpQueued": "Ваш вопрос добавлен в беседу. Ответ сотрудника появится здесь.",
+  "Communications.Decision.FollowUpStopped": "Ответ прерван. Откройте беседу, чтобы узнать статус или повторить попытку.",
+  "Communications.Decision.FollowUpBusy": "Сотрудник отвечает на другое сообщение. Отправьте вопрос ещё раз, когда придёт ответ.",
+  "Communications.Decision.OpenConversation": "Открыть беседу",
+  "Communications.Decision.Discussing": "Уточнение по этому решению",
+  "Communications.Decision.EndFollowUp": "Вернуться к обычным сообщениям"
 }

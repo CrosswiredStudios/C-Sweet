@@ -2,6 +2,7 @@ using System.Text.Json;
 using CSweet.Domain.Core;
 using CSweet.Domain.Setup;
 using CSweet.Domain.WorkManagement;
+using CSweet.Infrastructure.Profiles;
 using CSweet.Infrastructure.Setup;
 using Microsoft.EntityFrameworkCore;
 using Shared = CSweet.WorkManagement.Contracts;
@@ -109,15 +110,14 @@ public sealed partial class WorkOrchestrator
                 if (versions.Length != 1) continue;
                 priorVersion = versions[0];
             }
-            if (string.IsNullOrWhiteSpace(priorVersion) || !IsNewerExecutor(package.Version, priorVersion)) continue;
+            if (string.IsNullOrWhiteSpace(priorVersion) || BuiltInProfiles.ReleaseRepair.Compare(package.Version, priorVersion) is not > 0) continue;
             if (rejected && await ReadRetainedFailureAsync(execution, stage, last, token) is not
                 { FailureCode: "agent.rejected", Error: "Assignment revision, traversal, and attempt must be positive." }) continue;
-            if (review && (package.AgentId != "com.csweet.video-game-technical-director" ||
-                IsNewerExecutor("6.15.43", package.Version) || !IsNewerExecutor("6.15.43", priorVersion))) continue;
+            var repairs = BuiltInProfiles.Repairs;
+            if (review && !repairs.ReviewCompaction.AppliesTo(package.AgentId, package.Version, priorVersion)) continue;
             if (fixture is not null)
             {
-                if (package.AgentId != "com.csweet.video-game-qa" || IsNewerExecutor("5.10.8", package.Version) ||
-                    !IsNewerExecutor("5.10.8", priorVersion)) continue;
+                if (!repairs.ImageFixture.AppliesTo(package.AgentId, package.Version, priorVersion)) continue;
                 var prefix = $"qa-checks:{stage.Id:N}:";
                 var records = await db.PluginOperationalStates.AsNoTracking().Where(s => s.OrganizationId == execution.OrganizationId &&
                     s.AgentInstallationId == installation.Id && s.Kind == "agent-operating-state" && s.ExternalKey.StartsWith(prefix))
@@ -181,7 +181,7 @@ public sealed partial class WorkOrchestrator
         {
             using var doc = JsonDocument.Parse(json);
             var root = doc.RootElement;
-            if (root.GetProperty("schemaId").GetString() != "video-game.qa-interactions.v1") return false;
+            if (root.GetProperty("schemaId").GetString() != BuiltInProfiles.Repairs.ImageFixture.ReceiptSchema) return false;
             var s = root.GetProperty("payload"); var r = s.GetProperty("Report");
             var script = s.GetProperty("Script").GetString()!;
             var path = System.Text.RegularExpressions.Regex.Escape(new Uri(url).AbsolutePath);
@@ -199,14 +199,5 @@ public sealed partial class WorkOrchestrator
                     """\b(?:const|let)\s+(?<img>[A-Za-z_$][A-Za-z0-9_$]*)\s*=\s*document\.createElement\(\s*['"]img['"]\s*\)\s*;\s*\k<img>\.src\s*=\s*(?<q>['"])""" + path + @"\k<q>");
         }
         catch (Exception e) when (e is JsonException or KeyNotFoundException or InvalidOperationException or ArgumentException) { return false; }
-    }
-
-    private static bool IsNewerExecutor(string current, string prior)
-    {
-        // Historical telemetry is optional and may predate validated package versions.
-        if (current.Split('+', 2)[0].Split('-', 2)[0].Split('.').Length != 3 ||
-            prior.Split('+', 2)[0].Split('-', 2)[0].Split('.').Length != 3) return false;
-        try { return SemanticVersionComparer.Compare(current, prior) > 0; }
-        catch (FormatException) { return false; }
     }
 }

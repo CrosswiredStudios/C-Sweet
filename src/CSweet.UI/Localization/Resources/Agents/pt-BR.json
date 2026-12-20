@@ -515,5 +515,13 @@
   "Agents.Remove.RemovedWithWarnings": "Definição de agente removida, mas não foi possível excluir {count, plural, one {# artefato em cache} other {# artefatos em cache}}. Consulte os logs do aplicativo para mais detalhes.",
   "Agents.Configure.TimedOut": "A solicitação de configuração expirou. Tente novamente.",
   "Agents.Configure.MissingRequired": "Preencha as configurações obrigatórias: {fields}.",
-  "Agents.Configure.Saved": "Padrões globais do agente salvos. Agentes parados permanecem parados."
+  "Agents.Configure.Saved": "Padrões globais do agente salvos. Agentes parados permanecem parados.",
+  "ChiefHiringSettings.Review": "Riscos mais altos ou sem classificação exigem sua análise. Os orçamentos da empresa e as aprovações obrigatórias continuam valendo.",
+  "AgentRisk.Label": "Risco {risk}",
+  "AgentRisk.Unclassified": "Acesso sem classificação",
+  "AgentRisk.Pending": "Veja o risco de acesso no perfil",
+  "AgentRisk.Change": "O acesso solicitado muda de {current} para {next}",
+  "AgentRisk.Confirm": "Analisar acesso solicitado",
+  "AgentRisk.Update": "Aprovar atualização",
+  "AgentRisk.Cancel": "Cancelar"
 }

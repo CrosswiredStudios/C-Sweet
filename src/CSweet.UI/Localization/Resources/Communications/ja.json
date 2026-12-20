@@ -160,5 +160,11 @@
   "Communications.SendingAndConversationActionsAre": "。送信と会話の操作は無効になっています。",
   "CommunicationSettings.Discord": "Discord",
   "DecisionPrompt.More": "もっと見る",
-  "DecisionPrompt.ReadFullQuestion": "コミュニケーションで質問の全文を読む"
+  "DecisionPrompt.ReadFullQuestion": "コミュニケーションで質問の全文を読む",
+  "Communications.Decision.FollowUpQueued": "質問が会話に追加されました。従業員の返信はここに表示されます。",
+  "Communications.Decision.FollowUpStopped": "返信が中断されました。会話を開いて状況を確認するか、再試行してください。",
+  "Communications.Decision.FollowUpBusy": "この従業員は別のメッセージに返信しています。返信が届いてからもう一度質問を送信してください。",
+  "Communications.Decision.OpenConversation": "会話を開く",
+  "Communications.Decision.Discussing": "この決定についての追加確認",
+  "Communications.Decision.EndFollowUp": "通常のメッセージに戻る"
 }

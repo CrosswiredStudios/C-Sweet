@@ -1,0 +1,17 @@
+{
+  "planningHandoff": {
+    "agentId": "com.csweet.video-game-technical-director",
+    "fixedVersion": "6.15.42",
+    "requestType": "video-game.production.planning-cycle.v1",
+    "diagnostic": "Story review requires a single pinned document from the current board manager."
+  },
+  "reviewCompaction": {
+    "agentId": "com.csweet.video-game-technical-director",
+    "fixedVersion": "6.15.43"
+  },
+  "imageFixture": {
+    "agentId": "com.csweet.video-game-qa",
+    "fixedVersion": "5.10.8",
+    "receiptSchema": "video-game.qa-interactions.v1"
+  }
+}

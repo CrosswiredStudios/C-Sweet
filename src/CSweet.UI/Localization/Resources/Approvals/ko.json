@@ -120,5 +120,10 @@
   "AgentQuestionCard.YourResponse": "내 응답",
   "AgentQuestionCard.SomethingElse2": "기타",
   "AgentQuestionCard.ViewConversation": "대화 보기",
-  "AgentQuestionCard.CouldNotConfirmYourResponse": "응답을 확인할 수 없습니다. 안전하게 다시 시도할 수 있습니다."
+  "AgentQuestionCard.CouldNotConfirmYourResponse": "응답을 확인할 수 없습니다. 안전하게 다시 시도할 수 있습니다.",
+  "PendingAgentQuestions.Impact": "영향을 받는 항목",
+  "PendingAgentQuestions.NextStep": "수행할 수 있는 작업",
+  "PendingAgentQuestions.TechnicalDetails": "기술 세부 정보",
+  "PendingAgentQuestions.WaitingForManagerReview": "관리자 검토 대기 중",
+  "PendingAgentQuestions.ChooseAction": "작업 선택"
 }

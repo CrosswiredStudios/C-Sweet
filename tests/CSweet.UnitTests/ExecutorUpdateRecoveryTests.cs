@@ -10,6 +10,19 @@ namespace CSweet.UnitTests;
 public sealed class ExecutorUpdateRecoveryTests
 {
     [Theory]
+    [InlineData("com.csweet.video-game-technical-director", "6.15.42", "6.15.43", true)]
+    [InlineData("com.csweet.video-game-technical-director", "6.15.42", "6.15.43-rc.1", false)]
+    [InlineData("com.csweet.video-game-technical-director", "6.15.43", "6.15.44", false)]
+    [InlineData("com.csweet.video-game-technical-director", "6.15.42", "bad-version", false)]
+    [InlineData("external.review", "6.15.42", "6.15.43", false)]
+    public void Legacy_review_repair_requires_the_exact_package_crossing_its_fixed_release(
+        string id, string prior, string installed, bool expected)
+    {
+        var repair = CSweet.Infrastructure.Profiles.BuiltInProfiles.Repairs.ReviewCompaction;
+        Assert.Equal(expected, repair.AppliesTo(id, installed, prior));
+    }
+
+    [Theory]
     [InlineData("specialist-execution", false, true)]
     [InlineData("specialist-execution", true, false)]
     [InlineData("technical-review", false, false)]
@@ -45,6 +58,7 @@ public sealed class ExecutorUpdateRecoveryTests
     [InlineData("configuration-pending", false)] [InlineData("exhausted", true)]
     [InlineData("retryable-transport", true)]
     [InlineData("legacy-repository-lock", true)] [InlineData("legacy-other-conflict", false)]
+    [InlineData("image-unrelated", false)]
     [InlineData("image-upgraded", true)] [InlineData("image-old-package", false)]
     [InlineData("image-product", false)] [InlineData("image-other-installation", false)]
     [InlineData("image-failed-check", false)] [InlineData("image-other-build", false)]
@@ -105,7 +119,8 @@ public sealed class ExecutorUpdateRecoveryTests
             const string url = "http://127.0.0.1:51234/qa-card.png";
             const string console = "Failed to load resource: the server responded with a status of 404 (Not Found)";
             const string reason = "C-Sweet QA report validation exhausted three corrections. No QA verdict was accepted. Escalate this report-processing issue to management for code correction. The exact web build failed browser checks. Browser error: HTTP 404: " + url + "; Browser error: " + console + ". Report the unresolved evidence in a nonpassing QA report.";
-            package.AgentId = "com.csweet.video-game-qa"; package.Version = scenario == "image-old-package" ? "5.10.7" : "5.10.8";
+            package.AgentId = scenario == "image-unrelated" ? "external.qa" : "com.csweet.video-game-qa";
+            package.Version = scenario == "image-old-package" ? "5.10.7" : "5.10.8";
             stage.StageType = WorkOrchestrationStageType.AgentExecution; stage.LastError = reason;
             attempt.ResultJson = System.Text.Json.JsonSerializer.Serialize(new CSweet.WorkManagement.Contracts.WorkExecutionOutcomeV1(
                 stage.Id, attempt.Id, "Blocked", "blocked", reason, System.Text.Json.JsonSerializer.SerializeToElement(new { qaProcessingError = reason }), [], [reason]));

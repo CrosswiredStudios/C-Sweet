@@ -40,5 +40,7 @@
   "ExecutionCapacityAlert.Connecting.Body": "Le Bureau est peut-être encore en cours de démarrage ou de reconnexion. Cet état se met à jour automatiquement lorsque l’exécution des agents est prête.",
   "ExecutionCapacityAlert.Unavailable.Title": "La capacité d’exécution des agents est indisponible.",
   "ExecutionCapacityAlert.Unavailable.Body": "Le Bureau n’est pas prêt à exécuter des builds ou des agents. Ouvrez Bureaux pour vérifier l’état de la connexion et résoudre les éventuels problèmes.",
-  "ExecutionCapacityAlert.OpenOffices": "Ouvrir les Bureaux"
+  "ExecutionCapacityAlert.OpenOffices": "Ouvrir les Bureaux",
+  "NavMenu.BusinessAffairs": "Affaires de l’entreprise",
+  "NavMenu.Finance": "Finances"
 }

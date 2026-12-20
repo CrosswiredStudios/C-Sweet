@@ -79,5 +79,8 @@
   "AgentHireOperationTray.OpenBusiness": "86dfea4349e4",
   "AgentHireOperationTray.BackgroundOperationProgress": "9d543c45119e",
   "AgentHireOperationTray.DismissHiringNotification": "057bff448b29",
-  "AgentHireOperationTray.DismissOnboardingNotification": "191a0a1ae111"
+  "AgentHireOperationTray.DismissOnboardingNotification": "191a0a1ae111",
+  "AutomaticHiringControl.RetryScheduled": "3c473643f158",
+  "AutomaticHiringControl.Retry": "554d61d899fc",
+  "AutomaticHiringControl.Retrying": "2310131bb91b"
 }

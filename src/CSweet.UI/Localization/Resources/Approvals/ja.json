@@ -120,5 +120,10 @@
   "AgentQuestionCard.YourResponse": "あなたの回答",
   "AgentQuestionCard.SomethingElse2": "その他",
   "AgentQuestionCard.ViewConversation": "会話を表示",
-  "AgentQuestionCard.CouldNotConfirmYourResponse": "回答を確認できませんでした。もう一度お試しください。"
+  "AgentQuestionCard.CouldNotConfirmYourResponse": "回答を確認できませんでした。もう一度お試しください。",
+  "PendingAgentQuestions.Impact": "影響する範囲",
+  "PendingAgentQuestions.NextStep": "できること",
+  "PendingAgentQuestions.TechnicalDetails": "技術情報",
+  "PendingAgentQuestions.WaitingForManagerReview": "マネージャーの確認待ち",
+  "PendingAgentQuestions.ChooseAction": "操作を選択"
 }

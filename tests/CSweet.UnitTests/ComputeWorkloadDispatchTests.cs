@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
 using CSweet.Application.Compute;
 using CSweet.Compute.Contracts;
@@ -19,31 +20,58 @@ public sealed class ComputeWorkloadDispatchTests
     public async Task Office_review_connections_require_a_signed_dispatch_and_current_tenant_access()
     {
         await using var fixture = new ComputeBrokerTests.Fixture();
+        var db = fixture.Db;
+        var now = new ComputeBrokerTests.Clock().GetUtcNow();
+        var digest = "sha256:" + new string('a', 64);
+        var templateId = OfficeComputePlacement.TemplateId(digest);
+        var node = Guid.NewGuid();
+        fixture.Templates.OfficePlacement = new(new(templateId, "linux", "x64", digest, ["docker"]),
+            OfficeComputePlacement.ProviderId, node);
         await fixture.SeedAsync();
+
+        // Register the actual business-scoped Office offer before provisioning the guest.
+        using var officeKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        // Gateway certificate checks use wall time while placement uses the fixture clock.
+        var wallTime = DateTimeOffset.UtcNow;
+        var expires = (wallTime > now ? wallTime : now).AddDays(1);
+        using var cert = new CertificateRequest("CN=Office review", officeKey, HashAlgorithmName.SHA256)
+            .CreateSelfSigned((wallTime < now ? wallTime : now).AddDays(-1), expires);
+        var pool = new ExecutionPool { Id = Guid.NewGuid(), AllowedBusinessIdsJson = "[]" };
+        var office = new ExecutionNode
+        {
+            Id = node, ExecutionPoolId = pool.Id, ApprovedAt = now, Status = ExecutionNodeStatus.Ready,
+            LastHeartbeatAt = now, CertificateExpiresAt = expires, CertificateThumbprint = cert.Thumbprint,
+            IssuedCertificateBase64 = Convert.ToBase64String(cert.RawData), OperatingSystem = "windows", Architecture = "x64"
+        };
+        db.AddRange(pool, office);
+        await db.SaveChangesAsync();
+        var offer = new CSweet.Office.Contracts.ControlPlane.OfficeComputeOffer
+        {
+            TemplateId = templateId, OrganizationId = fixture.Organization.ToString("D"), ImageDigest = digest,
+            MaximumEnvironments = 1, CpuCount = 2, MemoryMib = 4096, DiskMib = 20480
+        };
+        offer.Features.Add("docker");
+        await OfficeComputePlacement.ApplyOfferAsync(db, office, offer, now, default,
+            new() { ApprovedImages = [new(fixture.Organization, digest, ["docker"])] });
+        await db.SaveChangesAsync();
+        Assert.Equal(templateId, office.ComputeTemplateId);
         var view = await ComputeWorkloadTests.ReadyAsync(fixture);
         await ComputeWorkloadTests.GrantAsync(fixture, InfrastructureActions.PublishPort);
         await ComputeWorkloadTests.GrantAsync(fixture, InfrastructureActions.Inbound);
         var op = await fixture.Broker.SubmitWorkloadAsync(fixture.Organization, fixture.Installation,
             new(view.Id, 1, "review", new(PublishPort: 8080)), default);
-        var db = fixture.Db;
         var env = await db.ComputeEnvironments.SingleAsync();
-        var node = env.ProviderNodeId!.Value;
-        var pool = new ExecutionPool { Id = Guid.NewGuid(), AllowedBusinessIdsJson = "[]" };
-        db.ExecutionPools.Add(pool);
-        db.ExecutionNodes.Add(new() { Id = node, ExecutionPoolId = pool.Id, ApprovedAt = DateTimeOffset.UtcNow,
-            CertificateExpiresAt = DateTimeOffset.UtcNow.AddDays(1) });
-        var registration = await db.ComputeNodes.FindAsync(node, fixture.Organization);
-        if (registration == null) db.ComputeNodes.Add(registration = new() { Id = node, OrganizationId = fixture.Organization });
-        registration.Enabled = true;
-        registration.ProviderId = env.ProviderId = OfficeComputePlacement.ProviderId;
+        Assert.Equal(node, env.ProviderNodeId);
+        Assert.Equal(OfficeComputePlacement.ProviderId, env.ProviderId);
+        pool = await db.ExecutionPools.SingleAsync();
+        office = await db.ExecutionNodes.SingleAsync();
         (await db.ComputeOperations.SingleAsync(x => x.Id == op.Id)).Status = "Dispatching";
         await db.SaveChangesAsync();
         using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
         using var signer = new ExecutionAssignmentSigner(Options.Create(new ExecutionGatewayOptions {
             AssignmentSigningPrivateKeyPkcs8Base64 = Convert.ToBase64String(key.ExportPkcs8PrivateKey()) }), null!);
-        var now = new ComputeBrokerTests.Clock().GetUtcNow();
         var authorization = new ComputeDispatchAuthorization(Guid.NewGuid(), op.Id, env.Id, fixture.Organization,
-            fixture.Installation, node, registration.ProviderId, env.Generation, InfrastructureActions.PublishPort,
+            fixture.Installation, node, OfficeComputePlacement.ProviderId, env.Generation, InfrastructureActions.PublishPort,
             ComputeDispatchMode.Execute, "", null, env.ProviderResourceId, now, now.AddMinutes(1), env.LeaseExpiresAt, []);
         var receipt = await ((IComputeDispatchSigner)signer).SignAsync(authorization, default);
         var access = new ComputePublicationAccess(db, null!, fixture.Broker, new ComputeBrokerTests.Clock());
@@ -64,6 +92,13 @@ public sealed class ComputeWorkloadDispatchTests
         await db.SaveChangesAsync();
         Assert.Equal(401, await Check(receipt));
         pool.AllowedBusinessIdsJson = "[]";
+        var verifiedOffer = office.ComputeCapacityJson;
+        office.ComputeCapacityJson = null;
+        await db.SaveChangesAsync();
+        Assert.Equal(403, await Check(receipt));
+        office.ComputeCapacityJson = verifiedOffer;
+        await db.SaveChangesAsync();
+        Assert.Equal(204, await Check(receipt));
         (await db.ScopedActionGrants.SingleAsync(x => x.Action == InfrastructureActions.Inbound)).RevokedAt = now;
         await db.SaveChangesAsync();
         Assert.Equal(403, await Check(receipt));

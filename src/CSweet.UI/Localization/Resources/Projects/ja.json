@@ -432,5 +432,6 @@
   "IncidentResolutionChoices.DirectionAriaLabel": "ブロッカーの解決方法",
   "IncidentResolutionChoices.SendResponse": "回答を送信",
   "IncidentResolutionChoices.Error.SendFailed": "選択した修正を送信できませんでした。現在のレポートを更新して、もう一度お試しください。",
-  "IncidentResolutionChoices.Error.Unconfirmed": "回答を確認できませんでした。もう一度お試しください。"
+  "IncidentResolutionChoices.Error.Unconfirmed": "回答を確認できませんでした。もう一度お試しください。",
+  "ProjectResourceSection.OpenDemo": "プレイ可能なデモを開く"
 }

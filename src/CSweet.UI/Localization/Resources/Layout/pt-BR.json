@@ -40,5 +40,7 @@
   "ExecutionCapacityAlert.Connecting.Body": "O Escritório pode ainda estar iniciando ou reconectando. Este status é atualizado automaticamente quando a execução de agentes estiver pronta.",
   "ExecutionCapacityAlert.Unavailable.Title": "A capacidade de execução de agentes está indisponível.",
   "ExecutionCapacityAlert.Unavailable.Body": "O Escritório não está pronto para executar builds ou agentes. Abra Escritórios para verificar o status da conexão e resolver eventuais problemas.",
-  "ExecutionCapacityAlert.OpenOffices": "Abrir Escritórios"
+  "ExecutionCapacityAlert.OpenOffices": "Abrir Escritórios",
+  "NavMenu.BusinessAffairs": "Assuntos empresariais",
+  "NavMenu.Finance": "Finanças"
 }

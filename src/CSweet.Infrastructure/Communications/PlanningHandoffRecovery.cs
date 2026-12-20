@@ -1,25 +1,25 @@
 using System.Text.Json;
+using CSweet.Infrastructure.Profiles;
 using CSweet.Domain.Communications;
 
 namespace CSweet.Infrastructure.Communications;
 
 internal static class PlanningHandoffRecovery
 {
-    internal const string LegacyDiagnostic = "Story review requires a single pinned document from the current board manager.";
-    internal const string RequestType = "video-game.production.planning-cycle.v1";
-    internal const string TechnicalDirectorId = "com.csweet.video-game-technical-director";
-    private static readonly Version FixedVersion = new(6, 15, 42);
+    private static BuiltInProfiles.HandoffRepair Repair => BuiltInProfiles.Repairs.PlanningHandoff;
+    internal static string LegacyDiagnostic => Repair.Diagnostic;
+    internal static string RequestType => Repair.RequestType;
 
     internal static AgentCoordinationTurn? FindLegacyRejection(AgentCoordinationSession session)
     {
         if (session.Status != AgentCoordinationStatus.Blocked || session.SourceKind != "Board") return null;
         var response = session.Turns.Where(t => t.SpeakerOrganizationUserId == session.TargetOrganizationUserId)
             .MaxBy(t => t.Ordinal);
-        if (response is not { Disposition: "Blocked", ArtifactType: null, Content: LegacyDiagnostic }) return null;
+        if (response is not { Disposition: "Blocked", ArtifactType: null } || response.Content != LegacyDiagnostic) return null;
         var request = session.Turns.Where(t => t.Ordinal < response.Ordinal &&
                 t.SpeakerOrganizationUserId == session.InitiatorOrganizationUserId && t.ArtifactType != null)
             .MaxBy(t => t.Ordinal);
-        if (request is not { ArtifactType: RequestType, ArtifactPayloadJson: { } payload }) return null;
+        if (request is not { ArtifactPayloadJson: { } payload } || request.ArtifactType != RequestType) return null;
         try
         {
             using var document = JsonDocument.Parse(payload);
@@ -36,5 +36,5 @@ internal static class PlanningHandoffRecovery
     }
 
     internal static bool IncludesRepair(string? agentId, string? version) =>
-        agentId == TechnicalDirectorId && Version.TryParse(version, out var installed) && installed >= FixedVersion;
+        agentId == Repair.AgentId && Version.TryParse(version, out var installed) && installed >= Repair.FixedVersion;
 }

@@ -22,7 +22,7 @@ public sealed class ComputeManagedRestoreDeadlineTests
         await using var f = new Fixture(); await f.InitializeAsync();
         await f.Journal().RunPhysicalAsync(f.Verifier.Verify(f.Packet), (_, _, _) =>
             Task.FromResult(new ComputePhysicalOutcome<bool>(true, "vm-1", new(ComputeLifecycleState.Ready))), default);
-        var clock = new ManualClock(f.Core.Time.GetUtcNow());
+        var clock = new ManualComputeClock(f.Core.Time.GetUtcNow());
         var original = f.Core.Signing.Claims[0];
         var managed = scenario != "plain";
         var workload = new ComputeWorkload(new(Guid.NewGuid(), "/bin/echo", "/tmp", ["bounded-final-command"], 30, 8192),
@@ -72,31 +72,5 @@ public sealed class ComputeManagedRestoreDeadlineTests
         var observed = verifier.Verify(new(await f.Core.Signing.SignAsync(observe, default), packet.Specification, null));
         Assert.Equal(ComputeJournalDecision.Observe, await journal.RunAsync(observed, (decision, _) => Task.FromResult(decision), default));
         Assert.Equal(1, effects);
-    }
-
-    private sealed class ManualClock(DateTimeOffset now) : TimeProvider
-    {
-        private DateTimeOffset current = now;
-        private readonly List<ClockTimer> timers = [];
-        public override DateTimeOffset GetUtcNow() => current;
-        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
-        {
-            var timer = new ClockTimer(this, callback, state); timers.Add(timer); timer.Change(dueTime, period); return timer;
-        }
-        public void Advance(TimeSpan elapsed)
-        {
-            current += elapsed;
-            foreach (var timer in timers.ToArray()) timer.Fire();
-        }
-        private sealed class ClockTimer(ManualClock clock, TimerCallback callback, object? state) : ITimer
-        {
-            private DateTimeOffset due = DateTimeOffset.MaxValue;
-            private bool disposed;
-            public bool Change(TimeSpan dueTime, TimeSpan period)
-            { if (disposed) return false; due = dueTime == Timeout.InfiniteTimeSpan ? DateTimeOffset.MaxValue : clock.current + dueTime; return true; }
-            public void Fire() { if (!disposed && due <= clock.current) { due = DateTimeOffset.MaxValue; callback(state); } }
-            public void Dispose() => disposed = true;
-            public ValueTask DisposeAsync() { Dispose(); return ValueTask.CompletedTask; }
-        }
     }
 }

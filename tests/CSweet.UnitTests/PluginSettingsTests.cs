@@ -17,6 +17,34 @@ namespace CSweet.UnitTests;
 
 public sealed class PluginSettingsTests
 {
+    [Theory]
+    [InlineData("general", false)]
+    [InlineData("custom", true)]
+    public async Task Conditional_configuration_is_required_only_when_shown(string profile, bool visible)
+    {
+        var api = new Api();
+        var preview = await api.PreviewAsync(new("https://github.com/example/plugin"));
+        var html = await Render(api, page =>
+        {
+            Call(page, "ChangeTab", 2);
+            Set(page, "_preview", preview with
+            {
+                ConfigurationFields =
+                [
+                    new() { Key = "profile", Label = "Profile choice", Required = true },
+                    new() { Key = "detail", Label = "Custom profile detail", Required = true,
+                        VisibleWhenFieldKey = "profile", VisibleWhenValue = "custom" }
+                ]
+            });
+            Call(page, "SetConfigurationValue", "profile", profile);
+            Set(page, "_approve", true);
+            Assert.Equal(!visible, (bool)Call(page, "get_CanInstall")!);
+            return Task.CompletedTask;
+        });
+        Assert.Contains("Profile choice", html);
+        Assert.Equal(visible, html.Contains("Custom profile detail", StringComparison.Ordinal));
+    }
+
     [Fact]
     public async Task ManagedDeploymentNeverAsksForLocalProviderSecretsButExplicitCustomerOwnedProfilesDo()
     {

@@ -515,5 +515,13 @@
   "Agents.Remove.RemovedWithWarnings": "Se quitó la definición del agente, pero no se {count, plural, one {pudo eliminar # artefacto en caché} other {pudieron eliminar # artefactos en caché}}. Consulta los registros de la aplicación para ver los detalles.",
   "Agents.Configure.TimedOut": "Se agotó el tiempo de la solicitud de configuración. Inténtalo de nuevo.",
   "Agents.Configure.MissingRequired": "Completa las opciones obligatorias: {fields}.",
-  "Agents.Configure.Saved": "Valores predeterminados globales del agente guardados. Los agentes detenidos siguen detenidos."
+  "Agents.Configure.Saved": "Valores predeterminados globales del agente guardados. Los agentes detenidos siguen detenidos.",
+  "ChiefHiringSettings.Review": "Los riesgos más altos o sin clasificar requieren tu revisión. Se siguen aplicando los presupuestos de la empresa y las aprobaciones obligatorias.",
+  "AgentRisk.Label": "Riesgo {risk}",
+  "AgentRisk.Unclassified": "Acceso sin clasificar",
+  "AgentRisk.Pending": "Consulta el perfil para ver el riesgo de acceso",
+  "AgentRisk.Change": "El acceso solicitado cambia de {current} a {next}",
+  "AgentRisk.Confirm": "Revisar el acceso solicitado",
+  "AgentRisk.Update": "Aprobar actualización",
+  "AgentRisk.Cancel": "Cancelar"
 }

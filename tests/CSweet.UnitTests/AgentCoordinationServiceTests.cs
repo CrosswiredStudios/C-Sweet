@@ -555,6 +555,7 @@ public sealed class AgentCoordinationServiceTests
     [InlineData("configuration-only")]
     [InlineData("manager-changed")]
     [InlineData("grant-revoked")]
+    [InlineData("unrelated-package")]
     public async Task Neon_Breaker_outline_recovers_once_when_the_corrected_specialist_is_installed(string scenario)
     {
         await using var fixture = await Fixture.CreateAsync();
@@ -564,7 +565,7 @@ public sealed class AgentCoordinationServiceTests
         var board = await fixture.Db.WorkBoards.SingleAsync(b => b.Id == session.SourceBoardId);
         board.ManagerOrganizationUserId = scenario == "manager-changed" ? fixture.TargetId : fixture.InitiatorId;
         var initial = session.Turns.Single(t => t.Ordinal == 0);
-        initial.ArtifactType = PlanningHandoffRecovery.RequestType;
+        initial.ArtifactType = "video-game.production.planning-cycle.v1";
         initial.ArtifactKey = "approved-outline";
         initial.ArtifactSchemaVersion = "1.0";
         initial.ArtifactPageOrdinal = 1;
@@ -576,7 +577,8 @@ public sealed class AgentCoordinationServiceTests
         session.FinalSummary = "Specialist planning requires resolution: " + PlanningHandoffRecovery.LegacyDiagnostic;
         var installation = await fixture.Db.AgentInstallations.SingleAsync(i => i.Id == fixture.TargetInstallationId);
         var version = scenario == "configuration-only" ? "6.15.41" : "6.15.42";
-        var package = new AgentPackageVersion { Id = Guid.NewGuid(), AgentId = PlanningHandoffRecovery.TechnicalDirectorId, Version = version };
+        var package = new AgentPackageVersion { Id = Guid.NewGuid(), AgentId = scenario == "unrelated-package"
+            ? "external.planning" : "com.csweet.video-game-technical-director", Version = version };
         fixture.Db.AgentPackageVersions.Add(package);
         installation.PackageVersionId = package.Id;
         installation.UpdatedAt = DateTimeOffset.UtcNow;

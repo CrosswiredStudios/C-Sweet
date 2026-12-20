@@ -432,5 +432,6 @@
   "IncidentResolutionChoices.DirectionAriaLabel": "Sua resolução do bloqueio",
   "IncidentResolutionChoices.SendResponse": "Enviar resposta",
   "IncidentResolutionChoices.Error.SendFailed": "Não foi possível enviar a correção selecionada. Atualize o relatório atual e tente novamente.",
-  "IncidentResolutionChoices.Error.Unconfirmed": "Não foi possível confirmar sua resposta. Você pode tentar novamente com segurança."
+  "IncidentResolutionChoices.Error.Unconfirmed": "Não foi possível confirmar sua resposta. Você pode tentar novamente com segurança.",
+  "ProjectResourceSection.OpenDemo": "Abrir demonstração jogável"
 }

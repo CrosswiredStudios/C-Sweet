@@ -40,5 +40,7 @@
   "ExecutionCapacityAlert.Connecting.Body": "Es posible que la Oficina aún se esté iniciando o reconectando. Este estado se actualiza automáticamente cuando la ejecución de agentes esté lista.",
   "ExecutionCapacityAlert.Unavailable.Title": "La capacidad de ejecución de agentes no está disponible.",
   "ExecutionCapacityAlert.Unavailable.Body": "La Oficina no está lista para ejecutar compilaciones ni agentes. Abre Oficinas para revisar el estado de la conexión y resolver cualquier problema.",
-  "ExecutionCapacityAlert.OpenOffices": "Abrir Oficinas"
+  "ExecutionCapacityAlert.OpenOffices": "Abrir Oficinas",
+  "NavMenu.BusinessAffairs": "Asuntos empresariales",
+  "NavMenu.Finance": "Finanzas"
 }

@@ -1,0 +1,8 @@
+{
+  "ignoredDirectories": [
+    "node_modules", "bin", "obj", "dist", "build", "vendor", ".godot", ".venv",
+    "venv", "Library", "Temp", "Logs", ".next", "coverage"
+  ],
+  "textExtensions": [".md", ".txt", ".csproj", ".slnx", ".gd", ".ts", ".tsx", ".cs"],
+  "manifestNames": ["project.godot", "package.json", "Cargo.toml", "pyproject.toml", "requirements.txt", "CMakeLists.txt"]
+}

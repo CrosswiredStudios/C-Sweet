@@ -160,5 +160,11 @@
   "Communications.SendingAndConversationActionsAre": ". 메시지 전송과 대화 작업은 비활성화되어 있습니다.",
   "CommunicationSettings.Discord": "Discord",
   "DecisionPrompt.More": "더 보기",
-  "DecisionPrompt.ReadFullQuestion": "커뮤니케이션에서 전체 질문 읽기"
+  "DecisionPrompt.ReadFullQuestion": "커뮤니케이션에서 전체 질문 읽기",
+  "Communications.Decision.FollowUpQueued": "대화에 질문이 추가되었습니다. 직원의 답변이 여기에 표시됩니다.",
+  "Communications.Decision.FollowUpStopped": "답변이 중단되었습니다. 대화를 열어 상태를 확인하거나 다시 시도하세요.",
+  "Communications.Decision.FollowUpBusy": "이 직원은 다른 메시지에 답변 중입니다. 답변이 도착하면 질문을 다시 보내세요.",
+  "Communications.Decision.OpenConversation": "대화 열기",
+  "Communications.Decision.Discussing": "이 결정에 대한 후속 질문",
+  "Communications.Decision.EndFollowUp": "일반 메시지로 돌아가기"
 }

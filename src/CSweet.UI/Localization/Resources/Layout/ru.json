@@ -40,5 +40,7 @@
   "ExecutionCapacityAlert.Connecting.Body": "Офис, возможно, ещё запускается или переподключается. Статус обновится автоматически, когда выполнение агентов станет доступно.",
   "ExecutionCapacityAlert.Unavailable.Title": "Мощности для выполнения агентов недоступны.",
   "ExecutionCapacityAlert.Unavailable.Body": "Офис не готов запускать сборки и агентов. Откройте раздел «Офисы», чтобы проверить состояние подключения и устранить проблемы.",
-  "ExecutionCapacityAlert.OpenOffices": "Открыть «Офисы»"
+  "ExecutionCapacityAlert.OpenOffices": "Открыть «Офисы»",
+  "NavMenu.BusinessAffairs": "Дела компании",
+  "NavMenu.Finance": "Финансы"
 }

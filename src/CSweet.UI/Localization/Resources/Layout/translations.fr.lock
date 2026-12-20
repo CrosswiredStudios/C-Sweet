@@ -39,5 +39,7 @@
   "ExecutionCapacityAlert.Connecting.Body": "792e40558155",
   "ExecutionCapacityAlert.Unavailable.Title": "cabd84e14ee0",
   "ExecutionCapacityAlert.Unavailable.Body": "cd74d171d16a",
-  "ExecutionCapacityAlert.OpenOffices": "9f190f89669d"
+  "ExecutionCapacityAlert.OpenOffices": "9f190f89669d",
+  "NavMenu.BusinessAffairs": "37c29051306a",
+  "NavMenu.Finance": "1b48d3f01424"
 }

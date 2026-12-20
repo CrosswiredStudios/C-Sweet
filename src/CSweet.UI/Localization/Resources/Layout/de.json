@@ -40,5 +40,7 @@
   "ExecutionCapacityAlert.Connecting.Body": "Office wird möglicherweise noch gestartet oder verbindet sich neu. Dieser Status wird automatisch aktualisiert, sobald die Agent-Ausführung bereit ist.",
   "ExecutionCapacityAlert.Unavailable.Title": "Keine Kapazität für die Agent-Ausführung verfügbar.",
   "ExecutionCapacityAlert.Unavailable.Body": "Office ist nicht bereit, Builds oder Agenten auszuführen. Öffnen Sie „Offices“, um den Verbindungsstatus zu prüfen und Probleme zu beheben.",
-  "ExecutionCapacityAlert.OpenOffices": "Offices öffnen"
+  "ExecutionCapacityAlert.OpenOffices": "Offices öffnen",
+  "NavMenu.BusinessAffairs": "Geschäftsangelegenheiten",
+  "NavMenu.Finance": "Finanzen"
 }

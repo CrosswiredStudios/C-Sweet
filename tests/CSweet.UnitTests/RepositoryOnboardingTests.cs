@@ -36,11 +36,14 @@ public sealed class RepositoryOnboardingTests : IDisposable
     public async Task ZipPreservesAssetsButAnalysisExcludesSensitiveGeneratedAndBinaryFiles()
     {
         using var zip = Archive(("game/README.md", "# Moss Studio\nA cozy exploration game."), ("game/.env", "TOKEN=hidden"),
+            ("game/project.godot", "[application]"), ("game/.godot/generated.gd", "generated"),
             ("game/src/game.gd", "extends Node"), ("game/node_modules/pkg/index.ts", "dependency"), ("game/assets/image.bin", "\0binary"));
         var user = Guid.NewGuid(); var draft = Guid.NewGuid();
         var staged = await Store().StageUploadAsync(user, draft, Guid.NewGuid(), "game.zip", zip, default);
         Assert.Contains(staged.Input.Files, x => x.Path == "README.md");
         Assert.Contains(staged.Input.Files, x => x.Path == "src/game.gd");
+        Assert.Contains(staged.Input.Files, x => x.Path == "project.godot");
+        Assert.DoesNotContain(staged.Input.Files, x => x.Path == ".godot/generated.gd");
         Assert.DoesNotContain(staged.Input.Files, x => x.Path.Contains(".env") || x.Path.Contains("node_modules") || x.Path.EndsWith(".bin"));
         await using var stored = await Store().OpenAsync(user, draft, staged.ArchiveKey, default);
         using var complete = new ZipArchive(stored, ZipArchiveMode.Read);

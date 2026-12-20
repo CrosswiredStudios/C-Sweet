@@ -260,5 +260,6 @@
   "Plugins.Installed.UpdateVerificationFailed": "فشل التحقق من التحديث المُعدّ: {detail}",
   "Plugins.Installed.Updated": "تم التحديث إلى الإصدار v{version}.",
   "Plugins.Installed.UpdatedReconnect": "تم التحديث إلى الإصدار v{version}. لا تُنقل المفاتيح المخزَّنة وأذونات الوكلاء إلى مراجعة جديدة: افتح حسابات مفتاح API لتخزين المفتاح ومنح الوكلاء الإذن مجددًا.",
-  "Plugins.Installed.ApiKeyAccounts": "حسابات مفتاح API"
+  "Plugins.Installed.ApiKeyAccounts": "حسابات مفتاح API",
+  "Plugins.Import.ToolInstalled": "ثُبتت أداة المستندات. افتح المستندات في الشركة المحددة لاستخدامها."
 }

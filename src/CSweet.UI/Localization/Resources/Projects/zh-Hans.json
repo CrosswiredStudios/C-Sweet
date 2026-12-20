@@ -432,5 +432,6 @@
   "IncidentResolutionChoices.DirectionAriaLabel": "您的阻碍解决方案",
   "IncidentResolutionChoices.SendResponse": "发送回复",
   "IncidentResolutionChoices.Error.SendFailed": "无法发送您选择的修复方案。请刷新当前报告后重试。",
-  "IncidentResolutionChoices.Error.Unconfirmed": "无法确认您的回复。您可以放心重试。"
+  "IncidentResolutionChoices.Error.Unconfirmed": "无法确认您的回复。您可以放心重试。",
+  "ProjectResourceSection.OpenDemo": "打开可试玩的演示版"
 }

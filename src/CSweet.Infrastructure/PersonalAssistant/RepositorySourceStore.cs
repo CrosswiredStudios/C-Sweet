@@ -6,6 +6,7 @@ using CSweet.Application.PersonalAssistant;
 using CSweet.Application.SourceControl;
 using CSweet.Contracts.PersonalAssistant;
 using CSweet.Domain.PersonalAssistant;
+using CSweet.Infrastructure.Profiles;
 using CSweet.TrustedServices;
 using Microsoft.Extensions.Options;
 
@@ -24,8 +25,8 @@ public sealed class RepositorySourceStore(IOptions<RepositoryOnboardingOptions> 
 {
     private static readonly WorkspaceArtifactValidator Validator = new();
     private static readonly Regex SecretLine = new(@"(?im)^.*(?:api[_-]?key|access[_-]?token|client[_-]?secret|password)\s*[:=]\s*[^\r\n]+$", RegexOptions.Compiled);
-    private static readonly HashSet<string> IgnoredDirectories = new(StringComparer.OrdinalIgnoreCase)
-    { "node_modules", "bin", "obj", "dist", "build", "vendor", ".godot", ".venv", "venv", "Library", "Temp", "Logs", ".next", "coverage" };
+    private static readonly HashSet<string> IgnoredDirectories =
+        new(BuiltInProfiles.Repository.IgnoredDirectories, StringComparer.OrdinalIgnoreCase);
 
     public Task<StagedRepositorySource> StageUploadAsync(Guid user, Guid draft, Guid sourceId,
         string name, Stream archive, CancellationToken token) => StageAsync(user, draft, sourceId, name, archive, true, token);
@@ -148,7 +149,8 @@ public sealed class RepositorySourceStore(IOptions<RepositoryOnboardingOptions> 
         var name = Path.GetFileName(path);
         if (name.StartsWith(".env", StringComparison.OrdinalIgnoreCase) || name.Contains("secret", StringComparison.OrdinalIgnoreCase) ||
             name.Contains("credential", StringComparison.OrdinalIgnoreCase) || name.EndsWith(".pem", StringComparison.OrdinalIgnoreCase)) return false;
-        return Path.GetExtension(path).ToLowerInvariant() is ".md" or ".txt" or ".csproj" or ".slnx" or ".gd" or ".ts" or ".tsx" or ".cs" ||
-            name is "project.godot" or "package.json" or "Cargo.toml" or "pyproject.toml" or "requirements.txt" or "CMakeLists.txt";
+        var inputs = BuiltInProfiles.Repository;
+        return inputs.TextExtensions.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase) ||
+            inputs.ManifestNames.Contains(name, StringComparer.Ordinal);
     }
 }
