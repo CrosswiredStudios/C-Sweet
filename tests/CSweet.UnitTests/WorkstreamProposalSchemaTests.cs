@@ -13,6 +13,30 @@ namespace CSweet.UnitTests;
 public sealed class WorkstreamProposalSchemaTests
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Lifecycle_grant_accepts_the_sdk_command_without_authorizing_scope_changes(bool withBuild)
+    {
+        const string capability = WorkstreamCapabilityNames.AdvanceLifecycleV1;
+        var catalog = new McpToolCatalog([]);
+        Assert.DoesNotContain(catalog.List(new HashSet<string> { WorkstreamCapabilityNames.ChangeProposeV1 }), t => t.Capability == capability);
+        var tool = Assert.Single(catalog.List(new HashSet<string> { capability }));
+        Assert.False(tool.ModelVisible);
+        var runtime = new AgentTestRuntime().RegisterCapability<JsonElement, MutationResponse>(capability, (input, _) =>
+        {
+            JsonSchemaValidator.Validate(input, tool.InputSchema);
+            var changed = JsonNode.Parse(input.GetRawText())!;
+            changed["budgetAmount"] = 123;
+            Assert.ThrowsAny<Exception>(() => JsonSchemaValidator.Validate(JsonSerializer.SerializeToElement(changed), tool.InputSchema));
+            return Task.FromResult(new MutationResponse(true, 2, null, null));
+        });
+        var result = await runtime.CreateContext().Platform.AdvanceWorkstreamLifecycleAsync(
+            new(Guid.NewGuid(), 1, "digest", "a", "b", Guid.NewGuid(), 1, "advance")
+            { EvaluatedBuild = withBuild ? new(Guid.NewGuid(), 1, Guid.NewGuid(), "commit", Guid.NewGuid(), 2) : null });
+        Assert.True(result.Applied);
+    }
     private static WorkstreamPlanProposalV2Request Proposal() => new("Shardfall", "An accepted game", ["Playable"], "Concept", Guid.NewGuid(),
         null, [], [], null, null, null, null, "Deliver approved scope", "initial-proposal", "game", 1,
         JsonSerializer.SerializeToElement(new { genre = "Arcade" }), new(null, null, [], [], [], null),

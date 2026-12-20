@@ -30,6 +30,48 @@ loads it after interactive render and applies `data-appearance`; shared
 and the layout attribute styles navigation. Page-local theme selectors are removed.
 Storage failures keep the choice for the session and show a persistence notice.
 
+## Verified phase changes
+
+`ProjectPortfolioCard` shows the saved `Workstream.LifecycleStage` when setup
+and blocker badges do not take precedence. A sprint number, a development URL
+and project completion are separate facts. A phase identifies the work the
+team has reached. The corresponding gate can still be awaiting formal review.
+
+`SpecialistAgent.ReconcileLifecycleAsync` in the Video Game Producer checks
+the current portfolio on startup, recovery, periodic reviews and milestone
+events. For approved or active projects using `video-game-production.v2`,
+the accountable manager advances one allowed phase at a time.
+
+- The original accepted vision in the approved project plan or its approved
+  gate supports entering Pre-production.
+- An approved planning package and a completed playtest with a passing
+  observation on the exact successful build support entering Prototype.
+  Failed or blocked validation prevents this transition. A URL alone is
+  insufficient.
+- An approved destination milestone also supports its phase. Each later
+  phase through Release Candidate needs its own approved gate. A review in
+  progress, a rejection or a request for changes stops automatic advancement.
+  Launch remains a separate human decision.
+
+`PlatformCapabilityClient.AdvanceWorkstreamLifecycleAsync` uses the separate
+`platform.workstream.lifecycle.advance.v1` grant. `WorkstreamLifecycleService`
+checks manager participation, delegated authority, current project and gate
+revisions, the pinned profile, and evidence. It saves the new phase, command
+receipt and `WorkstreamEventNames.ChangedV2` outbox entry together. It leaves
+gate decisions, work items, sprint execution, project status and scope intact.
+
+For rollout, publish Work Management Contracts 5.26.0, then SDK and Testing
+5.68.0. Update Headquarters and AgentHost before updating Producer 6.34.0
+through Installed Agents. Review the new capability and gate decision
+subscription. Existing projects require no migration or sprint restart.
+Check for one `lifecycle.advanced` event per verified step. If progress
+stops, inspect the current gate, accepted revisions, validation and playtest
+for the same build. Preserve pending human decisions.
+
+`ProjectLifecycleJourneyTests` exercises the production manager and governance
+handler with retained records. `ProjectLifecycleTests` in the Producer repository
+covers missed acknowledgments and duplicate events on fresh hosts.
+
 ## Project sections
 
 `ProjectOverview` provides linked health counts, an expandable brief, board/team

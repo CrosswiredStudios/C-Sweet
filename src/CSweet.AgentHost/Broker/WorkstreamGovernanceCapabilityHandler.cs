@@ -34,6 +34,7 @@ public sealed class WorkstreamGovernanceCapabilityHandler(
         W.WorkstreamCapabilityNames.PlanProposeV2,
         W.WorkstreamCapabilityNames.ChangeProposeV1,
         W.WorkstreamCapabilityNames.CompleteDeliveryV1,
+        W.WorkstreamCapabilityNames.AdvanceLifecycleV1,
         W.WorkstreamCapabilityNames.GateReadV1,
         W.WorkstreamCapabilityNames.GateSubmitV1,
         W.WorkstreamCapabilityNames.GateDecideV1,
@@ -83,6 +84,8 @@ public sealed class WorkstreamGovernanceCapabilityHandler(
                     organizationId, installationId, actor.Id, Read<W.WorkstreamChangeProposalRequest>(request), token),
                 W.WorkstreamCapabilityNames.CompleteDeliveryV1 => await new CSweet.Infrastructure.WorkManagement.WorkstreamDeliveryCompletionService(db,clock)
                     .CompleteAsync(organizationId,actor.Id,Read<W.CompleteWorkstreamDeliveryRequest>(request),token),
+                W.WorkstreamCapabilityNames.AdvanceLifecycleV1 => await new WorkstreamLifecycleService(db, clock)
+                    .AdvanceAsync(organizationId, actor.Id, Read<W.AdvanceWorkstreamLifecycleRequest>(request), token),
                 W.WorkstreamCapabilityNames.GateReadV1 => await ReadGatesAsync(
                     organizationId, actor.Id, Read<W.ReadWorkstreamGatesRequest>(request), token),
                 W.WorkstreamCapabilityNames.GateSubmitV1 => await SubmitGateAsync(
@@ -769,7 +772,8 @@ public sealed class WorkstreamGovernanceCapabilityHandler(
         { AssignmentPolicy = assignmentPolicy };
 
     private static W.WorkstreamGateSummary MapGate(WorkstreamGateRecord value) => new(
-        value.Id, value.WorkstreamId, value.Key, value.Name, value.LifecycleStage, value.Status, value.Revision, value.DueAt);
+        value.Id, value.WorkstreamId, value.Key, value.Name, value.LifecycleStage, value.Status, value.Revision, value.DueAt)
+        { HasInitialSubmission = WorkstreamLifecycleService.HasInitialSubmission(value) };
 
     private static W.WorkstreamTeamAssignment MapTeam(WorkstreamTeamAssignmentRecord value) => new(
         value.Id, value.WorkstreamId, value.TeamId, value.StartsAt, value.EndsAt, value.Revision);

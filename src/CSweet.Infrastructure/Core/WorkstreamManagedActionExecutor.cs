@@ -293,7 +293,7 @@ public sealed class WorkstreamManagedActionExecutor(CSweetDbContext db, TimeProv
             throw new InvalidOperationException($"Lifecycle stage '{stage}' is not declared by the profile.");
     }
 
-    private static void ValidateLifecycleTransition(string definitionJson, string current, string next)
+    internal static void ValidateLifecycleTransition(string definitionJson, string current, string next)
     {
         if (current == next) return;
         using var document = JsonDocument.Parse(definitionJson);

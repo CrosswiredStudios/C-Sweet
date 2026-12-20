@@ -180,6 +180,7 @@ internal static class AgentAccessPolicy
         "platform.workforce.search.v1" or
         "platform.workstream.change.propose.v1" or
         "platform.workstream.delivery.complete.v1" or
+        "platform.workstream.lifecycle.advance.v1" or
         "platform.workstream.gate.read.v1" or
         "platform.workstream.gate.submit.v1" or
         "platform.workstream.plan.propose.v1" or

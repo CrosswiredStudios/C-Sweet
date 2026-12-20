@@ -191,6 +191,12 @@ internal sealed class FreshTeamSprintPlatform(bool useSoftwareDeveloper = false,
             runtime.RegisterCapability<JsonElement, JsonElement>(action, (input, _) => InvokeAsync(actor, action, input));
     }
 
+    public void ConnectLifecycle(AgentTestRuntime runtime)
+    {
+        foreach (var action in new[] { PlatformCapabilities.PortfolioRead, W.WorkstreamCapabilityNames.AdvanceLifecycleV1 })
+            runtime.RegisterCapability<JsonElement, JsonElement>(action, (input, _) => InvokeAsync(Gabriel, action, input));
+    }
+
     public async Task ConnectBriefRevisionAsync(AgentTestRuntime runtime, AgentTestRuntime directorRuntime, AgentCoordinationParticipant director, Guid document)
     {
         foreach (var action in new[] { CSweet.Contracts.Core.ArtifactActions.Revise, CSweet.Contracts.Core.ArtifactActions.Submit })
