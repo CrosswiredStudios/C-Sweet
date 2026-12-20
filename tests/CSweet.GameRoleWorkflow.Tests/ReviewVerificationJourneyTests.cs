@@ -22,6 +22,7 @@ public sealed class ReviewVerificationJourneyTests(ITestOutputHelper output)
     private static readonly JsonSerializerOptions Json = JsonSerializerOptions.Web;
     private readonly Dictionary<string, AgentOperatingStateResponse> states = [];
     private bool live;
+    private bool legacyGateway;
     private int judgments;
     private int comments;
     private int launches;
@@ -34,8 +35,15 @@ public sealed class ReviewVerificationJourneyTests(ITestOutputHelper output)
     [InlineData("old-qa")]
     [InlineData("paused")]
     [InlineData("superseded")]
-    public Task Retained_verification_resumes_once_under_current_authority(string scenario) =>
-        ExerciseVerification(scenario, Respond);
+    [InlineData("legacy-schema")]
+    [InlineData("legacy-schema-superseded")]
+    [InlineData("legacy-schema-exhausted")]
+    [InlineData("legacy-schema-decision")]
+    public Task Retained_verification_resumes_once_under_current_authority(string scenario)
+    {
+        legacyGateway = scenario.StartsWith("legacy-schema", StringComparison.Ordinal);
+        return ExerciseVerification(scenario, Respond);
+    }
 
     public sealed class LiveFactAttribute : FactAttribute
     {
@@ -50,7 +58,8 @@ public sealed class ReviewVerificationJourneyTests(ITestOutputHelper output)
     public async Task Live_review_of_independent_Chromium_measurement()
     {
         live = true;
-        await ExerciseVerification("upgrade", Respond);
+        legacyGateway = true;
+        await ExerciseVerification("legacy-schema", Respond);
         Assert.True(judgments >= 3);
         Assert.Equal(4, launches);
         Assert.Equal(2, comments);
@@ -116,6 +125,7 @@ public sealed class ReviewVerificationJourneyTests(ITestOutputHelper output)
             }
             runtime.RegisterCapability<ReviewGitMergeRequest, GitMergeReview>(GitMergeCapabilities.Review, (r, _) =>
             {
+                CSweet.UnitTests.GitReviewSdkSchemaTests.ValidateReviewCall(r, legacyGateway && assignment.Attempt == 2);
                 const string patch = "diff --git a/report.md b/report.md\n--- a/report.md\n+++ b/report.md\n@@ -1 +1 @@\n-Old run\n+Chromium recorded one life-lost event. Lives 3 to 2. Coordinates after reset x400 y528.\n";
                 var reference = new GitMergeReview(publication, item.Delivery!.RepositoryId, item.Id, "Lose a life on a miss",
                     VerificationSource, null, "", [], [], "AwaitingValidation")

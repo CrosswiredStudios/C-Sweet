@@ -34,6 +34,32 @@ public sealed class GitReviewSdkSchemaTests
     }
 
     [Theory]
+    [InlineData("true", true)]
+    [InlineData("false", true)]
+    [InlineData("null", false)]
+    [InlineData("1", false)]
+    [InlineData("\"true\"", false)]
+    public void Source_context_accepts_only_a_boolean(string value, bool valid)
+    {
+        var payload = JsonSerializer.SerializeToNode(new ReviewGitMergeRequest(Guid.NewGuid(), 1, "reference"), Json)!.AsObject();
+        payload["includeSourceContext"] = JsonNode.Parse(value);
+        Assert.Equal(valid, Validate(JsonSerializer.SerializeToElement(payload, Json)) is null);
+    }
+
+    // Exercise the actual SDK request through gateway validation before the simulated Git provider.
+    internal static void ValidateReviewCall(ReviewGitMergeRequest request, bool legacy)
+    {
+        var tool = Assert.Single(new McpToolCatalog([]).List(new HashSet<string> { GitMergeCapabilities.Review }));
+        var schema = JsonSerializer.SerializeToNode(tool.InputSchema)!.AsObject();
+        if (legacy) Assert.True(schema["properties"]!.AsObject().Remove("includeSourceContext"));
+        var result = McpGatewayEndpoints.ValidateToolInput("review", JsonSerializer.SerializeToElement(request, Json),
+            JsonSerializer.SerializeToElement(schema), GitMergeCapabilities.Review);
+        if (result != null)
+            throw new PlatformCapabilityException(GitMergeCapabilities.Review, PlatformCapabilityErrorCode.ValidationFailed,
+                result.Error!, failureCode: result.FailureCode, retryable: result.Retryable);
+    }
+
+    [Theory]
     [InlineData(null)]
     [InlineData("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")]
     public void SerializedSdkPagePassesGatewayValidation(string? target)

@@ -90,6 +90,7 @@ public sealed partial class WorkOrchestrator(
         }
 
         await RecoverReviewReadsAsync(execution, policy, now, cancellationToken);
+        await RecoverReviewSchemaAsync(execution, policy, now, cancellationToken);
         await RestoreBuildDiscussionAsync(execution, now, cancellationToken);
         await RecoverUpdatedExecutorsAsync(execution, policy, now, cancellationToken);
 

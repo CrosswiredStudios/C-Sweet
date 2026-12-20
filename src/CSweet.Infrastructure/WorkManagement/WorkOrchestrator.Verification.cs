@@ -65,6 +65,91 @@ public sealed partial class WorkOrchestrator
         catch (JsonException) { return false; }
     }
 
+    private async Task<W.WorkExecutionAssignment?> ReadReviewAssignmentAsync(WorkSprintExecution run,
+        WorkItemExecution item, WorkStageExecution review, W.WorkExecutionOutcomeV1 outcome,
+        W.WorkItemDeliverySpecification delivery, CancellationToken ct)
+    {
+        var ticket = item.WorkItem!;
+        if (review.AgentInstallationId is not Guid reviewer) return null;
+        var originalId = review.Attempts.Single(a => a.Id == outcome.AttemptId).AgentWorkItemId;
+        var original = await db.AgentWorkItems.AsNoTracking().SingleOrDefaultAsync(w => w.Id == originalId &&
+            w.AgentInstallationId == reviewer && w.OrganizationId == run.OrganizationId.ToString() &&
+            w.SourceType == "WorkStageExecution" && w.SourceId == review.Id.ToString("D") && w.MemoryErasedAt == null, ct);
+        if (original == null) return null;
+        var prior = inbox.ReadPayload(original).Deserialize<W.WorkExecutionAssignment>(JsonOptions);
+        if (prior == null || prior.AttemptId != outcome.AttemptId || prior.StageExecutionId != review.Id ||
+            prior.StageKey != review.StageKey || prior.OrganizationId != run.OrganizationId ||
+            prior.BoardId != run.BoardId || prior.PolicyRevisionId != run.PolicyRevisionId || prior.SprintId != run.SprintId ||
+            prior.AgentInstallationId != reviewer || prior.ItemId != ticket.Id || prior.ExecutionId != item.Id || prior.SprintExecutionId != run.Id ||
+            prior.Traversal != item.Traversal || prior.PlanningRevision != ticket.PlanningRevision ||
+            prior.AssignmentRevision != ticket.AssignmentRevision || prior.DeliveryPlanId != delivery.DeliveryPlanId) return null;
+        return prior;
+    }
+
+    // The old gateway rejected the SDK's optional boolean before invoking Git or the reviewer.
+    // Recover this exact processing failure once per stage, within the original attempt budget.
+    private async Task RecoverReviewSchemaAsync(WorkSprintExecution run, WorkOrchestrationPolicyRevision policy,
+        DateTimeOffset now, CancellationToken ct)
+    {
+        const string error = "Technical review could not invoke git.merge.review.v2 (ValidationFailed): " +
+            "JSON Schema validation failed: $.includeSourceContext is not allowed.";
+        if (run.Status != WorkSprintExecutionStatus.Active) return;
+        foreach (var item in run.Items.Where(i => i.Status == WorkItemExecutionStatus.Blocked &&
+                     i.CurrentStageKey == "technical-review" && i.BlockedReason == error))
+        {
+            var review = WorkOrchestrationBoardState.CurrentStage(item);
+            if (item.WorkItem is not { Status: WorkTaskStatus.Blocked, BlockReason: error, ArchivedAt: null } ticket ||
+                ticket.OrganizationId != run.OrganizationId || ticket.SprintId != run.SprintId || ticket.BoardId != run.BoardId ||
+                review is not { Status: WorkStageExecutionStatus.Blocked, LastError: error, AgentInstallationId: { } reviewer,
+                    PrincipalKind: WorkOrchestrationPrincipalKind.AgentInstallation, StageType: WorkOrchestrationStageType.AgentExecution } ||
+                RetryAttemptCount(review) >= policy.Stages.Single(s => s.Key == review.StageKey).MaximumAttempts ||
+                WorkOrchestrationService.ReadCompletedOutcome(review) is not
+                    { Disposition: "Blocked", OutcomeCode: "blocked", Summary: error, Evidence: [], Diagnostics: [error],
+                      Output.ValueKind: JsonValueKind.Object } outcome ||
+                !outcome.Output.TryGetProperty("reviewProcessingError", out var reason) ||
+                reason.ValueKind != JsonValueKind.String || !reason.ValueEquals(error) || outcome.Output.EnumerateObject().Count() != 1)
+                continue;
+            var key = $"review-source-schema:{review.Id:N}";
+            if (await db.WorkOrchestrationEvents.AnyAsync(e => e.OrganizationId == run.OrganizationId && e.IdempotencyKey == key, ct))
+                continue;
+            try
+            {
+                if (JsonSerializer.Deserialize<W.WorkItemDeliverySpecification>(ticket.DeliverySpecificationJson ?? "null", JsonOptions)
+                        is not { DeliveryKind: "Code", DeliveryPlanId: not null } delivery ||
+                    await ReadReviewAssignmentAsync(run, item, review, outcome, delivery, ct) is not { } prior ||
+                    !await SupportsMeasurementAsync(run.OrganizationId, reviewer, V.ReviewerSkill, ct) ||
+                    !await db.WorkItemStageAssignments.AnyAsync(a => a.WorkItemId == ticket.Id && a.StageKey == review.StageKey &&
+                        a.AgentInstallationId == reviewer && a.OrganizationUserId == review.OrganizationUserId, ct) ||
+                    !await db.WorkSprints.AnyAsync(s => s.Id == run.SprintId && s.Status == WorkSprintStatus.Active, ct)) continue;
+                var (plan, branch) = await WorkDeliveryTaskAuthorization.RequireAsync(db, ticket, ct);
+                var publication = await IntegratedCandidateResubmission.CurrentPublicationAsync(db, ticket, ct);
+                if (plan.ScopeRevision != prior.ScopeRevision || branch == null || publication == null ||
+                    publication.Status == SourceControlPublicationStatus.Merged || publication.RepositoryId != branch.RepositoryId ||
+                    publication.RepositoryId != delivery.RepositoryId || publication.TargetBranch != branch.SourceBranch ||
+                    publication.TargetBranch != delivery.BaseBranch) continue;
+                var check = item.Stages.SingleOrDefault(s => s.Traversal == item.Traversal && s.StageKey == V.Stage);
+                var evidence = prior.Evidence.SingleOrDefault(e => e.Kind == V.EvidenceKind);
+                if (check != null || evidence != null)
+                {
+                    if (check is not { Status: WorkStageExecutionStatus.Completed } || evidence == null ||
+                        WorkOrchestrationService.ReadCompletedOutcome(check) is not { OutcomeCode: V.Measured } measured ||
+                        await MeasurementAsync(run, check, ct) is not { } request || request.ReviewStageId != review.Id ||
+                        JsonSerializer.Deserialize<W.ReviewMeasurement>(evidence.Value, JsonOptions) is not { } report ||
+                        report.Request != request || report.VerifierAttemptId != measured.AttemptId) continue;
+                }
+                ResumeBlockedStage(run, review, now);
+                db.WorkOrchestrationEvents.Add(new() { Id = Guid.NewGuid(), OrganizationId = run.OrganizationId,
+                    BoardId = run.BoardId, SprintExecutionId = run.Id, ItemExecutionId = item.Id, StageExecutionId = review.Id,
+                    AttemptId = outcome.AttemptId, EventType = "review.source-schema.recovered", IdempotencyKey = key,
+                    OccurredAt = now, DataJson = JsonSerializer.Serialize(new { publicationId = publication.Id, measurementStageId = check?.Id }, JsonOptions) });
+            }
+            catch (Exception ex) when (ex is JsonException or InvalidOperationException or UnauthorizedAccessException or System.Security.Cryptography.CryptographicException)
+            {
+                logger.LogWarning(ex, "Cannot renew the rejected review assignment for {Item}", ticket.Id);
+            }
+        }
+    }
+
     // Reconcile both retained stops and new requests. Do not parse diagnostic prose, retry the
     // reviewer unchanged, or create a second verifier after redelivery.
     internal async Task RecoverVerificationsAsync(WorkSprintExecution run, WorkOrchestrationPolicyRevision policy,
@@ -108,18 +193,8 @@ public sealed partial class WorkOrchestrator
                         (a.OrganizationUserId == worker.OrganizationUserId || a.OrganizationUserId == review.OrganizationUserId))) ||
                     !await SupportsMeasurementAsync(run.OrganizationId, reviewer, V.ReviewerSkill, ct) ||
                     !await SupportsMeasurementAsync(run.OrganizationId, verifier, V.VerifierSkill, ct)) continue;
-                var originalId = review.Attempts.Single(a => a.Id == outcome.AttemptId).AgentWorkItemId;
-                var original = await db.AgentWorkItems.AsNoTracking().SingleOrDefaultAsync(w => w.Id == originalId &&
-                    w.AgentInstallationId == reviewer && w.OrganizationId == run.OrganizationId.ToString() &&
-                    w.SourceType == "WorkStageExecution" && w.SourceId == review.Id.ToString("D") && w.MemoryErasedAt == null, ct);
-                if (original == null) continue;
-                var prior = inbox.ReadPayload(original).Deserialize<W.WorkExecutionAssignment>(JsonOptions);
-                if (prior == null || prior.AttemptId != outcome.AttemptId || prior.StageExecutionId != review.Id ||
-                    prior.StageKey != review.StageKey || prior.OrganizationId != run.OrganizationId ||
-                    prior.BoardId != run.BoardId || prior.PolicyRevisionId != run.PolicyRevisionId || prior.SprintId != run.SprintId ||
-                    prior.AgentInstallationId != reviewer || prior.ItemId != ticket.Id || prior.ExecutionId != item.Id || prior.SprintExecutionId != run.Id ||
-                    prior.Traversal != item.Traversal || prior.PlanningRevision != ticket.PlanningRevision ||
-                    prior.AssignmentRevision != ticket.AssignmentRevision || prior.DeliveryPlanId != delivery.DeliveryPlanId) continue;
+                var prior = await ReadReviewAssignmentAsync(run, item, review, outcome, delivery, ct);
+                if (prior == null) continue;
                 var publication = await IntegratedCandidateResubmission.CurrentPublicationAsync(db, ticket, ct);
                 if (publication == null || publication.CommitSha != output.SourceCommitSha ||
                     publication.RepositoryId != delivery.RepositoryId || publication.TargetBranch != delivery.BaseBranch ||
