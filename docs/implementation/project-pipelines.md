@@ -80,6 +80,19 @@ Delivery. The card clears when the underlying decision is resolved. See
 [repository pipeline review and delegation](agent-managed-builds/runtime.md#pipeline-review-and-delegation)
 for the scope of each decision. A failed build holding a QA reservation also offers a link to diagnostics.
 
+`OverviewIssueReader.SoftwareAttentionAsync` shows current owners up to ten outstanding requests at
+a time. `SoftwareReviews.OwnerPendingAsync` leaves active delegated requests with their reviewer.
+Referrals, expired or lost authority and a 24-hour timeout return decisions to the owner.
+`SoftwareDecisionCard` submits only the displayed, selected IDs and revisions through the same
+software decision endpoint as Delivery. **Allow once** applies to the listed operation only.
+**Allow for this project** permits matching future uses. **Ask for another option** and **Decline**
+return the decision and note to the requester. Owners can still intervene in Delivery.
+
+The [built-in Office test computer](agent-managed-builds/runtime.md#automatic-office-verification)
+is verified automatically. Its operating system needs no project decision. Other compute images
+still require their exact `ComputeImageInventory` and project approval. Approving an image
+alone cannot authorize an arbitrary command.
+
 For a package failure, `IssueAttentionCard` and `ProjectPipelinesPanel` use the same
 `PipelinePackageDecision`. The Overview build ID identifies when a new review is needed.
 Only `PipelinePackageReview.ReviewAsync` determines the current permission changes. It reads the

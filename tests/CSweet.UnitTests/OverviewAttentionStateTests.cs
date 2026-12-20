@@ -72,6 +72,15 @@ public sealed class OverviewAttentionStateTests
     }
 
     [Fact]
+    public void SoftwareOverview_refreshes_badge_and_card_on_pipeline_changes()
+    {
+        var wake = new AppRealtimeEventEnvelope(Guid.NewGuid(), 1,
+            CSweet.WorkManagement.Contracts.ProjectPipelineCapabilities.Changed, Guid.NewGuid(),
+            "pipeline", DateTimeOffset.UtcNow, JsonSerializer.SerializeToElement(new { change = "pipeline.software" }));
+        Assert.True(OverviewAttentionItems.IsInvalidationEvent(wake));
+    }
+
+    [Fact]
     public void OnlyDocumentReassignmentNotificationsInvalidateTheOverview()
     {
         var wake = new AppRealtimeEventEnvelope(Guid.NewGuid(), 1, AppRealtimeEvents.NotificationCreated,

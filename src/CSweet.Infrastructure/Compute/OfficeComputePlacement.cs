@@ -38,7 +38,8 @@ public static class OfficeComputePlacement
     public static bool IsOfficeProvider(string? id) => id is ProviderId or AppleProviderId;
     private const string TemplatePrefix = "office-linux-";
     internal static readonly ComputeResources WorkspaceResources = new(2, 2048, 20480);
-    private sealed record Capacity(int Slots, ComputeResources Resources, string[]? WorkloadFeatures = null, Guid? ExclusiveBusiness = null, bool Shared = false, string[]? DistributionLabels = null);
+    private sealed record Capacity(int Slots, ComputeResources Resources, string[]? WorkloadFeatures = null, Guid? ExclusiveBusiness = null, bool Shared = false, string[]? DistributionLabels = null,
+        string? VerifiedImageDigest = null);
     public static bool IsSharedOffer(string? json) => json != null && JsonSerializer.Deserialize<Capacity>(json, ComputeProtocol.Json)?.Shared == true;
 
     public static OfficeWorkspaceBudget? InstalledBudget(string? offer)
@@ -161,7 +162,25 @@ public static class OfficeComputePlacement
         var labels = imageFeatures.Where(f => f.StartsWith("distro-", StringComparison.Ordinal)).Order(StringComparer.Ordinal).ToArray();
         office.ComputeCapacityJson = JsonSerializer.Serialize(new Capacity(offer.MaximumEnvironments,
             new(offer.CpuCount, offer.MemoryMib, offer.DiskMib), workloadFeatures.Length == 0 ? null : workloadFeatures, shared ? null : business, shared,
-            labels.Length == 0 ? null : labels), ComputeProtocol.Json);
+            labels.Length == 0 ? null : labels, offer.ImageDigest), ComputeProtocol.Json);
+    }
+
+    // Office verifies the signed disk before offering it. Bind the complete digest to the
+    // live authenticated offer, approved business placement and original provision receipt.
+    internal static async Task<bool> VerifiedImageAsync(CSweetDbContext db, ComputeEnvironment env,
+        ComputeTemplate receipt, DateTimeOffset now, CancellationToken token)
+    {
+        if (!env.ProviderNodeId.HasValue || receipt.OperatingSystem != "linux" || !receipt.Enabled || !receipt.Features.Contains("docker") ||
+            receipt.Id != TemplateId(receipt.ImageDigest) || !IsOfficeProvider(env.ProviderId)) return false;
+        var placement = await FindAsync(db, env.OrganizationId, now, token, receipt.Id, env.ProviderNodeId);
+        if (placement is not { } live || live.Node.ProviderId != env.ProviderId ||
+            JsonSerializer.Deserialize<ComputeTemplate>(live.Template.TemplateJson, ComputeProtocol.Json) is not { Enabled: true } approved ||
+            approved.Id != receipt.Id || approved.ImageDigest != receipt.ImageDigest ||
+            approved.Architecture != receipt.Architecture || approved.OperatingSystem != receipt.OperatingSystem ||
+            !approved.Features.ToHashSet(StringComparer.Ordinal).SetEquals(receipt.Features)) return false;
+        var json = await db.ExecutionNodes.AsNoTracking().Where(n => n.Id == env.ProviderNodeId && n.ComputeTemplateId == receipt.Id)
+            .Select(n => n.ComputeCapacityJson).SingleOrDefaultAsync(token);
+        return json != null && JsonSerializer.Deserialize<Capacity>(json, ComputeProtocol.Json)?.VerifiedImageDigest == receipt.ImageDigest;
     }
 
     // Older approvals identify the same image bytes without distribution metadata.

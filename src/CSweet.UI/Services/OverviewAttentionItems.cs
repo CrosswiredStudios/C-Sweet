@@ -21,7 +21,8 @@ public static class OverviewAttentionItems
         AppRealtimeEvents.HiringRecommendationsChanged or AppRealtimeEvents.AgentHireOperationChanged or
         AppRealtimeEvents.ProjectIncidentChanged or AppRealtimeEvents.CoordinationFailureChanged or AppRealtimeEvents.ComputeChanged or
         CommunicationEvents.DecisionUpdated or AppRealtimeEvents.WorkBoardChanged or AppRealtimeEvents.WorkDeliveryChanged or
-        AppRealtimeEvents.ResourceChanged or AppRealtimeEvents.EmployeeDirectoryChanged;
+        AppRealtimeEvents.ResourceChanged or AppRealtimeEvents.EmployeeDirectoryChanged or
+        CSweet.WorkManagement.Contracts.ProjectPipelineCapabilities.Changed;
     public static bool IsPending(string status) =>
         string.Equals(status, "Pending", StringComparison.OrdinalIgnoreCase);
 

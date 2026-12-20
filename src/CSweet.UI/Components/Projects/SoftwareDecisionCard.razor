@@ -1,0 +1,203 @@
+@using CSweet.Contracts.Core
+@using CSweet.WorkManagement.Contracts
+@inject HttpClient Http
+
+<section class="software-decision" aria-label="Software permission">
+    @if (_saved)
+    {
+        <p role="status">Your choice was saved.</p>
+    }
+    else
+    {
+        @if (Multiple)
+        {
+            <div class="selection">
+                <strong>@Review.PendingCount requests · @_selected.Count selected</strong>
+                <label><input type="checkbox" disabled="@Locked" checked="@(_selected.Count == Review.Requests.Count)"
+                    @onchange="SelectAll" /> Select all @Review.Requests.Count shown</label>
+            </div>
+        }
+        @foreach (var request in Review.Requests)
+        {
+            var item = request.Item;
+            <div class="@(Multiple ? "software-item" : "single-request")" @key="request.Choice">
+                @if (Multiple)
+                {
+                    <label class="item-title">
+                        <input type="checkbox" disabled="@Locked" checked="@_selected.Contains(request.Choice)"
+                               @onchange="e => Select(request.Choice, e.Value is true)" />
+                        <strong>@(request.IsOfficeImage ? "C-Sweet computer" : request.InventoryRegistered.HasValue ? "Computer setup" : item.Name)</strong>
+                        <span>Requested by @request.Requester</span>
+                    </label>
+                }
+                <p>@Explanation(request)</p>
+                @if (!string.IsNullOrWhiteSpace(request.ReviewNote))
+                {
+                    <p>Note from the reviewer · @request.ReviewNote</p>
+                }
+                @if (request.IsOfficeImage && request.InventoryRegistered == false)
+                {
+                    <p class="notice">C-Sweet checks this computer automatically when Office connects.</p>
+                }
+                else if (request.InventoryRegistered == false)
+                {
+                    <p class="notice"><strong>One more step is needed.</strong> An administrator also needs to check
+                        and record which programs come with this computer before @(request.ForTesting ? "testing can start." : "the team can use it.")</p>
+                }
+                <details>
+                    <summary>Technical details</summary>
+                    <dl>
+                        <dt>@(request.InventoryRegistered.HasValue ? "Image" : item.Kind == "library" ? "Library" : "Tool")</dt>
+                        <dd><code>@item.Name</code></dd>
+                        <dt>Version</dt><dd><code>@item.Version</code></dd>
+                        <dt>Purpose</dt><dd>@item.Purpose</dd>
+                        <dt>Source</dt><dd><code>@item.Source</code></dd>
+                        <dt>Integrity</dt><dd><code>@item.Integrity</code></dd>
+                        @if (!string.IsNullOrWhiteSpace(item.DependencyPath))
+                        {
+                            <dt>Dependency path</dt><dd><code>@item.DependencyPath</code></dd>
+                        }
+                        @if (request.OperationId.HasValue)
+                        {
+                            <dt>@(request.Operation ?? "Operation")</dt><dd><code>@request.OperationId</code></dd>
+                        }
+                    </dl>
+                    @if (request.InventoryRegistered.HasValue)
+                    {
+                        <a href="@($"/organizations/{OrganizationId:D}/compute")">View compute</a>
+                    }
+                </details>
+            </div>
+        }
+        @if (_problem != null)
+        {
+            <p role="alert">@_problem</p>
+        }
+        @if (!_stale)
+        {
+            <details class="note">
+                <summary>Add a note (optional)</summary>
+                <input maxlength="512" disabled="@Locked" @bind="_note" @bind:event="oninput" aria-label="Note to the team"
+                       placeholder="What would you like the team to know?" />
+            </details>
+            <div class="decisions" role="group" aria-label="Choose an answer">
+                @if (Review.Requests.Any(r => r.OperationId.HasValue))
+                {
+                    <MudButton Variant="Variant.Outlined" Disabled="@(!CanApproveOnce)" data-software="Once" OnClick='() => DecideAsync("Once")'>
+                        <span class="choice"><strong>Allow once</strong>
+                            <small>@(TestComputer ? "Only for setting up this test computer." : "Ask again next time.")</small>
+                        </span>
+                    </MudButton>
+                }
+                <MudButton Variant="Variant.Outlined" Disabled="@(!CanDecide)" data-software="Approved" OnClick='() => DecideAsync("Approved")'>
+                    <span class="choice"><strong>Allow for this project</strong>
+                        <small>@(Multiple ? "The team can use these versions again for the same work." :
+                            TestComputer ? "The team can reuse this test setup on this project." :
+                            "The team can use this version again for the same work without asking.")</small>
+                    </span>
+                </MudButton>
+                <MudButton Variant="Variant.Outlined" Disabled="@(!CanDecide)" data-software="Alternatives" OnClick='() => DecideAsync("Alternatives")'>
+                    <span class="choice"><strong>Ask for another option</strong><small>Ask @(Multiple ? "the team" : Review.Requests[0].Requester) to suggest something else.</small></span>
+                </MudButton>
+                <MudButton Variant="Variant.Outlined" Disabled="@(!CanDecide)" data-software="Declined" OnClick='() => DecideAsync("Declined")'>
+                    <span class="choice"><strong>Decline</strong><small>@(Multiple ? "Don’t let the team use these versions for this work." : "Don’t let the team use this version for this work.")</small></span>
+                </MudButton>
+            </div>
+        }
+    }
+    <div class="links">
+        @if (_saved || _problem != null)
+        {
+            <MudButton Disabled="_busy" OnClick="RefreshRequested">Refresh</MudButton>
+        }
+        <a href="@($"/organizations/{OrganizationId:D}/projects/{ProjectId:D}?tab=delivery")">Manage project permissions</a>
+    </div>
+</section>
+
+@code {
+    [Parameter] public Guid OrganizationId { get; set; }
+    [Parameter] public Guid ProjectId { get; set; }
+    [Parameter, EditorRequired] public OverviewSoftwareReview Review { get; set; } = default!;
+    [Parameter] public EventCallback RefreshRequested { get; set; }
+
+    private readonly HashSet<SoftwareChoice> _selected = [];
+    private string _note = "";
+    private string? _problem;
+    private bool _busy, _saved, _stale;
+    private bool Multiple => Review.Requests.Count > 1;
+    private bool TestComputer => Review.Requests is [{ ForTesting: true, IsOfficeImage: true }];
+
+    private static string Explanation(OverviewSoftwareRequest request)
+    {
+        if (request.IsOfficeImage)
+            return request.ForTesting ? "The team needs a computer to check that the project works. This covers only the built-in setup."
+                : "The team needs a computer for this project. This covers only the built-in setup.";
+        if (request.InventoryRegistered.HasValue)
+            return "The team needs permission to use this set of preinstalled software on a project computer.";
+        var item = request.Item;
+        var kind = item.Kind == "library" ? "ready-made code" : "a tool";
+        var version = item.Version.Length <= 32 ? $" (version {item.Version})" : "";
+        if (request.ForTesting) return $"The team needs {kind}{version} to check that the project works.";
+        if (request.ForBuild)
+            return $"The team needs {kind}{version} to put together a working copy of the project.";
+        return $"The team wants to use {kind}{version}. {item.Purpose}";
+    }
+    private bool Locked => _busy || _saved || _stale;
+    private bool CanDecide => !Locked && _selected.Count != 0;
+    private bool CanApproveOnce => CanDecide && Review.Requests.All(x => !_selected.Contains(x.Choice) || x.OperationId != null);
+
+    protected override void OnInitialized()
+    {
+        // The parent keys this component by project and the exact set of visible revisions.
+        if (!Multiple) _selected.Add(Review.Requests.Single().Choice);
+    }
+
+    private void Select(SoftwareChoice choice, bool value)
+    {
+        if (value) _selected.Add(choice);
+        else _selected.Remove(choice);
+    }
+
+    private void SelectAll(ChangeEventArgs e)
+    {
+        foreach (var row in Review.Requests) Select(row.Choice, e.Value is true);
+    }
+
+    private async Task DecideAsync(string action)
+    {
+        if (!CanDecide || action == "Once" && !CanApproveOnce) return;
+        _busy = true;
+        _problem = null;
+        var reason = !string.IsNullOrWhiteSpace(_note) ? _note.Trim() : action switch
+        {
+            "Once" => "Approved for this operation only.",
+            "Approved" => "Approved for this project.",
+            "Alternatives" => "Please propose an alternative for this use.",
+            _ => "Declined by the project owner."
+        };
+        try
+        {
+            using var result = await Http.PostAsJsonAsync(
+                $"api/core/organizations/{OrganizationId:D}/workstreams/{ProjectId:D}/pipeline/software/decide",
+                new SoftwareDecision(_selected.ToArray(), action, reason));
+            if (result.IsSuccessStatusCode) _saved = true;
+            else
+            {
+                _stale = result.StatusCode is System.Net.HttpStatusCode.Conflict or System.Net.HttpStatusCode.Forbidden
+                    or System.Net.HttpStatusCode.NotFound;
+                _problem = result.StatusCode switch
+                {
+                    System.Net.HttpStatusCode.Conflict => "The request changed. Refresh and review the current items.",
+                    System.Net.HttpStatusCode.Forbidden => "Only a current owner can decide this request.",
+                    _ => "Couldn’t confirm the decision. Refresh to check its current status."
+                };
+            }
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
+            _problem = "Couldn’t confirm the decision. Check the current requests before retrying.";
+        }
+        finally { _busy = false; }
+        if (_saved || _stale) await RefreshRequested.InvokeAsync();
+    }
+}

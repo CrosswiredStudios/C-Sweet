@@ -20,6 +20,16 @@ namespace CSweet.UnitTests;
 public sealed class ComputePostgresTests
 {
     [PostgresTheory, Trait("Category", "AgentHarness")]
+    [InlineData("fresh")]
+    [InlineData("pending")]
+    public async Task VerifiedOfficeRecoversAcrossDatabaseReconnect(string scenario)
+    {
+        await using var database = new Database();
+        await database.CreateAsync();
+        await AgentRuntimeManagerTests.VerifyHiredOfficePlacementAsync(new ComputeBrokerTests.Fixture(database.Options()), automatic: scenario);
+    }
+
+    [PostgresTheory, Trait("Category", "AgentHarness")]
     [InlineData("x64")]
     [InlineData("arm64")]
     public async Task Hired_employee_replays_office_placement_with_relational_capacity_and_scope_filters(string architecture)

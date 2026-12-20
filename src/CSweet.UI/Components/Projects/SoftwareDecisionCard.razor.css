@@ -1,0 +1,70 @@
+.software-decision, .software-item, .single-request {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    min-width: 0;
+    gap: .5rem;
+    overflow-wrap: anywhere;
+}
+.software-decision { margin-top: .4rem; }
+.software-item {
+    border-bottom: 1px solid var(--mud-palette-divider);
+    padding: .5rem 0;
+}
+.selection, .item-title, .links {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .4rem .8rem;
+}
+.selection { justify-content: space-between; }
+.item-title span, .links, details { font-size: .85rem; }
+.notice, [role=alert] {
+    border-inline-start: 3px solid var(--mud-palette-warning);
+    padding: .2rem .75rem;
+}
+summary, a { cursor: pointer; color: var(--mud-palette-primary); }
+a { text-decoration: underline; text-underline-offset: .2em; }
+.software-decision details { margin: 0; }
+dt { margin-top: .4rem; font-weight: 600; }
+code { white-space: normal; overflow-wrap: anywhere; }
+.note input {
+    display: block;
+    margin-top: .5rem;
+    background: var(--mud-palette-surface);
+    color: inherit;
+    border: 1px solid var(--mud-palette-lines-inputs);
+    border-radius: .6rem;
+    padding: .65rem .75rem;
+    width: min(100%, 42rem);
+    font: inherit;
+}
+input[type=checkbox] { accent-color: var(--mud-palette-primary); }
+.decisions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: .55rem;
+    margin-block: .25rem;
+}
+.decisions ::deep button {
+    text-align: start;
+    text-transform: none;
+    letter-spacing: normal;
+    background: var(--activity-raised, var(--mud-palette-surface));
+    border: 1px solid var(--activity-border, var(--mud-palette-divider));
+    border-radius: .7rem;
+    line-height: 1.4;
+    padding: .7rem .9rem;
+    justify-content: flex-start;
+}
+.decisions ::deep button:is(:hover,:focus-visible):enabled {
+    border-color: var(--mud-palette-primary);
+    background: color-mix(in srgb, var(--mud-palette-primary) 6%, var(--mud-palette-surface));
+}
+.choice { display: grid; gap: .15rem; }
+.choice strong { color: var(--mud-palette-primary); font-size: .92rem; }
+.choice small { font-size: .82rem; font-weight: 400; color: var(--activity-text, var(--mud-palette-text-primary)); }
+.decisions ::deep button:disabled .choice { opacity: .55; }
+@container request (max-width: 540px) {
+    .decisions { grid-template-columns: 1fr; }
+}
+:focus-visible { outline: 2px solid var(--mud-palette-primary); outline-offset: 3px; }

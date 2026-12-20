@@ -19,7 +19,7 @@ using MudBlazor.Services;
 
 namespace CSweet.UnitTests;
 
-public sealed class AttentionNotificationCardTests
+public sealed partial class AttentionNotificationCardTests
 {
     private static readonly Guid Agent = Guid.NewGuid(), Installation = Guid.NewGuid(), Organization = Guid.NewGuid();
     private static PendingAgentQuestionResponse Question(string prompt, bool freeText = false) => new(Guid.NewGuid(), Agent, "Evelyn Brooks",
@@ -365,6 +365,17 @@ public sealed class AttentionNotificationCardTests
         public Task<string> DeliveryAsync(Guid project) => renderer.Dispatcher.InvokeAsync(async () =>
             (await renderer.RenderComponentAsync<ProjectPipelinesPanel>(ParameterView.FromDictionary(new Dictionary<string, object?> {
                 ["OrganizationId"] = Organization, ["ProjectId"] = project, ["Owner"] = true }))).ToHtmlString());
+        public Task<string> DecideSoftwareAsync(string action) => renderer.Dispatcher.InvokeAsync(async () =>
+        {
+            var button = Assert.Single(components.Buttons, b =>
+                b.UserAttributes?.GetValueOrDefault("data-software")?.ToString() == action);
+            Assert.False(button.Disabled);
+            var submit = button.OnClick;
+            await submit.InvokeAsync(new MouseEventArgs());
+            await submit.InvokeAsync(new MouseEventArgs());
+            return root.ToHtmlString();
+        });
+
         public Task<string> DecidePipelineAsync(string scenario) => renderer.Dispatcher.InvokeAsync(async () =>
         {
             Assert.Equal(3, components.Buttons.Count);

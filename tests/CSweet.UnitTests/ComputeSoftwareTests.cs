@@ -19,6 +19,32 @@ public sealed class ComputeSoftwareTests
     private static readonly SoftwareItem Echo = new("tool", "echo", "1", "guest:/bin/echo", new string('b',64), "Run a command");
     private static readonly SoftwareItem Library = new("library", "libc", "1", "guest:/lib/libc.so", new string('c',64), "Run a command");
 
+    [Fact]
+    public async Task SoftwareOverview_identifies_the_environment_and_inventory_without_authorizing_it()
+    {
+        await using var f = new ComputeDispatchTests.Fixture();
+        await f.InitializeAsync(false);
+        var b = f.Broker;
+        var db = b.Db;
+        var owner = await AddOwnerAsync(b);
+        (await db.Workstreams.AsTracking().SingleAsync()).Status = WorkstreamStatus.Approved;
+        (await db.CoreOrganizationUsers.AsTracking().SingleAsync(u => u.AgentInstallationId == b.Installation)).DisplayName = "Test engineer";
+        await db.SaveChangesAsync();
+        var card = Assert.Single(await OverviewIssueReader.PipelineAttentionAsync(db, b.Organization, owner, default, f.Time.Now));
+        var image = Assert.Single(card.SoftwareReview!.Requests);
+        Assert.Equal("Test engineer", image.Requester);
+        Assert.Equal("Create a project environment", image.Operation);
+        Assert.Equal(f.OperationId, image.OperationId);
+        Assert.False(image.InventoryRegistered);
+        Assert.Equal(Digest, image.Item.Version);
+        Assert.Equal("Blocked", (await db.ComputeOperations.SingleAsync()).Status);
+        var reviews = new SoftwareReviews(db, b.Organization, b.Workstream, f.Time.Now);
+        await reviews.DecideAsync(owner, null, new([image.Choice], "Once", "Only this operation"), default);
+        Assert.Empty(await OverviewIssueReader.PipelineAttentionAsync(db, b.Organization, owner, default, f.Time.Now));
+        Assert.Null(await f.Authorizer().ClaimAsync(f.OperationId, default));
+        Assert.Equal(ComputeSoftware.Missing, (await db.ComputeOperations.SingleAsync()).FailureCode);
+    }
+
     internal static async Task<Guid> AddOwnerAsync(ComputeBrokerTests.Fixture f)
     {
         var owner = Guid.NewGuid();
