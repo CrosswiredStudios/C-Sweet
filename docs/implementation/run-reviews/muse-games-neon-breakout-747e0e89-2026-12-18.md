@@ -80,6 +80,14 @@ The test source and Git provider are fixtures. Tool actions for the browser prob
 
 **Gateway replay.** With the released assemblies in a separate harness directory, all 12 cases passed. The updated live case injected the original schema rejection through the gateway validator and resumed the retained assessment with the corrected schema. Muse used the production prompts to judge the Chromium fixture, the technical review and final integrated QA. The provider and browser tool selections were scripted. The first hosted Headquarters image corresponds to `6e7f26ba`. It predates the gateway correction at `6f6e75a7` and requires a coordinated API and AgentHost upgrade before resuming a retained schema rejection.
 
+### Live completion on December 19, 17:44 to 18:02 Pacific
+
+**Operator action.** The owner restarted the full Visual Studio Debug session with the corrected AgentHost and API. Both services started by 17:44:07. Monitoring used read-only queries. Ticket history and audit records show no human retry, reassignment, evidence change or approval of the work.
+
+**Automatic recovery.** At 17:44:18, `WorkOrchestrator.RecoverReviewSchemaAsync` linked the failed second attempt to the retained publication and measurement. Victor claimed the third and final allowed attempt on the same review. He approved the candidate after checking the drawing code, the bottom crossing and the rendered digit change. Integration found conflicts in two observation files against the newer story head `9ecabbae`. Adrian claimed the repair and regenerated all five browser records. Victor independently approved the replacement `8e8fce71`, which integrated as `01f36daed02a7e51aa704176810a445bcddfa889`.
+
+**Completion.** At 18:02:43 both the ticket and its execution reached Completed. Rohan's independent Chromium run on the exact integrated commit passed 53 of 53 checks including all seven life-loss checks. His canvas probe recorded the visible digit change from 3 to 2 and exactly one life-lost event. The post-restart sequence used 55 completed live model calls across four agent leases. There was one schema recovery, one successful replacement integration and one passing validation on that commit. The original measurement was never reissued or used as final QA. Ticket 18 was dispatched automatically. See the ledger entries from `17-schema-recovered` through `17-done`.
+
 ### December 19, 19:18 Pacific | Ticket 19 recovered before QA
 
 **Interruption.** Adrian Silva 4.11.1 picked up “Restart from game over with fresh layout” at 18:37:01. AgentHost recorded a `DbUpdateConcurrencyException` on `csweet/work/renew` at 18:48:47.956, about 49 ms after progress 339. The writer that won the race is unknown. The SDK received HTTP 500 and cancelled the callback. The lease was confirmed until 18:51:47 and the work deadline was 19:43:15. The older generic cancellation message obscured the failure in the discussion. Rohan's previous QA pass belonged to ticket 18.
