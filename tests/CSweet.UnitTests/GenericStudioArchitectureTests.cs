@@ -12,9 +12,17 @@ public sealed class GenericStudioArchitectureTests
             "CSweet.AgentHost", "CSweet.Contracts"
         };
         var forbidden = new[] { "phaser", "babylon", "godot", "video-game-" };
+        // The API's local catalog contains independently built agent checkouts. Only
+        // exclude it when the project explicitly excludes Plugins from its inputs.
+        var api = Path.Combine(root, "src", "CSweet.Api");
+        var project = System.Xml.Linq.XDocument.Load(Path.Combine(api, "CSweet.Api.csproj"));
+        var excluded = project.Descendants("DefaultItemExcludes")
+            .SelectMany(element => element.Value.Split(';')).Contains("Plugins/**", StringComparer.Ordinal);
+        var catalog = Path.Combine(api, "Plugins", "Agents") + Path.DirectorySeparatorChar;
         var violations = sourceRoots
             .SelectMany(name => Directory.EnumerateFiles(Path.Combine(root, "src", name), "*.cs",
                 SearchOption.AllDirectories))
+            .Where(file => !excluded || !file.StartsWith(catalog, StringComparison.Ordinal))
             .Select(file => new { File = file, Text = File.ReadAllText(file) })
             .Where(file => forbidden.Any(value => file.Text.Contains(value, StringComparison.OrdinalIgnoreCase)))
             .Select(file => Path.GetRelativePath(root, file.File))
