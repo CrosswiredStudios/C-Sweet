@@ -63,8 +63,10 @@ public sealed class ComputeBrokerTests
         public bool Enabled { get; set; } = true;
         public string Architecture { get; set; } = "x64";
         public HashSet<string> Features { get; set; } = [];
+        public RegisteredComputeTemplate? OfficePlacement { get; set; }
+        public string TemplateId => OfficePlacement?.Template.Id ?? "ubuntu-clean";
         public Task<RegisteredComputeTemplate?> ResolveAsync(Guid organizationId, string templateId, CancellationToken token) =>
-            Task.FromResult<RegisteredComputeTemplate?>(Enabled ? new(new("ubuntu-clean", "linux", Architecture,
+            Task.FromResult<RegisteredComputeTemplate?>(Enabled ? OfficePlacement ?? new(new("ubuntu-clean", "linux", Architecture,
                 "sha256:" + new string('a', 64), Features), "test-provider", Guid.Parse("f78f34e8-1b0f-428a-ad24-4c31d5a87781")) : null);
     }
 
@@ -89,7 +91,7 @@ public sealed class ComputeBrokerTests
         public Audit Ledger { get; } = new();
         public ComputeBroker Broker { get; }
         public RequestComputeEnvironment Request => new(Workstream, "installer-test", "request-1",
-            new("linux", "x64", "ubuntu-clean", new(2, 4096, 20480), 600));
+            new("linux", "x64", Templates.TemplateId, new(2, 4096, 20480), 600));
         public Fixture(DbContextOptions<CSweetDbContext>? options = null)
         {
             Options = options ?? new DbContextOptionsBuilder<CSweetDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options;
@@ -127,7 +129,7 @@ public sealed class ComputeBrokerTests
                 AgentInstallationId = Installation, IsActive = true, EmployeeType = EmployeeType.Agent });
             Db.Workstreams.Add(new() { Id = Workstream, OrganizationId = Organization, AccountableManagerOrganizationUserId = actorId });
             var constraints = new ComputeGrantConstraints(1, new(2, 4096, 20480), 1, 600,
-                ["linux"], ["x64"], ["ubuntu-clean"]);
+                ["linux"], ["x64"], [Templates.TemplateId]);
             foreach (var action in new[] { InfrastructureActions.Provision, InfrastructureActions.Read, InfrastructureActions.List, InfrastructureActions.Start, InfrastructureActions.Stop, InfrastructureActions.Restart, InfrastructureActions.Destroy })
                 Db.ScopedActionGrants.Add(new() { Id = Guid.NewGuid(), OrganizationId = Organization,
                     SubjectKind = GrantSubjectKind.AgentInstallation, SubjectId = Installation,

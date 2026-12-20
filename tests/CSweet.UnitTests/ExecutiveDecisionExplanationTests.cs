@@ -49,7 +49,16 @@ public sealed partial class ExecutiveDecisionServiceTests
         Assert.Null(row.AnsweredAt);
         Assert.Equal(2, await db.ChatTurns.CountAsync());
         Assert.Single(await decisions.ListPendingForUserAsync(setup.OrganizationId, setup.OwnerId));
-        await new ChatTurnService(db).CancelAsync(setup.OrganizationId, id);
+        // A follow-up status notification belongs to the decision turn, never to an ordinary chat edit.
+        var turns = new ChatTurnService(db);
+        Assert.True(await turns.CancelAsync(setup.OrganizationId, id));
+        Assert.False(await turns.CancelAsync(setup.OrganizationId, id));
+        var notification = Assert.Single(await db.CommunicationEventOutbox
+            .Where(x => x.EventType == CommunicationEvents.DecisionFollowUpUpdated).ToListAsync());
+        Assert.Equal(setup.OrganizationId, notification.OrganizationId);
+        Assert.Equal(setup.ConversationId, notification.ChatId);
+        using var payload = System.Text.Json.JsonDocument.Parse(notification.DataJson);
+        Assert.Equal(id, payload.RootElement.GetProperty("turnId").GetGuid());
         Assert.True((await decisions.AnswerAsync(setup.OrganizationId, setup.ConversationId, decision.Id, setup.OwnerId,
             new("staff", null, "explicit-answer"))).Succeeded);
         Assert.Null(await Ask(setup.OwnerId, setup.ConversationId, question with { RequestId = Guid.NewGuid() }));

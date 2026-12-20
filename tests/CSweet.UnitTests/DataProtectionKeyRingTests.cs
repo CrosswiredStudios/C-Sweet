@@ -21,9 +21,9 @@ public sealed class DataProtectionKeyRingTests
         using (var scope = migrator.CreateScope())
         {
             scope.ServiceProvider.GetRequiredService<CSweetDbContext>().Database.EnsureCreated();
-            CSweetDatabaseInitializer.EnsureDataProtectionKeyRing(
-                scope.ServiceProvider,
-                new DateTimeOffset(2026, 8, 10, 0, 0, 0, TimeSpan.Zero));
+            // The independent ASP.NET providers evaluate expiration against the system clock.
+            CSweetDatabaseInitializer.EnsureDataProtectionKeyRing(scope.ServiceProvider);
+            CSweetDatabaseInitializer.EnsureDataProtectionKeyRing(scope.ServiceProvider);
         }
 
         var producerProtector = producer.GetRequiredService<IDataProtectionProvider>()
@@ -37,6 +37,28 @@ public sealed class DataProtectionKeyRingTests
         Assert.Single(verificationScope.ServiceProvider
             .GetRequiredService<CSweetDbContext>()
             .DataProtectionKeys);
+    }
+
+    [Fact]
+    public void ExpiredBootstrapKeyIsRetainedWhenTheProviderRotates()
+    {
+        var name = $"data-protection-{Guid.NewGuid():N}";
+        var root = new InMemoryDatabaseRoot();
+        using var migrator = BuildHost(name, root);
+        using var producer = BuildHost(name, root);
+        using var consumer = BuildHost(name, root);
+        using var scope = migrator.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<CSweetDbContext>();
+        db.Database.EnsureCreated();
+        CSweetDatabaseInitializer.EnsureDataProtectionKeyRing(scope.ServiceProvider, DateTimeOffset.UtcNow.AddDays(-100));
+        var expired = Assert.Single(db.DataProtectionKeys.AsNoTracking());
+
+        const string purpose = "CSweet.AgentWorkInbox.Payload.v1";
+        var payload = producer.GetRequiredService<IDataProtectionProvider>().CreateProtector(purpose).Protect("after rotation");
+        Assert.Equal("after rotation", consumer.GetRequiredService<IDataProtectionProvider>().CreateProtector(purpose).Unprotect(payload));
+        var keys = db.DataProtectionKeys.AsNoTracking().ToList();
+        Assert.Equal(2, keys.Count);
+        Assert.Contains(keys, key => key.Id == expired.Id && key.Xml == expired.Xml);
     }
 
     private static ServiceProvider BuildHost(string databaseName, InMemoryDatabaseRoot databaseRoot)

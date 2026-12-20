@@ -64,7 +64,8 @@ public sealed class CommunicationEventTests
 
         var eventTypes = await db.CommunicationEventOutbox.Select(x => x.EventType).Distinct().ToListAsync();
         Assert.Equal(
-            CommunicationEvents.All.Except([CommunicationEvents.MessageMentioned, CommunicationEvents.DecisionUpdated]).Order(),
+            CommunicationEvents.All.Except([CommunicationEvents.MessageMentioned, CommunicationEvents.DecisionUpdated,
+                CommunicationEvents.DecisionFollowUpUpdated]).Order(),
             eventTypes.Order());
         Assert.All(await db.CommunicationEventOutbox.ToListAsync(), item =>
         {

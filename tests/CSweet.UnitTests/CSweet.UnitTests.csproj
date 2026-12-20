@@ -68,7 +68,16 @@
   </ItemGroup>
   <ItemGroup><ProjectReference Include="../CSweet.Compute.GuestFixture/CSweet.Compute.GuestFixture.csproj" ReferenceOutputAssembly="false" /></ItemGroup>
   <Target Name="CopyComputeGuestFixture" AfterTargets="Build">
-    <ItemGroup><ComputeGuestFixtureFiles Include="../CSweet.Compute.GuestFixture/bin/$(Configuration)/$(TargetFramework)/CSweet.Compute.GuestFixture.*" /></ItemGroup>
+    <!-- Resolve the referenced build, including custom output roots and runtime identifiers. -->
+    <MSBuild Projects="../CSweet.Compute.GuestFixture/CSweet.Compute.GuestFixture.csproj" Targets="GetTargetPath">
+      <Output TaskParameter="TargetOutputs" ItemName="_GuestFixtureTarget" />
+    </MSBuild>
+    <PropertyGroup>
+      <_GuestFixtureBase>@(_GuestFixtureTarget->'%(RootDir)%(Directory)%(Filename)')</_GuestFixtureBase>
+    </PropertyGroup>
+    <Error Condition="'$(_GuestFixtureBase)' == '' Or !Exists('$(_GuestFixtureBase).dll')"
+           Text="The referenced compute guest fixture was not built at '$(_GuestFixtureBase)'." />
+    <ItemGroup><ComputeGuestFixtureFiles Include="$(_GuestFixtureBase).*" /></ItemGroup>
     <Copy SourceFiles="@(ComputeGuestFixtureFiles)" DestinationFolder="$(OutDir)guest-fixture" />
   </Target>
 <ItemGroup>

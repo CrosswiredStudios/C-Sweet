@@ -106,7 +106,7 @@ public sealed class ComputeWorkloadTests
             ScopeId = f.Workstream, Action = action, GrantedAt = new ComputeBrokerTests.Clock().GetUtcNow().AddDays(-1),
             ExpiresAt = new ComputeBrokerTests.Clock().GetUtcNow().AddHours(2),
             ConstraintsJson = JsonSerializer.Serialize(new ComputeGrantConstraints(1, new(2, 4096, 20480), 1, 600,
-                ["linux"], ["x64"], ["ubuntu-clean"], AllowedPublishedPorts: [port]), ComputeProtocol.Json) });
+                ["linux"], ["x64"], [f.Templates.TemplateId], AllowedPublishedPorts: [port]), ComputeProtocol.Json) });
         await f.Db.SaveChangesAsync(); f.Db.ChangeTracker.Clear();
     }
 }
