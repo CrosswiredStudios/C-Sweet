@@ -18,7 +18,7 @@ using CSweet.UI.Localization;
 
 namespace CSweet.UnitTests;
 
-public sealed class ProjectsWorkspaceTests
+public sealed partial class ProjectsWorkspaceTests
 {
     [Theory]
     [InlineData(true)]
@@ -301,16 +301,19 @@ public sealed class ProjectsWorkspaceTests
     private static Task<string> RenderDelivery(Api api) => Render(api,
         new() { ["OrganizationId"] = api.OrganizationId, ["WorkstreamId"] = api.ProjectId, ["Tab"] = "delivery" });
 
-    private static async Task<string> Render(Api api, Dictionary<string, object?> parameters)
+    private static Task<string> Render(Api api, Dictionary<string, object?> parameters) => Render<Projects>(api, parameters);
+
+    private static async Task<string> Render<T>(HttpMessageHandler api, Dictionary<string, object?> parameters) where T : IComponent
     {
         var services = new ServiceCollection().AddLogging(); services.AddMudServices(); services.AddCSweetLocalization();
         services.AddSingleton<IJSRuntime, NoJavaScript>();
         services.AddSingleton<NavigationManager, TestNavigation>();
         services.AddSingleton(new HttpClient(api) { BaseAddress = new("http://localhost/") });
         services.AddScoped<AppRealtimeState>();
+        services.AddScoped<ICurrentActivityClient, CurrentActivityClient>();
         await using var provider = services.BuildServiceProvider();
         await using var renderer = new HtmlRenderer(provider, provider.GetRequiredService<ILoggerFactory>());
-        return await renderer.Dispatcher.InvokeAsync(async () => (await renderer.RenderComponentAsync<Projects>(ParameterView.FromDictionary(parameters))).ToHtmlString());
+        return await renderer.Dispatcher.InvokeAsync(async () => (await renderer.RenderComponentAsync<T>(ParameterView.FromDictionary(parameters))).ToHtmlString());
     }
 
     private sealed class Api : HttpMessageHandler
@@ -320,7 +323,11 @@ public sealed class ProjectsWorkspaceTests
         public Guid ManagerId { get; } = Guid.NewGuid();
         public bool Populated { get; init; }
         public bool CanRename { get; init; }
+        public bool HasPlayableBuild { get; init; }
+        public ProjectPlayableBuild? LatestBuild { get; init; }
         public bool HasProjectUsage { get; init; }
+        public ProjectSprintTransition? Transition { get; init; }
+        public List<CurrentActivityItem> CurrentActivities { get; } = [];
         public List<string> Paths { get; } = [];
         public List<HttpMethod> Methods { get; } = [];
         public IReadOnlyList<WorkDeliveryPlanResponse> DeliveryPlans { get; set; } = [];
@@ -333,7 +340,12 @@ public sealed class ProjectsWorkspaceTests
             object result;
             if (path.EndsWith($"/{ProjectId}/inspection")) result = Inspection();
             else if (path.EndsWith("/workstreams/inspection")) result = new ProjectPortfolioResponse(DateTimeOffset.UtcNow, 1, 1,
-                [new(ProjectId, "Neon Bash", "Ship a prototype", "Active", "Development", "software-prototype.v1", 1, ManagerId, null, null, null, 1, DateTimeOffset.UtcNow, 1, 1, 5, 0, 0, null) { AccountableManagerName = "Matt", BlockedItems = 2, ReleaseReady = false }]);
+                [new(ProjectId, "Neon Bash", "Ship a prototype", "Active", "Development", "software-prototype.v1", 1, ManagerId, null, null, null, 1, DateTimeOffset.UtcNow, 1, 1, 5, 0, 0, null) { AccountableManagerName = "Matt", BlockedItems = 2, ReleaseReady = false, BetweenSprints = Transition }]);
+            else if (path.EndsWith("/dashboard/activity") && CurrentActivities.Count > 0)
+            {
+                Assert.Contains("projectsOnly=true", request.RequestUri.Query);
+                result = new CurrentActivityPage(DateTimeOffset.UtcNow, CurrentActivities.Count, CurrentActivities, null);
+            }
             else if (path.EndsWith("/work/delivery/read")) result = DeliveryPlans;
             else if (path.EndsWith("/project-setup/options")) result = new ProjectSetupOptions(CurrentUserId ?? ManagerId, false,
                 [new(ManagerId, "Gabriel Reyes", "Human", null, true), .. DeliveryPeople], [], []);
@@ -356,7 +368,7 @@ public sealed class ProjectsWorkspaceTests
         }
         private ProjectInspectionResponse Inspection()
         {
-            if (!Populated) return new(Resource() with { Id = ProjectId }, new(0, 0, 0, 0, 0, 0, 0, false), [], [], [], [], [], [], [], DateTimeOffset.UtcNow) { CanRename = CanRename };
+            if (!Populated) return new(Resource() with { Id = ProjectId }, new(0, 0, 0, 0, 0, 0, 0, false), [], [], [], [], [], [], [], DateTimeOffset.UtcNow) { CanRename = CanRename, HasPlayableBuild = HasPlayableBuild, LatestBuild = LatestBuild };
             ProjectInspectionResource Item(string type, string title, string status) => Resource() with { ResourceType = type, Title = title, Status = status, TypeKey = null, Revision = null, DeepLink = "/linked-record" };
             ProjectAuditEntry Entry(string summary) => new(Guid.NewGuid(), 1, DateTimeOffset.UtcNow, "work.completed", "Work", "Succeeded", "Project", ProjectId, summary, "Agent", ManagerId, "Gabriel Reyes", null, null, null, null, null, "hash");
             return new(Resource() with { Metadata = JsonSerializer.SerializeToElement(new { Outcome = string.Concat(Enumerable.Repeat("Deliver a polished browser game with responsive controls, readable visual effects, and an accessible first-time player experience. ", 5)), LifecycleStage = "Concept" }) },

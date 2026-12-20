@@ -43,7 +43,8 @@ public sealed partial class CSweetDbContext
                 progress = x.Status is WorkTaskStatus.Completed ||
                     entry.State == EntityState.Added || (entry.State == EntityState.Modified &&
                     (Changed(nameof(x.PlanningRevision)) || Changed(nameof(x.AssignmentRevision)))); break;
-            case Artifact x when Changed(nameof(x.LatestRevisionId), nameof(x.AcceptedRevisionId), nameof(x.DocumentStatus)):
+            case Artifact x when x.DocumentType != Contracts.Core.ArtifactDocumentTypes.ProjectIcon &&
+                Changed(nameof(x.LatestRevisionId), nameof(x.AcceptedRevisionId), nameof(x.DocumentStatus)):
                 project = x.WorkstreamId; id = x.Id; detail = $"Artifact {x.Title}: {x.DocumentStatus}"; progress = true; break;
             case AgentCoordinationSession x when Changed(nameof(x.Status), nameof(x.NextTurnOrdinal)):
                 project = x.WorkstreamId; id = x.Id; detail = $"Coordination {x.Subject}: {x.Status}. {x.FinalSummary}";

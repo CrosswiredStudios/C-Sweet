@@ -19,7 +19,7 @@
                 <MudText Typo="Typo.h5">@(_detail?.Document.Title ?? L["Common.Loading"])</MudText>
                 @if (_detail is { } headingDetail)
                 {
-                    <span class="artifact-workspace-type">@(IsRetainedEvidence ? L["ArtifactWorkspace.QaTestHistory"] : headingDetail.DocumentTypeDisplayName ?? FormatDocumentType(headingDetail.Document.DocumentType))</span>
+                    <span class="artifact-workspace-type">@(IsProjectIcon ? L["Portfolio.Icon"] : IsRetainedEvidence ? L["ArtifactWorkspace.QaTestHistory"] : headingDetail.DocumentTypeDisplayName ?? FormatDocumentType(headingDetail.Document.DocumentType))</span>
                 }
             </div>
         </div>
@@ -90,7 +90,19 @@
                         <span>@L.Format("ArtifactWorkspace.PreviewCaption", new { number = preview.Number, status = IsRetainedEvidence ? L["ArtifactWorkspace.SavedEvidence"] : preview.Status })</span>
                         <span>@L.Format("ArtifactWorkspace.Updated", new { time = Time.Format(preview.CreatedAt, "MMM d, yyyy · h:mm tt") })</span>
                     </div>
-                    @if (IsRetainedEvidence)
+                    @if (IsProjectIcon)
+                    {
+                        var image = new Uri(Http.BaseAddress!, $"api/organizations/{OrganizationId:D}/documents/{ArtifactId:D}/image");
+                        <article class="artifact-markdown-preview">
+                            <img src="@image" alt="@detail.Document.Title" style="display:block;max-width:100%;max-height:48vh;margin:0 auto 1rem" />
+                            <a href="@($"{image}?download=true")">@L["Portfolio.Download"]</a>
+                            @if (detail.Document.WorkstreamId is Guid projectId)
+                            {
+                                <a href="@($"/organizations/{OrganizationId:D}/projects/{projectId:D}?tab=overview")">@L["Projects.OpenProject"] →</a>
+                            }
+                        </article>
+                    }
+                    else if (IsRetainedEvidence)
                     {
                         <article class="artifact-markdown-preview">
                             <p>@L["ArtifactWorkspace.Evidence.Intro"]</p>
@@ -103,7 +115,7 @@
                 </div>
                 }
             </MudTabPanel>
-            @if (!ReviewOnly)
+            @if (!ReviewOnly && !IsProjectIcon)
             {
             <MudTabPanel Text="@L["Common.Edit"]" Icon="@Icons.Material.Outlined.Edit">
                 <MudTextField @bind-Value="_draft" Label="@L["ArtifactWorkspace.MarkdownLabel"]" Variant="Variant.Outlined"
@@ -114,7 +126,7 @@
                 </div>
             </MudTabPanel>
             }
-            @if (!ReviewOnly && RevisionId is null)
+            @if (!ReviewOnly && !IsProjectIcon && RevisionId is null)
             {
                 @foreach (var tool in detail.Views)
                 {
@@ -257,6 +269,7 @@
     private bool _disposed;
     private long _loadVersion;
     private (Guid Organization, Guid Artifact, Guid? Revision)? _binding;
+    private bool IsProjectIcon => _detail?.Document.DocumentType == ArtifactDocumentTypes.ProjectIcon;
     private bool IsRetainedEvidence => ArtifactDocumentTypes.IsRetainedEvidence(_detail?.Document.DocumentType ?? "");
     private ArtifactRevisionResponse? PreviewRevision
     {
@@ -279,7 +292,7 @@
         _draftBase = null; _draft = ""; _busy = false;
         _detail = null; _error = null; _decisionComment = null; _tab = 0;
         await LoadAsync();
-        if (binding == _binding && !ReviewOnly && RevisionId is null && InitialView is not null && _detail is { } detail)
+        if (binding == _binding && !ReviewOnly && !IsProjectIcon && RevisionId is null && InitialView is not null && _detail is { } detail)
         {
             // Preview and Edit precede the views returned for this particular document.
             var index = detail.Views.ToList().IndexOf(InitialView);

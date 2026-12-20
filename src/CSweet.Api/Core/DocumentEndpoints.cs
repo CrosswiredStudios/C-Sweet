@@ -1,5 +1,6 @@
 using CSweet.Api.Auth;
 using CSweet.Application.Core;
+using CSweet.Application.GenAi;
 using CSweet.Contracts.Core;
 
 namespace CSweet.Api.Core;
@@ -9,6 +10,25 @@ public static class DocumentEndpoints
     public static IEndpointRouteBuilder MapDocumentEndpoints(this IEndpointRouteBuilder endpoints)
     {
         var group = endpoints.MapGroup("/api/organizations/{organizationId:guid}/documents").RequireAuthorization();
+
+        group.MapPut("/projects/{projectId:guid}/icon", async (Guid organizationId, Guid projectId,
+            SetProjectIconRequest request, HttpContext http, IArtifactDocumentService service, CancellationToken token) =>
+            await ExecuteAsync(http, async actor => Results.Ok(new
+            {
+                artifactId = await service.SetProjectIconAsync(organizationId, actor, projectId, request, token)
+            }))).WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(6 * 1024 * 1024));
+
+        group.MapGet("/{artifactId:guid}/image", async (Guid organizationId, Guid artifactId, bool? download,
+            HttpContext http, IArtifactDocumentService service, IMediaAssetService media, CancellationToken token) =>
+            await ExecuteAsync(http, async actor =>
+            {
+                var id = await service.GetProjectImageAsync(organizationId, actor, artifactId, token);
+                if (id is null || await media.OpenReadAsync(id.Value, organizationId, token) is not { } file)
+                    return Results.NotFound();
+                http.Response.Headers.CacheControl = "private, no-store";
+                http.Response.Headers.XContentTypeOptions = "nosniff";
+                return Results.Stream(file.Content, file.Asset.ContentType, download == true ? file.Asset.FileName : null);
+            })).AllowFromMobile(MobileAccess.Read, "Requires document access or active project icon visibility.");
 
         group.MapGet("/views", async (Guid organizationId, HttpContext http,
             IArtifactDocumentService service, CancellationToken token) =>

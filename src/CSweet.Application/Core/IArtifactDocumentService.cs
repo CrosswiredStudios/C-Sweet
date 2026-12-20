@@ -7,6 +7,9 @@ public sealed record ArtifactAgentActor(Guid OrganizationUserId, Guid Installati
 
 public interface IArtifactDocumentService
 {
+    Task<Guid?> SetProjectIconAsync(Guid organizationId, ArtifactHumanActor actor, Guid projectId,
+        SetProjectIconRequest request, CancellationToken token);
+    Task<Guid?> GetProjectImageAsync(Guid organizationId, ArtifactHumanActor actor, Guid artifactId, CancellationToken token);
     Task<IReadOnlyList<CSweet.Contracts.Plugins.InstalledDocumentView>> ListViewsAsync(Guid organizationId, ArtifactHumanActor actor, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<ArtifactDocumentSummary>> BrowseAsync(Guid organizationId, ArtifactHumanActor actor, ArtifactDocumentQuery query, CancellationToken cancellationToken = default);
     Task<ArtifactDocumentDetail?> GetAsync(Guid organizationId, ArtifactHumanActor actor, Guid artifactId, CancellationToken cancellationToken = default);

@@ -1,19 +1,12 @@
+@using CSweet.Contracts.Core
 @using CSweet.WorkManagement.Contracts
 @inject HttpClient Http
+@inject IAppLocalizer L
 
-<section class="pipelines" aria-label="Project pipelines" aria-busy="@(_busy ? "true" : "false")">
-    <header>
-        <h2>Pipelines and environments</h2>
-        <MudButton Disabled="_busy" OnClick="LoadAsync" Variant="Variant.Outlined" Color="Color.Primary"
-                   StartIcon="@Icons.Material.Outlined.Refresh">@(_busy ? "Refreshing…" : "Refresh")</MudButton>
-    </header>
+<section class="pipelines" aria-label="@L["Delivery.Pipelines"]" aria-busy="@(_busy ? "true" : "false")">
     @if (_problem != null) { <p role="alert">@_problem</p> }
     @if (_snapshot is { } data)
     {
-        @if (Owner)
-        {
-            <SoftwareReviewPanel @key="(Api, _request)" Api="@Api" />
-        }
         @if (Owner && _packages is { } packages)
         {
             <aside class="panel">
@@ -22,23 +15,118 @@
                                          Review="packages" Disabled="_busy" RefreshRequested="LoadAsync" />
             </aside>
         }
-        <div class="panel">
-            @if (data.Readiness is { } readiness)
+        @if (Owner)
+        {
+            @foreach (var proposal in data.Definitions.Where(d => d.Status == "Proposed"))
             {
-                <h3>Build setup <span class="state" data-state="@readiness.Status">@(readiness.Status switch
-                    {
-                        "ChangesRequested" => "Changes requested",
-                        "AwaitingImplementation" => "Awaiting implementation",
-                        "WaitingApproval" => "Waiting for approval",
-                        "NeedsRepair" => "Needs repair",
-                        _ => readiness.Status
-                    })</span></h3>
+                <aside class="panel" @key="proposal.Revision">
+                    <h3>Review build pipeline revision @proposal.Revision</h3>
+                    <PipelineReviewDecisionCard @key="(Api, proposal.Revision, _request)" OrganizationId="OrganizationId"
+                        ProjectId="ProjectId" Revision="proposal.Revision" InDelivery="true" RefreshRequested="LoadAsync" />
+                </aside>
+            }
+        }
+    }
+    @if (_detail != Detail.None)
+    {
+        <button type="button" class="back" @onclick="() => _detail = Detail.None">
+            <MudIcon Icon="@Icons.Material.Outlined.ArrowBack" Size="Size.Small" /> @L["Delivery.Back"]
+        </button>
+    }
+    <div class="dashboard @(Inspector ? "inspector" : "") @(_detail == Detail.Tools ? "expanded" : "")"
+         hidden="@(_detail is Detail.Setup or Detail.Evidence)">
+        @if (_snapshot is { } snapshot)
+        {
+            var definition = snapshot.Definitions.FirstOrDefault(d => d.Status == "Active") ?? snapshot.Definitions.FirstOrDefault();
+            <section class="panel environments" hidden="@(_detail != Detail.None)">
+                <h2>@L["Delivery.Pipelines"]</h2>
+                <button type="button" class="shortcut" @onclick="() => _detail = Detail.Setup">
+                    <span class="symbol"><MudIcon Icon="@Icons.Material.Outlined.AccountTree" /></span>
+                    <span>
+                        <strong>@L["Delivery.Setup"]</strong>
+                        @if (snapshot.Readiness is { } setup)
+                        {
+                            <span class="readiness" data-state="@setup.Status">@ReadinessLabel(setup.Status)</span>
+                            @if (definition != null) { <span> · </span> }
+                        }
+                        @if (definition != null)
+                        {
+                            <span>@definition.Status · @L.Format("Delivery.Revision", new { revision = definition.Revision })</span>
+                        }
+                        else if (snapshot.Readiness == null) { <span>No pipeline configured</span> }
+                    </span>
+                    <MudIcon Icon="@Icons.Material.Outlined.ChevronRight" Size="Size.Small" />
+                </button>
+                @if (snapshot.Definitions.Count > 0)
+                {
+                    <div class="shortcut">
+                        <span class="symbol"><MudIcon Icon="@Icons.Material.Outlined.Computer" /></span>
+                        <div>
+                            <strong>@L["Delivery.Development"]</strong>
+                            @if (snapshot.Development is { } dev)
+                            {
+                                <a href="@DevelopmentUrl">Latest healthy build <code title="@dev.CommitSha">@Short(dev.CommitSha)</code></a>
+                            }
+                            else { <span>@L["Delivery.AwaitingDeployment"]</span> }
+                        </div>
+                    </div>
+                    <div class="shortcut">
+                        <span class="symbol"><MudIcon Icon="@Icons.Material.Outlined.FactCheck" /></span>
+                        <div>
+                            <strong>@L["Delivery.Quality"]</strong>
+                            <span>@(snapshot.ReviewingStageId.HasValue ? L["Delivery.Reserved"] : L["Delivery.Available"]) · @L.Format("Delivery.Waiting", new { count = snapshot.QueueLength })</span>
+                            @if (snapshot.Quality is { } qa)
+                            {
+                                <a href="@qa.AccessReference">QA build <code title="@qa.CommitSha">@Short(qa.CommitSha)</code> · Generation @qa.Generation</a>
+                            }
+                        </div>
+                    </div>
+                }
+            </section>
+        }
+        <section class="panel builds" hidden="@(_detail != Detail.None)">
+            <header>
+                <h2>@L["Delivery.Builds"] @if (_snapshot != null) { <span class="count">@_snapshot.Runs.Count</span> }</h2>
+                <button type="button" class="refresh" disabled="@_busy" @onclick="LoadAsync">
+                    <MudIcon Icon="@Icons.Material.Outlined.Refresh" Size="Size.Small" /> @(_busy ? L["Common.Loading"] : L["Common.Refresh"])
+                </button>
+            </header>
+            @if (_snapshot is { } builds)
+            {
+                <ProjectBuildRuns Snapshot="builds" Inspector="Inspector" Packages="_packages" Owner="Owner" Busy="_busy"
+                                  OrganizationId="OrganizationId" ProjectId="ProjectId" Retry="RetryAsync" />
+            }
+        </section>
+        @if (Owner && _snapshot != null)
+        {
+            <div class="panel software" hidden="@(_detail is not (Detail.None or Detail.Tools))">
+                <SoftwareReviewPanel @key="(Api, _request)" Api="@Api" Expanded="@(_detail == Detail.Tools)" Open="() => _detail = Detail.Tools" />
+            </div>
+        }
+        <button type="button" class="panel shortcut evidence" hidden="@(_detail != Detail.None)" @onclick="() => _detail = Detail.Evidence"
+                title="@L.Format("Projects.Evidence.Summary", new { count = Evidence.Count })">
+            <span class="symbol"><MudIcon Icon="@Icons.Material.Outlined.FolderOpen" /></span>
+            <span><strong>@L["Projects.Evidence.Title"]</strong>@L.Format("Common.Count.Items", new { count = Evidence.Count })</span>
+            <MudIcon Icon="@Icons.Material.Outlined.ChevronRight" Size="Size.Small" />
+        </button>
+    </div>
+    <div hidden="@(_detail != Detail.Evidence)">
+        <ProjectResourceSection Title="@L["Projects.Evidence.Title"]" Description="@L["Projects.Evidence.Description"]" Resources="Evidence"
+            Groups='@(new[] { "All", "Builds", "Previews", "Media", "Evaluations", "Release" })' ShowPreviews="true"
+            EmptyText="@L["Projects.Evidence.Empty"]" Icon="@Icons.Material.Outlined.Inventory2" />
+    </div>
+    @if (_snapshot is { } pipeline)
+    {
+        <div class="panel setup" hidden="@(_detail != Detail.Setup && (pipeline.Definitions.Count != 0 || _detail != Detail.None))">
+            @if (pipeline.Readiness is { } readiness)
+            {
+                <h3>@L["Delivery.Setup"] <span class="state" data-state="@readiness.Status">@ReadinessLabel(readiness.Status)</span></h3>
                 <p>@readiness.Action</p>
                 @if (readiness.ResolverId.HasValue)
                 {
                     <details><summary>Responsible employee</summary><code>@readiness.ResolverId</code></details>
                 }
-                @if (Owner && data.Definitions.Count == 0)
+                @if (Owner && pipeline.Definitions.Count == 0)
                 {
                     <div class="controls">
                         @if (readiness.Status != "SourceOnly")
@@ -52,20 +140,14 @@
                     </div>
                 }
             }
-            else if (data.Definitions.Count == 0)
+            else if (pipeline.Definitions.Count == 0)
             {
                 <h3>No pipeline configured</h3>
                 <p>The team can propose a repository pipeline without installing a toolchain.</p>
             }
-            @foreach (var definition in data.Definitions)
+            @foreach (var definition in pipeline.Definitions)
             {
-                @if (Owner && definition.Status == "Proposed")
-                {
-                    <h3>Review build pipeline revision @definition.Revision</h3>
-                    <PipelineReviewDecisionCard @key="(Api, definition.Revision, _request)" OrganizationId="OrganizationId"
-                        ProjectId="ProjectId" Revision="definition.Revision" InDelivery="true" RefreshRequested="LoadAsync" />
-                    continue;
-                }
+                @if (Owner && definition.Status == "Proposed") { continue; }
                 <details class="configuration" @key="definition.Revision">
                     <summary>
                         <strong>@(definition.Build?.RecipeKey ?? "Repository pipeline")</strong>
@@ -94,64 +176,24 @@
                     }
                 </details>
             }
-            @if (data.Definitions.Count > 0)
-            {
-                <div class="environments">
-                    <section>
-                        <h3><MudIcon Icon="@Icons.Material.Outlined.Computer" Size="Size.Small" /> Development</h3>
-                        @if (data.Development is { } dev)
-                        {
-                            <a href="@DevelopmentUrl">Latest healthy build <code title="@dev.CommitSha">@Short(dev.CommitSha)</code></a>
-                        }
-                        else { <p>Awaiting first deployment</p> }
-                    </section>
-                    <section>
-                        <h3><MudIcon Icon="@Icons.Material.Outlined.FactCheck" Size="Size.Small" /> Quality assurance</h3>
-                        <p>@(data.ReviewingStageId.HasValue ? "Reserved" : "Available") · @data.QueueLength waiting</p>
-                        @if (data.Quality is { } qa)
-                        {
-                            <a href="@qa.AccessReference">QA build <code title="@qa.CommitSha">@Short(qa.CommitSha)</code> · Generation @qa.Generation</a>
-                        }
-                    </section>
-                </div>
-                <h3>Recent builds</h3>
-                @if (data.Runs.Count == 0) { <p>No builds yet.</p> }
-                <ol class="runs">
-                    @foreach (var run in data.Runs)
-                    {
-                        var inReview = _packages?.RunIds.Contains(run.Id) == true;
-                        <li @key="run.Id">
-                            <span class="state" data-state="@run.Status">@run.Status</span>
-                            <span>@run.Trigger</span>
-                            @if (run.Status == "Succeeded" && run.BuildId is Guid id && data.Definitions.Any(x => x.Execution != null))
-                            {
-                                <a href="@($"api/core/organizations/{OrganizationId}/workstreams/{ProjectId}/demos/{id}/package?outputs=true")">Download outputs</a>
-                            }
-                            <code title="@run.CommitSha">@Short(run.CommitSha)</code>
-                            @if (inReview)
-                            {
-                                <details class="diagnostic">
-                                    <summary>Build dependencies · Last attempt</summary>
-                                    <p>@(run.Diagnostic ?? "See build dependencies above.")</p>
-                                </details>
-                            }
-                            else if (run.Diagnostic != null)
-                            {
-                                <span class="diagnostic">@run.Diagnostic</span>
-                            }
-                            @if (!inReview && Owner && run.Status is "Blocked" or "Failed" && data.Definitions.FirstOrDefault(x => x.Status == "Active") is { } current)
-                            {
-                                <MudButton Color="Color.Primary" Variant="Variant.Outlined" Disabled="_busy" OnClick="@(() => RetryAsync(current.Revision, run.Id))">Retry build</MudButton>
-                            }
-                        </li>
-                    }
-                </ol>
-            }
         </div>
     }
 </section>
 
 @code {
+    [Parameter] public bool Inspector { get; set; }
+    [Parameter] public IReadOnlyList<ProjectInspectionResource> Evidence { get; set; } = [];
+    private enum Detail { None, Setup, Tools, Evidence }
+    private Detail _detail;
+    private bool _lastInspector;
+    private static string ReadinessLabel(string status) => status switch
+    {
+        "ChangesRequested" => "Changes requested",
+        "AwaitingImplementation" => "Awaiting implementation",
+        "WaitingApproval" => "Waiting for approval",
+        "NeedsRepair" => "Needs repair",
+        _ => status
+    };
     private static readonly System.Text.Json.JsonSerializerOptions Indented = new() { WriteIndented = true };
     private static string Short(string sha) => sha[..Math.Min(12, sha.Length)];
     [Parameter] public int RefreshVersion { get; set; }
@@ -168,15 +210,31 @@
     private long _request;
     protected override async Task OnParametersSetAsync()
     {
+        if (_lastInspector != Inspector)
+        {
+            _lastInspector = Inspector;
+            _detail = Detail.None;
+        }
         // ProjectReleases resolves ownership after the first render.
         if (_loaded == (Api, Owner, RefreshVersion)) return;
+        if (_loaded?.Api != Api || _loaded?.Owner != Owner)
+        {
+            _snapshot = null;
+            _packages = null;
+            if (_detail != Detail.Evidence) _detail = Detail.None;
+        }
         _loaded = (Api, Owner, RefreshVersion);
-        _snapshot = null;
-        _packages = null;
         await LoadAsync();
     }
     private Task LoadAsync() => RefreshAsync(null);
-    private Task RetryAsync(long revision, Guid id) => ControlAsync(revision, $"retry?run={id}");
+    private Task RetryAsync(Guid id)
+    {
+        if (_busy || !Owner || _packages?.RunIds.Contains(id) == true ||
+            _snapshot?.Definitions.FirstOrDefault(d => d.Status == "Active") is not { } active ||
+            !_snapshot.Runs.Any(r => r.Id == id && r.Status is "Failed" or "Blocked"))
+            return Task.CompletedTask;
+        return ControlAsync(active.Revision, $"retry?run={id}");
+    }
     private Task ControlAsync(long revision, string action) => RefreshAsync($"{revision}/{action}");
     private async Task RefreshAsync(string? action)
     {

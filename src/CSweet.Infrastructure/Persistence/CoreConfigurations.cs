@@ -338,6 +338,7 @@ internal static class CoreConfigurations
         });
         modelBuilder.Entity<Workstream>(entity =>
         {
+            entity.Property(x => x.IconArtifactId).IsConcurrencyToken();
             entity.HasKey(x => x.Id); entity.Property(x => x.Name).HasColumnType("text").IsRequired(); entity.Property(x => x.Outcome).HasColumnType("text").IsRequired();
             entity.HasIndex(x => x.SourceProposalId).IsUnique().HasFilter("\"SourceProposalId\" IS NOT NULL");
             entity.ToTable(table => table.HasCheckConstraint(

@@ -1,0 +1,63 @@
+@using CSweet.Contracts.Core
+@inject IAppLocalizer L
+@inject UserTime Time
+@inject IJSRuntime JS
+
+<div class="sprint" @ref="_element">
+    <div class="sprint-heading">
+        <a href="@Href" title="@Sprint.Goal">@Sprint.Name ↗</a>
+        <span>@L.Format("Portfolio.Done", new { done = Sprint.Tickets.Count(t => t.Status == "Completed"), total = Sprint.Tickets.Count })</span>
+    </div>
+    @if (Sprint.Tickets.Count > 0)
+    {
+        <div class="strip" role="group" aria-label="@Sprint.Name">
+            @foreach (var ticket in Sprint.Tickets)
+            {
+                var id = $"ticket-{ticket.Id:N}";
+                var label = L["Portfolio." + ticket.Status];
+                <div @key="ticket.Id" class="ticket" data-state="@ticket.Status">
+                    <button type="button" popovertarget="@id" aria-haspopup="dialog"
+                            aria-label="@($"{ticket.Identifier} {ticket.Title} · {label}")"></button>
+                    <div class="popup" popover="auto" id="@id" role="dialog" aria-label="@ticket.Title">
+                        <div class="ticket-heading">
+                            <b>@ticket.Identifier</b><span>@label</span>
+                            <button type="button" popovertarget="@id" popovertargetaction="hide" aria-label="@L["Common.Close"]">×</button>
+                        </div>
+                        <strong>@ticket.Title</strong>
+                        @if (!string.IsNullOrWhiteSpace(ticket.Description)) { <p>@ticket.Description</p> }
+                        @if (!string.IsNullOrWhiteSpace(ticket.BlockReason)) { <p class="reason">@ticket.BlockReason</p> }
+                        <div class="facts">
+                            <span>@(ticket.Assignee ?? L["ProjectReleases.Owner.Unassigned"])</span>
+                            @if (ticket.Points.HasValue) { <span>@L.Format("Portfolio.Points", new { count = Time.FormatNumber(ticket.Points.Value, "0.##") })</span> }
+                            @if (ticket.Usage is { } usage && usage.MissingTokens < usage.Calls)
+                            {
+                                <span>@Time.FormatNumber(usage.Tokens) @L["Portfolio.TokenUnit"]@(usage.MissingTokens > 0 ? $" · {L["Portfolio.Partial"]}" : "")</span>
+                            }
+                        </div>
+                        <a href="@($"{Href}&item={ticket.Id:D}")">@L["Portfolio.OpenTicket"] →</a>
+                    </div>
+                </div>
+            }
+        </div>
+        <div class="legend">
+            @foreach (var group in Sprint.Tickets.Where(t => t.Status != "Completed").GroupBy(t => t.Status))
+            {
+                <span data-state="@group.Key">@group.Count() @L["Portfolio." + group.Key]</span>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public ProjectSprint Sprint { get; set; } = default!;
+    [Parameter, EditorRequired] public string WorkHref { get; set; } = "";
+    private string Href => $"{WorkHref}&board={Sprint.BoardId:D}&sprint={Sprint.Id:D}";
+    private ElementReference _element;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        await using var module = await JS.InvokeAsync<IJSObjectReference>("import", "./_content/CSweet.UI/js/project-tickets.js");
+        await module.InvokeVoidAsync("bind", _element);
+    }
+}

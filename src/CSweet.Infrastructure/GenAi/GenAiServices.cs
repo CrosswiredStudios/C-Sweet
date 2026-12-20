@@ -367,7 +367,11 @@ public sealed class MediaAssetService(
     private readonly long _organizationQuota = Math.Max(1,
         configuredOptions?.Value.MaximumOrganizationStorageBytes ?? 512L * 1024 * 1024 * 1024);
 
-    public async Task<MediaAssetResponse> SaveUploadAsync(Guid organizationId, string fileName, string contentType, Stream content, CancellationToken cancellationToken = default)
+    public Task<MediaAssetResponse> SaveUploadAsync(Guid organizationId, string fileName, string contentType, Stream content, CancellationToken cancellationToken = default) =>
+        SaveAsync(organizationId, fileName, contentType, content, null, null, cancellationToken);
+
+    internal async Task<MediaAssetResponse> SaveAsync(Guid organizationId, string fileName, string contentType, Stream content,
+        Guid? projectId, Guid? artifactId, CancellationToken cancellationToken)
     {
         await using var storageAdmission = await CSweet.Infrastructure.Core.BusinessStorageAdmission.EnterAsync(db, organizationId, cancellationToken);
         if (!await db.CoreOrganizations.AnyAsync(x => x.Id == organizationId, cancellationToken))
@@ -402,6 +406,7 @@ public sealed class MediaAssetService(
         }
         var entity = new MediaAsset
         {
+            WorkstreamId = projectId, ArtifactId = artifactId,
             Id = Guid.NewGuid(), OrganizationId = organizationId, FileName = safeName, ContentType = normalizedType,
             SizeBytes = saved.SizeBytes, Sha256 = saved.Sha256, StorageKey = saved.StorageKey, CreatedAt = DateTimeOffset.UtcNow
         };
@@ -411,7 +416,12 @@ public sealed class MediaAssetService(
             chunk.MediaAssetId = entity.Id; chunk.AssetSha256 = proof.Sha256;
             db.MediaAssetChunks.Add(chunk);
         }
-        await db.SaveChangesAsync(cancellationToken);
+        try { await db.SaveChangesAsync(cancellationToken); }
+        catch (DbUpdateException)
+        {
+            await store.DeleteAsync(saved.StorageKey, CancellationToken.None);
+            throw;
+        }
         return ToResponse(entity);
     }
 
@@ -428,6 +438,9 @@ public sealed class MediaAssetService(
     {
         var asset = await db.MediaAssets.SingleOrDefaultAsync(x => x.Id == id && x.OrganizationId == organizationId, cancellationToken);
         if (asset is null) return;
+        if (asset.ArtifactId.HasValue && await db.CoreArtifacts.AnyAsync(x => x.Id == asset.ArtifactId &&
+                x.OrganizationId == organizationId && x.DocumentType == CSweet.Contracts.Core.ArtifactDocumentTypes.ProjectIcon, cancellationToken))
+            throw new InvalidOperationException("A retained project image cannot be deleted independently of its document.");
         if (await db.ConversationMessageAttachments.AsNoTracking()
             .AnyAsync(x => x.MediaAssetId == id && x.OrganizationId == organizationId, cancellationToken))
             throw new InvalidOperationException("Media attached to retained conversation history cannot be deleted.");

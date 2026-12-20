@@ -13,8 +13,21 @@ namespace CSweet.Api.Core;
 
 internal static class GameDemoPackage
 {
-    internal static async Task<IResult> DownloadAsync(Guid organizationId, Guid workstreamId, Guid buildId,
-        HttpContext http, CSweetDbContext db, IAgentArtifactStore store, CancellationToken token)
+    internal static async Task<bool> CanPlayAsync(CSweetDbContext db, OrganizationUser actor, Workstream project, CancellationToken token)
+    {
+        var organizationId = project.OrganizationId;
+        var workstreamId = project.Id;
+        return actor.PermissionLevel >= OrganizationPermissionLevel.Manager || project.AccountableManagerOrganizationUserId == actor.Id ||
+            await db.WorkstreamSupervisionAssignments.AnyAsync(x => x.OrganizationId == organizationId &&
+                x.WorkstreamId == workstreamId && x.SupervisorOrganizationUserId == actor.Id && x.EndsAt == null, token) ||
+            await db.WorkstreamTeamAssignments.AnyAsync(x => x.OrganizationId == organizationId &&
+                x.WorkstreamId == workstreamId && x.EndsAt == null &&
+                db.TeamMemberships.Any(m => m.OrganizationId == organizationId && m.OrganizationUserId == actor.Id &&
+                    m.TeamId == x.TeamId && m.EndedAt == null), token);
+    }
+
+    private static async Task<IResult?> CheckAccessAsync(Guid organizationId, Guid workstreamId,
+        HttpContext http, CSweetDbContext db, CancellationToken token)
     {
         if (http.User.GetApplicationUserId() is not { } user) return Results.Forbid();
         var actor = await db.CoreOrganizationUsers.AsNoTracking().SingleOrDefaultAsync(x =>
@@ -23,13 +36,21 @@ internal static class GameDemoPackage
         var project = await db.Workstreams.BusinessProjects().AsNoTracking().SingleOrDefaultAsync(x =>
             x.OrganizationId == organizationId && x.Id == workstreamId, token);
         if (project is null) return Results.NotFound();
-        if (actor.PermissionLevel < OrganizationPermissionLevel.Manager && project.AccountableManagerOrganizationUserId != actor.Id &&
-            !await db.WorkstreamSupervisionAssignments.AnyAsync(x => x.OrganizationId == organizationId &&
-                x.WorkstreamId == workstreamId && x.SupervisorOrganizationUserId == actor.Id && x.EndsAt == null, token) &&
-            !await db.WorkstreamTeamAssignments.AnyAsync(x => x.WorkstreamId == workstreamId && x.EndsAt == null &&
-                db.TeamMemberships.Any(m => m.OrganizationId == organizationId && m.OrganizationUserId == actor.Id &&
-                    m.TeamId == x.TeamId && m.EndedAt == null), token))
-            return Results.Forbid();
+        return await CanPlayAsync(db, actor, project, token) ? null : Results.Forbid();
+    }
+
+    internal static async Task<IResult> ListAsync(Guid organizationId, Guid workstreamId,
+        HttpContext http, CSweetDbContext db, CancellationToken token)
+    {
+        if (await CheckAccessAsync(organizationId, workstreamId, http, db, token) is { } denial) return denial;
+        http.Response.Headers.CacheControl = "private, no-store";
+        return Results.Ok(await ProjectBuildCatalog.ReadAsync(db, organizationId, workstreamId, token));
+    }
+
+    internal static async Task<IResult> DownloadAsync(Guid organizationId, Guid workstreamId, Guid buildId,
+        HttpContext http, CSweetDbContext db, IAgentArtifactStore store, CancellationToken token)
+    {
+        if (await CheckAccessAsync(organizationId, workstreamId, http, db, token) is { } denial) return denial;
         var build = await db.DeliveryBuilds.AsNoTracking().SingleOrDefaultAsync(x => x.OrganizationId == organizationId &&
             x.WorkstreamId == workstreamId && x.Id == buildId && x.Status == DeliveryBuildStatuses.Succeeded, token);
         if (build is null)
@@ -40,7 +61,7 @@ internal static class GameDemoPackage
                 where attempt.Id == buildId && attempt.Status == "Succeeded" && run.BuildId == buildId &&
                     run.Status == "Succeeded" && run.WorkstreamId == workstreamId && p.OrganizationId == organizationId &&
                     p.WorkstreamId == workstreamId && p.Engine == ProjectPipelines.RepositoryEngine
-                select new { p.RepositoryId, attempt.Receipts }).SingleOrDefaultAsync(token);
+                select new { p.RepositoryId, attempt.Receipts, attempt.Declaration }).SingleOrDefaultAsync(token);
             if (record == null || !await RepositoryBuild.CanAccessAsync(db, organizationId, workstreamId, buildId, token) ||
                 !await ProjectPipelines.RepositoryAllowedAsync(db, organizationId, workstreamId, record.RepositoryId, token))
                 return Results.NotFound();
@@ -51,16 +72,23 @@ internal static class GameDemoPackage
                 var files = receipt.RootElement.GetProperty("downloads");
                 if (files.GetArrayLength() != 0)
                 {
+                    var paths = JsonSerializer.Deserialize<ProjectDeclaration>(record.Declaration, JsonSerializerOptions.Web)!
+                        .Outputs.Where(o => o.Kind == "file").ToDictionary(o => o.Id, o => o.Path);
+                    var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                     using var buffer = new MemoryStream();
                     using (var zip = new ZipArchive(buffer, ZipArchiveMode.Create, true))
                     foreach (var file in files.EnumerateArray())
                     {
                         var key = file.GetProperty("key").GetGuid();
                         var data = await db.Set<CSweet.Domain.WorkManagement.PipelineSite>().AsNoTracking()
-                            .SingleAsync(x => x.BuildId == key, token);
-                        if (Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(data.Content)) !=
+                            .SingleOrDefaultAsync(x => x.BuildId == key, token);
+                        if (data == null || Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(data.Content)) !=
                             file.GetProperty("sha").GetString()) return Results.Conflict();
-                        await using var entry = zip.CreateEntry(file.GetProperty("id").GetString()!).Open();
+                        var name = file.GetProperty("id").GetString()!;
+                        if (http.Request.Query["paths"] == "true" &&
+                            (!paths.TryGetValue(name, out name) || !RepositoryPipelineRules.ValidPath(name) || !names.Add(name)))
+                            return Results.Conflict();
+                        await using var entry = zip.CreateEntry(name).Open();
                         await entry.WriteAsync(data.Content, token);
                     }
                     return Results.File(buffer.ToArray(), "application/zip", $"outputs-{buildId:N}.zip");
@@ -94,8 +122,13 @@ internal static class GameDemoPackage
         try
         {
             var manifest = JsonSerializer.Deserialize<BuildOutputManifestEntry[]>(build.OutputsJson, JsonSerializerOptions.Web) ?? [];
+            var binary = http.Request.Query["outputs"] == "true" &&
+                manifest.Any(f => f.Size > 0 && ProjectBuildCatalog.IsBinary(f.RelativePath));
+            if (binary && (build.CertificationRunId != null ||
+                !await ProjectPipelines.RepositoryAllowedAsync(db, organizationId, workstreamId, build.RepositoryId, token)))
+                return Results.Forbid();
             await using var archive = await store.OpenReadAsync(digest, token);
-            var bundle = await WebPreviewBundle.ReadAsync(archive, manifest, token);
+            var bundle = await WebPreviewBundle.ReadAsync(archive, manifest, token, requireStaticIndex: !binary);
             http.Response.Headers.CacheControl = "private, no-store";
             return Results.Stream(async output =>
             {

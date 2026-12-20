@@ -15,10 +15,11 @@ using W = CSweet.WorkManagement.Contracts;
 
 namespace CSweet.Infrastructure.Core;
 
-public sealed class ArtifactDocumentService(
+public sealed partial class ArtifactDocumentService(
     CSweetDbContext db,
     IAuditEventWriter audit,
-    TimeProvider clock) : IArtifactDocumentService
+    TimeProvider clock,
+    GenAi.MediaAssetService? media = null) : IArtifactDocumentService
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private static readonly string[] CreatorActions =
@@ -100,7 +101,8 @@ public sealed class ArtifactDocumentService(
         return detail with
         {
             Views = views.Where(x => x.View.DocumentType == artifact.DocumentType).ToArray(),
-            CanRevise = artifact.ArchivedAt is null && await CanAsync(organizationId, member, artifactId, ArtifactActions.Revise, cancellationToken)
+            CanRevise = artifact.ArchivedAt is null && artifact.DocumentType != ArtifactDocumentTypes.ProjectIcon &&
+                await CanAsync(organizationId, member, artifactId, ArtifactActions.Revise, cancellationToken)
         };
     }
 
@@ -110,16 +112,31 @@ public sealed class ArtifactDocumentService(
     {
         var member = await RequireMemberAsync(organizationId, actor.ApplicationUserId, cancellationToken);
         ValidateDocument(request.Title, request.Content, request.DocumentType, request.IdempotencyKey);
+        if (request.DocumentType.Trim() == ArtifactDocumentTypes.ProjectIcon ||
+            request.IdempotencyKey.StartsWith(IconKey, StringComparison.Ordinal))
+            throw new ArgumentException("Use the project icon upload for image documents.");
+        if (request.WorkstreamId is Guid projectId &&
+            !await AccessibleProjects(db, member).AnyAsync(p => p.Id == projectId, cancellationToken))
+            throw NotFound();
         var existing = await db.ArtifactRevisions.AsNoTracking().SingleOrDefaultAsync(x =>
             x.OrganizationId == organizationId && x.IdempotencyKey == request.IdempotencyKey, cancellationToken);
         if (existing is not null)
             return await DetailAsync((await LoadArtifactAsync(organizationId, existing.ArtifactId, cancellationToken))!, cancellationToken);
         await ValidateFolderPackageAsync(organizationId, request.FolderId, request.PackageId, cancellationToken);
 
+        var (artifact, revision) = StageDocument(organizationId, member, request);
+        await db.SaveChangesAsync(cancellationToken);
+        await AuditContentAsync("artifact.created", organizationId, artifact, revision, member, cancellationToken);
+        return await DetailAsync(artifact, cancellationToken);
+    }
+
+    private (Artifact, ArtifactRevision) StageDocument(Guid organizationId, OrganizationUser member, CreateArtifactDocumentRequest request)
+    {
         var now = clock.GetUtcNow();
         var artifact = new Artifact
         {
             Id = Guid.NewGuid(), OrganizationId = organizationId, Type = ArtifactType.Document,
+            WorkstreamId = request.WorkstreamId,
             Title = request.Title.Trim(), Content = request.Content, Version = 1,
             ApprovalStatus = ArtifactDocumentTypes.RequiresApproval(request.DocumentType.Trim())
                 ? ApprovalStatus.Pending : ApprovalStatus.NotRequired, CreatedAt = now, UpdatedAt = now,
@@ -134,9 +151,7 @@ public sealed class ArtifactDocumentService(
         db.CoreArtifacts.Add(artifact);
         db.ArtifactRevisions.Add(revision);
         AddCreatorGrants(organizationId, artifact.Id, GrantSubjectKind.OrganizationUser, member.Id, member.Id, now);
-        await db.SaveChangesAsync(cancellationToken);
-        await AuditContentAsync("artifact.created", organizationId, artifact, revision, member, cancellationToken);
-        return await DetailAsync(artifact, cancellationToken);
+        return (artifact, revision);
     }
 
     public async Task<ArtifactRevisionResponse> ReviseAsync(
@@ -146,11 +161,15 @@ public sealed class ArtifactDocumentService(
         var member = await RequireMemberAsync(organizationId, actor.ApplicationUserId, cancellationToken);
         await RequireActionAsync(organizationId, member, artifactId, ArtifactActions.Revise, cancellationToken);
         ValidateContent(request.Content, request.IdempotencyKey);
+        if (request.IdempotencyKey.StartsWith(IconKey, StringComparison.Ordinal))
+            throw new ArgumentException("Reserved revision key.");
         var existing = await db.ArtifactRevisions.AsNoTracking().SingleOrDefaultAsync(x =>
             x.OrganizationId == organizationId && x.IdempotencyKey == request.IdempotencyKey, cancellationToken);
         if (existing is not null) return Revision(existing);
         var artifact = await LoadArtifactAsync(organizationId, artifactId, cancellationToken) ?? throw NotFound();
         if (artifact.ArchivedAt.HasValue) throw new InvalidOperationException("Archived documents cannot be revised.");
+        if (artifact.DocumentType == ArtifactDocumentTypes.ProjectIcon)
+            throw new InvalidOperationException("Replace this image from the project icon picker.");
         if (artifact.LatestRevisionId != request.ExpectedBaseRevisionId)
             throw new DbUpdateConcurrencyException("The document changed. Reload it before submitting this edit.");
         var now = clock.GetUtcNow();
@@ -308,8 +327,12 @@ public sealed class ArtifactDocumentService(
         var member = await RequireAdminAsync(organizationId, actor.ApplicationUserId, cancellationToken);
         var artifact = await LoadArtifactAsync(organizationId, artifactId, cancellationToken) ?? throw NotFound();
         artifact.ArchivedAt = archived ? clock.GetUtcNow() : null;
+        if (archived && artifact.DocumentType == ArtifactDocumentTypes.ProjectIcon &&
+            await db.Workstreams.SingleOrDefaultAsync(x => x.OrganizationId == organizationId &&
+                x.Id == artifact.WorkstreamId && x.IconArtifactId == artifactId, cancellationToken) is { } project)
+            project.IconArtifactId = null;
         artifact.DocumentStatus = archived ? ArtifactDocumentStatus.Archived :
-            ArtifactDocumentTypes.IsRetainedEvidence(artifact.DocumentType) &&
+            (ArtifactDocumentTypes.IsRetainedEvidence(artifact.DocumentType) || artifact.DocumentType == ArtifactDocumentTypes.ProjectIcon) &&
                 artifact.Revisions.Any(x => x.Id == artifact.LatestRevisionId && x.Status == ArtifactRevisionStatus.Retained)
                 ? ArtifactDocumentStatus.Retained :
             artifact.AcceptedRevisionId.HasValue ? ArtifactDocumentStatus.Approved : ArtifactDocumentStatus.Draft;

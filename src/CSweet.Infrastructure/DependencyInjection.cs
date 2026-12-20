@@ -409,7 +409,8 @@ public static class DependencyInjection
         builder.Services.AddScoped<IGenAiJobService, GenAiJobService>();
         builder.Services.Configure<MediaAssetStorageOptions>(builder.Configuration.GetSection(MediaAssetStorageOptions.SectionName));
         builder.Services.AddSingleton<IMediaAssetStore, FileMediaAssetStore>();
-        builder.Services.AddScoped<IMediaAssetService, MediaAssetService>();
+        builder.Services.AddScoped<MediaAssetService>();
+        builder.Services.AddScoped<IMediaAssetService>(services => services.GetRequiredService<MediaAssetService>());
         builder.Services.AddScoped<IConversationAttachmentSourceResolver, MediaAssetConversationAttachmentSourceResolver>();
         builder.Services.AddSingleton<IResumableMediaUploadStore, FileResumableMediaUploadStore>();
         builder.Services.AddScoped<IResumableMediaUploadService, ResumableMediaUploadService>();

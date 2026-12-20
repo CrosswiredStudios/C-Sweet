@@ -2,6 +2,7 @@ namespace CSweet.Contracts.Core;
 
 public static class ArtifactDocumentTypes
 {
+    public const string ProjectIcon = "project.icon.v1";
     public const string RecoveredQaEvidence = "video-game.qa-recovered-evidence.v1";
 
     public static bool IsRetainedEvidence(string documentType) => documentType == RecoveredQaEvidence;
@@ -20,7 +21,14 @@ public static class ArtifactDocumentTypes
     }
 
     public static bool RequiresApproval(string documentType) =>
-        !IsRetainedEvidence(documentType) && !IsHandoffReference(documentType);
+        documentType != ProjectIcon && !IsRetainedEvidence(documentType) && !IsHandoffReference(documentType);
+}
+
+public sealed record SetProjectIconRequest(Guid? ExpectedArtifactId, Guid UploadId, string? FileName,
+    string? ContentType, byte[]? Image, bool RestoreDefault = false)
+{
+    public const int MaximumBytes = 4 * 1024 * 1024;
+    public static bool Supports(string? value) => value is "image/png" or "image/jpeg" or "image/webp";
 }
 
 public static class ArtifactActions

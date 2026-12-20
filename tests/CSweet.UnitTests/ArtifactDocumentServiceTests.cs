@@ -9,7 +9,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace CSweet.UnitTests;
 
-public sealed class ArtifactDocumentServiceTests
+public sealed partial class ArtifactDocumentServiceTests
 {
     [Fact]
     public async Task Large_handoff_revisions_round_trip_without_approval_or_truncation()

@@ -6,6 +6,15 @@ namespace CSweet.UI.Pages;
 
 internal static class BuildPreview
 {
+    internal static async Task<string> LoadAsync(HttpClient http, string packageUrl, CancellationToken token)
+    {
+        using var response = await http.GetAsync(packageUrl + "?preview=1", token);
+        response.EnsureSuccessStatusCode();
+        var bytes = await response.Content.ReadAsByteArrayAsync(token);
+        token.ThrowIfCancellationRequested();
+        return Create(bytes, response.Headers.ETag?.Tag?.Trim('"'));
+    }
+
     // Only pass this document to an opaque-origin sandbox. Parse application markup entirely inside the iframe.
     internal static string Create(byte[] archive, string? digest)
     {

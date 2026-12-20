@@ -179,7 +179,7 @@
                                 var creator = document.CreatorDisplayName + (document.CreatorIsFormerEmployee ? $" ({L["Documents.FormerEmployee"]})" : "");
                                 <button @key="document.Id" class="file" aria-pressed="@Pressed(_selectedId == document.Id)" @onclick="() => Open(document.Id)">
                                     <span class="file-info">
-                                        <span class="doc-icon tone-@(starter?.Tone ?? "violet")"><MudIcon Icon="@(starter?.Icon ?? Glyph.Article)" /></span>
+                                        <span class="doc-icon tone-@(starter?.Tone ?? "violet")"><MudIcon Icon="@(document.DocumentType == ArtifactDocumentTypes.ProjectIcon ? Glyph.Image : starter?.Icon ?? Glyph.Article)" /></span>
                                         <span class="file-name">
                                             <strong title="@document.Title">@document.Title</strong>
                                             <small>@TypeLabel(document.DocumentType) · @L["Documents.Revision"] @document.LatestRevisionNumber</small>
@@ -287,7 +287,8 @@
     };
     private static string Pressed(bool value) => value ? "true" : "false";
     private DocumentStarter? FindStarter(string type) => _starters.FirstOrDefault(x => x.Type == type);
-    private string TypeLabel(string type) => type == DocumentStarter.Blank.Type ? L["Documents.Standard"]
+    private string TypeLabel(string type) => type == ArtifactDocumentTypes.ProjectIcon ? L["Portfolio.Icon"]
+        : type == DocumentStarter.Blank.Type ? L["Documents.Standard"]
         : FindStarter(type)?.Label(L) ?? DocumentStarter.FriendlyName(type);
 
     private int ExtraFilterCount => (_packageId.HasValue ? 1 : 0) + (!string.IsNullOrWhiteSpace(_documentType) ? 1 : 0) + (!string.IsNullOrWhiteSpace(_creator) ? 1 : 0) + (_includeArchived ? 1 : 0);

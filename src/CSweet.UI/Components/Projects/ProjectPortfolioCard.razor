@@ -1,0 +1,255 @@
+@using CSweet.Contracts.Core
+@inject IAppLocalizer L
+@inject UserTime Time
+
+<article class="project-card" aria-label="@Project.Name">
+    <header>
+        <div class="identity">
+            <ProjectIconPicker OrganizationId="OrganizationId" Project="Project" Changed="Changed" />
+            <div>
+                <div class="name">
+                    <h2><a href="@Overview">@Project.Name</a></h2>
+                    @if (Project.BlockedItems > 0)
+                    {
+                        <a class="badge blocked" href="@Work">@L.Format("Projects.BlockedCount", new { count = Project.BlockedItems })</a>
+                    }
+                    else
+                    {
+                        <span class="badge">@(Project.Status == "Proposed" ? L["Portfolio.SetupPending"] : Project.LifecycleStage)</span>
+                    }
+                </div>
+                <div class="byline">
+                    @if (Project.AccountableManagerOrganizationUserId is Guid manager)
+                    {
+                        <a href="@($"/organizations/{OrganizationId:D}/employees/{manager:D}")" title="@L["Projects.ProjectManager"]">@(Project.AccountableManagerName ?? L["Projects.ViewEmployee"])</a>
+                    }
+                    else { @L["Projects.NotAssigned"] }
+                    · @L["ProjectOverview.Field.Updated"] <time title="@Time.Format(Project.UpdatedAt)">@Time.Format(Project.UpdatedAt, "MMM d")</time>
+                </div>
+            </div>
+        </div>
+        @if (Project.Usage is { } usage)
+        {
+            <div class="totals" title="@Breakdown(usage)">
+                <div><small>@L["Portfolio.Spend"]</small><strong>@Spend(usage)</strong></div>
+                <div><small>@L["Portfolio.Tokens"]</small><strong>@Tokens(usage)</strong></div>
+            </div>
+        }
+        <a class="team" href="@($"{Href}?tab=people")" aria-label="@($"{L["Projects.TeamLabel"]} · {Roster}")" title="@Roster">
+            @foreach (var member in Project.Members.Take(4))
+            {
+                <span aria-hidden="true">@Initials(member.Name)</span>
+            }
+            @if (Project.Members.Count > 4) { <span aria-hidden="true">+@(Project.Members.Count - 4)</span> }
+            @if (Project.Members.Count == 0) { <small>@Roster</small> }
+        </a>
+        <a class="go" href="@Overview" aria-label="@($"{L["Projects.OpenProject"]} · {Project.Name}")"><MudIcon Icon="@Icons.Material.Outlined.ChevronRight" /></a>
+    </header>
+
+    @{ var transition = Project.Sprints.Count == 0 ? Project.BetweenSprints : null; }
+    <div class="body">
+        <div class="sprints">
+            @foreach (var sprint in Project.Sprints)
+            {
+                var forecast = sprint.Forecast;
+                <section @key="sprint.Id">
+                    <ProjectTicketStrip Sprint="sprint" WorkHref="@Work" />
+                    <div class="metric" title="@forecast?.Basis">
+                        <small>@L["Portfolio.Finish"]</small>
+                        <strong>@Finish(sprint)</strong>
+                        @if (forecast is not null)
+                        {
+                            <small>@L.Format("Portfolio.Remaining", new { count = Time.FormatNumber(forecast.RemainingPoints, "0.##") })
+                                @if (forecast.UnestimatedItemCount > 0) { <span> · @L["Portfolio.Partial"]</span> }
+                            </small>
+                        }
+                    </div>
+                    @if (sprint.Usage is { } cost)
+                    {
+                        <div class="metric" title="@($"{L["Portfolio.Scope"]} {Breakdown(cost)}")">
+                            <small>@L["Portfolio.SprintUsage"]</small>
+                            <strong>@Spend(cost)</strong>
+                            <small>@Tokens(cost) @L["Portfolio.TokenUnit"]</small>
+                        </div>
+                    }
+                </section>
+            }
+            @if (transition is not null)
+            {
+                <section class="transition">
+                    <div>
+                        @if (transition.Activity is { } ticket)
+                        {
+                            var live = LiveActivity is null ? null : ActivityPresentation.Create(LiveActivity, DateTimeOffset.UtcNow, false, L);
+                            var status = live?.StatusLabel(L) ?? (ticket.Status == "WaitingForApproval" ? L["ActivityCard.State.Waiting"] : L["Portfolio." + ticket.Status]);
+                            var detail = live is { State: ActivityState.Waiting } ? live.Action : live?.Item.ActivityLabel ?? ticket.Reason;
+                            <small class="status" data-state="@(live?.StatusClass ?? ticket.Status)">
+                                <b>@status</b> · @(live?.Item.EmployeeName ?? ticket.Assignee ?? L["Projects.NotAssigned"])
+                                · <time title="@Time.Format(ticket.UpdatedAt)">@Time.Format(ticket.UpdatedAt, "MMM d") · @Time.Format(ticket.UpdatedAt, "t")</time>
+                            </small>
+                            <a href="@($"{Work}&board={ticket.BoardId:D}&item={ticket.Id:D}")"><strong>@ticket.Title ↗</strong></a>
+                            @if (!string.IsNullOrWhiteSpace(detail)) { <small>@detail</small> }
+                        }
+                        else
+                        {
+                            <a href="@Work"><strong>@L[Project.HasRestrictedBoards ? "Portfolio.Restricted" : "Portfolio.NoSprint"] ↗</strong></a>
+                            @if (!Project.HasRestrictedBoards) { <small>@L["Portfolio.NoActivity"]</small> }
+                        }
+                    </div>
+                    <div class="metric">
+                        <small>@L["Portfolio.NextSprint"]</small>
+                        @if (transition.Next is { } next)
+                        {
+                            <a href="@($"{Work}&board={next.BoardId:D}&sprint={next.Id:D}")"><strong>@next.Name ↗</strong></a>
+                            <small>@L["Portfolio.Planned"] · @(next.TicketCount == 0 ? L["Portfolio.NoTickets"] : L.Format("Portfolio.Tickets", new { count = next.TicketCount }))</small>
+                        }
+                        else { <strong>@L[Project.HasRestrictedBoards ? "Portfolio.Restricted" : "Portfolio.NotPlanned"]</strong> }
+                    </div>
+                    <div class="metric">
+                        @if (transition.Last is { } last)
+                        {
+                            <small>@L["Portfolio.LastCompleted"]</small>
+                            <a href="@($"{Work}&board={last.BoardId:D}&sprint={last.Id:D}")"><strong>@last.Name ↗</strong></a>
+                            @if (last.CompletedAt is { } completed) { <small>@Time.Format(completed, "MMM d") · @Time.Format(completed, "t")</small> }
+                        }
+                        else { <small>@L["Projects.CurrentPhase"]</small><strong>@Project.LifecycleStage</strong> }
+                    </div>
+                </section>
+            }
+            else if (Project.Sprints.Count == 0)
+            {
+                <section>
+                    <div><a href="@Work"><strong>@L[Project.HasRestrictedBoards ? "Portfolio.Restricted" : "Portfolio.NoSprint"] ↗</strong></a>
+                        <small>@L.Format("Projects.OpenWork", new { count = Project.OpenItems }) · @L.Format("Projects.PendingGates", new { count = Project.PendingGates })</small>
+                    </div>
+                    <div class="metric"><small>@L["Projects.CurrentPhase"]</small><strong>@Project.LifecycleStage</strong></div>
+                    @if (Project.TargetDate is { } date)
+                    {
+                        <div class="metric"><small>@L["Projects.TargetDateLabel"]</small><strong>@Time.Format(date, "MMM d, yyyy")</strong></div>
+                    }
+                </section>
+            }
+        </div>
+        <div class="delivery">
+            @{ var launch = LaunchHref; }
+            <a class="deliverable" href="@(launch ?? DeliveryHref)" target="@(launch is null ? null : "_blank")"
+               rel="noopener noreferrer" title="@Project.LatestBuild?.Revision">
+                <span class="tile"><MudIcon Icon="@(launch is null ? Icons.Material.Outlined.Description : Icons.Material.Outlined.PlayCircle)" /></span>
+                <span>
+                    <small>@L["Portfolio.Latest"]</small>
+                    @if (Project.LatestBuild is { } build)
+                    {
+                        <strong>@L.Format("Projects.LatestBuild", new { build = build.Revision[..Math.Min(8, build.Revision.Length)] }) ↗</strong>
+                        <small>QA · @build.QaStatus · @Time.Format(build.BuiltAt, "MMM d")</small>
+                    }
+                    else if (Project.LatestDocumentId.HasValue)
+                    {
+                        <strong>@Project.LatestDocumentTitle ↗</strong>
+                    }
+                    else
+                    {
+                        <strong>@(Project.LatestBuildStatus is { Length: > 0 } status ? L.Format("Projects.LatestBuild", new { build = status }) : L["Projects.NoBuild"]) ↗</strong>
+                    }
+                </span>
+            </a>
+            <a class="readiness" href="@($"{Href}?tab=delivery")" title="@L["Projects.ViewDelivery"]">@L["Projects.DeliveryReadiness"] · @(Project.ReleaseReady ? L["Projects.Ready"] : L["Projects.NotReady"])</a>
+        </div>
+    </div>
+    @if (transition is not null)
+    {
+        <small class="context">
+            <a href="@Work">@L.Format("Projects.OpenWork", new { count = Project.OpenItems })</a>
+            @if (Project.PendingGates > 0 && Project.OpenDecisions == 0)
+            {
+                <a href="@($"{Href}?tab=decisions")">@L.Format("Projects.PendingGates", new { count = Project.PendingGates })</a>
+            }
+            @if (transition.Last is not null) { <span>@L["Projects.CurrentPhase"] · @Project.LifecycleStage</span> }
+            @if (Project.TargetDate is { } target) { <span>@L["Projects.TargetDateLabel"] · @Time.Format(target, "MMM d, yyyy")</span> }
+        </small>
+    }
+    @if (Project.SoftwareReview is { Pending: > 0 } review)
+    {
+        <a class="flag software" href="@($"{Href}?tab=delivery&review=software")">
+            <MudIcon Icon="@Icons.Material.Outlined.Inventory2" Size="Size.Small" />
+            <span>@L.Format("Portfolio.Software", new { count = review.Pending })
+                @if (review.Requester is { } requester) { <span> · @requester</span> }
+                @if (review.ComputeBlocked) { <span> · @L["Portfolio.ComputeBlocked"]</span> }
+            </span>
+            <span>@L["Portfolio.Review"] →</span>
+        </a>
+    }
+    @if (Project.OpenDecisions > 0 || Project.Sprints.Count > 0 && Project.PendingGates > 0)
+    {
+        <a class="flag" href="@($"{Href}?tab=decisions")">
+            <MudIcon Icon="@Icons.Material.Outlined.Flag" Size="Size.Small" />
+            @if (Project.OpenDecisions > 0) { <span>@L.Format("Projects.OpenDecisions", new { count = Project.OpenDecisions })</span> }
+            @if (Project.PendingGates > 0) { <span>@L.Format("Projects.PendingGates", new { count = Project.PendingGates })</span> }
+            <span>→</span>
+        </a>
+    }
+    @if (!string.IsNullOrWhiteSpace(Project.Outcome))
+    {
+        <details><summary>@L["Projects.ReadFullBrief"]</summary>
+            <p>@Project.Outcome</p>
+            <small>@ProjectPresentation.Profile(Project.ProfileKey, L)
+                @if (Project.ProfileVersion.HasValue) { @L.Format("Projects.ProfileVersion", new { version = Project.ProfileVersion }) }
+                · @Project.Status
+            </small>
+        </details>
+    }
+</article>
+
+@code {
+    [Parameter, EditorRequired] public Guid OrganizationId { get; set; }
+    [Parameter, EditorRequired] public ProjectPortfolioItem Project { get; set; } = default!;
+    [Parameter] public CurrentActivityItem? LiveActivity { get; set; }
+    [Parameter] public EventCallback Changed { get; set; }
+    private string Href => $"/organizations/{OrganizationId:D}/projects/{Project.Id:D}";
+    private string Overview => $"{Href}?tab=overview";
+    private string Work => $"{Href}?tab=work";
+    private string DeliveryHref => Project.LatestBuild is null && Project.LatestDocumentId is Guid doc
+        ? $"/organizations/{OrganizationId:D}/documents?artifact={doc:D}" : $"{Href}?tab=delivery";
+    private string? LaunchHref
+    {
+        get
+        {
+            if (Project.LatestBuild is not { } build) return null;
+            if (Uri.TryCreate(build.Url, UriKind.Absolute, out var url) &&
+                url.Scheme is "http" or "https" && url.UserInfo.Length == 0) return url.AbsoluteUri;
+            return build.Kind == "Web" ? $"{Href}/play/{build.BuildId:D}" : null;
+        }
+    }
+    private string Roster => Project.Members.Count == 0 ? L.Format("Projects.ActiveTeams", new { count = Project.ActiveTeams })
+        : string.Join(", ", Project.Members.Select(m => string.IsNullOrWhiteSpace(m.Role) ? m.Name : $"{m.Name} ({m.Role})"));
+    private static string Initials(string name) => string.Concat(name.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+        .Take(2).Select(part => System.Globalization.StringInfo.GetNextTextElement(part).ToUpperInvariant()));
+
+    private string Finish(ProjectSprint sprint)
+    {
+        if (sprint.Status == "Paused") return L["Portfolio.Paused"];
+        if (sprint.Status == "AwaitingAcceptance") return L["Portfolio.Acceptance"];
+        if (sprint.Forecast?.BlockingItemCount > 0) return L["Portfolio.OnHold"];
+        if (sprint.Forecast is not { EarliestCompletionAt: { } start, LatestCompletionAt: { } end })
+            return L["Portfolio.Unavailable"];
+        var from = Time.ToUser(start);
+        var to = Time.ToUser(end);
+        var format = from.Year == to.Year ? "MMM d" : "MMM d, yyyy";
+        return from.Date == to.Date ? Time.Format(from, format) : $"{Time.Format(from, format)} – {Time.Format(to, format)}";
+    }
+
+    private string Spend(ProjectUsage u)
+    {
+        if (u.Calls == 0 || u.MissingPrices == u.Calls) return "—";
+        string Amount(decimal value) => value is > 0 and < .01m ? "<$0.01" : $"${Time.FormatNumber(value)}";
+        var low = Amount(u.LowUsd);
+        var high = Amount(u.HighUsd);
+        return (low == high ? low : $"{low}–{high}") + Partial(u.MissingPrices);
+    }
+    private string Tokens(ProjectUsage u) => u.Calls == 0 || u.MissingTokens == u.Calls && u.Tokens == 0
+        ? "—" : Time.FormatNumber(u.Tokens) + Partial(u.MissingTokens);
+    private string Partial(long count) => count == 0 ? "" : $" · {L["Portfolio.Partial"]}";
+    private string Breakdown(ProjectUsage u) => L.Format("Portfolio.Breakdown", new
+    {
+        calls = Time.FormatNumber(u.Calls), input = Time.FormatNumber(u.Input), output = Time.FormatNumber(u.Output)
+    });
+}

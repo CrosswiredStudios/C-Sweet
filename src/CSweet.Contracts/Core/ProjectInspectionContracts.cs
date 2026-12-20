@@ -32,8 +32,38 @@ public sealed record ProjectPortfolioItem(
     public string? AccountableManagerName { get; init; }
     public int BlockedItems { get; init; }
     public bool ReleaseReady { get; init; }
+    public Guid? IconArtifactId { get; init; }
+    public bool CanChangeIcon { get; init; }
+    public bool HasGenAiProvider { get; init; }
+    public ProjectUsage? Usage { get; init; }
+    public IReadOnlyList<ProjectMember> Members { get; init; } = [];
+    public IReadOnlyList<ProjectSprint> Sprints { get; init; } = [];
+    public ProjectSprintTransition? BetweenSprints { get; init; }
+    public ProjectSoftwareReview? SoftwareReview { get; init; }
+    public bool HasRestrictedBoards { get; init; }
+    public ProjectPlayableBuild? LatestBuild { get; init; }
+    public Guid? LatestDocumentId { get; init; }
+    public string? LatestDocumentTitle { get; init; }
     public DashboardReport<ProjectLeadUpdate>? LatestLeadUpdate { get; init; }
 }
+
+public sealed record ProjectMember(Guid Id, string Name, string? Role);
+public sealed record ProjectSprintTransition(ProjectCompletedSprint? Last, ProjectPlannedSprint? Next,
+    ProjectBoardActivity? Activity);
+public sealed record ProjectCompletedSprint(Guid Id, Guid BoardId, string Name, DateTimeOffset? CompletedAt);
+public sealed record ProjectPlannedSprint(Guid Id, Guid BoardId, string Name, int TicketCount);
+public sealed record ProjectBoardActivity(Guid Id, Guid BoardId, string Title, string Status, string? Assignee,
+    string? Reason, DateTimeOffset UpdatedAt);
+public sealed record ProjectSoftwareReview(int Pending, string? Requester, bool ComputeBlocked);
+public sealed record ProjectUsage(long Calls, long Input, long Output, long MissingTokens,
+    long MissingPrices, decimal LowUsd, decimal HighUsd)
+{
+    public long Tokens => Input + Output;
+}
+public sealed record ProjectSprint(Guid Id, Guid BoardId, string Name, string Status, string Goal,
+    IReadOnlyList<ProjectTicket> Tickets, WorkManagement.WorkSprintForecastResponse? Forecast, ProjectUsage? Usage);
+public sealed record ProjectTicket(Guid Id, string? Identifier, string Title, string Description, string Status,
+    string? Assignee, decimal? Points, string? BlockReason, ProjectUsage? Usage);
 
 public sealed record ProjectHealthSummary(
     int OpenItems,
@@ -86,6 +116,9 @@ public sealed record ProjectAuditEntry(
     Guid? ParentEventId,
     string RecordHash);
 
+public sealed record ProjectPlayableBuild(Guid BuildId, string Revision, DateTimeOffset BuiltAt,
+    string Kind, string QaStatus, string? Url = null, string? FileName = null);
+
 public sealed record ProjectInspectionResponse(
     ProjectInspectionResource Project,
     ProjectHealthSummary Health,
@@ -99,6 +132,8 @@ public sealed record ProjectInspectionResponse(
     DateTimeOffset GeneratedAt)
 {
     public bool CanRename { get; init; }
+    public bool HasPlayableBuild { get; init; }
+    public ProjectPlayableBuild? LatestBuild { get; init; }
     public string? ImportedProjectReviewUri { get; init; }
     public CSweet.Contracts.PersonalAssistant.ImportedProjectResponse? ImportedProject { get; init; }
 }

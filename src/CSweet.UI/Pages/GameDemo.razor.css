@@ -1,0 +1,43 @@
+.build-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1rem;
+    align-items: center;
+    margin-bottom: 1rem;
+}
+
+.build-toolbar > div:first-child { margin-inline-end: auto; }
+
+.build-meta {
+    font-size: .875rem;
+    color: var(--mud-palette-text-secondary);
+    overflow-wrap: anywhere;
+}
+
+.build-picker {
+    display: flex;
+    align-items: center;
+    gap: .5rem;
+    min-width: 0;
+    font-size: .875rem;
+}
+
+.build-picker select {
+    min-width: 0;
+    padding: .55rem .75rem;
+    border: 1px solid var(--mud-palette-lines-inputs);
+    border-radius: var(--mud-default-borderradius);
+    color: var(--mud-palette-text-primary);
+    background: var(--mud-palette-surface);
+}
+
+.build-frame {
+    display: block;
+    width: 100%;
+    height: 72vh;
+    border: 0;
+    background: white;
+}
+
+.build-frame:fullscreen { height: 100%; }
+summary { cursor: pointer; }

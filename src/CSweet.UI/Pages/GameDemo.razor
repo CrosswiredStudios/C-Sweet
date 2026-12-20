@@ -1,48 +1,184 @@
+@page "/organizations/{OrganizationId:guid}/projects/{ProjectId:guid}/play"
 @page "/organizations/{OrganizationId:guid}/projects/{ProjectId:guid}/demos/{BuildId:guid}"
 @attribute [Microsoft.AspNetCore.Authorization.Authorize]
+@using CSweet.Contracts.Core
+@using System.Net
 @inject HttpClient Http
+@inject UserTime Time
+@inject IJSRuntime JS
+@implements IAsyncDisposable
 
-<PageTitle>Playable demo</PageTitle>
-<MudContainer MaxWidth="MaxWidth.Large" Class="mt-6">
-    <MudText Typo="Typo.h4">Playable demo</MudText>
-    <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="_loading" OnClick="PreviewAsync">Open browser preview</MudButton>
+<PageTitle>Build preview</PageTitle>
+<MudContainer MaxWidth="MaxWidth.ExtraLarge" Class="my-5">
+    <div class="build-toolbar">
+        <div>
+            <MudText Typo="Typo.h5" HtmlTag="h1">@Title</MudText>
+            @if (_selected is { } current)
+            {
+                <span class="build-meta">@Time.Format(current.BuiltAt) · @QaLabel(current.QaStatus)</span>
+            }
+        </div>
+        @if (_builds.Length > 0)
+        {
+            <label class="build-picker">Build
+                <select value="@_selected?.BuildId" @onchange="SwitchAsync">
+                    @foreach (var build in _builds)
+                    {
+                        <option value="@build.BuildId">@(build == _builds[0] ? "Latest · " : "")@Time.Format(build.BuiltAt) · @ShortRevision(build)</option>
+                    }
+                </select>
+            </label>
+        }
+        @if (_preview != null)
+        {
+            <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Fullscreen" OnClick="FullscreenAsync">Fullscreen</MudButton>
+            <MudButton OnClick="@(() => _preview = null)">Close preview</MudButton>
+        }
+        else if (!_loading && (_selected?.Kind == "Web" || BuildId.HasValue))
+        {
+            <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="PreviewAsync">Open browser preview</MudButton>
+        }
+    </div>
+    @if (_loading)
+    {
+        <MudProgressLinear Indeterminate="true" aria-label="Loading build" />
+    }
+    @if (_warning != null)
+    {
+        <MudAlert Severity="Severity.Warning" Class="my-3">@_warning</MudAlert>
+    }
     @if (_preview != null)
     {
-        <iframe title="Isolated build preview" sandbox="allow-scripts" referrerpolicy="no-referrer"
-                style="width:100%;height:65vh;border:0" srcdoc="@_preview"></iframe>
-        <MudButton OnClick="@(() => _preview = null)">Close preview</MudButton>
+        <iframe @key="CurrentId" @ref="_frame" title="Isolated build preview" sandbox="allow-scripts"
+                referrerpolicy="no-referrer" class="build-frame" srcdoc="@_preview"></iframe>
     }
-    @if (_warning != null) { <p role="status">@_warning</p> }
-    <MudText Class="my-3">For builds that need a local server or additional assets, download the package and extract the ZIP. From the extracted folder, start a static web server. If you have Python installed, run <code>python -m http.server 8000 --bind 127.0.0.1</code> and open <code>http://127.0.0.1:8000</code> in your browser.</MudText>
-    <MudButton Variant="Variant.Filled" Color="Color.Primary" Href="@DownloadUrl">Download build (.zip)</MudButton>
-    <MudText Class="mt-4">Build <code>@BuildId</code></MudText>
+    @if (_selected is { Kind: "Url", Url: { } url })
+    {
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" Href="@url" Target="_blank"
+                   Rel="noopener noreferrer" EndIcon="@Icons.Material.Filled.OpenInNew">Open running build</MudButton>
+    }
+    else if (_selected is { Kind: "Binary" } binary)
+    {
+        <MudText Class="mb-3">This build runs locally. Extract the download to find <code>@binary.FileName</code>.</MudText>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" Href="@(DownloadUrl + "?outputs=true&paths=true")"
+                   StartIcon="@Icons.Material.Filled.Download">Download build (.zip)</MudButton>
+    }
+    else if (CurrentId.HasValue)
+    {
+        <details class="my-3">
+            <summary>Running the build locally</summary>
+            <p>Extract the ZIP and start a static server in the extracted folder. With Python installed, run
+                <code>python -m http.server 8000 --bind 127.0.0.1</code> and open <code>http://127.0.0.1:8000</code>.</p>
+        </details>
+        <MudButton Variant="Variant.Outlined" Href="@DownloadUrl" StartIcon="@Icons.Material.Filled.Download">Download build (.zip)</MudButton>
+    }
+    @if (CurrentId.HasValue)
+    {
+        <p class="build-meta mt-3">Build <code>@CurrentId</code></p>
+    }
 </MudContainer>
 
 @code {
     [Parameter] public Guid OrganizationId { get; set; }
     [Parameter] public Guid ProjectId { get; set; }
-    [Parameter] public Guid BuildId { get; set; }
+    [Parameter] public Guid? BuildId { get; set; }
+    private ProjectPlayableBuild[] _builds = [];
+    private ProjectPlayableBuild? _selected;
+    private Guid? CurrentId => _selected?.BuildId ?? BuildId;
+    private string Title => _selected == null ? "Build preview" : _selected == _builds[0] ? "Latest successful build" : "Earlier build";
+    private string CatalogUrl => $"api/core/organizations/{OrganizationId:D}/workstreams/{ProjectId:D}/demos";
+    private string DownloadUrl => new Uri(Http.BaseAddress!, $"{CatalogUrl}/{CurrentId:D}/package").AbsoluteUri;
     private string? _preview, _warning;
     private bool _loading;
-    protected override void OnParametersSet() => _preview = _warning = null;
-    private async Task PreviewAsync()
+    private ElementReference _frame;
+    private IJSObjectReference? _module;
+    private CancellationTokenSource? _request;
+
+    private static string ShortRevision(ProjectPlayableBuild b) =>
+        string.IsNullOrWhiteSpace(b.Revision) ? b.BuildId.ToString("N")[..12] : b.Revision[..Math.Min(12, b.Revision.Length)];
+
+    private static string QaLabel(string status) => status switch
     {
-        var url = DownloadUrl;
-        _loading = true;
-        _warning = null;
+        "Passed" => "QA passed",
+        "Failed" => "QA failed",
+        "Queued" => "Queued for QA",
+        "Reviewing" => "QA in progress",
+        _ => "No confirmed QA verdict"
+    };
+
+    protected override Task OnParametersSetAsync()
+    {
+        _builds = [];
+        _selected = null;
+        // Keep pinned Delivery links on the requested build, even if a newer task succeeds.
+        return LoadAsync(loadCatalog: !BuildId.HasValue, openPreview: !BuildId.HasValue);
+    }
+
+    private Task SwitchAsync(ChangeEventArgs args)
+    {
+        if (!Guid.TryParse(args.Value?.ToString(), out var id) || _builds.FirstOrDefault(b => b.BuildId == id) is not { } build)
+            return Task.CompletedTask;
+        _selected = build;
+        return PreviewAsync();
+    }
+
+    private Task PreviewAsync() => LoadAsync(loadCatalog: false, openPreview: true);
+
+    private async Task LoadAsync(bool loadCatalog, bool openPreview)
+    {
+        _request?.Cancel();
+        _request?.Dispose();
+        _request = new();
+        var token = _request.Token;
+        _preview = _warning = null;
+        _loading = openPreview;
         try
         {
-            using var response = await Http.GetAsync(url + "?preview=1");
-            response.EnsureSuccessStatusCode();
-            var bytes = await response.Content.ReadAsByteArrayAsync();
-            if (url == DownloadUrl) _preview = BuildPreview.Create(bytes, response.Headers.ETag?.Tag?.Trim('"'));
+            if (loadCatalog)
+            {
+                var builds = await Http.GetFromJsonAsync<ProjectPlayableBuild[]>(CatalogUrl, token) ?? [];
+                token.ThrowIfCancellationRequested();
+                _builds = builds;
+                _selected = builds.FirstOrDefault();
+                if (_selected == null)
+                {
+                    _warning = "No successful build is currently available to play.";
+                    return;
+                }
+            }
+            if (!openPreview || _selected is { Kind: not "Web" }) return;
+            _preview = await BuildPreview.LoadAsync(Http, DownloadUrl, token);
         }
-        catch (Exception error) when (error is HttpRequestException or TaskCanceledException or InvalidDataException)
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception error) when (error is HttpRequestException or OperationCanceledException or InvalidDataException or IOException or System.Text.Json.JsonException)
         {
-            if (url == DownloadUrl) _warning = "Browser preview requires a verified pipeline site and current project access.";
+            if (!token.IsCancellationRequested) _warning = error switch
+            {
+                HttpRequestException { StatusCode: HttpStatusCode.Forbidden or HttpStatusCode.Unauthorized } =>
+                    "You need current project access to open this build.",
+                HttpRequestException { StatusCode: HttpStatusCode.NotFound } => "This build has no accessible browser package.",
+                HttpRequestException { StatusCode: HttpStatusCode.Conflict } => "The server could not verify this build.",
+                InvalidDataException => "The preview package could not be verified or exceeds the preview size limit.",
+                _ => "The build could not be loaded. Refresh the page to retry."
+            };
         }
-        finally { _loading = false; }
+        finally { if (!token.IsCancellationRequested) _loading = false; }
     }
-    private string DownloadUrl => new Uri(Http.BaseAddress!,
-        $"api/core/organizations/{OrganizationId:D}/workstreams/{ProjectId:D}/demos/{BuildId:D}/package").AbsoluteUri;
+
+    private async Task FullscreenAsync()
+    {
+        try
+        {
+            _module ??= await JS.InvokeAsync<IJSObjectReference>("import", "./_content/CSweet.UI/js/build-preview.js");
+            await _module.InvokeVoidAsync("fullscreen", _frame);
+        }
+        catch (JSException) { _warning = "Fullscreen is unavailable in this browser."; }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _request?.Cancel();
+        _request?.Dispose();
+        if (_module != null) await _module.DisposeAsync();
+    }
 }

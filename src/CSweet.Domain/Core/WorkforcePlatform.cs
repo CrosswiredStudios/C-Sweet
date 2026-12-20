@@ -79,6 +79,7 @@ public sealed class LeadershipAssignment
 public sealed class Workstream
 {
     public Guid Id { get; set; }
+    public Guid? IconArtifactId { get; set; }
     public Guid? SourceProposalId { get; set; }
     public Guid OrganizationId { get; set; }
     public Guid? StrategicObjectiveId { get; set; }

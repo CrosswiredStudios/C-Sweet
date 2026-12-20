@@ -159,7 +159,7 @@ public sealed class LocalWebPreviewWorkerTests
         Assert.Equal(corrupt ? "Failed" : "Expired", final.Status);
     }
 
-    private sealed class Store(byte[] bytes) : IAgentArtifactStore
+    internal sealed class Store(byte[] bytes) : IAgentArtifactStore
     {
         public Task<bool> ExistsAsync(string digest, CancellationToken cancellationToken = default) => Task.FromResult(true);
         public Task<Stream> OpenReadAsync(string digest, CancellationToken cancellationToken = default) => Task.FromResult<Stream>(new MemoryStream(bytes));

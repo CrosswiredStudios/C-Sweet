@@ -178,6 +178,8 @@ builder.Services.AddCors(options =>
             .AllowAnyHeader()
             .AllowAnyMethod()
             .AllowCredentials()
+            // The browser verifies the pinned package digest before rendering any build.
+            .WithExposedHeaders(Microsoft.Net.Http.Headers.HeaderNames.ETag)
             .WithOwnerFailureHeaders();
     });
 });

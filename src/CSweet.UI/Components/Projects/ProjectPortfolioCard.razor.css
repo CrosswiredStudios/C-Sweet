@@ -1,0 +1,96 @@
+.project-card {
+    container-type:inline-size; color:var(--activity-text); font-size:.91rem; line-height:1.45;
+    padding:0 clamp(16px,2vw,28px) 16px; background:color-mix(in srgb,var(--mud-palette-surface) 85%,var(--aurora-widget));
+    border:1px solid var(--activity-border); border-radius:19px; box-shadow:0 5px 18px #30263f0a;
+    --rule:1px solid var(--activity-border); --gap:clamp(16px,2cqi,28px);
+}
+.project-card :is(div,section,h2) { min-width:0; overflow-wrap:anywhere; }
+a { color:inherit; text-decoration:none; }
+a:hover,summary:hover { color:var(--activity-accent); text-decoration:underline; }
+a:focus-visible,summary:focus-visible { outline:2px solid var(--activity-accent); outline-offset:3px; }
+header,.identity,.name,.totals,.team,.flag { display:flex; align-items:center; }
+header { gap:var(--gap); padding:20px 0; border-bottom:var(--rule); }
+.identity { flex:1; gap:14px; }
+.name { gap:5px 11px; flex-wrap:wrap; }
+h2 { font-size:1.22rem; font-weight:640; letter-spacing:-.025em; margin:0; }
+small,.byline,.readiness { font-size:.8rem; color:var(--activity-muted); display:block; }
+.byline { margin-top:2px; }
+strong { display:block; font-weight:600; font-size:.955rem; margin:2px 0; font-variant-numeric:tabular-nums; }
+.badge,.flag { background:var(--activity-tint); color:var(--activity-accent); font-weight:550; font-size:.78rem; }
+.badge { border-radius:24px; padding:3px 10px; }
+.blocked { color:var(--mud-palette-error); background:var(--mud-palette-error-hover); }
+.totals { gap:var(--gap); flex-wrap:wrap; }
+.totals > div { min-width:8em; }
+.totals strong { font-size:1.01rem; }
+.team { border-inline-start:var(--rule); padding-inline-start:var(--gap); min-height:36px; }
+.team span { display:grid; place-items:center; margin-inline-start:-5px; background:#eae3fa; color:#644097; font-size:.71rem;
+    font-weight:700; height:34px; min-width:34px; border:2px solid var(--mud-palette-surface); border-radius:50%; }
+.team span:nth-child(2) { background:#dceeff; color:#285693; }
+.team span:nth-child(3) { background:#ffecd7; color:#963f23; }
+.team span:nth-child(4) { background:#ffdeec; color:#99345e; }
+.team span:nth-child(5) { background:#eceaf3; color:#363449; }
+.go,.tile { display:grid; place-items:center; flex:none; border-radius:12px; color:var(--activity-muted); }
+.go { width:36px; height:44px; margin-inline-start:-14px; }
+.go:hover,.tile { color:var(--activity-accent); background:var(--activity-tint); }
+.tile { width:50px; height:50px; }
+.body { display:grid; grid-template-columns:minmax(0,3.2fr) minmax(210px,1fr); gap:var(--gap); padding-top:17px; }
+section { display:grid; gap:var(--gap); grid-template-columns:minmax(0,2.4fr) minmax(0,1fr) minmax(0,1fr); }
+section + section { border-top:var(--rule); padding-top:14px; margin-top:14px; }
+.metric,.delivery { border-inline-start:var(--rule); padding-inline-start:var(--gap); }
+.metric { display:flex; flex-direction:column; justify-content:center; }
+.transition > :first-child { align-self:center; }
+.status b { color:var(--activity-accent); font-weight:600; }
+.status b::before { content:""; display:inline-block; width:7px; height:7px; background:currentColor; border-radius:50%; margin-inline-end:6px; vertical-align:1px; }
+.status:is([data-state=working],[data-state=Running]) b { color:color-mix(in srgb,var(--mud-palette-success) 65%,var(--activity-text)); }
+.status:is([data-state=Blocked],[data-state=Failed],[data-state=attention]) b { color:color-mix(in srgb,var(--mud-palette-error) 70%,var(--activity-text)); }
+.context { display:flex; flex-wrap:wrap; gap:5px 20px; margin-top:12px; }
+.context a { color:var(--activity-accent); }
+.delivery { display:grid; grid-template-columns:50px minmax(0,1fr); column-gap:12px; align-content:center; }
+.deliverable { grid-column:1/-1; display:grid; grid-template-columns:subgrid; align-items:center; }
+.readiness { grid-column:2; }
+.flag { gap:12px; padding:9px 14px; border-radius:9px; margin-top:14px; font-size:.86rem; }
+.flag > span:last-child { margin-inline-start:auto; }
+.software { color:color-mix(in srgb,var(--mud-palette-warning) 38%,var(--activity-text)); background:color-mix(in srgb,var(--mud-palette-warning) 13%,transparent); }
+.software > span { min-width:0; overflow-wrap:anywhere; }
+.software > span:last-child { flex-shrink:0; max-width:40%; }
+details { margin-top:10px; font-size:.82rem; }
+summary { cursor:pointer; color:var(--activity-accent); width:fit-content; }
+details p { white-space:pre-wrap; overflow-wrap:anywhere; max-width:95ch; line-height:1.65; margin:8px 0; font-size:.91rem; }
+/* Align project totals with the sprint metrics and the team with the deliverable. */
+@container (min-width:1240px) {
+    header,.body { display:grid; grid-template-columns:minmax(0,2.4fr) minmax(0,1fr) minmax(0,1fr) minmax(0,1.5fr); }
+    .sprints { grid-column:1 / 4; }
+    .totals { grid-column:2 / 4; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); }
+    .totals > div { min-width:0; padding-inline-start:var(--gap); border-inline-start:var(--rule); }
+    .team,.go { grid-area:1 / 4; }
+    .team { justify-self:start; margin-inline-end:48px; }
+    .go { justify-self:end; }
+}
+@container (max-width:960px) {
+    section { grid-template-columns:1fr 1fr; gap:12px; }
+    section ::deep > :first-child { grid-column:1/-1; }
+    .metric { padding:0; border:none; }
+}
+@container (max-width:780px) {
+    header { flex-wrap:wrap; gap:12px; }
+    .identity { flex-basis:calc(100% - 50px); }
+    .go { order:1; margin:0; }
+    .totals { order:2; flex:1; gap:10px; }
+    .team { order:3; margin-inline-start:auto; border:none; padding:0; }
+    .totals > div { min-width:0; flex:1; }
+}
+@container (max-width:580px) {
+    .body { grid-template-columns:1fr; }
+    .delivery { border-inline-start:0; border-top:var(--rule); padding:12px 0 0; }
+    .identity { gap:10px; }
+    h2 { font-size:1.08rem; }
+    .team { padding:0 5px; margin:0; }
+    .totals { flex-basis:100%; }
+    summary { padding:6px 0; }
+}
+@container (max-width:355px) {
+    .transition { grid-template-columns:1fr; }
+    .software { flex-wrap:wrap; gap:6px; }
+    .software > span:first-of-type { flex:1 1 75%; }
+    .software > span:last-child { max-width:none; }
+}

@@ -1,0 +1,63 @@
+@page "/organizations/{OrganizationId:guid}/projects/{ProjectId:guid}/play/{BuildId:guid}"
+@layout PlayerLayout
+@attribute [Microsoft.AspNetCore.Authorization.Authorize]
+@inject HttpClient Http
+@inject IAppLocalizer L
+@implements IDisposable
+
+<PageTitle>@L["ProjectPreviewLinks.Title"]</PageTitle>
+@if (_preview is not null)
+{
+    <iframe @key="BuildId" title="@L["ProjectPreviewLinks.AriaLabel"]" sandbox="allow-scripts"
+            referrerpolicy="no-referrer" srcdoc="@_preview" autofocus></iframe>
+}
+else
+{
+    <main>
+        @if (_error is not null)
+        {
+            <p role="alert">@_error</p>
+            <a href="@($"/organizations/{OrganizationId:D}/projects/{ProjectId:D}?tab=delivery")">@L["Projects.ViewDelivery"] →</a>
+        }
+        else
+        {
+            <p role="status">@L["Common.Loading"]</p>
+        }
+    </main>
+}
+
+@code {
+    [Parameter] public Guid OrganizationId { get; set; }
+    [Parameter] public Guid ProjectId { get; set; }
+    [Parameter] public Guid BuildId { get; set; }
+    private CancellationTokenSource? _request;
+    private string? _preview, _error;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        CancelRequest();
+        _request = new();
+        var token = _request.Token;
+        _preview = _error = null;
+        try
+        {
+            var package = $"api/core/organizations/{OrganizationId:D}/workstreams/{ProjectId:D}/demos/{BuildId:D}/package";
+            var preview = await BuildPreview.LoadAsync(Http, package, token);
+            if (!token.IsCancellationRequested) _preview = preview;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or IOException or InvalidDataException)
+        {
+            if (!token.IsCancellationRequested)
+                _error = ex is HttpRequestException { StatusCode: System.Net.HttpStatusCode.Forbidden or System.Net.HttpStatusCode.Unauthorized }
+                    ? L["Projects.Error.Forbidden"] : L["ProjectPreviewLinks.NoLink"];
+        }
+    }
+
+    private void CancelRequest()
+    {
+        _request?.Cancel();
+        _request?.Dispose();
+    }
+
+    public void Dispose() => CancelRequest();
+}

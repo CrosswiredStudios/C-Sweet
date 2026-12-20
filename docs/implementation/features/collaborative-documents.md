@@ -11,6 +11,23 @@ C-Sweet has one active document system: collaborative document artifacts. A docu
 system owns permissions, access requests, stewardship, revision submission and decisions,
 packages, audit events, and links back to conversations and work items.
 
+## Project icon documents
+
+`ArtifactDocumentService.SetProjectIconAsync` stores each chosen PNG, JPEG or
+WebP (up to 4 MiB) as a retained `project.icon.v1` document. The document and
+its original media share the project's `WorkstreamId`. The media references
+the artifact, and `Workstream.IconArtifactId` selects the current document.
+The document, revision, permissions, media metadata and selection commit together.
+The upload identifier deduplicates retries and the expected icon guards against
+overwriting a newer selection.
+
+`Documents.razor` lists these files through the regular document permissions.
+`ArtifactWorkspace.razor` shows the image with a download and project link.
+Project viewers can load the current icon. Previous images require document
+read access. Changing the icon or restoring the default preserves uploaded
+documents. Archiving the current document clears the selection. Icon changes
+do not count as delivery progress or trigger approval.
+
 The retired planning-document prototype must not be reintroduced. Do not add a second document
 entity, table, API namespace, revision model, or UI client alongside artifacts. The
 `RetireLegacyPlanningDocuments` migration removes its obsolete `PlanningDocuments` table. An

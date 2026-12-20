@@ -1,0 +1,38 @@
+.sprint { min-width:0; overflow-wrap:anywhere; color:var(--activity-muted); font-size:.8rem; align-self:center; }
+.sprint-heading,.ticket-heading,.facts,.legend { display:flex; gap:6px 12px; align-items:center; flex-wrap:wrap; }
+.sprint-heading { justify-content:space-between; }
+.sprint-heading a { color:var(--activity-text); font-weight:600; font-size:.97rem; }
+a:hover { text-decoration:underline; }
+.strip { display:grid; grid-template-columns:repeat(auto-fit,minmax(17px,1fr)); margin:2px -2px; }
+.ticket > button { cursor:pointer; display:block; padding:5px 2px; width:100%; min-height:28px; }
+.ticket > button::before,.legend span::before,.ticket-heading span::before {
+    content:""; display:inline-block; width:8px; height:8px; border-radius:2px; background:var(--state); margin-inline-end:5px;
+}
+.ticket > button::before { display:block; margin:0; width:100%; height:13px; border-radius:4px; }
+.ticket > button:is(:hover,:focus-visible)::before,.ticket:has(:popover-open) > button::before { outline:2px solid var(--activity-text); outline-offset:1px; }
+[data-state] { --state:#b2b2ca; }
+[data-state=Completed] { --state:#8962c5; }
+[data-state=Running] { --state:#489ce7; }
+[data-state=WaitingForApproval] { --state:#eca238; }
+[data-state=Blocked],[data-state=Failed] { --state:#df4d70; }
+[data-state=Assigned] { --state:#41a49f; }
+[data-state=Backlog] { --state:#8e91a1; }
+.popup {
+    position:fixed; inset:auto; margin:0; width:min(340px,calc(100vw - 24px)); max-height:min(460px,80dvh); overflow:auto;
+    border:1px solid var(--mud-palette-divider); border-radius:15px; padding:14px 18px 18px;
+    background:var(--mud-palette-surface); color:var(--mud-palette-text-primary); box-shadow:0 8px 40px #22194330;
+    overflow-wrap:anywhere; line-height:1.5; font-size:.86rem;
+}
+.ticket-heading,.facts { font-size:.8rem; color:var(--mud-palette-text-secondary); }
+.ticket-heading button { cursor:pointer; margin-inline-start:auto; font-size:1.25rem; width:32px; height:32px; color:inherit; }
+.popup strong { display:block; font-size:1rem; font-weight:600; }
+.popup p { margin:6px 0; }
+.popup .reason { color:var(--mud-palette-error); }
+.facts { padding:10px 0; margin-bottom:10px; border-bottom:1px solid var(--mud-palette-divider); }
+.popup a { color:var(--mud-palette-primary); font-weight:600; }
+@media(pointer:coarse),(max-width:650px) {
+    .strip { grid-template-columns:repeat(auto-fit,minmax(44px,1fr)); }
+    .ticket > button { padding:5px 3px; min-height:44px; }
+    .ticket > button::before { height:27px; }
+    .ticket-heading button { width:44px; height:44px; }
+}

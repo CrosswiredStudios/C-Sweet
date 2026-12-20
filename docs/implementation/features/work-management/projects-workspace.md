@@ -8,9 +8,20 @@
 The portfolio header links to All boards (`?view=boards`). Project boards are reached
 from the project Work section; personal boards live in employee details. Existing
 directory URLs remain supported, including the project Work section's All boards fallback.
-`Projects.razor` presents real inspection data in Aurora cards with a clamped
-outcome, expandable full brief, delivery readiness, phase, target, manager link,
-and health links. Search and expanded filters retain their original behavior.
+`ProjectPortfolioCard.razor` links both the project name and chevron to
+`?tab=overview`. The card includes the manager, team roles, an expandable brief,
+delivery readiness and the latest accessible build or approved document. The
+icon opens `ProjectIconPicker` for the accountable manager or a human organization
+manager or owner. See [project icon documents](../collaborative-documents.md#project-icon-documents).
+Search and expanded filters retain their original behavior.
+
+**Latest deliverable** opens the running HTTP(S) preview for the displayed
+build in a new tab when one is ready and unexpired. For a packaged web build,
+`ProjectBuildPlayer.razor` starts the exact build at `/play/{buildId}` in an
+isolated full-tab frame. It checks the same archive digest as the build picker.
+If the build requires local installation, the link opens Delivery. Delivery
+offers a direct download for the latest web or binary package. A project with
+only an approved document still opens that document.
 
 `AppearanceState` stores the browser preference under `csweet.appearance`.
 `Appearance.razor` exposes the selector at `/settings/appearance`. `MainLayout`
@@ -142,6 +153,36 @@ an unarchived board, and no active or paused sprint. Planning access and start
 access remain separate. Starting execution can dispatch assigned agents.
 
 ## Portfolio health
+
+`ProjectPortfolioReader.PopulateAsync` returns current sprints on standard boards
+where the caller can read the board, sprints and work items. Forecasts require
+report access and use `WorkSprintReportBuilder`. `ProjectTicketStrip` renders
+one button per executable, non-cancelled, unarchived sprint ticket. Hover previews
+a ticket. Tap, click or keyboard activation keeps it open until dismissal.
+
+When no current sprint is visible, `ProjectPortfolioReader.ReadTransitionsAsync`
+selects the last completed sprint, the next planned sprint and one current
+ticket across the same readable boards. Planning does not imply execution.
+Planned counts exclude archived, cancelled and non-executable work. Board
+activity includes acceptance tickets outside sprint scope. Running tickets
+take priority, followed by waits and then the latest blocked, failed or
+assigned ticket. Ready backlog alone does not indicate activity. `Projects`
+matches running tickets to Overview activity by project, board and ticket,
+so a queued agent can be distinguished from one executing a task.
+
+`ProjectPortfolioReader.ReadSoftwareReviewsAsync` summarizes pending software
+decisions for human organization owners. A compute block requires the linked
+operation to be blocked for software approval in the current generation of
+that project's environment. The review link opens `SoftwareReviewPanel` under
+`?tab=delivery&review=software` without selecting or approving any request.
+
+`Projects.razor` refreshes the portfolio every 30 seconds while displayed and
+also responds to realtime events. Human owners and managers see estimated USD
+and input plus output tokens. Project totals use the captured project on provider
+calls, excluding queue and benchmark rows. Sprint totals include the portion
+attributed to its current tickets since the sprint started. Calls without a
+ticket stay in the project total. Missing price or token data produces a partial
+total or a dash. A recorded zero cost remains visible.
 
 `WorkstreamInspectionEndpoints` supplies `ProjectPortfolioItem.AccountableManagerName`,
 `BlockedItems`, and `ReleaseReady`. Blocked counts exclude completed and cancelled

@@ -1,0 +1,168 @@
+@using CSweet.WorkManagement.Contracts
+@inject IAppLocalizer L
+@inject UserTime Time
+
+@if (Snapshot.Runs.Count == 0)
+{
+    <p class="empty">@L["Delivery.Empty"]</p>
+}
+else if (Inspector)
+{
+    var selected = Snapshot.Runs.FirstOrDefault(r => r.Id == _selected) ?? Snapshot.Runs[0];
+    <div class="inspector">
+        <div class="run-list" role="group" aria-label="@L["Delivery.Builds"]">
+            @foreach (var run in Snapshot.Runs)
+            {
+                <button type="button" @key="run.Id" aria-pressed="@(run.Id == selected.Id ? "true" : "false")"
+                        @onclick="() => Select(run.Id)">
+                    @Status(run)
+                    <code title="@run.CommitSha">@Short(run)</code>
+                    <time datetime="@run.CreatedAt.ToString("O")">@Time.Format(run.CreatedAt)</time>
+                </button>
+            }
+        </div>
+        <section class="inspection" aria-live="polite">
+            <div class="inspection-title">@Status(selected) <code>@Short(selected)</code></div>
+            @RunDetails(selected)
+            <div class="actions">@RunAction(selected)</div>
+        </section>
+    </div>
+}
+else
+{
+    <table>
+        <thead>
+            <tr>
+                <th>@L["ProjectResourceTable.Column.Status"]</th>
+                <th>@L["Delivery.Commit"]</th>
+                <th class="trigger">@L["Delivery.Trigger"]</th>
+                <th class="created">@L["Delivery.Created"]</th>
+                <th colspan="2"></th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var run in Snapshot.Runs.Take(_all ? Snapshot.Runs.Count : PreviewCount))
+            {
+                var expanded = _expanded == run.Id;
+                <tr @key="run.Id" class="run" data-expanded="@(expanded ? "true" : "false")">
+                    <td>@Status(run)</td>
+                    <td><code title="@run.CommitSha">@Short(run)</code></td>
+                    <td class="trigger">@run.Trigger</td>
+                    <td class="created"><time datetime="@run.CreatedAt.ToString("O")">@Time.Format(run.CreatedAt)</time></td>
+                    <td class="action">@RunAction(run)</td>
+                    <td class="toggle">
+                        <button type="button" title="@run.CommitSha" aria-expanded="@(expanded ? "true" : "false")"
+                                aria-label="@L.Format("Delivery.Inspect", new { commit = Short(run) })"
+                                @onclick="() => Toggle(run.Id)">
+                            <MudIcon Icon="@(expanded ? Icons.Material.Outlined.ExpandLess : Icons.Material.Outlined.ExpandMore)" Size="Size.Small" />
+                        </button>
+                    </td>
+                </tr>
+                @if (expanded)
+                {
+                    <tr><td colspan="6" class="run-details">@RunDetails(run)</td></tr>
+                }
+            }
+        </tbody>
+    </table>
+    @if (Snapshot.Runs.Count > PreviewCount)
+    {
+        <button type="button" class="more" aria-expanded="@(_all ? "true" : "false")" @onclick="() => _all = !_all">
+            @(_all ? L["Common.ShowLess"] : L["Common.ShowMore"])
+        </button>
+    }
+}
+
+@code {
+    [Parameter, EditorRequired] public ProjectPipelineSnapshot Snapshot { get; set; } = default!;
+    [Parameter] public Guid OrganizationId { get; set; }
+    [Parameter] public Guid ProjectId { get; set; }
+    [Parameter] public bool Inspector { get; set; }
+    [Parameter] public bool Owner { get; set; }
+    [Parameter] public bool Busy { get; set; }
+    [Parameter] public PipelinePackageRequest? Packages { get; set; }
+    [Parameter] public EventCallback<Guid> Retry { get; set; }
+    private const int PreviewCount = 6;
+    private Guid? _selected, _expanded;
+    private bool _all;
+    private static string Short(PipelineRunSummary run) => run.CommitSha[..Math.Min(12, run.CommitSha.Length)];
+    private bool InReview(PipelineRunSummary run) => Packages?.RunIds.Contains(run.Id) == true;
+
+    private void Select(Guid id)
+    {
+        _selected = _expanded = id;
+        if (!Snapshot.Runs.Take(PreviewCount).Any(r => r.Id == id)) _all = true;
+    }
+
+    private void Toggle(Guid id)
+    {
+        _selected = id;
+        _expanded = _expanded == id ? null : id;
+    }
+
+    private RenderFragment Status(PipelineRunSummary run) => @<span class="status" data-status="@run.Status">
+        <MudIcon Icon="@(run.Status switch
+        {
+            "Succeeded" => Icons.Material.Outlined.CheckCircle,
+            "Failed" => Icons.Material.Outlined.Cancel,
+            "Blocked" => Icons.Material.Outlined.Block,
+            _ => Icons.Material.Outlined.Schedule
+        })" />
+        @run.Status
+    </span>;
+
+    private RenderFragment RunAction(PipelineRunSummary run) => @<text>
+        @if (run.Status == "Succeeded" && run.BuildId is Guid id && Snapshot.Definitions.Any(x => x.Execution != null))
+        {
+            <a href="@($"api/core/organizations/{OrganizationId}/workstreams/{ProjectId}/demos/{id}/package?outputs=true")"
+               aria-label="@L["Delivery.Download"]" title="@L["Delivery.Download"]">
+                <MudIcon Icon="@Icons.Material.Outlined.FileDownload" Size="Size.Small" />
+                <span>@(Inspector ? L["Delivery.Download"] : L["Delivery.Outputs"])</span>
+            </a>
+        }
+        @if (!InReview(run) && Owner && run.Status is "Blocked" or "Failed" && Snapshot.Definitions.Any(x => x.Status == "Active"))
+        {
+            <button type="button" disabled="@Busy" @onclick="() => Retry.InvokeAsync(run.Id)"
+                    aria-label="@L["Delivery.Retry"]" title="@L["Delivery.Retry"]">
+                <MudIcon Icon="@Icons.Material.Outlined.Replay" Size="Size.Small" />
+                <span>@(Inspector ? L["Delivery.Retry"] : L["Common.Retry"])</span>
+            </button>
+        }
+    </text>;
+
+    private RenderFragment RunDetails(PipelineRunSummary run) => @<div class="details">
+        <dl>
+            <div class="hash"><dt>@L["Delivery.Commit"]</dt><dd><code>@run.CommitSha</code></dd></div>
+            <div><dt>@L["Delivery.Trigger"]</dt><dd>@run.Trigger</dd></div>
+            <div><dt>@L["Delivery.Created"]</dt><dd>@Time.Format(run.CreatedAt, "G")</dd></div>
+        </dl>
+        @if (InReview(run))
+        {
+            <details class="diagnostic">
+                <summary>Build dependencies · Last attempt</summary>
+                <p>@(run.Diagnostic ?? "See build dependencies above.")</p>
+            </details>
+        }
+        else if (run.Diagnostic != null)
+        {
+            <p class="diagnostic">@run.Diagnostic</p>
+        }
+        @if (run.Status is "Failed" or "Blocked")
+        {
+            var newer = Snapshot.Runs.Count(r => r.RepositoryId == run.RepositoryId && r.CreatedAt > run.CreatedAt && r.Status == "Succeeded");
+            @if (newer > 0) { <p class="later">@L.Format("Delivery.Newer", new { count = newer })</p> }
+        }
+        @if (run.BuildId is Guid buildId && Snapshot.Quality is { } qa && qa.BuildId == buildId)
+        {
+            <a href="@qa.AccessReference">QA build · Generation @qa.Generation <MudIcon Icon="@Icons.Material.Outlined.OpenInNew" Size="Size.Small" /></a>
+        }
+        <details class="technical">
+            <summary>@L["Delivery.Identifiers"]</summary>
+            <dl>
+                <div><dt>@L["Delivery.Run"]</dt><dd><code>@run.Id</code></dd></div>
+                @if (run.BuildId.HasValue) { <div><dt>@L["Delivery.Build"]</dt><dd><code>@run.BuildId</code></dd></div> }
+                <div><dt>@L["ProjectReleases.Column.Repository"]</dt><dd><code>@run.RepositoryId</code></dd></div>
+            </dl>
+        </details>
+    </div>;
+}

@@ -10,13 +10,79 @@
 @inject IAppLocalizer L
 @inject UserTime Time
 
-<ProjectPipelinesPanel OrganizationId="OrganizationId" ProjectId="ProjectId" Owner="_isOwner" RefreshVersion="_pipelineRefresh" />
-<section class="project-releases" aria-label="@L["ProjectReleases.AriaLabel"]">
-    <div class="panel-heading"><div><h2>@L["ProjectReleases.Title"]</h2><p>@L["ProjectReleases.Lead"]</p></div></div>
+@if (ReviewSoftware && _isOwner)
+{
+    <a href="@($"/organizations/{OrganizationId:D}/projects/{ProjectId:D}?tab=delivery")">← @L["Delivery.Back"]</a>
+    <SoftwareReviewPanel @key="(OrganizationId, ProjectId)" Api="@($"api/core/organizations/{OrganizationId:D}/workstreams/{ProjectId:D}/pipeline")" />
+    return;
+}
+<div class="delivery-workspace @(_inspector ? "inspect" : "")">
+    <div class="delivery-heading">
+        <h2>@L["Projects.Tab.Delivery"]</h2>
+        <div class="layout-switch" role="group" aria-label="@L["Projects.Tab.Delivery"]">
+            <button type="button" aria-pressed="@(!_inspector ? "true" : "false")" @onclick="() => _inspector = false">
+                <MudIcon Icon="@Icons.Material.Outlined.Dashboard" Size="Size.Small" /> @L["Delivery.Overview"]
+            </button>
+            <button type="button" aria-pressed="@(_inspector ? "true" : "false")" @onclick="() => _inspector = true">
+                <MudIcon Icon="@Icons.Material.Outlined.ViewSidebar" Size="Size.Small" /> @L["Delivery.Inspector"]
+            </button>
+        </div>
+    </div>
     @if (_error is not null) { <p role="alert" class="project-note">@_error <button type="button" disabled="@_busy" @onclick="LoadAsync">@L["Common.Retry"]</button></p> }
     @if (_loading) { <MudProgressLinear Indeterminate="true" /> }
-
-    @if (!_loading && _plans.Count == 0) { <p>@L["ProjectReleases.NoPlan"]</p> }
+    <div class="release-area">
+        @if (_plans.FirstOrDefault() is { } featured)
+        {
+            var completed = featured.Executions.Count(x => x.Status == "Completed");
+            var total = featured.Scopes.Count;
+            var blockerCount = CurrentBlockers(featured).Count();
+            var check = featured.Status == "Active" && blockerCount == 0 ? CurrentExecutions(featured).FirstOrDefault() : null;
+            <article class="release-hero">
+                @ReleaseArt
+                <div class="release-description">
+                    <span class="eyebrow">@L["ProjectReleases.Title"] · @Readiness(featured)</span>
+                    <h3>@featured.Name <span class="project-status" data-status="@featured.Status">@featured.Status</span></h3>
+                    <p>
+                        @if (check is not null)
+                        {
+                            <strong>@ExecutionOwner(featured, check)</strong> <span>· @ExecutionNextAction(check)</span>
+                        }
+                        else { @PlanNextAction(featured) }
+                    </p>
+                </div>
+                <div class="release-progress">
+                    <div class="ticket-progress">
+                        <span>@L["ProjectReleases.WorkflowTickets"]</span>
+                        <strong>@L.Format("ProjectReleases.TicketsCompleted", new { completed, total })</strong>
+                    </div>
+                    @if (total > 0)
+                    {
+                        <progress value="@completed" max="@total" aria-label="@L["ProjectReleases.WorkflowTickets"]"></progress>
+                    }
+                    @if (featured.Status is not ("Completed" or "Cancelled"))
+                    {
+                        <span class="blocker-count" data-blocked="@(blockerCount > 0 ? "true" : "false")">
+                            <MudIcon Icon="@(blockerCount > 0 ? Icons.Material.Outlined.ErrorOutline : Icons.Material.Outlined.Check)" Size="Size.Small" />
+                            @L["ProjectReleases.CurrentBlockers"] · @blockerCount
+                        </span>
+                    }
+                </div>
+                <button type="button" class="release-primary" aria-expanded="@(_showReleases ? "true" : "false")" aria-controls="release-plans"
+                        @onclick="() => _showReleases = !_showReleases">
+                    @(_showReleases ? L["Common.Close"] : _plans.Count == 1 ? L["Delivery.ViewRelease"] : L["ProjectReleases.Title"] + $" ({_plans.Count})")
+                    <MudIcon Icon="@(_showReleases ? Icons.Material.Outlined.ExpandLess : Icons.Material.Outlined.ExpandMore)" Size="Size.Small" />
+                </button>
+            </article>
+        }
+        else if (!_loading && _error is null)
+        {
+            <article class="release-hero">
+                @ReleaseArt
+                <div class="release-description"><h3>@L["ProjectReleases.Title"]</h3><p>@L["ProjectReleases.NoPlan"]</p></div>
+            </article>
+        }
+<section id="release-plans" hidden="@(!_showReleases)" class="project-releases" aria-label="@L["ProjectReleases.AriaLabel"]">
+    <div class="panel-heading"><div><h2>@L["ProjectReleases.Title"]</h2><p>@L["ProjectReleases.Lead"]</p></div></div>
     @foreach (var plan in _plans)
     {
         var correcting = plan.Corrections.Any(c => c.FollowUpPlanId.HasValue && c.Status != "Completed");
@@ -191,8 +257,25 @@
         </fieldset>
     }
 </section>
+    </div>
+    <ProjectPipelinesPanel OrganizationId="OrganizationId" ProjectId="ProjectId" Owner="_isOwner"
+                           RefreshVersion="_pipelineRefresh" Inspector="_inspector" Evidence="Evidence" />
+</div>
 
 @code {
+    [Parameter] public IReadOnlyList<ProjectInspectionResource> Evidence { get; set; } = [];
+    [Parameter] public Guid? ProjectIconId { get; set; }
+    [Parameter] public bool ReviewSoftware { get; set; }
+    private Guid? _unavailableIcon;
+    private RenderFragment ReleaseArt => @<div class="release-art" aria-hidden="true">
+        @if (ProjectIconId is Guid id && id != _unavailableIcon)
+        {
+            <img src="@(new Uri(Http.BaseAddress!, $"api/organizations/{OrganizationId:D}/documents/{id:D}/image"))"
+                 alt="" @onerror="() => _unavailableIcon = id" />
+        }
+        else { <MudIcon Icon="@Icons.Material.Outlined.RocketLaunch" /> }
+    </div>;
+    private bool _inspector, _showReleases;
     [Parameter, EditorRequired] public Guid OrganizationId { get; set; }
     [Parameter, EditorRequired] public Guid ProjectId { get; set; }
     private IReadOnlyList<WorkDeliveryPlanResponse> _plans = [];
@@ -226,7 +309,9 @@
         {
             using var response = await Http.PostAsJsonAsync($"{Api}/read", new ReadWorkDeliveryPlansRequest(ProjectId));
             await RequireSuccess(response);
-            _plans = await response.Content.ReadFromJsonAsync<IReadOnlyList<WorkDeliveryPlanResponse>>() ?? [];
+            var plans = await response.Content.ReadFromJsonAsync<IReadOnlyList<WorkDeliveryPlanResponse>>() ?? [];
+            _plans = plans.OrderBy(p => p.Status switch { "Active" => 0, "Paused" => 1, "Draft" => 2, _ => 3 })
+                .ThenByDescending(p => p.UpdatedAt).ToArray();
             var options = await Http.GetFromJsonAsync<ProjectSetupOptions>($"api/core/organizations/{OrganizationId:D}/project-setup/options");
             _people = options?.People ?? []; _currentUser = options?.CurrentUserId; _canManageProjects = options?.CanCreate == true;
             _isOwner = options?.IsOrganizationOwner == true;

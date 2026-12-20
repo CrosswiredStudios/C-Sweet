@@ -37,5 +37,14 @@ public class CorsPolicyTests
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
         Assert.True(response.Headers.TryGetValues("Access-Control-Allow-Origin", out var origins));
         Assert.Contains("https://localhost:54493", origins);
+
+        // Fetch only exposes these headers on the actual response, not the OPTIONS preflight.
+        using var get = new HttpRequestMessage(HttpMethod.Get, "/api/setup/status");
+        get.Headers.Add("Origin", "https://localhost:54493");
+        using var actual = await client.SendAsync(get);
+        var exposed = actual.Headers.GetValues("Access-Control-Expose-Headers")
+            .SelectMany(value => value.Split(',', StringSplitOptions.TrimEntries)).ToArray();
+        Assert.Contains("ETag", exposed, StringComparer.OrdinalIgnoreCase);
+        Assert.Contains("X-CSweet-Owner-Status", exposed, StringComparer.OrdinalIgnoreCase);
     }
 }

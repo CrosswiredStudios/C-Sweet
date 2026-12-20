@@ -1,0 +1,154 @@
+@using CSweet.Contracts.Core
+@inject HttpClient Http
+@inject IAppLocalizer L
+
+@if (Project.CanChangeIcon)
+{
+    <button class="icon-button" type="button" aria-label="@L["Portfolio.ChangeIcon"]" title="@L["Portfolio.ChangeIcon"]"
+            aria-haspopup="dialog" @onclick="Open">@Icon</button>
+}
+else
+{
+    @Icon
+}
+
+@if (_open && Project.CanChangeIcon)
+{
+    <MudDialog @bind-Visible="_open" Options="Options" aria-label="@L["Portfolio.Icon"]">
+        <TitleContent>
+            <div class="picker-title">
+                @if (_preview is not null)
+                {
+                    <img @key="_request?.UploadId" class="icon" src="@_preview" alt="" @onload="() => _decoded = true" @onerror="InvalidImage" />
+                }
+                else { @Icon }
+                <div><strong>@L["Portfolio.Icon"]</strong><small>@Project.Name</small></div>
+            </div>
+        </TitleContent>
+        <DialogContent>
+            <div class="picker">
+                <label class="option upload">
+                    <MudIcon Icon="@Icons.Material.Outlined.FileUpload" />
+                    <span>@L["Portfolio.Upload"]<small>@(_request?.FileName ?? L["Portfolio.Formats"])</small></span>
+                    <InputFile OnChange="SelectFileAsync" accept="image/png,image/jpeg,image/webp" disabled="@_busy" />
+                </label>
+                <a class="option" href="@(Project.HasGenAiProvider || _busy ? null : "/settings/genai-providers")"
+                   aria-disabled="@((Project.HasGenAiProvider || _busy).ToString().ToLowerInvariant())">
+                    <MudIcon Icon="@Icons.Material.Outlined.AutoAwesome" />
+                    <span>@L["Portfolio.Generate"]<small>@(Project.HasGenAiProvider ? L["Portfolio.Soon"] : L["Portfolio.Setup"])</small></span>
+                    @if (!Project.HasGenAiProvider) { <MudIcon Icon="@Icons.Material.Outlined.ChevronRight" /> }
+                </a>
+                <small>@L["Portfolio.SavedAsDocument"]</small>
+                @if (_expected is Guid id)
+                {
+                    <a href="@($"/organizations/{OrganizationId:D}/documents?artifact={id:D}")">@L["Portfolio.ViewImage"] ↗</a>
+                }
+                @if (_error is not null) { <MudAlert Severity="Severity.Error">@_error</MudAlert> }
+            </div>
+        </DialogContent>
+        <DialogActions>
+            @if (_expected.HasValue)
+            {
+                <MudButton Disabled="_busy" OnClick="@(() => SaveAsync(true))">@L["Portfolio.Restore"]</MudButton>
+            }
+            <MudSpacer />
+            <MudButton Disabled="_busy" OnClick="Close">@L["Common.Cancel"]</MudButton>
+            <MudButton Disabled="@(_busy || _request is null || !_decoded)" Variant="Variant.Filled" Color="Color.Primary"
+                       OnClick="@(() => SaveAsync(false))">@L["Portfolio.Save"]</MudButton>
+        </DialogActions>
+    </MudDialog>
+}
+
+@code {
+    [Parameter, EditorRequired] public Guid OrganizationId { get; set; }
+    [Parameter, EditorRequired] public ProjectPortfolioItem Project { get; set; } = default!;
+    [Parameter] public EventCallback Changed { get; set; }
+    private static readonly DialogOptions Options = new() { FullWidth = true, MaxWidth = MaxWidth.ExtraSmall,
+        CloseButton = true, CloseOnEscapeKey = true };
+    private bool _open, _busy, _decoded;
+    private Guid? _expected;
+    private SetProjectIconRequest? _request;
+    private string? _error, _preview;
+
+    private RenderFragment Icon => @<span class="icon">
+        @if (Project.IconArtifactId is Guid id)
+        {
+            <img src="@(new Uri(Http.BaseAddress!, $"api/organizations/{OrganizationId:D}/documents/{id:D}/image"))" alt="" />
+        }
+        else
+        {
+            <MudIcon Icon="@Icons.Material.Outlined.Layers" />
+        }
+    </span>;
+
+    private void Open()
+    {
+        if (_busy) return;
+        Close();
+        _expected = Project.IconArtifactId;
+        _open = true;
+    }
+
+    private void Close()
+    {
+        _open = false;
+        _error = _preview = null;
+        _request = null;
+        _decoded = false;
+    }
+
+    private void InvalidImage()
+    {
+        _error = L["Portfolio.ImageError"];
+        _request = null;
+        _preview = null;
+        _decoded = false;
+    }
+
+    private async Task SelectFileAsync(InputFileChangeEventArgs args)
+    {
+        if (_busy) return;
+        _decoded = false;
+        _error = _preview = null;
+        _request = null;
+        if (args.FileCount != 1 || args.File.Size is <= 0 or > SetProjectIconRequest.MaximumBytes ||
+            !SetProjectIconRequest.Supports(args.File.ContentType))
+        {
+            _error = L["Portfolio.Formats"];
+            return;
+        }
+        _busy = true;
+        try
+        {
+            var file = args.File;
+            await using var stream = file.OpenReadStream(SetProjectIconRequest.MaximumBytes);
+            using var buffer = new MemoryStream();
+            await stream.CopyToAsync(buffer);
+            var bytes = buffer.ToArray();
+            _request = new(_expected, Guid.NewGuid(), file.Name, file.ContentType, bytes);
+            _preview = $"data:{file.ContentType};base64,{Convert.ToBase64String(bytes)}";
+        }
+        catch (Exception ex) when (ex is IOException or JSException) { _error = L["Portfolio.ImageError"]; }
+        finally { _busy = false; }
+    }
+
+    private async Task SaveAsync(bool restore)
+    {
+        if (_busy || (!restore && (_request is null || !_decoded))) return;
+        _busy = true;
+        _error = null;
+        try
+        {
+            var request = restore ? new SetProjectIconRequest(_expected, Guid.NewGuid(), null, null, null, true) : _request;
+            using var response = await Http.PutAsJsonAsync(
+                $"api/organizations/{OrganizationId:D}/documents/projects/{Project.Id:D}/icon", request);
+            if (response.IsSuccessStatusCode) Close();
+            else if (response.StatusCode == System.Net.HttpStatusCode.Conflict) _error = L["Portfolio.IconConflict"];
+            else if (response.StatusCode == System.Net.HttpStatusCode.Forbidden) _error = L["Projects.Error.Forbidden"];
+            else { _error = L["Portfolio.ImageError"]; return; }
+            await Changed.InvokeAsync();
+        }
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException) { _error = L["Portfolio.ImageError"]; }
+        finally { _busy = false; }
+    }
+}

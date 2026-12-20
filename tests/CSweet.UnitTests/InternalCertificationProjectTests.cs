@@ -12,8 +12,10 @@ namespace CSweet.UnitTests;
 
 public sealed class InternalCertificationProjectTests
 {
-    [Fact]
-    public async Task HumanPortfolioAndDeepLinkExcludeFixturesButPreserveCertificationEvidence()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task HumanPortfolioAndDeepLinkExcludeFixturesButPreserveCertificationEvidence(bool includePortfolio)
     {
         await using var db = new CSweetDbContext(new DbContextOptionsBuilder<CSweetDbContext>()
             .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
@@ -28,10 +30,11 @@ public sealed class InternalCertificationProjectTests
         var http = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity(
             new[] { new Claim(ClaimTypes.NameIdentifier, appUser.ToString()) }, "test")) };
         var portfolioMethod = typeof(WorkstreamInspectionEndpoints).GetMethod("InspectPortfolioAsync", BindingFlags.Static | BindingFlags.NonPublic)!;
-        var result = await (Task<IResult>)portfolioMethod.Invoke(null, new object[] { org, http, db, CancellationToken.None })!;
+        var result = await (Task<IResult>)portfolioMethod.Invoke(null, new object[] { org, http, db, CancellationToken.None, includePortfolio })!;
         var portfolio = Assert.IsType<Ok<ProjectPortfolioResponse>>(result).Value!;
         Assert.Equal(1, portfolio.Total);
         Assert.Equal(game.Id, Assert.Single(portfolio.Projects).Id);
+        Assert.Equal(includePortfolio, portfolio.Projects[0].CanChangeIcon);
         var detailMethod = typeof(WorkstreamInspectionEndpoints).GetMethod("InspectAsync", BindingFlags.Static | BindingFlags.NonPublic)!;
         Assert.IsType<NotFound>(await (Task<IResult>)detailMethod.Invoke(null,
             new object[] { org, fixture.Id, http, db, CancellationToken.None })!);

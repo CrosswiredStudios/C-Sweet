@@ -4,6 +4,7 @@ using CSweet.Contracts.Core;
 using CSweet.Domain.Core;
 using CSweet.Domain.Setup;
 using CSweet.Infrastructure.Persistence;
+using CSweet.Infrastructure.Core;
 using Microsoft.EntityFrameworkCore;
 using System.Text.Json;
 using W = CSweet.WorkManagement.Contracts;
@@ -19,40 +20,27 @@ public static class WorkstreamInspectionEndpoints
         ProjectPipelineEndpoints.Map(group);
         group.MapGet("/inspection", InspectPortfolioAsync);
         group.MapGet("/{workstreamId:guid}/inspection", InspectAsync);
+        group.MapGet("/{workstreamId:guid}/demos", GameDemoPackage.ListAsync);
         group.MapGet("/{workstreamId:guid}/demos/{buildId:guid}/package", GameDemoPackage.DownloadAsync);
         group.MapPost("/{workstreamId:guid}/gates/{gateId:guid}/decide", DecideGateAsync);
         return endpoints;
     }
 
     private static async Task<IResult> InspectPortfolioAsync(
-        Guid organizationId, HttpContext http, CSweetDbContext db, CancellationToken token)
+        Guid organizationId, HttpContext http, CSweetDbContext db, CancellationToken token, bool includePortfolio = false)
     {
         var applicationUserId = http.User.GetApplicationUserId();
         if (!applicationUserId.HasValue) return Results.Forbid();
         var actor = await db.CoreOrganizationUsers.AsNoTracking().SingleOrDefaultAsync(x =>
             x.OrganizationId == organizationId && x.ApplicationUserId == applicationUserId && x.IsActive, token);
         if (actor is null) return Results.Forbid();
-        var supervised = await db.WorkstreamSupervisionAssignments.AsNoTracking().Where(x =>
-            x.OrganizationId == organizationId && x.SupervisorOrganizationUserId == actor.Id && x.EndsAt == null)
-            .Select(x => x.WorkstreamId).ToListAsync(token);
-        var query = db.Workstreams.BusinessProjects().AsNoTracking().Where(x => x.OrganizationId == organizationId);
-        if (actor.PermissionLevel < OrganizationPermissionLevel.Manager)
-            query = query.Where(x =>
-                x.AccountableManagerOrganizationUserId == actor.Id ||
-                supervised.Contains(x.Id) ||
-                db.WorkstreamTeamAssignments.Any(assignment =>
-                    assignment.WorkstreamId == x.Id && assignment.EndsAt == null &&
-                    db.TeamMemberships.Any(membership =>
-                        membership.OrganizationId == organizationId &&
-                        membership.TeamId == assignment.TeamId &&
-                        membership.OrganizationUserId == actor.Id &&
-                        membership.EndedAt == null)));
+        var query = ArtifactDocumentService.AccessibleProjects(db, actor).AsNoTracking();
         var projects = await query.OrderBy(x => x.Status).ThenBy(x => x.TargetDate).ThenBy(x => x.Name)
             .Select(x => new
             {
                 x.Id, x.Name, x.Outcome, Status = x.Status.ToString(), x.LifecycleStage,
                 x.ProfileKey, x.ProfileVersion, x.AccountableManagerOrganizationUserId,
-                x.TargetDate, x.BudgetAmount, x.BudgetCurrency, x.Revision, x.UpdatedAt,
+                x.TargetDate, x.BudgetAmount, x.BudgetCurrency, x.Revision, x.UpdatedAt, x.IconArtifactId,
                 AccountableManagerName = db.CoreOrganizationUsers.Where(user => user.OrganizationId == organizationId && user.Id == x.AccountableManagerOrganizationUserId).Select(user => user.DisplayName).FirstOrDefault(),
                 BlockedItems = db.CoreWorkTasks.Count(item => item.OrganizationId == organizationId && item.BoardId.HasValue &&
                     db.WorkBoards.Any(board => board.Id == item.BoardId && board.WorkstreamId == x.Id) &&
@@ -83,15 +71,20 @@ public static class WorkstreamInspectionEndpoints
             return new DashboardReport<ProjectLeadUpdate>(JsonSerializer.Deserialize<ProjectLeadUpdate>(r.PayloadJson, new JsonSerializerOptions(JsonSerializerDefaults.Web))!,
                 r.ReporterOrganizationUserId, r.ReporterName, r.PublishedAt);
         });
+        var summaries = projects.Select(x => new ProjectPortfolioItem(
+                x.Id, x.Name, x.Outcome, x.Status, x.LifecycleStage, x.ProfileKey, x.ProfileVersion,
+                x.AccountableManagerOrganizationUserId, x.TargetDate, x.BudgetAmount, x.BudgetCurrency,
+                x.Revision, x.UpdatedAt, x.ActiveTeams, x.Boards, x.OpenItems, x.PendingGates,
+                x.OpenDecisions, x.LatestBuildStatus)
+            {
+                IconArtifactId = x.IconArtifactId, LatestLeadUpdate = updates.GetValueOrDefault(x.Id),
+                AccountableManagerName = x.AccountableManagerName, BlockedItems = x.BlockedItems, ReleaseReady = x.ReleaseReady
+            }).ToList();
         return Results.Ok(new ProjectPortfolioResponse(
             DateTimeOffset.UtcNow,
             projects.Count,
             projects.Count(x => x.Status is not ("Completed" or "Cancelled")),
-            projects.Select(x => new ProjectPortfolioItem(
-                x.Id, x.Name, x.Outcome, x.Status, x.LifecycleStage, x.ProfileKey, x.ProfileVersion,
-                x.AccountableManagerOrganizationUserId, x.TargetDate, x.BudgetAmount, x.BudgetCurrency,
-                x.Revision, x.UpdatedAt, x.ActiveTeams, x.Boards, x.OpenItems, x.PendingGates,
-                x.OpenDecisions, x.LatestBuildStatus) { LatestLeadUpdate = updates.GetValueOrDefault(x.Id), AccountableManagerName = x.AccountableManagerName, BlockedItems = x.BlockedItems, ReleaseReady = x.ReleaseReady }).ToList()));
+            includePortfolio ? await ProjectPortfolioReader.PopulateAsync(db, actor, summaries, token) : summaries));
     }
 
     private static async Task<IResult> DecideGateAsync(
@@ -310,11 +303,15 @@ public static class WorkstreamInspectionEndpoints
             importedProfile.AcceptedJson == "{}" ? null : JsonSerializer.Deserialize<CSweet.Contracts.PersonalAssistant.RepositoryProjectBrief>(importedProfile.AcceptedJson, new JsonSerializerOptions(JsonSerializerDefaults.Web)), importedProfile.Error);
         var importDraftId = importedAssociation is null ? null : await db.RepositoryOnboardingSources.AsNoTracking()
             .Where(x => x.Id == importedAssociation.ImportSourceId).Select(x => (Guid?)x.DraftId).SingleOrDefaultAsync(token);
+        var latestBuild = await GameDemoPackage.CanPlayAsync(db, actor, workstream, token)
+            ? (await ProjectBuildCatalog.ReadAsync(db, organizationId, workstreamId, token, latestOnly: true)).FirstOrDefault()
+            : null;
         return Results.Ok(new ProjectInspectionResponse(
             Resource(workstream.Id, "Workstream", workstream.ProfileKey, workstream.Name, workstream.Status.ToString(),
                 workstream.Revision, workstream.ProfileDefinitionDigest, workstream.AccountableManagerOrganizationUserId,
                 null, null, null, workstream.UpdatedAt, projectLink, new { workstream.Outcome, workstream.LifecycleStage,
-                    workstream.ProfileVersion, workstream.TargetDate, workstream.BudgetAmount, workstream.BudgetCurrency }),
+                    workstream.ProfileVersion, workstream.TargetDate, workstream.BudgetAmount, workstream.BudgetCurrency,
+                    workstream.IconArtifactId }),
             new ProjectHealthSummary(
                 workItems.Count(x => x.Status is not ("Completed" or "Cancelled")),
                 workItems.Count(x => x.Status == "Blocked" || !string.IsNullOrWhiteSpace(x.BlockReason)),
@@ -330,6 +327,8 @@ public static class WorkstreamInspectionEndpoints
                 item.CorrelationId, item.TraceId, item.ParentEventId, item.RecordHash ?? string.Empty)).ToList(),
             DateTimeOffset.UtcNow)
         {
+            HasPlayableBuild = latestBuild != null,
+            LatestBuild = latestBuild,
             ImportedProject = import,
             ImportedProjectReviewUri = importDraftId is { } draftId ? $"/organizations/{organizationId:D}/onboarding?draft={draftId:D}" : null,
             CanRename = actor.EmployeeType == EmployeeType.Human && actor.ArchivedAt == null &&
