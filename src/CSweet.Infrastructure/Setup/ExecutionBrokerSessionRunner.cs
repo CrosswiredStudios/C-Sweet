@@ -246,6 +246,13 @@ public sealed class ExecutionBrokerSessionRunner(
             workload.ResourceLimits.MemoryMegabytes, workload.ResourceLimits.CpuPercent,
             workload.ResourceLimits.MaximumProcessCount, settings.MaximumRepositorySizeMb,
             Math.Max(1, workload.ResourceLimits.MaximumLogBytes / (1024 * 1024)));
+        var bundled = PersonalAssistant.BundledPersonalAssistantInstaller.IsBundledSource(package);
+        var guestRepository = bundled ? ToolchainTrustedSource.GuestRepository(job.Id) : request.RepositoryUrl;
+        if (bundled && (workload.WorkloadId != job.Id || workload.Repository.RepositoryUrl != guestRepository ||
+            workload.Repository.CommitSha != request.CommitSha))
+            throw new InvalidDataException("The bundled builder assignment does not match its approved source.");
+        var embedded = bundled ? PersonalAssistant.BundledPersonalAssistantInstaller.BuilderSource(
+            package, checked(request.MaximumRepositorySizeMb * 1024L * 1024L)) : null;
         var progress = new PersistedAgentBuildProgressReporter(dbContext, job);
         var provenance = JsonSerializer.Serialize(new
         {
@@ -266,7 +273,7 @@ public sealed class ExecutionBrokerSessionRunner(
         await using (artifact)
         {
             var operations = new BuilderBrokerOperationHandler(
-                workload, request, artifact, progress, logger);
+                workload, request, artifact, progress, logger, embedded);
             var grant = new AgentBrokerGrant(
                 workload.WorkloadId,
                 workload.BrokerLease.ChannelId,
@@ -303,7 +310,7 @@ public sealed class ExecutionBrokerSessionRunner(
             };
             start.Entrypoint.AddRange([
                 "/usr/lib/csweet/builder/CSweet.Office.BuilderGuest",
-                "--repository", request.RepositoryUrl,
+                "--repository", guestRepository,
                 "--commit", request.CommitSha,
                 "--project", request.ProjectPath,
                 "--maximum-repository-bytes", checked(request.MaximumRepositorySizeMb * 1024L * 1024L).ToString(CultureInfo.InvariantCulture),

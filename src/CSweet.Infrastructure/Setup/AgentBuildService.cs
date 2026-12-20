@@ -1,4 +1,5 @@
 using CSweet.Application.Setup;
+using CSweet.Infrastructure.PersonalAssistant;
 using CSweet.Domain.Setup;
 using CSweet.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -166,7 +167,8 @@ public sealed partial class AgentBuildService : IAgentBuildService
         var request = new AgentBuildExecutionRequest(
             job.Id,
             package.Id,
-            source.RepositoryUrl,
+            BundledPersonalAssistantInstaller.IsBundledSource(package)
+                ? ToolchainTrustedSource.GuestRepository(job.Id) : source.RepositoryUrl,
             package.CommitSha,
             package.ProjectPath,
             package.TargetFramework,
