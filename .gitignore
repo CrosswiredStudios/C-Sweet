@@ -12,6 +12,9 @@
 *.userosscache
 *.sln.docstates
 
+## Local runtime logs
+/debug.log
+
 ## Environment and secrets
 .env
 !.env.example
