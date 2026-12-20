@@ -192,11 +192,23 @@ public sealed class FreshPlanningPostgresJourneyTests
                     Assert.Single(await f.Db.AgentWorkAttempts.ToArrayAsync());
                     return;
                 }
-                await HierarchicalTaskRuntimeTests.RunJourney(f,true,game:true,publicSprintSequence:sequence);
-                for(int pulse=0;pulse<12;pulse++) {await f.Service.PulseAsync();var plan=await f.Read();if(plan.Status=="Completed")break;
-                    var review=plan.Executions.FirstOrDefault(e=>e.Status=="WaitingForHuman");if(review is not null){await f.Approve(review);continue;}
-                    var acceptance=plan.Executions.FirstOrDefault(e=>e.Status=="WaitingForApproval");if(acceptance is not null)await f.Accept(acceptance);}
-                var increment=await f.Read();Assert.Equal("Completed",increment.Status);releases.Add(increment.Scopes.Single(s=>s.Scope=="Release").TicketWorkflow!.TicketId);
+                await HierarchicalTaskRuntimeTests.RunJourney(f, true, game: true, publicSprintSequence: sequence,
+                    acceptDelivery: async () =>
+                    {
+                        for (int pulse = 0; pulse < 12; pulse++)
+                        {
+                            await f.Service.PulseAsync();
+                            var plan = await f.Read();
+                            if (plan.Status == "Completed") break;
+                            var review = plan.Executions.FirstOrDefault(e => e.Status == "WaitingForHuman");
+                            if (review is not null) { await f.Approve(review); continue; }
+                            var acceptance = plan.Executions.FirstOrDefault(e => e.Status == "WaitingForApproval");
+                            if (acceptance is not null) await f.Accept(acceptance);
+                        }
+                        var increment = await f.Read();
+                        Assert.Equal("Completed", increment.Status);
+                        releases.Add(increment.Scopes.Single(s => s.Scope == "Release").TicketWorkflow!.TicketId);
+                    });
                 if(sequence==1)originalIds.AddRange(ids);else foreach(var id in originalIds)Assert.Equal(WorkTaskStatus.Completed,(await f.Db.CoreWorkTasks.SingleAsync(i=>i.Id==id)).Status);
             }
             Assert.Equal(2,await f.Db.WorkSprints.CountAsync());Assert.All(await f.Db.WorkSprints.ToArrayAsync(),s=>Assert.Equal(WorkSprintStatus.Completed,s.Status));

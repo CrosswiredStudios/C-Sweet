@@ -123,7 +123,7 @@ public sealed class HierarchicalTaskRuntimeTests
         bool identicalStageTimestamps = false, bool integrationConflict = false, bool oldPolicy = false, bool targetChange = false,
         int publicSprintSequence = 0, AgentInstallation? claimAs = null,
         Func<Task<CSweet.WorkManagement.Contracts.WorkSprint>>? prepareAgentSprint = null, bool reviewRetryHistory = false,
-        bool busyIntegration = false)
+        bool busyIntegration = false, Func<Task>? acceptDelivery = null)
     {
         foreach (var person in new[] { f.Author, f.Qa, f.Technical }.Where(person => person.EmployeeType == EmployeeType.Human))
         {
@@ -474,11 +474,34 @@ public sealed class HierarchicalTaskRuntimeTests
         }
         await Pulse();
         Assert.Equal(WorkTaskStatus.Completed, f.Task.Status);
-        Assert.Equal(WorkSprintStatus.Completed, sprint.Status);
+        if (acceptDelivery is not null)
+        {
+            // The public sprint owns its delivery tickets until the manager accepts the increment.
+            await runtime.PulseAsync();
+            var pending = await f.Db.WorkSprints.AsNoTracking().SingleAsync(s => s.Id == sprint.Id);
+            Assert.Equal(WorkSprintStatus.Active, pending.Status);
+            Assert.Null(pending.CompletedAt);
+            Assert.Single(await f.Db.WorkOrchestrationEvents.Where(e => e.SprintExecutionId == execution.Id &&
+                e.EventType == "sprint.awaiting-acceptance").ToListAsync());
+            Assert.False(await f.Db.WorkOrchestrationEvents.AnyAsync(e => e.SprintExecutionId == execution.Id &&
+                e.EventType == "sprint.execution.completed"));
+        }
+        else Assert.Equal(WorkSprintStatus.Completed, sprint.Status);
         Assert.NotEqual(WorkTaskStatus.Completed, f.Epic.Status);
         Assert.Equal(artifact ? 0 : 2, await f.Db.WorkTaskIntegrationReceipts.CountAsync(x => x.Status == "Completed"));
         await f.Service.PulseAsync();
         Assert.Equal("WaitingForHuman", (await f.Read()).Executions.Single(x => x.Scope == "Story").Status);
+        if (acceptDelivery is not null)
+        {
+            await acceptDelivery();
+            await runtime.PulseAsync();
+            await runtime.PulseAsync();
+            var completed = await f.Db.WorkSprints.AsNoTracking().SingleAsync(s => s.Id == sprint.Id);
+            Assert.Equal(WorkSprintStatus.Completed, completed.Status);
+            Assert.NotNull(completed.CompletedAt);
+            Assert.Single(await f.Db.WorkOrchestrationEvents.Where(e => e.SprintExecutionId == execution.Id &&
+                e.EventType == "sprint.execution.completed").ToListAsync());
+        }
     }
     private sealed class FrozenClock(DateTimeOffset now) : TimeProvider
     {
