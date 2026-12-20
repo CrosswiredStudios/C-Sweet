@@ -19,6 +19,10 @@ internal static class AgentAccessPolicy
     internal static AgentAccessAssessment Assess(PluginManifest manifest, IReadOnlyList<string> capabilities,
         IReadOnlyList<string> subscriptions, IReadOnlyList<string> network)
     {
+        // A provider binding needs owner review even if its name matches a rated platform operation.
+        if (manifest.Requires.Any(x => x.Dependency is not null && capabilities.Contains(x.Name)))
+            return new(AgentAccessRisk.Unclassified, "Provider-bound access");
+
         var result = new AgentAccessAssessment(AgentAccessRisk.Minimal, "Basic internal access");
         void Include(AgentAccessRisk risk, string reason)
         {
@@ -44,8 +48,6 @@ internal static class AgentAccessPolicy
         foreach (var grant in network.Order(StringComparer.Ordinal))
             Include(Network(grant), "Network access");
 
-        if (manifest.Requires.Any(x => x.Dependency is not null && capabilities.Contains(x.Name)))
-            Include(AgentAccessRisk.Unclassified, "Provider-bound access");
         if (capabilities.Contains("compute.execute.v1") && capabilities.Contains("web.request.v1"))
             Include(AgentAccessRisk.High, "Code execution combined with outbound web requests");
         return result;
@@ -344,8 +346,6 @@ internal static class AgentAccessPolicy
         "platform.project-approval.decide.v1" or
         "platform.publication.queue.v1" or
         "platform.resource.decide.v1" or
-        "realtyleads.inheritance.lookup.v1" or
-        "realtyleads.inheritance.search.v1" or
         "source-control.repository.provision.v2" or
         "youtube.api.analytics.summary.v1" or
         "youtube.api.caption.list.v1" or

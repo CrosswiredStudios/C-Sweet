@@ -23,7 +23,10 @@ Medium is the recommended choice. Only an authenticated owner answer activates i
 
 `AgentAccessPolicy` in `CSweet.Infrastructure/Agents` owns exact capability and subscription
 ratings, web grant rules and sensitive combinations. The highest applicable rating governs.
-Unknown rights and unclassified provider bindings require review even at High. Role names,
+Unknown rights and granted capabilities bound to a provider in the manifest require
+owner review even at High. A provider binding takes precedence over a matching platform
+operation name. A retained provider grant without a matching binding stays unclassified
+unless the platform independently recognizes the exact key. Role names,
 publisher claims, provided tool risk labels, catalog summaries and model responses cannot
 authorize a hire. Review new broker operations and add exact keys with tests before allowing
 them through automatic risk thresholds.
