@@ -67,12 +67,12 @@ public partial class AffairsDesk : IDisposable
             if (saved.Records.FirstOrDefault(x => x.Stage == "Returned") is { } returned)
                 return ("Review a returned filing", returned.Title,
                     AffairsOptions.IntellectualProperty.Contains(returned.Topic) ? "ip" : "filings", "Review record");
-            if (saved.Company.Structure is "llc" or "corporation" && saved.Company.Formed == null &&
+            if (saved.Company.Registration == null && saved.Company.Structure is "llc" or "corporation" && saved.Company.Formed == null &&
                 !saved.Records.Any(x => x.Topic == "formation" && x.Stage == "Accepted"))
                 return ("Confirm formation", "Prepare a formation packet or add the formation date for an existing company.", "filings", "Review filings");
-            if (saved.EinStage != "Issued")
+            if (saved.EinStage != "Issued" && saved.EinPreference != "Later")
                 return ("Review your EIN options", "Check for an existing number before applying.", "ein", "Open EIN guide");
-            if (saved.Protection?.CanStoreOriginal != false && !saved.Documents.Any(d => d.Category == "ein"))
+            if (saved.EinStage == "Issued" && saved.Protection?.CanStoreOriginal != false && !saved.Documents.Any(d => d.Category == "ein"))
                 return ("Store the IRS confirmation", "Keep the original in the restricted register.", "documents", "Open documents");
             if (Upcoming.FirstOrDefault(i => i.ReminderId == null) is { } due)
                 return ("Review a follow-up date", $"{due.Title} · {Date(due.Due)}", "dates", "Manage alerts");
@@ -151,9 +151,10 @@ public partial class AffairsDesk : IDisposable
     private void ResetForm()
     {
         _retentionId = _deleting = null;
-        _company = _workspace!.Company with { };
+        _company = _workspace!.Company with { Registration = _workspace.Company.Registration is { } registration ? registration with { } : null };
         _einStage = _workspace.EinStage;
-        _einRoute = _einStage switch { "Issued" => "existing", "Checking existing EIN" or "Submitted" => "recover", _ => "new" };
+        _einRoute = _einStage switch { "Issued" => "existing", "Checking existing EIN" or "Submitted" => "recover",
+            _ when _workspace.EinPreference == "Unsure" => "recover", _ => "new" };
         if (Section is "filings" or "ip" && Selected == null) _selectedId = Items.FirstOrDefault()?.Id;
     }
 

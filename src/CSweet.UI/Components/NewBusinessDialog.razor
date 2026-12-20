@@ -2,10 +2,27 @@
 <MudDialog Visible="Visible" VisibleChanged="VisibleChanged" Options="Options">
     <DialogContent>
         <section class="business-dialog onboarding-dialog">
-            <header class="business-dialog-header"><div><span class="business-kicker">Enterprise · New business</span><h2>Where would you like to start?</h2><p>Create your business first. Bring existing projects along whenever you are ready.</p></div><MudIconButton Icon="@Icons.Material.Outlined.Close" OnClick="CloseAsync" aria-label="Close new business dialog" /></header>
+            <header class="business-dialog-header">
+                <div>
+                    <span class="business-kicker">Enterprise · New business</span>
+                    <h2>Have you already formed a legal entity?</h2>
+                    <p>Think of an LLC or corporation registered with your state. You can add projects either way.</p>
+                </div>
+                <MudIconButton Icon="@Icons.Material.Outlined.Close" OnClick="CloseAsync" aria-label="Close new business dialog" />
+            </header>
             <div class="onboarding-story-grid">
-                <button type="button" class="onboarding-story" @onclick="StartNew"><MudIcon Icon="@Icons.Material.Outlined.AutoAwesome" /><strong>New business</strong><p>Start with a name, a mission, and an idea.</p><span>Start fresh</span></button>
-                <button type="button" class="onboarding-story" @onclick="StartExisting"><MudIcon Icon="@Icons.Material.Outlined.Business" /><strong>Existing business</strong><p>Create your business, then import the projects you already have.</p><span>Bring existing work</span></button>
+                <button type="button" class="onboarding-story" @onclick="StartNew">
+                    <MudIcon Icon="@Icons.Material.Outlined.AutoAwesome" />
+                    <strong>New business</strong>
+                    <p>I haven’t formed a legal entity yet, or I’m unsure. I’d like help with the first steps.</p>
+                    <span>Start with a name</span>
+                </button>
+                <button type="button" class="onboarding-story" @onclick="StartExisting">
+                    <MudIcon Icon="@Icons.Material.Outlined.Business" />
+                    <strong>Existing business</strong>
+                    <p>I’ve already formed a legal entity. I’d like to bring in its registration details.</p>
+                    <span>Set up my existing entity</span>
+                </button>
             </div>
         </section>
     </DialogContent>

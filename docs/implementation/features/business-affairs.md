@@ -2,6 +2,9 @@
 
 Open **Business Affairs** from the business navigation or Command Center. The current human CEO can manage one company register per organization. Adding records and scheduling reminders work without hiring an agent.
 
+Use **Existing business setup** to resume [company registration and EIN guidance](existing-work-intake.md).
+California owners can paste a free public search result. The Company tab also lets you edit saved registration details.
+
 ## Finding the team
 
 Choose **Find a Business Affairs manager** in an unstaffed workspace to open the manager's Marketplace search for that organization. Searching the Marketplace for **Business Affairs** shows the full team. The manager also appears under **LLC** and **EIN**. The catalog only describes what is available. Review each installation and bind the required providers before relying on specialist actions.

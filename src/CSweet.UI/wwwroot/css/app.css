@@ -2804,7 +2804,7 @@ body:has(.setup-assistant) .mud-dialog :is(.provider-form-grid,.provider-editor-
  body:has(.setup-assistant) .mud-dialog .mud-dialog-content { padding:20px; }
 }
 /* Enterprise onboarding and the user-scoped Personal Assistant use the shared theme palette. */
-.onboarding-dialog { max-width: 850px; }
+.onboarding-dialog { width: 100%; margin-inline: auto; }
 .onboarding-dialog { display:grid; gap:22px; padding:8px; color:var(--activity-text); }
 .onboarding-dialog .business-dialog-header,.onboarding-dialog .business-dialog-brand,.onboarding-dialog .business-dialog-actions { display:flex; align-items:center; gap:16px; }
 .onboarding-dialog .business-dialog-header { align-items:flex-start; justify-content:space-between; }
@@ -2824,7 +2824,7 @@ body:has(.setup-assistant) .mud-dialog :is(.provider-form-grid,.provider-editor-
 .onboarding-story:hover { border-color: var(--activity-accent); background: var(--activity-tint); }
 .onboarding-story strong { font-size: 1.15rem; }
 .onboarding-story p { margin: 0; line-height: 1.6; color: var(--activity-muted); }
-.onboarding-story > span:last-child { display:flex; gap:8px; align-items:center; color:var(--activity-accent); font-size:.85rem; }
+.onboarding-story > span:last-child { display:flex; gap:8px; align-items:center; color:var(--activity-accent); font-size:.85rem; margin-top:auto; }
 .onboarding-story:focus-visible,.assistant-draft-link:focus-visible,.onboarding-upload-button:focus-within { outline: 3px solid var(--activity-accent); outline-offset: 3px; }
 .onboarding-progress { display:flex; flex-wrap:wrap; gap:16px; border-bottom:1px solid var(--activity-border); padding-bottom:16px; margin-bottom:24px; color:var(--activity-muted); font-size:.85rem; }
 .onboarding-progress .active { color:var(--activity-accent); font-weight:700; }

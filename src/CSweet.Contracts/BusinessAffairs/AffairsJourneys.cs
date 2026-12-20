@@ -22,7 +22,7 @@ public sealed record SetupPlan
     public bool Applied { get; init; }
     public static SetupPlan Start(AffairsCompany company) => new()
     {
-        Existing = company.Formed != null || company.RegistryNumber.Length > 0,
+        Existing = company.Registration != null || company.Formed != null || company.RegistryNumber.Length > 0,
         Name = company.Name, Structure = company.Structure, State = company.State
     };
 
@@ -54,7 +54,7 @@ public static class AffairsChecklist
         List<PreparationItem> items = [new("Company profile", "company",
             company.Name.Length > 0 && company.State != "" && company.Structure != "",
             string.Join(" · ", new[] { AffairsOptions.Label(company.Structure), company.State }.Where(x => x != "")))];
-        if (company.Structure is "llc" or "corporation" && !view.Records.Any(r => r.Topic == "formation"))
+        if (company.Registration == null && company.Structure is "llc" or "corporation" && !view.Records.Any(r => r.Topic == "formation"))
             items.Add(new("Formation", company.Formed.HasValue ? "company" : "filings", company.Formed.HasValue,
                 company.Formed.HasValue ? "Date recorded" : "Confirm an existing formation or start a filing"));
         items.Add(new("Federal EIN", "ein", view.EinStage == "Issued", view.EinStage));

@@ -1,0 +1,10 @@
+@page "/organizations/{OrganizationId:guid}/business-setup"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize]
+@using CSweet.UI.Components.BusinessAffairs
+
+<PageTitle>Existing business setup - C-Sweet</PageTitle>
+<EntityWizard @key="OrganizationId" OrganizationId="OrganizationId" />
+
+@code {
+    [Parameter] public Guid OrganizationId { get; set; }
+}

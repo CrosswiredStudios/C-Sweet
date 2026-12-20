@@ -26,6 +26,9 @@ public static class BusinessAffairsEndpoints
         var group = endpoints.MapGroup("/api/organizations/{organizationId:guid}/business-affairs").RequireAuthorization();
         group.MapGet("", (Guid organizationId, HttpContext http, AffairsService service, CancellationToken ct) =>
             Execute(http, async user => Results.Ok(await service.ReadAsync(organizationId, user, ct))));
+        group.MapPost("/california/search", (Guid organizationId, CaliforniaSearch input, HttpContext http, AffairsService service, CancellationToken ct) =>
+            Execute(http, async user => await service.CaliforniaSearchAsync(organizationId, user, input, ct) is { } matches
+                ? Results.Ok(matches) : Results.StatusCode(StatusCodes.Status503ServiceUnavailable)));
         group.MapPost("/changes", (Guid organizationId, AffairsChange input, HttpContext http, AffairsService service, CancellationToken ct) =>
             Execute(http, async user =>
             {

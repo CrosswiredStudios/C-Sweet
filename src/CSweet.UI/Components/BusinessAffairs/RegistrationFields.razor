@@ -1,0 +1,16 @@
+@using CSweet.Contracts.BusinessAffairs
+
+<label>Entity type on filing<input maxlength="240" @bind="Record.EntityType" /></label>
+<label>Registry status<input maxlength="240" @bind="Record.Status" /></label>
+<label>Jurisdiction of formation<input maxlength="240" @bind="Record.Jurisdiction" /></label>
+<label>Initial filing date<input type="date" @bind="Record.Filed" /></label>
+<label>Management on filing<input maxlength="240" @bind="Record.Management" /></label>
+<label>Foreign entity name, if any<input maxlength="240" @bind="Record.ForeignEntityName" /></label>
+<label class="wide">Mailing address<input maxlength="400" @bind="Record.MailingAddress" /></label>
+<label class="wide">Registered agent address<input maxlength="400" @bind="Record.AgentAddress" /></label>
+<label>Statement of Information due<input type="date" @bind="Record.StatementDue" /></label>
+<label>Statement frequency<input maxlength="240" @bind="Record.StatementFrequency" /></label>
+
+@code {
+    [Parameter, EditorRequired] public EntityRegistration Record { get; set; } = default!;
+}

@@ -94,9 +94,11 @@
     private void Begin()
     {
         _open = true;
+        var company = SetupPlan.Start(Workspace.Company);
         _draft = Workspace.Plan is { Applied: false } plan ? plan with { } :
-            SetupPlan.Start(Workspace.Company) with { Topics = Workspace.Plan?.Topics ?? [],
-                Activity = Workspace.Plan?.Activity ?? "", Existing = Workspace.Plan?.Existing ?? SetupPlan.Start(Workspace.Company).Existing };
+            company with { Topics = Workspace.Plan?.Topics ?? [],
+                Activity = Workspace.Plan?.Activity ?? "", Existing = Workspace.Plan?.Existing ?? company.Existing };
+        if (Workspace.Company.Registration != null) _draft.Existing = true;
     }
     private void Toggle(string topic, bool add) =>
         _draft.Topics = add ? _draft.Topics.Append(topic).Distinct().ToArray() : _draft.Topics.Where(t => t != topic).ToArray();

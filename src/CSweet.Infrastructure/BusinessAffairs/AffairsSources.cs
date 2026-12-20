@@ -176,6 +176,12 @@ public static class AffairsMonitoring
 {
     public static void AddBusinessAffairsMonitoring(this IServiceCollection services, IHostEnvironment environment)
     {
+        services.AddHttpClient<CaliforniaRegistry>(client =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(12);
+            client.MaxResponseContentBufferSize = 1_000_000;
+        }).RemoveAllLoggers().ConfigurePrimaryHttpMessageHandler(() =>
+            new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
         services.AddHttpClient(nameof(AffairsSources), client =>
         {
             client.Timeout = TimeSpan.FromSeconds(20);

@@ -29,6 +29,9 @@ public sealed record AffairsCompany
     public string RegisteredAgent { get; set; } = "";
     public string Address { get; set; } = "";
     public string Officers { get; set; } = "";
+    // Omit absent additions to keep replay digests for old requests stable.
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public EntityRegistration? Registration { get; set; }
 }
 
 public sealed record AffairsRecord
@@ -68,6 +71,8 @@ public sealed record AffairsWorkspace(Guid OrganizationId, Guid ActorId, long Re
     public AffairsProtection? Protection { get; init; }
     public AffairsAlert[] Alerts { get; init; } = [];
     public SetupPlan? Plan { get; init; }
+    public string? EinPreference { get; init; }
+    public bool CaliforniaLookupAvailable { get; init; }
     public SourceReview[] Sources { get; init; } = [];
 }
 public sealed record AffairsEin(string Stage, string? Number = null, bool RemoveNumber = false);
@@ -83,6 +88,8 @@ public sealed record AffairsChange(long Revision, Guid RequestId, AffairsCompany
     public PlanChange? Setup { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public Guid? LinkOriginal { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? EinPreference { get; init; }
 }
 public sealed record AffairsReminder(long Revision, Guid RecordId, int? DaysBefore, bool Detach = false);
 public sealed record RevealedEin(string Number);

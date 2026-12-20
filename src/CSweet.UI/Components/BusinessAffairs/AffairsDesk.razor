@@ -9,6 +9,7 @@
             <h1>Business Affairs</h1>
         </div>
         <div class="utilities">
+            <a class="utility" href="@(Root + "/business-setup")">Existing business setup</a>
             <a class="utility" href="@(Root + "/documents")" aria-label="Company drafts" title="Company drafts"><MudIcon Icon="@Icons.Material.Outlined.Description" /><span>Company drafts</span></a>
             <button disabled="@_busy" @onclick="Refresh" aria-label="Refresh records" title="Refresh records"><MudIcon Icon="@Icons.Material.Outlined.Refresh" /></button>
         </div>
@@ -74,6 +75,16 @@
                                     <label class="wide">Business address<input maxlength="400" @bind="_company.Address" /></label>
                                     <label class="wide">Officers and ownership notes<textarea rows="3" maxlength="600" @bind="_company.Officers"></textarea></label>
                                 </div>
+                                @if (_company.Registration is { } registration)
+                                {
+                                    <h3 class="divider">Registration details</h3>
+                                    <div class="fields">
+                                        <label>Registration state<select @bind="registration.State">
+                                            @foreach (var state in States) { <option>@state</option> }
+                                        </select></label>
+                                        <RegistrationFields Record="registration" />
+                                    </div>
+                                }
                                 <p class="hint">Keep personal tax IDs and credentials out of these fields.</p>
                                 <button class="primary" type="submit">Save company</button>
                             </form>

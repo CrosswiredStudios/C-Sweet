@@ -1,0 +1,167 @@
+@using CSweet.Contracts.BusinessAffairs
+@using static CSweet.Contracts.BusinessAffairs.AffairsOptions
+
+<div class="aurora-page business-workspace entity-setup">
+    <header>
+        <span class="business-kicker">Existing business · @(_workspace?.Company.Name ?? "Setup")</span>
+        <a href="@Overview">Go to Overview</a>
+    </header>
+    <section class="setup-panel" aria-busy="@_busy">
+        <ol class="steps" aria-label="Setup progress">
+            @foreach (var step in Enum.GetValues<Step>())
+            {
+                <li aria-current="@(step == _step ? "step" : null)">
+                    <span>@((int)step + 1)</span>@(step == Step.Company ? "Company" : "Tax ID")
+                </li>
+            }
+        </ol>
+        @if (_error != null)
+        {
+            <div class="warning" role="alert">@_error
+                @if (_reloadNeeded) { <button type="button" disabled="@_busy" @onclick="Load">Reload saved details</button> }
+            </div>
+        }
+        @if (_workspace is not { } workspace)
+        {
+            @if (_busy) { <p role="status">Loading your company records…</p> }
+        }
+        else if (_step == Step.Company)
+        {
+            <h1>Check your company details</h1>
+            <p>Start with the state where you filed. Save what you know now and return to Business Affairs for the rest.</p>
+            <form @onsubmit="SaveCompany" @onsubmit:preventDefault>
+                <fieldset disabled="@(_busy || _reloadNeeded)">
+                    <div class="fields">
+                        <label>Registration state
+                            <select required @bind="Registration.State" @bind:after="ResetLookup">
+                                <option value="">Choose a state or DC</option>
+                                @foreach (var state in States) { <option value="@state">@(state == "CA" ? "California (CA)" : state)</option> }
+                            </select>
+                        </label>
+                        <label>Registered name<input required maxlength="180" @bind="_company.Name" @bind:event="oninput" /></label>
+                        <label>Entity number<input maxlength="240" @bind="_company.RegistryNumber" @bind:event="oninput" placeholder="State number, if known" /></label>
+                        <label>Structure<select @bind="_company.Structure"><option value="">Other or unsure</option>
+                            @foreach (var value in Structures) { <option value="@value">@Label(value)</option> }
+                        </select></label>
+                    </div>
+                    @if (Registration.State == "CA")
+                    {
+                        <div class="lookup">
+                            <h2>Find your California filing</h2>
+                            @if (workspace.CaliforniaLookupAvailable)
+                            {
+                                <p>Search the California Secretary of State by entity number or, if blank, the name above. Leave out tax IDs.</p>
+                                <button type="button" @onclick="Search">Search California records</button>
+                            }
+                            <details open="@(!workspace.CaliforniaLookupAvailable)">
+                                <summary>Fill from a public bizfile record</summary>
+                                <p>California’s public search is free. You can copy the details without ordering a certificate or buying a report.</p>
+                                <ol>
+                                    <li>Open <a href="https://bizfileonline.sos.ca.gov/search/business" target="_blank" rel="noopener noreferrer">California Business Search ↗</a> and search by legal name or entity number.</li>
+                                    <li>Choose your business. Copy the details panel, including the name and number at the top.</li>
+                                    <li>Paste below and choose <strong>Preview details</strong>. Check the name and number before you save.</li>
+                                </ol>
+                                <label>Public record text<textarea rows="3" maxlength="12000" @bind="_pasted" placeholder="Paste one business record here"></textarea></label>
+                                <button type="button" @onclick="ParseRecord">Preview details</button>
+                            </details>
+                            @if (_lookupMessage != null) { <p role="status">@_lookupMessage</p> }
+                            @foreach (var record in _matches)
+                            {
+                                <div class="match">
+                                    <strong>@record.Name · @record.RegistryNumber</strong>
+                                    <span>@string.Join(" · ", new[] { record.Registration!.EntityType, record.Registration.Status, record.Registration.Filed?.ToString("MMM d, yyyy") }.Where(x => !string.IsNullOrEmpty(x)))</span>
+                                    <span>@record.Address</span>
+                                    @if (Different(record.RegistryNumber, _company.RegistryNumber) || Different(record.RegistryNumber, workspace.Company.RegistryNumber))
+                                    {
+                                        <strong class="mismatch">This entity number differs from your entry. Choosing it will replace the company details in this form. Check the number before continuing.</strong>
+                                    }
+                                    else if (Different(record.Name, _company.Name))
+                                    {
+                                        <strong class="mismatch">The registered name differs from your entry. Check that this is your business before using the record.</strong>
+                                    }
+                                    <button type="button" @onclick="() => ApplyRecord(record)">Use these registration details</button>
+                                </div>
+                            }
+                        </div>
+                    }
+                    else if (Registration.State != "")
+                    {
+                        <p>Use the details on your registration. You can leave optional fields for later.</p>
+                    }
+                    <details open="@_expandDetails">
+                        <summary>Formation, addresses and officers (optional)</summary>
+                        <div class="fields">
+                            <label>Trade name or DBA<input maxlength="240" @bind="_company.TradeName" /></label>
+                            <label>Formation state<select @bind="_company.State">
+                                <option value="">Unknown or outside the US</option>
+                                @foreach (var state in States) { <option>@state</option> }
+                            </select></label>
+                            <label>Formation date<input type="date" @bind="_company.Formed" /></label>
+                            <label>Registered agent<input maxlength="240" @bind="_company.RegisteredAgent" /></label>
+                            <label class="wide">Principal business address<input maxlength="400" @bind="_company.Address" /></label>
+                            <RegistrationFields Record="Registration" />
+                            <label class="wide">Officers, managers or ownership notes<textarea rows="2" maxlength="600" @bind="_company.Officers"></textarea></label>
+                        </div>
+                    </details>
+                    <p>Keep personal tax IDs and credentials out of these fields. Check dates against your filing. Saving won’t file paperwork or create reminders.</p>
+                    <div class="actions">
+                        <a href="@Overview">Finish later</a>
+                        <button type="submit" class="primary">Save company and continue</button>
+                    </div>
+                </fieldset>
+            </form>
+        }
+        else
+        {
+            <h1>@(workspace.EinStage == "Not started" ? "Do you have an EIN?" : "Your company’s tax ID")</h1>
+            <p>Your company details are saved. An employer identification number is a federal business tax ID. You can finish without entering a number.</p>
+            <fieldset disabled="@(_busy || _reloadNeeded)">
+                @if (workspace.EinStage != "Not started")
+                {
+                    <p class="lookup">Saved status · @workspace.EinStage. Manage this in <a href="@(Root + "/business-affairs/ein")">Business Affairs</a>.</p>
+                }
+                else
+                {
+                    <div class="choices">
+                        @foreach (var (value, label, hint) in TaxChoices)
+                        {
+                            <label class="choice">
+                                <input type="radio" name="ein" value="@value" checked="@(_choice == value)" @onchange="() => SelectChoice(value)" />
+                                <span><strong>@label</strong><small>@hint</small></span>
+                            </label>
+                        }
+                    </div>
+                    @if (_choice == "Issued")
+                    {
+                        @if (workspace.Protection?.CanSaveNumber == true)
+                        {
+                            <label>Business EIN (optional)
+                                <input type="password" maxlength="10" autocomplete="off" placeholder="12-3456789" @bind="_number" @bind:event="oninput" />
+                            </label>
+                            <p>Leave blank to record only that an EIN was issued. Never enter a personal tax ID.</p>
+                        }
+                        else
+                        {
+                            <p>Secure number storage isn’t configured. We’ll save only that an EIN was issued.</p>
+                        }
+                    }
+                    else if (_choice is "Later" or "None" or "Unsure")
+                    {
+                        <aside class="lookup">
+                            <strong>Help with your next steps</strong>
+                            <p>@Guidance</p>
+                            <button type="button" @onclick="() => SaveTax(openGuide: true)">
+                                @(_choice == "Later" ? "Save and open startup checklist" : "Save and open EIN guide")
+                            </button>
+                        </aside>
+                    }
+                }
+                <div class="actions">
+                    <button type="button" @onclick="BackToCompany">Back</button>
+                    <button type="button" class="primary" @onclick="() => SaveTax(openGuide: false)" disabled="@(workspace.EinStage == "Not started" && _choice == null)">Finish and go to Overview</button>
+                </div>
+            </fieldset>
+        }
+        <footer>Each completed step is saved. Return from Business Affairs → Existing business setup.</footer>
+    </section>
+</div>

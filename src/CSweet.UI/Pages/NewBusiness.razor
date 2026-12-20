@@ -9,7 +9,14 @@
 
 <PageTitle>Create business - C-Sweet</PageTitle>
 <div class="aurora-page business-workspace">
-    <header class="page-header"><div><span class="business-kicker">Enterprise · @(StartMode == "Existing" ? "Existing business" : "New business")</span><h1>Tell us about your business.</h1><p>@(StartMode == "Existing" ? "We will create your business, then help you import existing projects." : "Create your business and choose its next steps from Overview.")</p></div></header>
+    <header class="page-header">
+        <div>
+            <span class="business-kicker">Enterprise · @(StartMode == "Existing" ? "Existing business" : "New business")</span>
+            <h1>@(ExistingEntity ? "What do you call your business?" : "Tell us about your business.")</h1>
+            <p>@(ExistingEntity ? "Start with your business name. Next, check your registration details. You can add an EIN now or leave it for later."
+                : DraftId.HasValue ? "Choose a business for your saved import." : "Create your business and choose its next steps from Overview.")</p>
+        </div>
+    </header>
     <MudPaper Class="pa-6" Outlined="true">
         @if (_error is not null) { <MudAlert Severity="Severity.Error">@_error</MudAlert> }
         @if (DraftId.HasValue && Businesses.Businesses.Count > 0)
@@ -23,7 +30,7 @@
         <MudTextField T="string" @bind-Value="_name" Label="Business name" Required="true" Immediate="true" Disabled="_saving" Variant="Variant.Outlined" />
         <MudTextField T="string" @bind-Value="_industry" Label="Industry (optional)" Immediate="true" Disabled="_saving" Variant="Variant.Outlined" />
         <MudTextField T="string" @bind-Value="_mission" Label="Mission (optional)" Lines="3" Immediate="true" Disabled="_saving" Variant="Variant.Outlined" />
-        <details class="mt-4"><summary>Finances</summary>
+        <details class="mt-4"><summary>Spending limits (optional)</summary>
             <MudStack Class="mt-2" Spacing="2">
                 <MudCheckBox T="bool" @bind-Value="_capInference" Disabled="_saving" Label="Set a monthly paid inference limit" />
                 @if (_capInference)
@@ -57,12 +64,18 @@
             </MudStack>
         </details>
         <MudText Typo="Typo.body2" Class="mt-2">@FinanceSummary</MudText>
-        <div class="business-dialog-actions mt-6"><MudButton Href="/" Disabled="_saving">Cancel</MudButton><MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="CreateAsync" Disabled="@(_saving || !ValidFinance || string.IsNullOrWhiteSpace(_name))">@(_saving ? "Creating…" : "Create business")</MudButton></div>
+        <div class="business-dialog-actions mt-6">
+            <MudButton Href="/" Disabled="_saving">Cancel</MudButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="CreateAsync" Disabled="@(_saving || !ValidFinance || string.IsNullOrWhiteSpace(_name))">
+                @(_saving ? "Creating…" : ExistingEntity ? "Create workspace and continue" : "Create business")
+            </MudButton>
+        </div>
     </MudPaper>
 </div>
 @code {
     [SupplyParameterFromQuery(Name = "mode")] public string? Mode { get; set; }
     [SupplyParameterFromQuery(Name = "draft")] public Guid? DraftId { get; set; }
+    private bool ExistingEntity => StartMode == "Existing" && !DraftId.HasValue;
     private string StartMode => Mode == "Existing" || DraftId.HasValue ? "Existing" : "New";
     private string _name = "", _industry = "", _mission = "";
     private readonly string _creationKey = Guid.NewGuid().ToString("N");
@@ -117,7 +130,7 @@
             await Businesses.RefreshAsync();
             await Businesses.SelectAsync(org, navigate: false);
             var destination = operation.ActionUri ?? $"/organizations/{org:D}/command-center";
-            if (DraftId is { } savedDraft && destination.EndsWith("/onboarding", StringComparison.Ordinal)) destination += $"?draft={savedDraft:D}";
+            if (DraftId.HasValue) { NavigateToImport(org); return; }
             Navigation.NavigateTo(destination);
         }
         catch (Exception e) { _error = e.Message; }

@@ -29,6 +29,10 @@ public sealed class PersonalAssistantRenderingTests
         var html = await RenderAsync<NewBusinessDialog>(theme, new() { ["Visible"] = true }, dialog: true);
         Assert.Contains("Enterprise · New business", WebUtility.HtmlDecode(html));
         Assert.Contains("New business", html); Assert.Contains("Existing business", html);
+        Assert.Contains("Have you already formed a legal entity?", html);
+        Assert.Contains("registration details", html);
+        Assert.DoesNotContain("bank", html, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("import the projects", html);
         Assert.DoesNotContain("Personal Assistant model settings", html);
     }
 

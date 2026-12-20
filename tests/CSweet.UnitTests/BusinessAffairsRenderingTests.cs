@@ -37,6 +37,135 @@ public sealed class BusinessAffairsRenderingTests
     }
 
     [Theory]
+    [InlineData("company", "Fill from a public bizfile record")]
+    [InlineData("tax", "Enter it later")]
+    [InlineData("deferred", "Save and open startup checklist")]
+    public async Task ExistingEntityResumesCompanyOrTaxWithoutBanking(string step, string expected)
+    {
+        var data = Sample() with { EinStage = "Not started", EinLastFour = null, EinPreference = step == "deferred" ? "Later" : null };
+        if (step != "company") data.Company.Registration = new() { State = "CA" };
+        var handler = new Transport(data);
+        await using var services = Services(handler);
+        await using var renderer = new HtmlRenderer(services, services.GetRequiredService<ILoggerFactory>());
+        var html = await renderer.Dispatcher.InvokeAsync(async () =>
+        {
+            var page = await renderer.RenderComponentAsync<CSweet.UI.Pages.BusinessSetup>(
+                ParameterView.FromDictionary(new Dictionary<string, object?> { ["OrganizationId"] = org }));
+            return page.ToHtmlString();
+        });
+        Assert.Contains(expected, html);
+        Assert.DoesNotContain("Search California records", html);
+        Assert.DoesNotContain("Setup token", html);
+        Assert.DoesNotContain("GitHub", html);
+        Assert.DoesNotContain("bank", html, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("SimpleFIN", html);
+        Assert.DoesNotContain("/finance", html);
+        Assert.DoesNotContain("CSV", html);
+        Assert.Equal($"/api/organizations/{org}/business-affairs", Assert.Single(handler.Paths));
+        if (step == "company")
+        {
+            Assert.Contains("public search is free", html);
+            Assert.Empty(handler.Searches);
+        }
+        Assert.Empty(handler.Changes);
+        Assert.Empty(handler.Sends);
+        if (Environment.GetEnvironmentVariable("CSWEET_AFFAIRS_UI_FIXTURES") is { Length: > 0 } directory)
+            await File.WriteAllTextAsync(Path.Combine(directory, "entity-" + step + ".html"), html);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CaliforniaPreviewRequiresReviewBeforeSavingAndKeepsFormationSeparate(bool useApi)
+    {
+        var sample = Sample() with { CaliforniaLookupAvailable = useApi };
+        sample.Company.RegistryNumber = "B20260000001";
+        var handler = new Transport(sample);
+        await using var services = Services(handler);
+        await using var renderer = new Events(services, services.GetRequiredService<ILoggerFactory>());
+        await renderer.Dispatcher.InvokeAsync(async () =>
+        {
+            var wizard = await renderer.MountWizard(org);
+            Assert.Empty(handler.Searches);
+            if (useApi)
+            {
+                await renderer.Click(wizard, "Search California records");
+                Assert.Equal(new CaliforniaSearch(null, "B20260000001"), Assert.Single(handler.Searches));
+            }
+            else
+            {
+                await renderer.Paste(wizard, "Example LLC (B20260000001)\nInitial Filing Date 03/01/2023\nPrincipal Address 1 Example Way");
+                await renderer.Click(wizard, "Preview details");
+                Assert.Empty(handler.Searches);
+            }
+            await renderer.Click(wizard, "Use these registration details");
+            Assert.Empty(handler.Changes);
+            await renderer.SubmitCompany(wizard);
+            var company = Assert.Single(handler.Changes).Company!;
+            Assert.Equal("Example LLC", company.Name);
+            Assert.Equal("B20260000001", company.RegistryNumber);
+            Assert.Equal("1 Example Way", company.Address);
+            Assert.Null(company.Formed);
+            Assert.Equal(new DateOnly(2023, 3, 1), company.Registration!.Filed);
+            Assert.Equal("CA", company.Registration.State);
+            Assert.Empty(handler.Sends);
+            Assert.All(handler.Paths, path => Assert.StartsWith($"/api/organizations/{org}/business-affairs", path));
+        });
+    }
+
+    [Theory]
+    [InlineData("Later", "Finish and go to Overview", "command-center")]
+    [InlineData("None", "Finish and go to Overview", "command-center")]
+    [InlineData("Unsure", "Finish and go to Overview", "command-center")]
+    [InlineData("Issued", "Finish and go to Overview", "command-center")]
+    [InlineData("Later", "Save and open startup checklist", "business-affairs")]
+    [InlineData("None", "Save and open EIN guide", "business-affairs/ein")]
+    [InlineData("Unsure", "Save and open EIN guide", "business-affairs/ein")]
+    public async Task ExistingEntityFinishesAfterTaxChoiceWithoutBankingOrHiring(string choice, string button, string destination)
+    {
+        var handler = new Transport(Sample() with { EinStage = "Not started", EinLastFour = null });
+        await using var services = Services(handler);
+        await using var renderer = new Events(services, services.GetRequiredService<ILoggerFactory>());
+        await renderer.Dispatcher.InvokeAsync(async () =>
+        {
+            var wizard = await renderer.MountWizard(org);
+            await renderer.SubmitCompany(wizard);
+            Assert.Equal("CA", Assert.Single(handler.Changes).Company!.Registration!.State);
+            await renderer.ChooseEin(wizard, choice);
+            await renderer.Click(wizard, button);
+            Assert.Equal(2, handler.Changes.Count);
+            var saved = handler.Changes.Last();
+            if (choice == "Issued") Assert.Equal(new AffairsEin("Issued"), saved.Ein);
+            else
+            {
+                Assert.Equal(choice, saved.EinPreference);
+                Assert.Null(saved.Ein);
+            }
+            Assert.EndsWith($"/organizations/{org}/{destination}", services.GetRequiredService<NavigationManager>().Uri);
+            Assert.Empty(handler.Sends);
+            Assert.All(handler.Paths, path => Assert.StartsWith($"/api/organizations/{org}/business-affairs", path));
+        });
+    }
+
+    [Fact]
+    public async Task ResumingAnExistingEinFinishesWithoutAnotherWrite()
+    {
+        var sample = Sample();
+        sample.Company.Registration = new() { State = "CA" };
+        var handler = new Transport(sample);
+        await using var services = Services(handler);
+        await using var renderer = new Events(services, services.GetRequiredService<ILoggerFactory>());
+        await renderer.Dispatcher.InvokeAsync(async () =>
+        {
+            var wizard = await renderer.MountWizard(org);
+            await renderer.Click(wizard, "Finish and go to Overview");
+            Assert.EndsWith($"/organizations/{org}/command-center", services.GetRequiredService<NavigationManager>().Uri);
+            Assert.Empty(handler.Changes);
+            Assert.Equal($"/api/organizations/{org}/business-affairs", Assert.Single(handler.Paths));
+        });
+    }
+
+    [Theory]
     [InlineData("overview", "Set up company")]
     [InlineData("company", "Save company")]
     [InlineData("ein", "Open free IRS application")]
@@ -442,24 +571,39 @@ public sealed class BusinessAffairsRenderingTests
 
     private sealed class Transport(AffairsWorkspace data) : HttpMessageHandler
     {
+        public List<string> Paths { get; } = [];
         private readonly Guid chat = Guid.NewGuid();
         public bool Existing, ReadOnly, LoseReply;
         public int Created;
         public List<AffairsChange> Changes { get; } = [];
+        public List<CaliforniaSearch> Searches { get; } = [];
         public List<SendCommunicationMessageRequest> Sends { get; } = [];
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
             var org = data.OrganizationId;
             var path = request.RequestUri!.AbsolutePath;
+            Paths.Add(path);
             var root = $"/api/organizations/{org}/communications/hub";
             static HttpResponseMessage Ok(object value) => new(HttpStatusCode.OK) { Content = JsonContent.Create(value) };
             if (path == $"/api/organizations/{org}/business-affairs") return Ok(data);
+            if (path == $"/api/organizations/{org}/business-affairs/california/search")
+            {
+                Assert.Equal(HttpMethod.Post, request.Method);
+                Searches.Add((await request.Content!.ReadFromJsonAsync<CaliforniaSearch>(token))!);
+                return Ok(new CaliforniaMatches([new AffairsCompany
+                {
+                    Name = "Example LLC", RegistryNumber = "B20260000001", Address = "1 Example Way",
+                    Structure = "llc", State = "CA", Registration = new() { State = "CA", Filed = new(2023, 3, 1) }
+                }], false));
+            }
             if (path == $"/api/organizations/{org}/business-affairs/changes")
             {
                 var change = await request.Content!.ReadFromJsonAsync<AffairsChange>(token);
                 Assert.Equal(data.Revision, change!.Revision);
                 Changes.Add(change);
                 data = data with { Revision = data.Revision + 1,
+                    Company = change.Company ?? data.Company, EinPreference = change.EinPreference ?? data.EinPreference,
+                    EinStage = change.Ein?.Stage ?? data.EinStage,
                     Plan = change.Setup is { } setup ? setup.Draft with { Applied = setup.Apply } : data.Plan };
                 return new HttpResponseMessage(HttpStatusCode.NoContent);
             }
@@ -530,6 +674,36 @@ public sealed class BusinessAffairsRenderingTests
             await RenderRootComponentAsync(id, ParameterView.FromDictionary(new Dictionary<string, object?>
                 { ["OrganizationId"] = organizationId, ["Section"] = section }));
             return id;
+        }
+        public async Task<int> MountWizard(Guid organizationId)
+        {
+            var id = AssignRootComponentId(InstantiateComponent(typeof(EntityWizard)));
+            await RenderRootComponentAsync(id, ParameterView.FromDictionary(new Dictionary<string, object?>
+                { ["OrganizationId"] = organizationId }));
+            return id;
+        }
+        public Task Paste(int id, string text)
+        {
+            var frames = GetCurrentRenderTreeFrames(id);
+            var change = frames.Array.Take(frames.Count).SkipWhile(f =>
+                f.FrameType != RenderTreeFrameType.Element || f.ElementName != "textarea")
+                .First(f => f.FrameType == RenderTreeFrameType.Attribute && f.AttributeName == "onchange");
+            return DispatchEventAsync(change.AttributeEventHandlerId, null!, new ChangeEventArgs { Value = text });
+        }
+        public Task SubmitCompany(int id)
+        {
+            var frames = GetCurrentRenderTreeFrames(id);
+            var submit = Assert.Single(frames.Array.Take(frames.Count), f =>
+                f.FrameType == RenderTreeFrameType.Attribute && f.AttributeName == "onsubmit");
+            return DispatchEventAsync(submit.AttributeEventHandlerId, null!, EventArgs.Empty);
+        }
+        public Task ChooseEin(int id, string choice)
+        {
+            var frames = GetCurrentRenderTreeFrames(id);
+            var change = frames.Array.Take(frames.Count).SkipWhile(f =>
+                f.FrameType != RenderTreeFrameType.Attribute || f.AttributeName != "value" || !Equals(f.AttributeValue, choice))
+                .First(f => f.FrameType == RenderTreeFrameType.Attribute && f.AttributeName == "onchange");
+            return DispatchEventAsync(change.AttributeEventHandlerId, null!, new ChangeEventArgs { Value = choice });
         }
         public void AssertGuide(int id, string selected, string? url)
         {

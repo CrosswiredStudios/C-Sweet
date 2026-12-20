@@ -248,7 +248,7 @@ public sealed class BusinessOnboardingService : IBusinessOnboardingService, IBus
 
         await new BusinessSuggestionService(_dbContext).EnsureChiefAsync(organizationId, cancellationToken);
         var nextRoute = assignment is null
-            ? $"/organizations/{organizationId:D}/" + (durableOperation?.StartMode == "Existing" ? "onboarding" : "command-center")
+            ? durableOperation?.ResultActionUri ?? BusinessDestination(organizationId, durableOperation?.StartMode)
             : $"/organizations/{organizationId}/communications/{assignment.ConversationId:D}";
         if (durableOperation is not null)
         {
@@ -357,7 +357,6 @@ public sealed class BusinessOnboardingService : IBusinessOnboardingService, IBus
             organization.UpdatedAt = DateTimeOffset.UtcNow;
 
             var now = DateTimeOffset.UtcNow;
-            var marketplaceActionUri = $"/organizations/{organization.Id:D}/" + (request.StartMode == "Existing" ? "onboarding" : "command-center");
             organization.MonthlyLimitPerNewAgentUsd = request.MonthlyLimitPerNewAgentUsd;
             foreach (var (providerId, amount) in request.ProviderMonthlyLimitsUsd)
                 _dbContext.ProviderInferenceLimits.Add(new() { OrganizationId = organization.Id, ProviderId = providerId, MonthlyUsd = amount, Revision = 1 });
@@ -388,7 +387,7 @@ public sealed class BusinessOnboardingService : IBusinessOnboardingService, IBus
                     : JsonSerializer.Serialize(request.ChiefAgentInstallRequest, JsonOptions),
                 Status = BusinessOnboardingOperationStatus.Starting,
                 ResultOrganizationId = organization.Id,
-                ResultActionUri = marketplaceActionUri,
+                ResultActionUri = BusinessDestination(organization.Id, request.StartMode),
                 CreatedAt = now,
                 UpdatedAt = now
             };
@@ -788,6 +787,9 @@ public sealed class BusinessOnboardingService : IBusinessOnboardingService, IBus
         if (stale.Count > 0) await _dbContext.SaveChangesAsync(token);
     }
 
+    private static string BusinessDestination(Guid organizationId, string? mode) =>
+        $"/organizations/{organizationId:D}/" + (mode == "Existing" ? "business-setup" : "command-center");
+
     private static string? TrimOrNull(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
     private async Task<ChiefAssignmentResult> ValidateChiefDefinitionAsync(
@@ -1042,15 +1044,17 @@ public sealed class BusinessOnboardingService : IBusinessOnboardingService, IBus
                 operation.Error ?? $"Finish configuring {agentName} to continue.",
             _ => operation.Error ?? $"{operation.BusinessName} could not be created."
         };
+        // Old imports already have a destination. Reconstruct only missing links.
+        var destination = operation.ResultActionUri ?? (operation.ResultOrganizationId is { } org
+            ? BusinessDestination(org, operation.StartMode) : null);
         var actionUri = operation.Status switch
         {
-            BusinessOnboardingOperationStatus.Succeeded => operation.ResultActionUri,
+            BusinessOnboardingOperationStatus.Succeeded => destination,
             _ when BusinessOnboardingOperationStatuses.IsActive(operation.Status.ToString()) && operation.ResultOrganizationId.HasValue =>
-                operation.ResultActionUri ?? $"/organizations/{operation.ResultOrganizationId:D}/command-center",
+                destination,
             _ when operation.ChiefAgentDefinitionId.HasValue =>
                 $"/settings/agents?definitionId={operation.ChiefAgentDefinitionId:D}",
-            _ when operation.ResultOrganizationId.HasValue =>
-                operation.ResultActionUri ?? $"/organizations/{operation.ResultOrganizationId:D}/command-center",
+            _ when operation.ResultOrganizationId.HasValue => destination,
             _ => null
         };
         return new BusinessOnboardingOperationResponse(

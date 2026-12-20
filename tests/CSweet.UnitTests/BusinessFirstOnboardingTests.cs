@@ -26,10 +26,12 @@ public sealed class BusinessFirstOnboardingTests
 {
     [Theory]
     [InlineData("New", "command-center", false)]
-    [InlineData("Existing", "onboarding", false)]
+    [InlineData("Existing", "business-setup", false)]
     [InlineData("New", "command-center", true)]
-    [InlineData("Existing", "onboarding", true)]
-    public async Task BusinessCreationIsIndependentOfGitHubAssistantAndChief(string mode, string destination, bool custom)
+    [InlineData("Existing", "business-setup", true)]
+    [InlineData("Existing", "business-setup", false, "missing")]
+    [InlineData("Existing", "business-setup", false, "legacy")]
+    public async Task BusinessCreationIsIndependentOfGitHubAssistantAndChief(string mode, string destination, bool custom, string? recovery = null)
     {
         await using var f = await Fixture.CreateAsync();
         var roles = new RoleService(f.Db, new Audit());
@@ -61,7 +63,15 @@ public sealed class BusinessFirstOnboardingTests
         await f.Db.SaveChangesAsync();
         Assert.Equal(custom ? 12m : (decimal?)null, hire.InferenceBudgetUsd);
         Assert.EndsWith(destination, result.ActionUri);
-        Assert.Equal(mode, (await f.Db.BusinessOnboardingOperations.SingleAsync()).StartMode);
+        var operation = await f.Db.BusinessOnboardingOperations.SingleAsync();
+        Assert.Equal(mode, operation.StartMode);
+        if (recovery != null)
+        {
+            if (recovery == "legacy") destination = "onboarding";
+            operation.ResultActionUri = recovery == "legacy" ? $"/organizations/{org.Id:D}/onboarding" : null;
+            await f.Db.SaveChangesAsync();
+            Assert.EndsWith(destination, (await business.GetForUserAsync(result.Id, f.User))!.ActionUri);
+        }
         Assert.Single(await f.Db.BusinessSuggestions.Where(x => x.OrganizationId == result.OrganizationId).ToListAsync());
         Assert.Empty(f.Db.AgentInstallations);
         Assert.Equal(0, f.Host.SnapshotReads);

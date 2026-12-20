@@ -12,13 +12,14 @@ using Microsoft.EntityFrameworkCore;
 namespace CSweet.Infrastructure.BusinessAffairs;
 
 public sealed partial class AffairsService(CSweetDbContext db, AffairsStorage storage,
-    IBusinessCalendarService calendar, TimeProvider clock, AffairsSources? sources = null)
+    IBusinessCalendarService calendar, TimeProvider clock, AffairsSources? sources = null, CaliforniaRegistry? registry = null)
 {
     private sealed class Register
     {
         public AffairsCompany Company { get; set; } = new();
         public SetupPlan? Plan { get; set; }
         public string EinStage { get; set; } = "Not started";
+        public string? EinPreference { get; set; }
         public string? Number { get; set; }
         public List<AffairsRecord> Records { get; set; } = [];
         public List<AffairsDocument> Documents { get; set; } = [];
@@ -113,7 +114,8 @@ public sealed partial class AffairsService(CSweetDbContext db, AffairsStorage st
         {
             Protection = new(storage.SeparateKeys, storage.ScansConfigured, storage.CanSaveNumber, storage.CanStoreOriginal, pending),
             Alerts = await AlertsAsync(org, actor, available.Count, dependencies, data, ct),
-            Plan = data.Plan, Sources = sources?.Current ?? []
+            Plan = data.Plan, Sources = sources?.Current ?? [],
+            EinPreference = data.EinPreference, CaliforniaLookupAvailable = registry?.Available == true
         };
     }
 
@@ -121,7 +123,7 @@ public sealed partial class AffairsService(CSweetDbContext db, AffairsStorage st
     {
         var actor = await Authorize(org, user, ct);
         if (input.RequestId == Guid.Empty ||
-            new object?[] { input.Company, input.Record, input.Ein, input.Upload, input.RemoveDocument, input.Retention, input.Setup }.Count(x => x != null) != 1 ||
+            new object?[] { input.Company, input.Record, input.Ein, input.Upload, input.RemoveDocument, input.Retention, input.Setup, input.EinPreference }.Count(x => x != null) != 1 ||
             input.LinkOriginal != null && input.Record == null && input.Ein == null)
             throw new ArgumentException("Choose one change at a time.");
         var (row, data) = await Load(org, ct);
@@ -143,13 +145,28 @@ public sealed partial class AffairsService(CSweetDbContext db, AffairsStorage st
         }
         else if (input.Company is { } company)
         {
+            if (company.Registration is { } filing &&
+                (!AffairsOptions.States.Contains(filing.State) || !Text(filing.EntityType) || !Text(filing.Status) ||
+                 !Text(filing.Jurisdiction) || !Text(filing.AgentAddress, 400) || !Text(filing.MailingAddress, 400) ||
+                 !Text(filing.Management) || !Text(filing.ForeignEntityName) || !Text(filing.StatementFrequency) ||
+                 filing.Filed > DateOnly.FromDateTime(Now.UtcDateTime) ||
+                 company.Formed > DateOnly.FromDateTime(Now.UtcDateTime)))
+                throw new ArgumentException("Check the registration state, dates and address details.");
             if (!Text(company.Name, 180, true) || !Text(company.TradeName) || !Text(company.Address, 400) ||
                 !Text(company.Officers, 600) || !Text(company.RegistryNumber) || !Text(company.RegisteredAgent) ||
                 (company.Structure != "" && !AffairsOptions.Structures.Contains(company.Structure)) ||
                 (company.State != "" && !AffairsOptions.States.Contains(company.State)))
                 throw new ArgumentException("Check the company name, address, registration details and state.");
-            data.Company = company;
+            data.Company = company with { Registration = company.Registration ?? data.Company.Registration };
             Log(org, actor, "Company details updated");
+        }
+        else if (input.EinPreference is { } preference)
+        {
+            if (preference is not ("Later" or "None" or "Unsure"))
+                throw new ArgumentException("Choose how to continue with tax ID setup.");
+            // Deferring a question never retracts an earlier statement or removes a number.
+            if (data.EinStage == "Not started") data.EinPreference = preference;
+            Log(org, actor, "Tax ID guidance preference saved");
         }
         else if (input.Ein is { } ein)
         {
@@ -166,6 +183,7 @@ public sealed partial class AffairsService(CSweetDbContext db, AffairsStorage st
             if (data.Number != null && ein.Stage != "Issued")
                 throw new ArgumentException("An EIN is on file. Keep Issued or explicitly remove the number first.");
             data.EinStage = ein.Stage;
+            data.EinPreference = null;
             Log(org, actor, ein.RemoveNumber ? "EIN removed" : ein.Number != null ? "EIN stored" : "EIN progress updated");
         }
         else if (input.Record is { } record)
