@@ -204,7 +204,7 @@ public sealed partial class WorkDispatchRecoveryTests
                 Assert.DoesNotContain(CSweet.Agent.SDK.GitMergeCapabilities.Authorize, grants);
             }
             var outcome = await respond(assignment, current, publication.Id);
-            if (stage == "technical-review" && scenario == "decision")
+            if (stage == "technical-review" && (scenario == "decision" || scenario == "legacy-schema-decision" && assignment.Attempt == 2))
                 outcome = outcome with { Diagnostics = [Shared.WorkExecutionDiagnostics.DecisionRequired] };
             if (stage == Shared.ReviewVerification.Stage && scenario == "foreign-measurement")
                 outcome = outcome with { Evidence = [new("commit", "Stale workspace", VerificationTarget)] };
@@ -251,6 +251,34 @@ public sealed partial class WorkDispatchRecoveryTests
         }
         Assert.Single(await db.WorkOrchestrationEvents.Where(e => e.EventType == "review.verification.measured").ToListAsync());
         Assert.Empty(await db.SourceControlValidations.ToListAsync());
+        var schemaFailure = scenario.StartsWith("legacy-schema", StringComparison.Ordinal);
+        if (schemaFailure)
+        {
+            var denied = await Deliver(reviewer, "technical-review");
+            Assert.Equal("blocked", denied.OutcomeCode);
+            Assert.Equal("Technical review could not invoke git.merge.review.v2 (ValidationFailed): JSON Schema validation failed: $.includeSourceContext is not allowed.",
+                denied.Output.GetProperty("reviewProcessingError").GetString());
+            if (scenario == "legacy-schema-superseded")
+                (await db.SourceControlPublications.SingleAsync()).Status = SourceControlPublicationStatus.Superseded;
+            if (scenario == "legacy-schema-exhausted")
+                (await db.WorkOrchestrationStages.SingleAsync(s => s.Key == "technical-review")).MaximumAttempts = 2;
+            await db.SaveChangesAsync();
+            await Pulse();
+            await Pulse();
+            await Pulse();
+            Assert.Single(await db.WorkOrchestrationEvents.Where(e => e.EventType == "review.verification.requested").ToListAsync());
+            Assert.Single(await db.WorkOrchestrationEvents.Where(e => e.EventType == "review.verification.measured").ToListAsync());
+            Assert.Single(await db.WorkExecutionAttempts.Where(a => a.StageExecutionId == measured.StageExecutionId).ToListAsync());
+            Assert.Empty(await db.SourceControlValidations.ToListAsync());
+            if (scenario != "legacy-schema")
+            {
+                Assert.Equal(WorkTaskStatus.Blocked, (await db.CoreWorkTasks.SingleAsync()).Status);
+                Assert.Equal(2, await db.WorkExecutionAttempts.CountAsync(a => a.StageExecutionId == state.Stage.Id));
+                Assert.Empty(await db.WorkOrchestrationEvents.Where(e => e.EventType == "review.source-schema.recovered").ToListAsync());
+                return;
+            }
+            Assert.Equal(denied.AttemptId, (await db.WorkOrchestrationEvents.SingleAsync(e => e.EventType == "review.source-schema.recovered")).AttemptId);
+        }
         var verdict = await Deliver(reviewer, "technical-review");
         Assert.Equal("approved", verdict.OutcomeCode);
         await Pulse();
@@ -264,7 +292,7 @@ public sealed partial class WorkDispatchRecoveryTests
         await Pulse();
         await Pulse();
         Assert.Equal(1, git.Promotions);
-        Assert.Equal(5, await db.WorkExecutionAttempts.CountAsync(a => a.StageExecutionId != previous.Id));
+        Assert.Equal(schemaFailure ? 6 : 5, await db.WorkExecutionAttempts.CountAsync(a => a.StageExecutionId != previous.Id));
         Assert.Equal(WorkTaskStatus.Completed, (await db.CoreWorkTasks.SingleAsync()).Status);
         var validation = Assert.Single(await db.SourceControlValidations.ToListAsync());
         Assert.Equal(IntegratedSha, validation.CommitSha);
