@@ -20,6 +20,35 @@ public sealed partial class WorkManagementCapabilityHandlerTests
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
     [Fact]
+    public async Task PlanningEvidenceRequiresBothReadGrantsOnTheSameBoard()
+    {
+        await using var db = CreateDb();
+        var setup = SeedInstallation(db);
+        var board = new WorkBoard { Id = Guid.NewGuid(), OrganizationId = setup.OrganizationId,
+            Name = "Delivery", Kind = WorkBoardKind.Standard };
+        db.WorkBoards.Add(board);
+        Grant(db, setup, WorkBoardActions.Read, GrantScopeKind.Board, board.Id);
+        Grant(db, setup, WorkFlowMetricActions.Read, GrantScopeKind.Board, Guid.NewGuid());
+        await db.SaveChangesAsync();
+        var handler = CreateHandler(db, new TestAuditEventWriter());
+        var session = Session(setup, WorkFlowMetricActions.Read);
+        var request = new SharedWork.ReadWorkFlowMetricsRequest(board.Id) { IncludePlanning = true };
+        var denied = await InvokeAsync(handler, session, WorkFlowMetricActions.Read, request);
+        Assert.False(denied.Succeeded);
+        Grant(db, setup, WorkFlowMetricActions.Read, GrantScopeKind.Board, board.Id);
+        await db.SaveChangesAsync();
+        var granted = await InvokeAsync(handler, session, WorkFlowMetricActions.Read, request);
+        Assert.True(granted.Succeeded, granted.Error);
+        var report = JsonSerializer.Deserialize<SharedWork.WorkFlowMetricsReport>(granted.Payload.ToByteArray(), JsonOptions)!;
+        Assert.Equal(board.Id, report.BoardId);
+        Assert.Equal(0, report.Planning!.RemainingItems);
+        Assert.Null(report.Planning.Drafts.EstimatedHighUsd);
+        db.ScopedActionGrants.Remove(await db.ScopedActionGrants.SingleAsync(g => g.Action == WorkBoardActions.Read));
+        await db.SaveChangesAsync();
+        Assert.False((await InvokeAsync(handler, session, WorkFlowMetricActions.Read, request)).Succeeded);
+    }
+
+    [Fact]
     public async Task BoardDiscoveryWithoutScopeReturnsEmptyWithoutExposingExistingBoards()
     {
         await using var db = CreateDb();

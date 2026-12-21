@@ -58,7 +58,10 @@ public sealed partial class WorkBoardService
                 t.Ordinal == 0 && t.SpeakerOrganizationUserId == s.InitiatorOrganizationUserId && t.ArtifactPayloadJson != null &&
                 t.ArtifactPayloadJson.Contains("\"boardIncrement\"")
             orderby s.UpdatedAt descending
-            select new { t.ArtifactPayloadJson, s.Status, s.InitiatorOrganizationUserId, s.TargetOrganizationUserId, s.UpdatedAt })
+            select new { t.ArtifactPayloadJson, s.Status, s.InitiatorOrganizationUserId, s.TargetOrganizationUserId, s.UpdatedAt,
+                Deferred = s.Turns.Any(reply => reply.SpeakerOrganizationUserId == s.TargetOrganizationUserId &&
+                    reply.ArtifactType == CSweet.WorkManagement.Contracts.WorkPlanningDeferral.ArtifactType &&
+                    reply.ArtifactIsFinalPage == true && reply.ArtifactKey == t.ArtifactKey && reply.Disposition == "Completed") })
             .Take(64).ToListAsync(ct);
         foreach (var r in requests)
         {
@@ -71,6 +74,8 @@ public sealed partial class WorkBoardService
             if (status == "Cancelled") continue;
             var responding = status is "Active" or "Summarizing";
             drafts.TryAdd(story, new(story, title.GetString()!, responding ? "In refinement" :
+                status == "Completed" && r.Deferred && increment.TryGetProperty("provisional", out var provisional) &&
+                    provisional.ValueKind == JsonValueKind.True ? "Deferred" :
                 status == "Completed" ? "Returned for review" : "Refinement needs attention",
                 responding ? r.TargetOrganizationUserId : r.InitiatorOrganizationUserId, "", r.UpdatedAt));
         }

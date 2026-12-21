@@ -69,6 +69,9 @@ installation authorization, shared durable manager follow-through, future-outcom
   refinement usable without SDK inheritance, plus the automated journey boundaries and live rollout
   acceptance still required.
 
+[Adaptive planning](adaptive-planning.md) covers board measurements, planning judgments,
+technical deferrals, replay and harness verification.
+
 [Current planning context and reply recovery](planning-context-and-reply-recovery.md) maps typed
 planning advice, current staffing/resource facts, agent-owned decision reassessment and retained
 Prism Break recovery, with package versions and rollout steps.

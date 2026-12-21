@@ -163,6 +163,8 @@ internal sealed class FreshTeamSprintPlatform(bool useSoftwareDeveloper = false,
                 SpecializationKeys = policy.TryGetProperty("specializationKeys", out var strengths) ? strengths.Deserialize<string[]>()! : [], EffectiveCapabilities = capabilities });
             foreach (var action in person == studio.Manager ? BoardActions : ParticipantActions)
                 Grant(installation, action, GrantScopeKind.Team, Team);
+            if (person == studio.Manager || person == studio.Technical)
+                Grant(installation, C.WorkFlowMetricActions.Read, GrantScopeKind.Team, Team);
             if (person == studio.Manager) Grant(installation, CSweet.Contracts.Core.ArtifactActions.Create, GrantScopeKind.Organization, Organization);
             Grant(installation, CSweet.Contracts.Core.ArtifactActions.Read, GrantScopeKind.Artifact, PitchId);
             if (person == studio.Manager)
@@ -341,6 +343,8 @@ internal sealed class FreshTeamSprintPlatform(bool useSoftwareDeveloper = false,
             runtime.RegisterCapability<JsonElement, JsonElement>(action, (input, _) => InvokeAsync(actor, action, input));
         foreach (var action in actor == Gabriel ? BoardActions : ParticipantActions)
             runtime.RegisterCapability<JsonElement, JsonElement>(action, (input, _) => InvokeAsync(actor, action, input));
+        if (actor == Gabriel || actor == Victor)
+            runtime.RegisterCapability<JsonElement, JsonElement>(C.WorkFlowMetricActions.Read, (input, _) => InvokeAsync(actor, C.WorkFlowMetricActions.Read, input));
         runtime.RegisterCapability<W.ReadWorkDeliveryPlansRequest, IReadOnlyList<W.WorkDeliveryPlanResponse>>(W.WorkDeliveryCapabilities.Read,
             (r, ct) => studio.Service.ReadAsync(Organization, actor.OrganizationUserId, r, ct));
         if (actor == Gabriel)

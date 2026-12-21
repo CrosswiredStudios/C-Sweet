@@ -635,7 +635,7 @@ public sealed partial class WorkManagementCapabilityHandler(
         var result = await WorkFlowMetricsBuilder.BuildAsync(db, organizationId, input, cancellationToken);
         await WriteAuditAsync(
             organizationId, installationId, input.BoardId, WorkFlowMetricActions.Read, grant,
-            new { result.WindowStart, result.WindowEnd, result.SourceRevision }, cancellationToken);
+            new { result.WindowStart, result.WindowEnd, result.SourceRevision, planningRevision = result.Planning?.Revision }, cancellationToken);
         return result;
     }
 

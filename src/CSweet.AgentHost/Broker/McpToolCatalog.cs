@@ -420,7 +420,7 @@ public sealed class McpToolCatalog(
         Write(WorkOrchestrationActions.ConfigureProfile, "configure_profile_orchestration",
             "Atomically apply a pinned Workstream profile's generic board workflow and publish its immutable orchestration policy revision."),
         Read(WorkFlowMetricActions.Read, "read_work_flow_metrics",
-            "Read trusted team and stage-flow metrics computed from authoritative sprint, execution, attempt, event, and work-item records."),
+            "Read board flow metrics. Set includePlanning for aggregate delivery timing, open dependencies, revisions, draft publication and metered coordination usage. These observations confer no authority."),
         Write(WorkOrchestrationActions.Preflight, "preflight_work_sprint",
             "Validate that a planned sprint, policy, dependencies, and exact stage assignments are executable."),
         Read(WorkOrchestrationActions.Read, "read_work_orchestration",
@@ -1049,6 +1049,9 @@ public sealed class McpToolCatalog(
             """),
         WorkSprintActions.CarryOver => Schema("""
             {"type":"object","required":["boardId","sourceSprintId","targetSprintId","expectedSourceSprintRevision","idempotencyKey"],"properties":{"boardId":{"type":"string","format":"uuid"},"sourceSprintId":{"type":"string","format":"uuid"},"targetSprintId":{"type":"string","format":"uuid"},"itemIds":{"type":["array","null"],"maxItems":500,"items":{"type":"string","format":"uuid"}},"expectedSourceSprintRevision":{"type":"integer","minimum":1},"idempotencyKey":{"type":"string","minLength":1,"maxLength":160}},"additionalProperties":false}
+            """),
+        WorkFlowMetricActions.Read => Schema("""
+            {"type":"object","required":["boardId"],"properties":{"boardId":{"type":"string","format":"uuid"},"teamId":{"type":["string","null"],"format":"uuid"},"workstreamId":{"type":["string","null"],"format":"uuid"},"windowStart":{"type":["string","null"],"format":"date-time"},"windowEnd":{"type":["string","null"],"format":"date-time"},"completedSprintLimit":{"type":"integer","minimum":1,"maximum":20},"includePlanning":{"type":"boolean"}},"additionalProperties":false}
             """),
         WorkSprintActions.ReadReports => Schema("""
             {"type":"object","required":["boardId"],"properties":{"boardId":{"type":"string","format":"uuid"}},"additionalProperties":false}
