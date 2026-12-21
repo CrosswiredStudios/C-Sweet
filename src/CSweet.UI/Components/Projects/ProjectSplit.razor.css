@@ -112,11 +112,6 @@
 .sheet ::deep dl { margin:0; display:grid; gap:5px; }
 .sheet ::deep dt:not(:first-child) { margin-top:8px; }
 .sheet ::deep dd { margin:0; font-weight:500; }
-.sheet ::deep .money { font-size:1.65rem; line-height:1.25; font-weight:650; letter-spacing:-.03em; }
-.amount { font-size:.86rem; max-width:40%; text-align:end; }
-.sheet ::deep progress { display:block; width:100%; height:7px; margin-top:9px; accent-color:var(--activity-accent); border:none; border-radius:8px; overflow:hidden; }
-.sheet ::deep progress::-webkit-progress-bar { background:var(--activity-tint); }
-.sheet ::deep progress::-webkit-progress-value { background:var(--activity-accent); border-radius:8px; }
 .sheet .return,.sheet ::deep .spread:empty { display:none; }
 @container project-split (min-width:731px) {
     .inspector { position:sticky; top:12px; }
@@ -127,9 +122,6 @@
     .sheet .return { display:flex; justify-content:flex-start; padding-inline:0; background:none; }
     .entry[aria-current] { background:transparent; box-shadow:none; }
     .entries .entry { padding:11px 7px; gap:8px; }
-    .entries .entry:has(.amount) { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:6px; }
-    .entries .entry .amount { grid-row:2; text-align:start; max-width:100%; }
-    .entries .entry:has(.amount) ::deep > svg { grid-column:2; grid-row:1/3; }
     .sheet ::deep :is(input:not([type=checkbox]),select,textarea) { font-size:16px; }
 }
 @media(pointer:coarse) {

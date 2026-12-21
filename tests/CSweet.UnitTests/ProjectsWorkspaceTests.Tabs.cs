@@ -16,7 +16,10 @@ public sealed partial class ProjectsWorkspaceTests
         var html = await Render(api, new() { ["OrganizationId"] = api.OrganizationId, ["WorkstreamId"] = api.ProjectId,
             ["Tab"] = tab, ["RecordId"] = record, ["GateId"] = gate });
         if (Environment.GetEnvironmentVariable("CSWEET_DETAIL_PREVIEWS") is string path)
-            await File.WriteAllTextAsync(Path.Combine(path, $"project-{tab}.html"), html);
+        {
+            var suffix = tab == "efficiency" && record.HasValue ? "-detail" : "";
+            await File.WriteAllTextAsync(Path.Combine(path, $"project-{tab}{suffix}.html"), html);
+        }
         return WebUtility.HtmlDecode(html);
     }
 
@@ -150,21 +153,145 @@ public sealed partial class ProjectsWorkspaceTests
         Assert.Contains("500",html);
     }
 
+    private static WorkEfficiencyRow Ticket(Guid project, string kind, string title, Guid? parent, int direct, int total)
+    {
+        EfficiencyUsage Usage(int value) => new(value, 1000 * value, 125 * value, 0, 0, value, value, 0, 0, 0, 500)
+        {
+            Cost = new(value, value, value, 0), FullyReportedCalls = value, ActiveAgentTimeMs = 60000 * value
+        };
+        return new(Guid.NewGuid(), parent, project, kind, title, "InProgress", Usage(direct), Usage(total),
+            new(null, null, null, null, null, 4000, 0, true) { ElapsedTimeMs = 1260000, TimingState = "Completed" });
+    }
+
     [Fact]
-    public async Task ProjectCostListRanksDirectCostsAndExcludesOtherProjects()
+    public async Task EfficiencyNestsTicketsAndShowsReportedTotalsWithoutAddingChildTotalsAgain()
     {
         var api = new Api { HasProjectUsage = true };
-        EfficiencyUsage Cost(decimal price) => new(4, 1400, 310, 0, 0, 4, 3, 0, 0, 0, 500)
-            { Cost = new(price, price, 3, 1), FullyReportedCalls = 3, ActiveAgentTimeMs = 126000 };
-        var parent = new WorkEfficiencyRow(Guid.NewGuid(), null, api.ProjectId, "Story", "Parent ticket", "Ready",
-            Cost(2), Cost(12), new(null, null, null, null, null, 4000, 0, true));
-        var child = parent with { Id = Guid.NewGuid(), ParentId = parent.Id, Title = "Restore keyboard focus", Direct = Cost(10), Total = Cost(10) };
-        api.Costs = [parent, child, child with { WorkstreamId = Guid.NewGuid(), Title = "Unrelated business item" }];
-        var html = await TabPage(api,"efficiency");
-        Assert.DoesNotContain("Unrelated business item",html);
-        Assert.True(html.IndexOf(child.Title, StringComparison.Ordinal) < html.IndexOf(parent.Title, StringComparison.Ordinal));
-        Assert.Contains("$10.00",html);
-        Assert.DoesNotContain("$12.00",html);
-        Assert.Contains("1 unpriced",html);
+        var epic = Ticket(api.ProjectId, "Epic", "Arcade controls", null, 1, 13);
+        var story = Ticket(api.ProjectId, "Story", "Keyboard navigation", epic.Id, 2, 12);
+        var task = Ticket(api.ProjectId, "Task", "Restore keyboard focus", story.Id, 10, 10);
+        var other = Ticket(Guid.NewGuid(), "Task", "Unrelated business item", story.Id, 80, 80);
+        var orphan = Ticket(api.ProjectId, "Bug", "Missing paddle on restart", other.Id, 1, 1);
+        api.Costs = [task, other, story, orphan, epic];
+        var html = await TabPage(api, "efficiency");
+        Assert.DoesNotContain(other.Title, html);
+        Assert.Contains("Project total", html);
+        Assert.Contains("4 tickets", html);
+        Assert.Contains("$14.00", html);
+        Assert.Contains("1 unpriced", html);
+        var rows = html.Split("data-depth=\"").Skip(1).ToArray();
+        Assert.Equal(5, rows.Length);
+        Assert.StartsWith("1\"", rows[1]);
+        Assert.Contains(epic.Title, rows[1]);
+        Assert.Contains("$13.00", rows[1]);
+        Assert.Contains("14,625", rows[1]);
+        Assert.Contains("13m 0s", rows[1]);
+        Assert.StartsWith("2\"", rows[2]);
+        Assert.Contains(story.Title, rows[2]);
+        Assert.Contains("$12.00", rows[2]);
+        Assert.Contains($"?tab=efficiency&record={story.Id}", rows[2]);
+        Assert.StartsWith("3\"", rows[3]);
+        Assert.Contains(task.Title, rows[3]);
+        Assert.Contains($"aria-describedby=\"resource-{story.Id:N}\"", rows[3]);
+        Assert.Contains("$10.00", rows[3]);
+        Assert.StartsWith("1\"", rows[4]);
+        Assert.Contains(orphan.Title, rows[4]);
+    }
+
+    [Fact]
+    public async Task EfficiencyBranchesToggleIndependentlyWithoutChangingTotalsOrReloading()
+    {
+        var api = new Api { HasProjectUsage = true };
+        var epic = Ticket(api.ProjectId, "Epic", "Arcade controls", null, 1, 13);
+        var story = Ticket(api.ProjectId, "Story", "Keyboard navigation", epic.Id, 2, 12);
+        var task = Ticket(api.ProjectId, "Task", "Restore keyboard focus", story.Id, 10, 10);
+        api.Costs = [epic, story, task];
+        await using var provider = ProjectServices(api);
+        await using var renderer = new ProjectRenderer(provider, provider.GetRequiredService<ILoggerFactory>());
+        await renderer.Dispatcher.InvokeAsync(async () =>
+        {
+            await renderer.Mount<CSweet.UI.Pages.Projects>(new() { ["OrganizationId"] = api.OrganizationId,
+                ["WorkstreamId"] = api.ProjectId, ["Tab"] = "efficiency" });
+            await renderer.Click("aria-label", "Collapse " + story.Title);
+            Assert.DoesNotContain(task.Title, renderer.Html());
+            Assert.Contains("Child tickets", renderer.Html());
+            Assert.Contains("$12.00", renderer.Html());
+            await renderer.Click("aria-label", "Collapse " + epic.Title);
+            Assert.DoesNotContain(story.Title, renderer.Html());
+            Assert.Contains("$13.00", renderer.Html());
+            await renderer.Click("aria-label", "Expand " + epic.Title);
+            Assert.Contains(story.Title, renderer.Html());
+            Assert.DoesNotContain(task.Title, renderer.Html());
+            await renderer.Click("class", "expand-all");
+            Assert.Contains(task.Title, renderer.Html());
+            await renderer.Click("class", "collapse-all");
+            Assert.DoesNotContain(story.Title, renderer.Html());
+            Assert.Contains(epic.Title, renderer.Html());
+            Assert.Single(api.Paths, p => p.EndsWith("/analytics/efficiency"));
+        });
+    }
+
+    [Fact]
+    public async Task EfficiencyRecordShowsDirectUsageBesideTotalsAndOnlyLinksReadableTickets()
+    {
+        var api = new Api { HasProjectUsage = true };
+        var epic = Ticket(api.ProjectId, "Epic", "Arcade controls", null, 1, 13);
+        var story = Ticket(api.ProjectId, "Story", "Keyboard navigation", epic.Id, 2, 12);
+        var task = Ticket(api.ProjectId, "Task", "Restore keyboard focus", story.Id, 10, 10);
+        api.Costs = [epic, story, task];
+        var board = Guid.NewGuid();
+        var resource = Resource() with { Id = story.Id, ResourceType = "WorkItem", CanReadWorkItem = true,
+            Metadata = JsonSerializer.SerializeToElement(new { boardId = board, identifier = "NB-12" }) };
+        api.Detail = api.Inspection() with { Work = [resource, resource with { Id = task.Id, CanReadWorkItem = false,
+            Metadata = JsonSerializer.SerializeToElement(new { boardId = board, identifier = "Restricted identifier" }) }] };
+        var html = await TabPage(api, "efficiency", story.Id);
+        Assert.Contains("NB-12", html);
+        Assert.DoesNotContain("Restricted identifier", html);
+        Assert.Contains($"?tab=work&board={board}&item={story.Id}", html);
+        Assert.Contains("$12.00", html);
+        Assert.Contains("Direct work only", html);
+        Assert.Contains("$2.00", html);
+        Assert.Contains("Model call history", html);
+        var restricted = await Render(api, new() { ["OrganizationId"] = api.OrganizationId,
+            ["WorkstreamId"] = api.ProjectId, ["Tab"] = "efficiency", ["RecordId"] = task.Id });
+        Assert.DoesNotContain("Open ticket", restricted);
+    }
+
+    [Fact]
+    public async Task EfficiencySharedTreeKeepsAnalyticsAndIndividualTicketScopes()
+    {
+        var api = new Api { HasProjectUsage = true };
+        var epic = Ticket(api.ProjectId, "Epic", "Arcade controls", null, 1, 13);
+        var story = Ticket(api.ProjectId, "Story", "Keyboard navigation", epic.Id, 2, 12);
+        var task = Ticket(api.ProjectId, "Task", "Restore keyboard focus", story.Id, 10, 10);
+        api.Costs = [task, story, epic];
+        var analytics = await Render<CSweet.UI.Components.WorkEfficiencyPanel>(api, new() { ["OrganizationId"] = api.OrganizationId });
+        Assert.Contains("Business overhead", analytics);
+        Assert.Contains(epic.Title, analytics);
+        Assert.Contains(task.Title, analytics);
+        var detail = await Render<CSweet.UI.Components.WorkEfficiencyPanel>(api,
+            new() { ["OrganizationId"] = api.OrganizationId, ["WorkItemId"] = story.Id });
+        Assert.DoesNotContain("Business overhead", detail);
+        Assert.DoesNotContain(epic.Title, detail);
+        Assert.Contains(story.Title, detail);
+        Assert.Contains(task.Title, detail);
+    }
+
+    [Fact]
+    public async Task EfficiencyDeepLinksRevealTheRequestedBranchPastTheFirstPage()
+    {
+        var api = new Api { HasProjectUsage = true };
+        var epic = Ticket(api.ProjectId, "Epic", "Gameplay", null, 1, 12);
+        var stories = Enumerable.Range(1, 70)
+            .Select(i => Ticket(api.ProjectId, "Story", $"Level {i:D2}", epic.Id, 0, 0)).ToArray();
+        var task = Ticket(api.ProjectId, "Task", "Final level", stories[^1].Id, 0, 0);
+        api.Costs = [epic, .. stories, task];
+        var html = await Render(api, new() { ["OrganizationId"] = api.OrganizationId,
+            ["WorkstreamId"] = api.ProjectId, ["Tab"] = "efficiency", ["RecordId"] = task.Id });
+        Assert.Contains(stories[^1].Title, html);
+        Assert.Contains(task.Title, html);
+        Assert.Contains("Unknown", html);
+        Assert.Contains("aria-current=\"true\"", html);
+        Assert.Contains("Model call history", html);
     }
 }

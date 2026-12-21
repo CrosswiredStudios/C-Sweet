@@ -411,9 +411,12 @@ public sealed partial class ProjectsWorkspaceTests
             else if (path.EndsWith("/analytics/efficiency"))
             {
                 var total = new EfficiencyUsage(10, 999999, 0, 0, 0, 10, 10, 0, 0, 0, 1000);
-                var project = total with { InputTokens = 15000, OutputTokens = 5000, FullyReportedCalls = 10, ActiveAgentTimeMs = 90000, Cost = new(14, 14, 9, 1) };
+                var project = new EfficiencyUsage(15, 15000, 5000, 0, 0, 14, 14, 0, 0, 0, 1000)
+                    { FullyReportedCalls = 14, ActiveAgentTimeMs = 900000, Cost = new(14, 14, 14, 1) };
+                var direct = new EfficiencyUsage(1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+                    { ActiveAgentTimeMs = 60000, Cost = new(0, 0, 0, 1) };
                 result = new WorkEfficiencyResponse(OrganizationId, DateTimeOffset.UtcNow, null, null, total, total, total,
-                    HasProjectUsage ? [new(ProjectId, null, ProjectId, "Project", "Neon Bash", "Active", project, project, new(null, null, null, null, null, 0, 0, false))] : [], Costs, false, "Only reported provider usage is counted.");
+                    HasProjectUsage ? [new(ProjectId, null, ProjectId, "Project", "Neon Bash", "Active", direct, project, new(null, null, null, null, null, 0, 0, false))] : [], Costs, false, "Only reported provider usage is counted.");
             }
             else if (path.EndsWith("/resources"))
             {

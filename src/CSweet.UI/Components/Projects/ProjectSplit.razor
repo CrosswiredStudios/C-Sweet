@@ -31,10 +31,7 @@
                                 @if (!string.IsNullOrWhiteSpace(row.Status)) { <small class="state">@row.Status</small> }
                                 <strong>@row.Title</strong>
                                 @if (!string.IsNullOrWhiteSpace(row.Subtitle)) { <small>@row.Subtitle</small> }
-                                @if (row.Share is decimal share)
-                                { <progress max="1" value="@share.ToString(System.Globalization.CultureInfo.InvariantCulture)" aria-hidden="true"></progress> }
                             </span>
-                            @if (row.Cost is not null) { <strong class="amount">@row.Cost</strong> }
                             <MudIcon Icon="@Icons.Material.Outlined.ChevronRight" Size="Size.Small" />
                         </a>
                     }
