@@ -1,4 +1,13 @@
 .work-evidence { min-width: 0; font-size: 12px; }
+.evidence-count { position: relative; z-index: 1; display: inline-flex; align-items: center; gap: 2px; padding: 2px; color: var(--board-muted); font-size: 12px; font-weight: 550; cursor: pointer; }
+.evidence-count ::deep svg { font-size: 16px; transform: rotate(35deg); }
+.evidence-count:hover, .evidence-count[aria-expanded=true] { color: var(--mud-palette-primary); }
+.evidence-count:focus-visible { outline: 2px solid var(--mud-palette-primary); outline-offset: 2px; }
+.ticket-evidence { position: relative; z-index: 1; order: 1; flex-basis: 100%; min-width: 0; font-size: 12px; }
+.ticket-evidence[hidden] { display: none; }
+@media (pointer: coarse) {
+    .evidence-count::after { content: ""; position: absolute; inset: 50% auto auto 50%; transform: translate(-50%, -50%); width: 44px; height: 44px; }
+}
 summary { display: flex; align-items: center; gap: 5px; padding: 3px 0; color: var(--mud-palette-primary); cursor: pointer; overflow-wrap: anywhere; }
 summary::after { content: "+"; margin-left: auto; }
 details[open] > summary::after { content: "−"; }

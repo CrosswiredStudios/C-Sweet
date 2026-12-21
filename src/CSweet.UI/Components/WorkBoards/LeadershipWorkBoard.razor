@@ -1,6 +1,5 @@
 @using CSweet.Contracts.Communications
 @using CSweet.Contracts.WorkManagement
-@using Present = CSweet.UI.Components.WorkBoards.WorkBoardWorkspacePresentation
 @inject HttpClient Http
 @inject IAppLocalizer L
 
@@ -27,8 +26,8 @@
             {
                 <WorkBoardKanbanCard @key="commitment.Id" Title="@commitment.Title" Attention="@Reason(commitment)"
                                      OwnerName="@(string.IsNullOrWhiteSpace(commitment.OwnerDisplayName) ? null : commitment.OwnerDisplayName)"
-                                     Status="@label" StatusTitle="@label" Compact="Compact"
-                                     OnOpen="@(() => _selectedId = commitment.Id)" OpenLabel="@Present.CardText(commitment.Title, 120)">
+                                     Compact="Compact"
+                                     OnOpen="@(() => _selectedId = commitment.Id)" OpenLabel="@commitment.Title">
                     <FooterContent>
                         @if (commitment.ConversationId is { } conversation)
                         {

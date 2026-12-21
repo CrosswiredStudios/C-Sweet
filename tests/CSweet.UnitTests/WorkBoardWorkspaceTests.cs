@@ -1,7 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Reflection;
-using System.Text.RegularExpressions;
 using CSweet.Contracts.WorkManagement;
 using CSweet.UI.Components.WorkBoards;
 using Microsoft.AspNetCore.Components;
@@ -24,7 +23,7 @@ public sealed class WorkBoardWorkspaceTests
         var detail=Detail([cancelled],[]);
         var (html,_)=await Render(detail with {Columns=[new(ColumnId,"Ready","ToDo",0,"HardLimit",12)]},[]);
         Assert.Contains("Consolidated review",html);
-        Assert.Matches("class=\"ticket-column-status\" title=\"Cancelled\"[^>]*>Cancelled</span>",html);
+        Assert.Matches("class=\"ticket-context\" title=\"Cancelled\"[^>]*>Cancelled</span>",html);
     }
     [Fact]
     public async Task ProjectSprintShowsGoalAndBlockedWorkFirstOnMobile()
@@ -44,13 +43,63 @@ public sealed class WorkBoardWorkspaceTests
         Assert.True(list.IndexOf(blocked.Title, StringComparison.Ordinal) < list.IndexOf(prerequisite.Title, StringComparison.Ordinal));
         Assert.Contains("Waiting for QA", list);
         Assert.Contains("Adrian Park", list);
-        Assert.Contains("dependency-link", list);
+        Assert.Contains("class=\"ticket-title\"", list);
+        Assert.Contains("class=\"ticket-context\"", list);
+        Assert.DoesNotContain("dependency-link", list);
+        Assert.DoesNotContain("ticket-drag", list);
         Assert.DoesNotContain("mobile-work", (await Render(detail, [sprint])).Html);
         if (Environment.GetEnvironmentVariable("CSWEET_DETAIL_PREVIEWS") is string path)
             await File.WriteAllTextAsync(Path.Combine(path, "project-sprint.html"), html);
     }
 
     private static readonly Guid BoardId = Guid.NewGuid(), ColumnId = Guid.NewGuid();
+
+    [Fact]
+    public async Task CompactSprintCardsKeepFullTitleForTooltipAndOmitPrerequisiteLinks()
+    {
+        var sprint = Sprint("Active") with { Name = "Production Sprint 4" };
+        var reviewId = Guid.NewGuid();
+        var inputs = Enumerable.Range(32, 4).Select(number => Item($"Correction {number}", sprint.Id) with
+        {
+            Identifier = $"GAME-{number}", Status = "Ready", AssignedDisplayName = "Adrian Silva"
+        }).ToArray();
+        inputs[0] = inputs[0] with
+        {
+            ColumnId = reviewId, Title = "Correct: Move paddle with mouse and arrow keys",
+            EstimatePoints = 2, AssignedDisplayName = "Victor Lin", AssignedInstallationId = Guid.NewGuid()
+        };
+        inputs[1] = inputs[1] with { Title = "Correct: Score and build combos on brick breaks", EstimatePoints = 5 };
+        inputs[2] = inputs[2] with { Title = "Correct: Proceed or restart from next-level state into serve" };
+        inputs[3] = inputs[3] with { Title = "Correct: Fresh-run restart from game over and pause " + new string('x', 120) };
+        var waiting = Item("Prepare corrective inputs", sprint.Id) with
+        {
+            Identifier = "GAME-36", Status = "Ready", AssignedDisplayName = "Gabriel Reyes", AssignedInstallationId = Guid.NewGuid(),
+            DependencyItemIds = inputs.Select(x => x.Id).ToArray(), EstimatePoints = null
+        };
+        var board = Detail([waiting, .. inputs], [WorkSprintActions.Read, WorkItemActions.Move]) with
+        {
+            Columns = [new(ColumnId, "Ready", "ToDo", 0, "None", null), new(reviewId, "Technical Review", "InProgress", 1, "HardLimit", 8)]
+        };
+        var (html, _) = await Render(board, [sprint], embedded: true);
+        var lanes = html.Split("class=\"workflow-columns\"")[1];
+        var card = lanes.Split("</article>")[0];
+        Assert.Contains("icon-only", card);
+        Assert.Contains(">#36</span>", card);
+        Assert.Contains("data-priority=\"High\"", card);
+        Assert.Contains("draggable=\"true\"", card);
+        Assert.Contains("Gabriel Reyes", card);
+        Assert.Contains("person-portrait", card);
+        Assert.DoesNotContain(" pts", card);
+        Assert.DoesNotContain("ticket-context", card);
+        Assert.DoesNotContain("ticket-column-status", lanes);
+        Assert.DoesNotContain("ticket-evidence-footer", html);
+        Assert.DoesNotContain("dependency-link", html);
+        Assert.DoesNotContain("Waiting for Correct", html);
+        Assert.Contains($"data-full-title=\"{inputs[3].Title}\"", lanes);
+        Assert.Contains("2 pts", lanes);
+        if (Environment.GetEnvironmentVariable("CSWEET_DETAIL_PREVIEWS") is string path)
+            await File.WriteAllTextAsync(Path.Combine(path, "compact-sprint.html"), html);
+    }
 
     [Fact]
     public async Task LeadershipTabUsesSharedCardsAndKeepsCommitmentsOutOfDeliveryViews()
@@ -148,7 +197,7 @@ public sealed class WorkBoardWorkspaceTests
     }
 
     [Fact]
-    public async Task ReadyCardsShowTheTransitiveBlockedPrerequisiteAndRefreshAfterCompletion()
+    public async Task CardsKeepStructuredMentionsAndResolvePrerequisitesWithoutListingThemOnTheBoard()
     {
         var sprint = Sprint("Active");
         const string storyTitle = "Build the first playable level with a complete scoring and restart loop";
@@ -178,18 +227,18 @@ public sealed class WorkBoardWorkspaceTests
         var board = Detail([story, root, middle, child], [WorkSprintActions.Read]);
         var (html, _) = await Render(board with { Board = board.Board with { WorkstreamId = Guid.NewGuid() } }, [sprint]);
         html = WebUtility.HtmlDecode(html);
-        var storyLabel = $"Story {storyTitle} · Ready";
         var dependencyLabel = $"Waiting for {rootTitle} (Blocked)";
-        Assert.Contains($"title=\"{childTitle}\"", html);
+        Assert.Contains($"data-full-title=\"{childTitle}\"", html);
         Assert.Matches($"data-organization-user-id=\"{mentionId:D}\"[^>]*>@Adrian</span>", html);
-        Assert.Matches($"title=\"{Regex.Escape(storyLabel)}\"[^>]*>{Regex.Escape(storyLabel)}</span>", html);
-        Assert.Contains($"title=\"{dependencyLabel}\"", html);
-        Assert.Matches($"class=\"ticket-dependency-label\"[^>]*>{Regex.Escape(dependencyLabel)}</span>", html);
+        Assert.DoesNotContain(storyTitle, html);
+        Assert.DoesNotContain(dependencyLabel, html);
+        Assert.DoesNotContain("ticket-dependency-label", html);
+        Assert.Equal(dependencyLabel, WorkBoardWorkspacePresentation.DependencyWait(child, [root, middle, child]));
         Assert.DoesNotContain(storyKey, html);
         Assert.Contains("[QA] Scene graph", html);
         Assert.DoesNotContain("Story GAME-10", html);
         Assert.DoesNotContain("Waiting for GAME-11", html);
-        Assert.Contains("Waiting for prerequisites", html);
+        Assert.DoesNotContain("Waiting for prerequisites", html);
         Assert.Equal("Waiting for [QA] Scene graph (Ready)", WorkBoardWorkspacePresentation.DependencyWait(child, [root with { Status = "Completed" }, middle, child]));
         Assert.Null(WorkBoardWorkspacePresentation.DependencyWait(child, [root with { Status = "Completed" }, middle with { Status = "Completed" }, child]));
         Assert.Null(WorkBoardWorkspacePresentation.DependencyWait(child with { Status = "Completed" }, [root, middle, child]));
@@ -249,6 +298,10 @@ public sealed class WorkBoardWorkspaceTests
         var (html, requests) = await Render(Detail([item], [WorkSprintActions.Read, WorkOrchestrationActions.Read, WorkSprintActions.ManageScope, WorkItemActions.Create]), [sprint], HttpStatusCode.OK, execution);
         Assert.Single(requests);
         Assert.Contains("1 document revision", html);
+        Assert.Contains("class=\"evidence-count\"", html);
+        Assert.Contains("aria-expanded=\"false\"", html);
+        Assert.Contains("class=\"ticket-evidence\" hidden", html);
+        Assert.Contains("6 pts", html);
         Assert.Contains($"revision={revision:D}", html);
         Assert.Contains("Technical Design", html);
         Assert.DoesNotContain("hash-hidden-from-card", html);

@@ -11,8 +11,8 @@ public static class WorkBoardWorkspacePresentation
         => items.ToDictionary(x => x.Id, x => new WorkDependencyState(x.Id,
             WorkBoardPresentation.DisplayTitle(x, isProjectBoard), x.Status, x.DependencyItemIds));
 
-    public static string? DependencyWait(WorkBoardItemResponse item, IReadOnlyList<WorkBoardItemResponse> items)
-        => DependencyWait(item, DependencyStates(items));
+    public static string? DependencyWait(WorkBoardItemResponse item, IReadOnlyList<WorkBoardItemResponse> items, bool isProjectBoard = false)
+        => item.DependencyItemIds.Count == 0 ? null : DependencyWait(item, DependencyStates(items, isProjectBoard));
 
     public static string? DependencyWait(WorkBoardItemResponse item, IReadOnlyDictionary<Guid, WorkDependencyState> states)
     {

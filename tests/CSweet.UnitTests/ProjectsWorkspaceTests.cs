@@ -5,6 +5,7 @@ using CSweet.Contracts.Core;
 using CSweet.Contracts.Analytics;
 using CSweet.Contracts.WorkManagement;
 using CSweet.UI.Components.Projects;
+using CSweet.UI.Components.WorkBoards;
 using CSweet.UI.Pages;
 using CSweet.UI.Services;
 using CSweet.WorkManagement.Contracts;
@@ -57,6 +58,43 @@ public sealed partial class ProjectsWorkspaceTests
             var navigation = provider.GetRequiredService<NavigationManager>();
             await renderer.Send("select", "aria-label", "Project sections", "onchange", new ChangeEventArgs { Value = "work" });
             Assert.Equal($"http://localhost/organizations/{api.OrganizationId}/projects/{api.ProjectId}?tab=work", navigation.Uri);
+        });
+    }
+
+    [Fact]
+    public async Task Compact_card_expands_and_collapses_evidence_without_opening_the_ticket()
+    {
+        var api = new Api();
+        var revision = Guid.NewGuid();
+        var evidence = new WorkExecutionEvidence("artifact-revision", "Design",
+            JsonSerializer.Serialize(new { artifactId = Guid.NewGuid(), revisionId = revision }));
+        var opens = 0;
+        await using var provider = ProjectServices(api);
+        await using var renderer = new ProjectRenderer(provider, provider.GetRequiredService<ILoggerFactory>());
+        await renderer.Dispatcher.InvokeAsync(async () =>
+        {
+            RenderFragment links = builder =>
+            {
+                builder.OpenComponent<WorkEvidenceLinks>(0);
+                builder.AddAttribute(1, nameof(WorkEvidenceLinks.OrganizationId), api.OrganizationId);
+                builder.AddAttribute(2, nameof(WorkEvidenceLinks.Evidence), new[] { evidence });
+                builder.AddAttribute(3, nameof(WorkEvidenceLinks.Compact), true);
+                builder.CloseComponent();
+            };
+            await renderer.Mount<WorkBoardKanbanCard>(new()
+            {
+                ["Title"] = "Review design", ["FooterContent"] = links,
+                ["OnOpen"] = EventCallback.Factory.Create(this, () => { opens++; })
+            });
+            await renderer.Click("class", "evidence-count");
+            Assert.Contains("aria-expanded=\"true\"", renderer.Html());
+            Assert.DoesNotContain("class=\"ticket-evidence\" hidden", renderer.Html());
+            Assert.Contains($"revision={revision:D}", renderer.Html());
+            await renderer.Click("class", "evidence-count");
+            Assert.Contains("class=\"ticket-evidence\" hidden", renderer.Html());
+            Assert.Equal(0, opens);
+            await renderer.Click("class", "ticket-open");
+            Assert.Equal(1, opens);
         });
     }
 
