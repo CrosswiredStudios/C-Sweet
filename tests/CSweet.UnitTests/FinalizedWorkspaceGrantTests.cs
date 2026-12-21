@@ -17,6 +17,8 @@ public sealed class FinalizedWorkspaceGrantTests
         Assert.Equal(new[] { GitWorkspaceCapabilities.Prepare, GitWorkspaceCapabilities.Inspect },
             WorkOrchestrator.FinalizedWorkspaceActions(delivery, [GitWorkspaceCapabilities.Prepare, GitWorkspaceCapabilities.Inspect]));
         Assert.Empty(WorkOrchestrator.FinalizedWorkspaceActions(delivery, []));
+        Assert.Equal(new[] { GitWorkspaceCapabilities.History },
+            WorkOrchestrator.FinalizedWorkspaceActions(delivery, [GitWorkspaceCapabilities.History]));
         Assert.Empty(WorkOrchestrator.FinalizedWorkspaceActions(null, approved));
         Assert.Empty(WorkOrchestrator.FinalizedWorkspaceActions(delivery with { RepositoryId = Guid.Empty }, approved));
         Assert.Empty(WorkOrchestrator.FinalizedWorkspaceActions(delivery with { BaseBranch = "" }, approved));

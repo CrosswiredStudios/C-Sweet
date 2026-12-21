@@ -9,6 +9,27 @@ public sealed class GitReviewSdkSchemaTests
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
+    [Theory]
+    [InlineData("blame")]
+    [InlineData("show")]
+    public void History_schema_accepts_sdk_reads_and_denies_repository_ref_and_oversized_input(string operation)
+    {
+        var tool = Assert.Single(new McpToolCatalog([]).List(new HashSet<string> { GitWorkspaceCapabilities.History }));
+        var assignment = new GitHistoryAssignment(Guid.NewGuid(), 3, new string('a', 40), Guid.NewGuid());
+        var request = new GitHistoryQuery(assignment, operation, operation == "blame" ? "file.cs" : null);
+        var payload = JsonSerializer.SerializeToNode(request, Json)!.AsObject();
+        object? ValidateHistory() => McpGatewayEndpoints.ValidateToolInput("history", JsonSerializer.SerializeToElement(payload, Json), tool.InputSchema);
+        Assert.Null(ValidateHistory());
+        payload["lineCount"] = 101;
+        Assert.NotNull(ValidateHistory());
+        payload["lineCount"] = 20;
+        payload["commitSha"] = "HEAD";
+        Assert.NotNull(ValidateHistory());
+        payload["commitSha"] = null;
+        payload["assignment"]!["repositoryId"] = Guid.NewGuid();
+        Assert.NotNull(ValidateHistory());
+    }
+
     [Fact]
     public void Assignment_history_request_matches_inspection_schema_and_rejects_arbitrary_refs()
     {

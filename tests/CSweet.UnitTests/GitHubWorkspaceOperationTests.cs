@@ -44,6 +44,17 @@ public sealed class GitHubWorkspaceOperationTests : IDisposable
         var refs = await Git(transport.Path, "show-ref");
         var pushes = transport.Pushes;
         var read = new GitHistoryReadRequest(business, repository, published.CommitSha!, published.CommitSha!, "main", Limit: 1);
+        var origins = await store.ReadGitHubHistoryAsync(read with { Query = new("blame", "code.txt", 1, 1, null, 0) },
+            Remote, "secret", transport, default);
+        var origin = Assert.Single(origins.Details!.Lines);
+        Assert.Equal(published.CommitSha, origin.CommitSha);
+        var show = await store.ReadGitHubHistoryAsync(read with { Query = new("show", "code.txt", 1, 20, origin.CommitSha, 0) },
+            Remote, "secret", transport, default);
+        Assert.Contains("+feature", show.Details!.Patch);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => store.ReadGitHubHistoryAsync(read with
+            { Query = new("show", null, 1, 20, new string('f', 40), 0) }, Remote, "secret", transport, default));
+        Assert.Equal(3, transport.HistoryFetches.Count);
+        Assert.All(transport.HistoryFetches, sha => Assert.Equal(published.CommitSha, sha));
         var first = await store.ReadGitHubHistoryAsync(read, Remote, "secret", transport, default);
         Assert.Equal(published.CommitSha, Assert.Single(first.Commits).Sha);
         Assert.Equal(request.Workspace.BaseSha, first.PublicationBaseCommitSha);
@@ -176,8 +187,12 @@ public sealed class GitHubWorkspaceOperationTests : IDisposable
                 .Select(line => line.Trim().Split(' ', 2)).ToDictionary(parts => parts[1], parts => parts[0]);
         public Task FetchAsync(string cache, GitHubRepositoryDescriptor repo, string token, string sha, CancellationToken ct) =>
             Git(cache, "fetch", "--depth=1", "--no-tags", path, sha);
-        public Task FetchHistoryAsync(string cache, GitHubRepositoryDescriptor repo, string token, string sha, CancellationToken ct) =>
-            Git(cache, ["fetch", "--no-tags", .. (File.Exists(System.IO.Path.Combine(cache, "shallow")) ? new[] { "--unshallow" } : []), path, sha]);
+        public List<string> HistoryFetches { get; } = [];
+        public Task FetchHistoryAsync(string cache, GitHubRepositoryDescriptor repo, string token, string sha, CancellationToken ct)
+        {
+            HistoryFetches.Add(sha);
+            return Git(cache, ["fetch", "--no-tags", .. (File.Exists(System.IO.Path.Combine(cache, "shallow")) ? new[] { "--unshallow" } : []), path, sha]);
+        }
         public async Task PushAsync(string cache, GitHubRepositoryDescriptor repo, string token, string branch, string sha, string? expected, CancellationToken ct)
         {
             Pushes++;

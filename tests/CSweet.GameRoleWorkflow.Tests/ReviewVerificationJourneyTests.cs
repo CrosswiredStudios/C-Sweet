@@ -140,8 +140,36 @@ public sealed class ReviewVerificationJourneyTests(ITestOutputHelper output)
                     { DiffPage = new(read.PatchDigest, read.Offset, patch.Length, patch[read.Offset..], null) } : reference);
             });
         }
+        var reads = new List<GitHistoryQuery>();
+        var ancestor = new string('e', 40);
+        runtime.RegisterCapability<GitHistoryQuery, GitHistoryResult>(GitWorkspaceCapabilities.History, (q, _) =>
+        {
+            reads.Add(q);
+            Assert.Equal(item.Id, q.Assignment.WorkItemId);
+            Assert.Equal(assignment.AssignmentRevision, q.Assignment.AssignmentRevision);
+            Assert.Equal(commit, q.Assignment.ExpectedCommitSha);
+            if (qa) Assert.Equal(workspace, q.Assignment.WorkspaceId);
+            else Assert.Equal(publication, q.Assignment.PublicationId);
+            return Task.FromResult(q.Operation == "blame"
+                ? new GitHistoryResult(commit, commit, q.Path, [new(1, 1, ancestor, "Original behavior", "sample", false)],
+                    null, [], null, null, false, [])
+                : new GitHistoryResult(commit, ancestor, null, [], "Preserve the original behavior", [],
+                    "+sample", null, false, []));
+        });
         runtime.RegisterCapability<JsonElement, JsonElement>(PlatformCapabilities.LlmChatStream, async (r, ct) =>
         {
+            if (!live && calls == 0)
+            {
+                Assert.Contains("git_blame", r.GetRawText());
+                Assert.Contains("git_show", r.GetRawText());
+                if (reads.Count == 0) return Tool("git_blame", new { path = qa ? "index.html" : "report.md" });
+                if (reads.Count == 1)
+                {
+                    Assert.Contains(ancestor, r.GetRawText());
+                    return Tool("git_show", new { commitSha = ancestor });
+                }
+                Assert.Contains("Preserve the original behavior", r.GetRawText());
+            }
             calls++;
             if (qa)
             {
@@ -207,6 +235,11 @@ public sealed class ReviewVerificationJourneyTests(ITestOutputHelper output)
                 Assert.Equal(outcome.Evidence, replay.Evidence);
                 Assert.Equal(outcome.Summary, replay.Summary);
                 Assert.Equal(count, calls);
+            }
+            if (!live && calls > 0)
+            {
+                Assert.Equal(new[] { "blame", "show" }, reads.Select(q => q.Operation));
+                Assert.Equal(ancestor, reads[1].CommitSha);
             }
             return outcome;
         }

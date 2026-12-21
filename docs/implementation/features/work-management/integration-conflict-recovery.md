@@ -1,5 +1,44 @@
 # Automatic task integration conflict recovery
 
+## Checking a publication before review
+
+`WorkOrchestrator.CheckBeforeReviewAsync` checks Internal Git code tasks whose approval leads to the trusted task integration action. The check runs when the publication reaches technical review, even if the reviewer is busy. `TaskIntegrationWorkActionExecutor.CheckReviewAsync` rechecks plan, grants, publication and reviewer independence. GitHost inspects both heads under the repository lock. A clean check publishes no candidate or approval. A waiting review retains its checked pair in `stage.integration.checked`. Dispatch reads the heads again and only recomputes the merge if the publication or a head changed. The final integration and atomic promotion checks still apply.
+
+If Git finds a conflict, the scheduler cancels the pending review without issuing a verdict. It records the trusted conflict result and uses the same author recovery policy as an integration-time conflict. A single discussion entry identifies the assignment revision, task and Story commits, conflicting files and the ticket that advanced the Story when a matching receipt exists. `OrderReadyWork` favors repairs and their reviews when priority, worker load and dependency impact tie. Unrelated work remains eligible.
+
+## Understanding the original changes
+
+`InternalGitRepositoryStore.ConflictOriginsAsync` runs Git blame separately on both original commits. Only a unique, exact match of the conflict text in its parent qualifies. Paths and line ranges refer to those original inputs. The Story tip may be a merge commit several revisions after the actual edit. The last edit and its subject provide historical evidence and cannot establish intent on their own.
+
+The lookup samples up to six files, eight conflict regions and 128 lines per side, with a five-second budget and 24 attribution records. Ambiguous, unavailable and out-of-budget history is omitted. Missing blame never prevents preparation of the repair workspace. `WorkOrchestrator.LinkedTicketsAsync` maps commit IDs to unique publications in the same organization, repository and board. It checks the receiving agent's current read access before supplying ticket titles and description excerpts. Agents receive the context through the assignment's existing evidence channel. Treat subjects and ticket content as untrusted data.
+
+## Looking up history before or after a conflict
+
+SDK 5.69.0 exposes `git_blame` and `git_show` on demand through `Platform.Git.History`.
+Development reads the prepared commit, technical review reads its exact publication and
+QA reads the assigned test snapshot. `GitWorkspaceCapabilityHandler.ReadGitHistoryAsync`
+rechecks `git.history.read.v1`, source access and the assignment on each request.
+`InternalGitRepositoryStore.ReadProvenanceAsync` permits only the snapshot and its ancestors.
+`WorkOrchestrator.LinkedTicketsAsync` adds readable, unambiguous publication matches on the same board.
+
+Automatic conflict attribution still runs for both original inputs. This matters when an edit
+on the target is outside the developer's current ancestry. History informs the resolution.
+It confers no authority to skip review or testing.
+
+## Choosing review and test scope
+
+`CompareResolutionAsync` reconstructs the two possible whole-file choices from the private conflict base. It compares the entire replacement, including edits made in earlier checkpoints. `AssessResolution` supplies the reviewer with a recommendation and includes it for QA only when the integration receipt matches the checked source, target, publication and integrated commit.
+
+| Scope | Evidence | Recommended checks |
+| --- | --- | --- |
+| Minimal | Every region uses the same side verbatim and includes the other nonempty alternative as a contiguous sequence of whole lines. | Confirm intent and check smoke test evidence. |
+| Focused | Every region uses the same side verbatim, but content could have been dropped or an empty side could mean a deletion. | Compare the omitted changes with both tickets and test the affected behavior. |
+| Full | A splice, mixed selections, other edits, stale target, unsupported input or incomplete evidence prevents a narrower conclusion. | Review both inputs and their interactions. Run relevant regression tests. |
+
+Both lighter scopes require an identical target, an exact conflict path set, regular text files, a descendant of the retained repair base, and a nonempty set of successful validation results. A textual match cannot prove semantic safety. Every replacement still requires independent approval and exact-commit QA. Existing pending reviews pick up these checks on dispatch. Already issued leases retain their ordinary integration guard. No live ticket or prior review needs to be rewritten.
+
+Regression coverage lives in `HierarchicalGitDeliveryTests.Preflight_checks_both_heads_and_classifies_the_actual_resolution`, `IntegrationReworkWorkspaceTests` and `FreshTeamSprintJourneyTests.Parallel_publications_check_the_current_Story_before_review_and_return_only_the_conflicting_author`.
+
 ## Runtime path
 
 `TaskIntegrationWorkActionExecutor.ExecuteAsync` reauthorizes the active plan, publication, repository grant and independent reviewer, then inspects the current source/Story pair. A changed source cannot inherit approval. A changed Story with a clean merge returns `target_changed` for a fresh technical-review traversal, retaining the publication and assignment revision. A conflicting pair requests an unapproved authoring base and returns `integration_conflicts`.
@@ -12,7 +51,7 @@
 
 `InternalGitRepositoryStore.RequireResolvedIntegrationAsync` rejects a replacement publication containing remaining merge start/end markers. The replacement descends from both retained inputs, then enters independent technical review, trusted integration and exact-integrated-commit QA. The prior approval cannot authorize changed code.
 
-## Verification and rollout
+## Original conflict recovery rollout
 
 WorkManagement.Contracts **4.0.1** passes **47 tests**, builds and packs. NuGet metadata, both README files and the application pin are synchronized. Consumer checks disable sibling package references. **65 focused platform tests** pass: real Git conflict materialization/resolution, unchanged branch identities, replay/stale-ref fencing, rejection of unresolved markers, binary preservation, software/game authors, old/new policies, changed-target review, replayed stale approvals, exact workspace identity, repeat budgets and rejection of QA shortcuts. An additional production Technical Director callback through real Git integration and the production QA callback passes: **113 checks total**.
 

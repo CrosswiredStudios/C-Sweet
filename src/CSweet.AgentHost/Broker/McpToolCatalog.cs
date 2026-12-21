@@ -391,6 +391,8 @@ public sealed class McpToolCatalog(
         Write(GitWorkspaceCapabilities.Sync, "sync_git_workspace", "Transfer an owned source snapshot between Core and the isolated runtime."),
         Write(GitWorkspaceCapabilities.Refresh, "refresh_git_workspace",
             "Refresh an assigned credential-free snapshot against its authorized base and return bounded conflicts."),
+        HiddenRead(GitWorkspaceCapabilities.History, "read_assigned_git_provenance",
+            "Read bounded blame or a first-parent patch within the currently authorized source ancestry."),
         Read(GitWorkspaceCapabilities.Inspect, "inspect_git_workspace",
             "Inspect bounded changes and optionally paged ancestor history for the exact assigned credential-free ticket workspace. No arbitrary repository, ref or commit selection."),
         Write(GitWorkspaceCapabilities.Publish, "publish_git_workspace",
@@ -1013,6 +1015,18 @@ public sealed class McpToolCatalog(
             """),
         GitWorkspaceCapabilities.Refresh => Schema("""
             {"type":"object","required":["workspaceId","assignmentRevision","idempotencyKey"],"properties":{"workspaceId":{"type":"string","format":"uuid"},"assignmentRevision":{"type":"integer","minimum":1},"idempotencyKey":{"type":"string","minLength":1,"maxLength":160}},"additionalProperties":false}
+            """),
+        GitWorkspaceCapabilities.History => Schema("""
+            {"type":"object","required":["assignment","operation"],"properties":{
+              "assignment":{"type":"object","required":["workItemId","assignmentRevision","expectedCommitSha"],"properties":{
+                "workItemId":{"type":"string","format":"uuid"},"assignmentRevision":{"type":"integer","minimum":1},
+                "expectedCommitSha":{"type":"string","pattern":"^[a-fA-F0-9]{40}$"},"workspaceId":{"type":["string","null"],"format":"uuid"},
+                "publicationId":{"type":["string","null"],"format":"uuid"},"expectedTargetSha":{"type":["string","null"],"pattern":"^[a-fA-F0-9]{40}$"}
+              },"additionalProperties":false},
+              "operation":{"type":"string","enum":["blame","show"]},"path":{"type":["string","null"],"minLength":1,"maxLength":512},
+              "startLine":{"type":"integer","minimum":1,"maximum":10000000},"lineCount":{"type":"integer","minimum":1,"maximum":100},
+              "commitSha":{"type":["string","null"],"pattern":"^[a-fA-F0-9]{40}$"},"offset":{"type":"integer","minimum":0,"maximum":4000000}
+            },"additionalProperties":false}
             """),
         GitWorkspaceCapabilities.Inspect => Schema("""
             {"type":"object","required":["workspaceId","assignmentRevision"],"properties":{"workspaceId":{"type":"string","format":"uuid"},"assignmentRevision":{"type":"integer","minimum":1},"includeHistory":{"type":"boolean"},"historyOffset":{"type":"integer","minimum":0,"maximum":10000},"historyLimit":{"type":"integer","minimum":1,"maximum":100},"pushedCommitSha":{"type":["string","null"],"pattern":"^[a-fA-F0-9]{40}$"}},"additionalProperties":false}

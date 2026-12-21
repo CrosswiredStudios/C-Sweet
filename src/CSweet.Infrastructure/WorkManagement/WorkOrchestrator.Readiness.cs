@@ -24,8 +24,14 @@ public sealed partial class WorkOrchestrator
             s.Status is WorkStageExecutionStatus.Dispatching or WorkStageExecutionStatus.Running)
             .GroupBy(s => s.AgentInstallationId!.Value).ToDictionary(g => g.Key, g => g.Count());
         var queues = ready.GroupBy(s => new { s.ItemExecution!.WorkItem!.Priority, s.AgentInstallationId });
+        // Reduce the window for another target advance when priority, load and
+        // dependency impact are tied. Never hold a worker idle for a repair.
+        static bool Repair(WorkStageExecution s) =>
+            s.StageKey is "development" or "specialist-execution" or "technical-review" &&
+            TaskIntegrationWorkActionExecutor.PreviousConflict(s) is not null;
         return queues.SelectMany(group => group
             .OrderByDescending(s => downstream.GetValueOrDefault(s.ItemExecution!.WorkItemId))
+            .ThenByDescending(Repair)
             .ThenBy(s => s.ItemExecution!.WorkItem!.BoardRank)
             .ThenBy(s => s.ItemExecution!.WorkItem!.CreatedAt)
             .ThenBy(s => s.ItemExecution!.ItemIdentifier, StringComparer.Ordinal)
@@ -33,6 +39,7 @@ public sealed partial class WorkOrchestrator
                 load = index + active.GetValueOrDefault(group.Key.AgentInstallationId.GetValueOrDefault()),
                 unlocks = downstream.GetValueOrDefault(stage.ItemExecution!.WorkItemId) }))
             .OrderByDescending(x => x.Priority).ThenBy(x => x.load).ThenByDescending(x => x.unlocks)
+            .ThenByDescending(x => Repair(x.stage))
             .ThenBy(x => x.stage.ItemExecution!.WorkItem!.BoardRank)
             .ThenBy(x => x.stage.ItemExecution!.WorkItem!.CreatedAt)
             .ThenBy(x => x.stage.ItemExecution!.ItemIdentifier, StringComparer.Ordinal)

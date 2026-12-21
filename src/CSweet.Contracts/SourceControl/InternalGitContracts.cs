@@ -1,13 +1,23 @@
 namespace CSweet.Contracts.SourceControl;
 
 public sealed record GitHistoryReadRequest(Guid OrganizationId, Guid RepositoryId, string AssignedCommitSha,
-    string PublicationCommitSha, string DefaultBranch, int Offset = 0, int Limit = 20);
+    string PublicationCommitSha, string DefaultBranch, int Offset = 0, int Limit = 20)
+{
+    public GitProvenanceQuery? Query { get; init; }
+}
+public sealed record GitProvenanceQuery(string Operation, string? Path, int StartLine, int LineCount, string? CommitSha, int Offset);
+public sealed record GitLineOrigin(int Line, int OriginalLine, string CommitSha, string Subject, string Text, bool Truncated);
+public sealed record GitProvenance(string CommitSha, string? Path, IReadOnlyList<GitLineOrigin> Lines,
+    string? Message, IReadOnlyList<string> Parents, string? Patch, int? NextOffset, bool MessageTruncated);
 public sealed record GitHubHistoryReadRequest(long InstallationId, long ExternalRepositoryId, string Owner,
     string Repository, GitHistoryReadRequest History);
 public sealed record GitHistoryCommit(string Sha, IReadOnlyList<string> ParentShas, string Subject, bool SubjectTruncated);
 public sealed record GitHistoryPage(Guid RepositoryId, string AssignedCommitSha, string PublicationCommitSha,
     string PublicationBaseCommitSha, string PublicationBranch, string DefaultBranch, string? DefaultBranchHeadSha,
-    bool DefaultBranchHeadIsAncestorOfPublicationBase, IReadOnlyList<GitHistoryCommit> Commits, int? NextOffset);
+    bool DefaultBranchHeadIsAncestorOfPublicationBase, IReadOnlyList<GitHistoryCommit> Commits, int? NextOffset)
+{
+    public GitProvenance? Details { get; init; }
+}
 
 public sealed record InternalRepositoryImportRequest(Guid OrganizationId, Guid RepositoryId, string ArchiveSha256, string DefaultBranch = "main");
 public sealed record InternalRepositoryImportResult(string CommitSha, bool Resumed);

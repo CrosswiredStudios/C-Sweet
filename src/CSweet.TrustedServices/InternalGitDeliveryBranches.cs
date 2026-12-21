@@ -42,6 +42,23 @@ public sealed partial class InternalGitRepositoryStore
                     "refs/heads/" + branch], ct);
         }
         if (request.Operation == "inspect" || ensure) return new(source, target, null);
+        if (request.Operation == "preflight")
+        {
+            if (request.ExpectedSourceSha != source || request.ExpectedTargetSha is { } expected && expected != target)
+                return new(source, target, null, Error: "The task or target branch changed before the merge check.");
+            var merge = await ReadIntegrationMergeAsync(repository, target, source, ct);
+            if (merge.Paths.Count == 0)
+                return new(source, target, null)
+                {
+                    Mergeable = true,
+                    Resolution = await CompareResolutionAsync(repository, request.ReworkBaseSha, source, target, ct)
+                };
+            // Both the check and the private base use the same refs under the repository lock.
+            var reworkKey = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(
+                $"{request.IdempotencyKey}:{source}:{target}:rework")));
+            return await PrepareIntegrationReworkAsync(repository, request with { ExpectedTargetSha = target },
+                source, target, reworkKey, ct, merge);
+        }
         var key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(request.IdempotencyKey))).ToLowerInvariant();
         var receiptRef = "refs/csweet/delivery/" + key;
         var receipt = (await RunAsync(repository, ["for-each-ref", "--format=%(objectname)", receiptRef], ct)).Trim();

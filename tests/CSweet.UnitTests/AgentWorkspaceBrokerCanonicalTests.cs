@@ -1,5 +1,7 @@
 using System.Text.Json;
 using CSweet.Agent.SDK;
+using CSweet.AgentHost.Broker;
+using CSweet.Infrastructure.Security;
 using CSweet.Domain.Core;
 using CSweet.Domain.Security;
 using CSweet.Domain.Setup;
@@ -35,6 +37,16 @@ public sealed partial class AgentWorkspaceBrokerTests
     [InlineData("history", "wrong-commit")]
     [InlineData("history", "archived-ticket")]
     [InlineData("history", "missing-participant")]
+    [InlineData("provenance", "development")]
+    [InlineData("provenance", "quality")]
+    [InlineData("provenance", "technical-review")]
+    [InlineData("provenance", "no-attempt")]
+    [InlineData("provenance", "stale-traversal")]
+    [InlineData("provenance", "wrong-commit")]
+    [InlineData("provenance", "revoked-grant")]
+    [InlineData("provenance", "missing-participant")]
+    [InlineData("provenance", "old-sprint-grant")]
+    [InlineData("provenance", "wrong-employee")]
     public async Task Canonical_stage_workspace_requires_current_attempt_repository_and_action(string operation, string scenario)
     {
         await using var db = CreateDb(); var seed = await SeedAsync(db); var request = seed.Request;
@@ -53,7 +65,8 @@ public sealed partial class AgentWorkspaceBrokerTests
         var sprint = new WorkSprintExecution { Id = Guid.NewGuid(), OrganizationId = request.OrganizationId, BoardId = board.Id,
             Status = scenario == "cancelled" ? WorkSprintExecutionStatus.Cancelled : WorkSprintExecutionStatus.Active };
         var item = new WorkItemExecution { Id = Guid.NewGuid(), WorkItemId = ticket.Id, SprintExecutionId = sprint.Id,
-            CurrentStageKey = scenario == "quality" || operation == "history" ? "quality" : "specialist-execution", Status = WorkItemExecutionStatus.Running };
+            CurrentStageKey = scenario == "quality" || operation == "history" ? "quality" :
+                scenario is "technical-review" or "development" ? scenario : "specialist-execution", Status = WorkItemExecutionStatus.Running };
         var stage = new WorkStageExecution { Id = Guid.NewGuid(), ItemExecutionId = item.Id, StageKey = item.CurrentStageKey,
             Status = WorkStageExecutionStatus.Running, StageType = WorkOrchestrationStageType.AgentExecution,
             PrincipalKind = WorkOrchestrationPrincipalKind.AgentInstallation, OrganizationUserId = employee.Id,
@@ -62,7 +75,8 @@ public sealed partial class AgentWorkspaceBrokerTests
         if (scenario != "no-attempt") stage.Attempts.Add(new() { Id = Guid.NewGuid(), StageExecutionId = stage.Id,
             AgentWorkItemId = Guid.NewGuid(), Status = WorkExecutionAttemptStatus.Running });
         item.Stages.Add(stage); sprint.Items.Add(item); db.Add(sprint);
-        var action = operation switch { "prepare" or "snapshot" => GitWorkspaceCapabilities.Prepare, "publish" => GitWorkspaceCapabilities.Publish, _ => GitWorkspaceCapabilities.Inspect };
+        var action = operation switch { "prepare" or "snapshot" => GitWorkspaceCapabilities.Prepare, "publish" => GitWorkspaceCapabilities.Publish,
+            "provenance" when scenario == "technical-review" => GitMergeCapabilities.Review, _ => GitWorkspaceCapabilities.Inspect };
         db.ScopedActionGrants.Add(new() { Id = Guid.NewGuid(), OrganizationId = request.OrganizationId,
             SubjectKind = GrantSubjectKind.AgentInstallation, SubjectId = request.AgentInstallationId,
             ScopeKind = GrantScopeKind.WorkItem, ScopeId = ticket.Id, Action = action,
@@ -73,6 +87,50 @@ public sealed partial class AgentWorkspaceBrokerTests
         if (operation is not ("prepare" or "snapshot")) { workspace.Status = SourceControlWorkspaceStatus.Ready; workspace.WorkspaceKey = "opaque"; workspace.BaseCommitSha = new string('a',40); }
         if (operation == "history") db.SourceControlPublications.Add(new() { Id = Guid.NewGuid(), OrganizationId = request.OrganizationId,
             RepositoryId = request.RepositoryId, WorkspaceId = workspace.Id, TicketBranch = "work/assigned", CommitSha = new string(scenario == "wrong-commit" ? 'c' : 'a', 40) });
+        if (operation == "provenance")
+        {
+            if (scenario == "wrong-employee") stage.OrganizationUserId = human.Id;
+            var publication = Guid.NewGuid();
+            if (scenario is "technical-review" or "quality")
+                db.SourceControlPublications.Add(new() { Id = publication, OrganizationId = request.OrganizationId,
+                    RepositoryId = request.RepositoryId, WorkspaceId = workspace.Id, TicketBranch = "work/assigned", CommitSha = workspace.BaseCommitSha });
+            var grant = new ScopedActionGrant { Id = Guid.NewGuid(), OrganizationId = request.OrganizationId,
+                SubjectKind = GrantSubjectKind.AgentInstallation, SubjectId = request.AgentInstallationId,
+                ScopeKind = GrantScopeKind.WorkItem, ScopeId = ticket.Id, Action = GitWorkspaceCapabilities.History,
+                GrantedBySubjectKind = GrantSubjectKind.AutomationIdentity, GrantedBySubjectId = sprint.Id };
+            if (scenario == "old-sprint-grant") grant.GrantedBySubjectId = Guid.NewGuid();
+            db.Add(grant);
+            await db.SaveChangesAsync();
+            var reader = new FakeHost();
+            var handler = new GitWorkspaceCapabilityHandler(db, new UnavailableTrustedGitHostClient(),
+                new ScopedActionAuthorizationService(db), null!, WorkspaceSyncTestOptions.Value, reader);
+            var session = new AgentSession("history", "reader", request.AgentInstallationId.ToString(), request.OrganizationId.ToString(),
+                "runtime", "tick", new AuthorizedAgentGrant(new HashSet<string>(), new HashSet<string>(),
+                    new HashSet<string> { action, GitWorkspaceCapabilities.History }, 1));
+            var assignment = new GitHistoryAssignment(ticket.Id, 1, new string(scenario == "wrong-commit" ? 'd' : 'a', 40),
+                scenario == "technical-review" ? null : workspace.Id, scenario == "technical-review" ? publication : null);
+            var read = new RequestCapability { RequestId = "query", Capability = GitWorkspaceCapabilities.History,
+                Payload = JsonPayload.From(new GitHistoryQuery(assignment, "show"), JsonSerializerOptions.Web) };
+            async Task<CapabilityResult> Read()
+            {
+                var results = new List<CapabilityResult>();
+                await foreach (var response in handler.HandleAsync(session, read, default)) results.Add(response);
+                return Assert.Single(results);
+            }
+            var result = await Read();
+            if (scenario is "development" or "technical-review" or "quality")
+            {
+                Assert.True(result.Succeeded, result.Error);
+                Assert.Equal("Assigned change", result.Payload.ToElement().Deserialize<GitHistoryResult>(JsonSerializerOptions.Web)!.Message);
+                Assert.Equal(request.RepositoryId, reader.HistoryRequest!.RepositoryId);
+                Assert.Equal(workspace.BaseCommitSha, reader.HistoryRequest.AssignedCommitSha);
+                grant.RevokedAt = DateTimeOffset.UtcNow;
+                await db.SaveChangesAsync();
+                Assert.False((await Read()).Succeeded);
+            }
+            else { Assert.False(result.Succeeded); Assert.Null(reader.HistoryRequest); }
+            return;
+        }
         await db.SaveChangesAsync(); db.ChangeTracker.Clear();
         if (operation == "snapshot")
         {

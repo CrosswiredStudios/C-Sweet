@@ -17,11 +17,12 @@ public sealed partial class InternalGitRepositoryStore
     }
 
     private async Task<DeliveryBranchResult> PrepareIntegrationReworkAsync(string repository,
-        DeliveryBranchOperation request, string source, string target, string key, CancellationToken ct)
+        DeliveryBranchOperation request, string source, string target, string key, CancellationToken ct,
+        (string Tree, IReadOnlyList<string> Paths)? inspected = null)
     {
         if (request.ExpectedSourceSha != source || request.ExpectedTargetSha != target)
             throw new InvalidOperationException("Rework requires the exact current source and target.");
-        var merge = await ReadIntegrationMergeAsync(repository, target, source, ct);
+        var merge = inspected ?? await ReadIntegrationMergeAsync(repository, target, source, ct);
         if (merge.Paths.Count == 0)
             return new(source, target, null, Error: "The current source and target no longer conflict.");
         // Only text conflicts with both alternatives present in the merged file can be
@@ -45,7 +46,11 @@ public sealed partial class InternalGitRepositoryStore
         var tree = (await RunAsync(repository, ["rev-parse", prior + "^{tree}"], ct)).Trim();
         if (parents != target + " " + source || tree != merge.Tree)
             throw new InvalidOperationException("The rework key belongs to different source or target content.");
-        return new(source, target, null) { ErrorCode = "integration_conflicts", ConflictPaths = merge.Paths, ReworkCommitSha = prior };
+        return new(source, target, null)
+        {
+            ErrorCode = "integration_conflicts", ConflictPaths = merge.Paths, ReworkCommitSha = prior,
+            ConflictOrigins = await ConflictOriginsAsync(repository, prior, merge.Paths, target, source, ct)
+        };
     }
 
     private async Task RequireResolvedIntegrationAsync(string repository, string baseSha, string tree, CancellationToken ct)

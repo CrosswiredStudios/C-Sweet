@@ -11,7 +11,7 @@ using Microsoft.EntityFrameworkCore;
 namespace CSweet.Infrastructure.WorkManagement;
 
 /// <summary>Independent Technical Review authorizes task integration; QA subsequently tests its exact story commit.</summary>
-public sealed class TaskIntegrationWorkActionExecutor(CSweetDbContext db, ITrustedSourceControlHostClient host,
+public sealed partial class TaskIntegrationWorkActionExecutor(CSweetDbContext db, ITrustedSourceControlHostClient host,
     TimeProvider clock) : ITrustedWorkActionExecutor
 {
     public const string ActionName = "source-control.task.integrate.v1";
@@ -57,21 +57,9 @@ public sealed class TaskIntegrationWorkActionExecutor(CSweetDbContext db, ITrust
             if (execution.SprintExecution?.Status != WorkSprintExecutionStatus.Active || context.OrganizationId != item.OrganizationId ||
                 context.WorkItemId != item.Id || context.BoardId != item.BoardId || execution.CurrentStageKey != "task-integration")
                 throw new UnauthorizedAccessException("Task integration requires the current authorized sprint stage.");
-            var (plan, story) = await WorkDeliveryTaskAuthorization.RequireAsync(db, item, ct);
-            if (story is null) throw new InvalidOperationException("Artifact tasks do not require Git integration.");
-            var publication = await (from candidate in db.SourceControlPublications join workspace in db.SourceControlWorkspaces
-                on candidate.WorkspaceId equals workspace.Id where candidate.OrganizationId == item.OrganizationId && workspace.WorkItemId == item.Id &&
-                workspace.AssignmentRevision == item.AssignmentRevision && candidate.Status != SourceControlPublicationStatus.Superseded
-                orderby candidate.CreatedAt descending select candidate).FirstOrDefaultAsync(ct)
-                ?? throw new InvalidOperationException("Publish the exact task candidate before Technical Review.");
-            if (publication.RepositoryId != story.RepositoryId || publication.TargetBranch != story.SourceBranch)
-                throw new UnauthorizedAccessException("The publication targets a branch outside its story binding.");
             var review = ApprovedReview(execution)
                 ?? throw new InvalidOperationException("Independent Technical Review must approve this task candidate.");
-            var authors = execution.Stages.Where(x => x.StageKey is "development" or "specialist-execution").ToList();
-            if (authors.Any(x => x.OrganizationUserId.HasValue && x.OrganizationUserId == review.OrganizationUserId ||
-                x.AgentInstallationId.HasValue && x.AgentInstallationId == review.AgentInstallationId))
-                throw new InvalidOperationException("An author cannot approve their own integration.");
+            var (plan, publication, repository, binding) = await RequireInputsAsync(execution, review, ct);
             if (WorkOrchestrationService.ReadCompletedOutcome(review) is not
                 { Disposition: "Completed", OutcomeCode: "approved", Evidence: not null } outcome)
                 throw new InvalidOperationException("The latest technical review attempt must supply a matching approval.");
@@ -81,12 +69,6 @@ public sealed class TaskIntegrationWorkActionExecutor(CSweetDbContext db, ITrust
                 throw new InvalidOperationException(MissingBinding);
             var receipt = await db.WorkTaskIntegrationReceipts.SingleOrDefaultAsync(x => x.PublicationId == publication.Id, ct);
             if (receipt?.Status == "Completed") return Completed(receipt.CandidateCommitSha);
-            var repository = await db.SourceControlRepositories.AsNoTracking().Include(x => x.Connection).SingleAsync(x => x.Id == publication.RepositoryId && x.OrganizationId == item.OrganizationId, ct);
-            if (repository.ArchivedAt.HasValue || repository.Status != SourceControlRepositoryStatus.Ready || repository.Connection?.Status != SourceControlConnectionStatus.Connected)
-                throw new InvalidOperationException("The assigned repository is unavailable.");
-            if (!await db.TeamRepositoryPolicies.AnyAsync(x => x.OrganizationId == item.OrganizationId && x.RepositoryId == repository.Id && x.DisabledAt == null &&
-                db.WorkBoards.Any(b => b.Id == item.BoardId && b.TeamId == x.TeamId), ct)) throw new UnauthorizedAccessException("The task team repository grant was revoked.");
-            var binding = new WorkDeliveryBranchBinding(repository.Id, WorkExecutionScopes.Task, item.Id, publication.TicketBranch, publication.TargetBranch);
             var current = await host.DeliveryBranchAsync(WorkDeliveryService.Operation(plan, repository, binding, "inspect",
                 $"integration-inspect:{publication.Id:N}", sourceSha, targetSha), ct);
             if (current.SourceCommitSha != sourceSha)
@@ -123,17 +105,7 @@ public sealed class TaskIntegrationWorkActionExecutor(CSweetDbContext db, ITrust
                 {
                     var rework = await host.DeliveryBranchAsync(WorkDeliveryService.Operation(plan, repository, binding,
                         "rework", key + ":rework", sourceSha, targetSha), ct);
-                    if (rework.ReworkCommitSha is not { Length: 40 } reworkSha)
-                        throw new InvalidOperationException(rework.Error ?? "The integration conflict workspace could not be prepared.");
-                    var summary = "Integration conflicts require author rework. The new workspace contains the latest Story code and " +
-                        "the previous task changes with conflict markers. Resolve every conflict while preserving both features, " +
-                        "rerun validation, and publish a replacement candidate for fresh technical review, integration and exact-commit QA. " +
-                        "Conflicting files: " + string.Join(", ", rework.ConflictPaths);
-                    return new(WorkExecutionDispositions.Completed, "integration_conflicts", summary.Length <= 4096 ? summary : summary[..4093] + "...",
-                        JsonSerializer.SerializeToElement(new { publicationId = publication.Id, repositoryId = repository.Id,
-                            sourceCommitSha = sourceSha, targetCommitSha = targetSha, reworkCommitSha = reworkSha,
-                            targetBranch = publication.TargetBranch, conflictPaths = rework.ConflictPaths,
-                            assignmentRevision = item.AssignmentRevision }), []);
+                    return await ConflictAsync(execution, publication, rework, targetSha, false, ct);
                 }
                 if (candidate.CandidateCommitSha is null) throw new InvalidOperationException(candidate.Error ?? "The task integration candidate could not be prepared.");
                 if (targetChanged) return ChangedTarget();

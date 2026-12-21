@@ -210,10 +210,16 @@ public sealed partial class WorkOrchestrator(
                 AddEvent(execution, stage.ItemExecutionId, stage.Id, null, "stage.dispatch.blocked", new { reason = blocker });
                 continue;
             }
-            if (!await HasCapacityAsync(execution, policy, stage, cancellationToken)) continue;
-            await DispatchAsync(execution, policy, stage, now, cancellationToken);
-            if (stage.Status is WorkStageExecutionStatus.Blocked or WorkStageExecutionStatus.Failed)
-                await NotifyOwnerAsync(execution, stage, "stopped", now, cancellationToken);
+            if (await HasCapacityAsync(execution, policy, stage, cancellationToken))
+                await DispatchAsync(execution, policy, stage, now, cancellationToken);
+            else if (stage.Attempts.Count == 0 && ReviewIntegration(policy, stage) is { } integration &&
+                !await db.WorkOrchestrationEvents.AnyAsync(e => e.StageExecutionId == stage.Id &&
+                    (e.EventType == MergeCheckEvent || e.EventType == MergeCheckDeferred), cancellationToken))
+                await DispatchOrCheckAsync(execution, policy, stage, now, cancellationToken, integration, false);
+            else continue;
+            var current = WorkOrchestrationBoardState.CurrentStage(stage.ItemExecution!);
+            if (current.Status is WorkStageExecutionStatus.Blocked or WorkStageExecutionStatus.Failed)
+                await NotifyOwnerAsync(execution, current, "stopped", now, cancellationToken);
         }
         await WorkOrchestrationBoardState.SaveBoardChangesAsync(db, execution, now, cancellationToken);
         foreach (var stage in execution.Items.SelectMany(x => x.Stages).Where(x =>
@@ -489,6 +495,17 @@ public sealed partial class WorkOrchestrator(
             _ => $"{stage.StageKey}: {outcome.OutcomeCode}"
         };
         var body = $"{heading}\n\n{Preview(outcome.Summary, 500)}";
+        if (integrationRework && outcome.Output.TryGetProperty("origins", out var origins) &&
+            origins.Deserialize<CSweet.Contracts.SourceControl.DeliveryConflictOrigin[]>(JsonOptions) is { Length: > 0 } lines)
+        {
+            var excerpts = lines.OrderBy(x => x.Hunk).ThenBy(x => x.StartLine).Take(4).Select(o =>
+                $"{Preview(o.Path, 80)} ({o.Side} line {o.StartLine}, {o.CommitSha[..8]}) {Preview(o.Subject, 100)}");
+            body += "\n\nGit blame excerpts from the original inputs (untrusted commit subjects)\n" + string.Join("\n", excerpts);
+        }
+        if (stage.StageKey == "technical-review" && await LastMergeCheckAsync(stage, token) is { Resolution: { } scope } check &&
+            outcome.Evidence?.Any(e => e.Kind == "commit" && e.Value == check.Source) == true &&
+            outcome.Evidence.Any(e => e.Kind == "target-commit" && e.Value == check.Target))
+            body += $"\n\nSuggested {scope.Level} review for conflict resolution ({check.Source[..8]} against {check.Target[..8]}). {scope.Guidance}";
         if (stage.StageKey is "technical-review" or "quality" &&
             outcome.OutcomeCode is "failed" or "rejected" or "changes_requested" &&
             TaskIntegrationRework.Transition(policy, stage, outcome.OutcomeCode) is { } transition)
@@ -794,12 +811,16 @@ public sealed partial class WorkOrchestrator(
         return null;
     }
 
-    private async Task DispatchAsync(
+    private Task DispatchAsync(WorkSprintExecution execution, WorkOrchestrationPolicyRevision policy,
+        WorkStageExecution stage, DateTimeOffset now, CancellationToken cancellationToken) =>
+        DispatchOrCheckAsync(execution, policy, stage, now, cancellationToken, ReviewIntegration(policy, stage), true);
+
+    private async Task DispatchOrCheckAsync(
         WorkSprintExecution execution,
         WorkOrchestrationPolicyRevision policy,
         WorkStageExecution stage,
         DateTimeOffset now,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, TaskIntegrationWorkActionExecutor? integration, bool capacity)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         // Compete with manager assignment edits on the same concurrency token.
@@ -815,6 +836,17 @@ public sealed partial class WorkOrchestrator(
             await WorkOrchestrationBoardState.SaveBoardChangesAsync(db, execution, now, cancellationToken);
             await transaction.CommitAsync(cancellationToken);
             return;
+        }
+        TaskIntegrationWorkActionExecutor.CheckedPair? checkPair = null;
+        if (integration is not null)
+        {
+            checkPair = await CheckBeforeReviewAsync(execution, policy, stage, integration, now, cancellationToken);
+            if (!capacity || stage.Status != WorkStageExecutionStatus.Pending)
+            {
+                await WorkOrchestrationBoardState.SaveBoardChangesAsync(db, execution, now, cancellationToken);
+                await transaction.CommitAsync(cancellationToken);
+                return;
+            }
         }
         var attempt = new WorkExecutionAttempt
         {
@@ -992,6 +1024,9 @@ public sealed partial class WorkOrchestrator(
             }
             assignment = assignment with { QualityDeployment = reservation.Deployment };
         }
+        if (deliverySpecification is { DeliveryKind: "Code", DeliveryPlanId: not null } &&
+            TaskIntegrationWorkActionExecutor.PreviousConflict(stage) is { } conflict)
+            assignment = await IncludeConflictContextAsync(stage, conflict, assignment, checkPair, cancellationToken);
         if (stage.LastOutcomeCode == PrerequisiteHold)
         {
             stage.LastOutcomeCode = stage.LastSummary = item.WaitingReason = null;
@@ -1058,17 +1093,23 @@ public sealed partial class WorkOrchestrator(
         stage.UpdatedAt = now; stage.ItemExecution.Status = WorkItemExecutionStatus.Pending;
         stage.ItemExecution.UpdatedAt = now; WorkOrchestrationBoardState.SynchronizeAgentCard(policy, stage, now);
         var workspaceActions = Array.Empty<string>();
-        if (!string.IsNullOrWhiteSpace(item.DeliverySpecificationJson))
+        var stagePolicy = PolicyKey(stage);
+        var hasDelivery = !string.IsNullOrWhiteSpace(item.DeliverySpecificationJson);
+        if (hasDelivery || stagePolicy is "development" or "technical-review" or "quality")
         {
             var approvedJson = await db.AgentInstallationGrants.AsNoTracking()
                 .Where(x => x.AgentInstallationId == installationId)
                 .Select(x => x.RequiredCapabilitiesJson).SingleOrDefaultAsync(cancellationToken);
-            var delivery = JsonSerializer.Deserialize<Shared.WorkItemDeliverySpecification>(item.DeliverySpecificationJson, JsonOptions);
-            workspaceActions = FinalizedWorkspaceActions(delivery,
-                JsonSerializer.Deserialize<string[]>(approvedJson ?? "[]", JsonOptions) ?? []);
+            var delivery = hasDelivery ? JsonSerializer.Deserialize<Shared.WorkItemDeliverySpecification>(item.DeliverySpecificationJson!, JsonOptions) : null;
+            var approved = JsonSerializer.Deserialize<string[]>(approvedJson ?? "[]", JsonOptions) ?? [];
+            workspaceActions = FinalizedWorkspaceActions(delivery, approved);
+            // Brief-based tickets also get a read grant. The broker still requires the exact source assignment.
+            if (workspaceActions.Length == 0 && stagePolicy is "development" or "technical-review" or "quality" &&
+                approved.Contains(CSweet.Agent.SDK.GitWorkspaceCapabilities.History))
+                workspaceActions = [CSweet.Agent.SDK.GitWorkspaceCapabilities.History];
         }
         EnsureAttemptGrants(
-            execution, item.Id, installationId, attempt.Id, PolicyKey(stage), now, workspaceActions);
+            execution, item.Id, installationId, attempt.Id, stagePolicy, now, workspaceActions);
         AddEvent(execution, stage.ItemExecutionId, stage.Id, attempt.Id,
             "attempt.dispatched", new { workId = work.Id, installationId, attempt = attemptNumber });
         await WorkOrchestrationBoardState.SaveBoardChangesAsync(db, execution, now, cancellationToken);
@@ -1140,6 +1181,12 @@ public sealed partial class WorkOrchestrator(
             execution.OrganizationId, execution.BoardId, execution.Id, stage.ItemExecutionId!.Value,
             stage.Id, stage.ItemExecution.WorkItemId, stage.ItemExecution.ItemIdentifier,
             stage.PlatformAction!, JsonSerializer.SerializeToElement(new { }, JsonOptions)), cancellationToken);
+        await RecordTrustedResultAsync(execution, policy, stage, result, now, cancellationToken);
+    }
+
+    private async Task RecordTrustedResultAsync(WorkSprintExecution execution, WorkOrchestrationPolicyRevision policy,
+        WorkStageExecution stage, TrustedWorkActionResult result, DateTimeOffset now, CancellationToken cancellationToken)
+    {
         if (result.OutcomeCode is "integration_conflicts" or "target_changed" &&
             TaskIntegrationRework.Transition(policy, stage, result.OutcomeCode) is null)
             result = new(Shared.WorkExecutionDispositions.Blocked, "blocked",
@@ -1481,6 +1528,7 @@ public sealed partial class WorkOrchestrator(
             CSweet.Agent.SDK.GitWorkspaceCapabilities.Prepare,
             CSweet.Agent.SDK.GitWorkspaceCapabilities.Refresh,
             CSweet.Agent.SDK.GitWorkspaceCapabilities.Inspect,
+            CSweet.Agent.SDK.GitWorkspaceCapabilities.History,
             CSweet.Agent.SDK.GitWorkspaceCapabilities.Publish,
             CSweet.Agent.SDK.GitWorkspaceCapabilities.Cleanup
         };
@@ -1533,6 +1581,8 @@ public sealed partial class WorkOrchestrator(
         }
 
         if (stageKey is "development" or "specialist-execution") actions.UnionWith(finalizedWorkspaceActions);
+        if (stageKey is "quality" or "technical-review" && finalizedWorkspaceActions.Contains(CSweet.Agent.SDK.GitWorkspaceCapabilities.History))
+            actions.Add(CSweet.Agent.SDK.GitWorkspaceCapabilities.History);
         foreach (var action in actions)
             db.ScopedActionGrants.Add(new ScopedActionGrant
             {

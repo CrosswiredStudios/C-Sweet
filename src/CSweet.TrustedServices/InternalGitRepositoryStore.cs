@@ -251,6 +251,8 @@ public sealed partial class InternalGitRepositoryStore(IOptions<InternalGitStora
         timeout.CancelAfter(TimeSpan.FromSeconds(_options.OperationTimeoutSeconds));
         var start = new ProcessStartInfo(_options.GitExecutable)
         {
+            // Git writes UTF-8 patches and commit metadata regardless of the Windows console code page.
+            StandardOutputEncoding = Encoding.UTF8,
             UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true
         };
         foreach (var key in start.Environment.Keys.Where(k => k.StartsWith("GIT_", StringComparison.OrdinalIgnoreCase)).ToArray())

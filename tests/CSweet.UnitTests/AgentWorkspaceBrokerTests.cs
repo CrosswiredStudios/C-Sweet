@@ -376,7 +376,11 @@ public sealed partial class AgentWorkspaceBrokerTests
             HistoryRequest = request;
             return Task.FromResult(new GitHistoryPage(request.RepositoryId, request.AssignedCommitSha, request.PublicationCommitSha,
                 new string('b', 40), "", request.DefaultBranch, new string('b', 40), true,
-                [new(request.AssignedCommitSha, [new string('b', 40)], "feat(task): assigned", false)], null));
+                [new(request.AssignedCommitSha, [new string('b', 40)], "feat(task): assigned", false)], null)
+            {
+                Details = request.Query is { } q ? new(q.CommitSha ?? request.AssignedCommitSha, q.Path, [],
+                    "Assigned change", [], "+sample", null, false) : null
+            });
         }
         public Task<GitHistoryPage> ReadGitHubHistoryAsync(GitHubHistoryReadRequest request, CancellationToken cancellationToken = default) =>
             ReadInternalHistoryAsync(request.History, cancellationToken);
