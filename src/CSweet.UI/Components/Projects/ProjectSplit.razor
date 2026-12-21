@@ -1,6 +1,6 @@
 @inject IAppLocalizer L
 
-<div class="project-split">
+<div class="project-split @(AlternateList is null ? null : "alternate")">
     <div class="split-grid @(Inspecting ? "inspecting" : null)">
         <section class="sheet directory">
             <div class="heading">
@@ -11,6 +11,10 @@
             @if (Rows.Count == 0)
             {
                 <p class="sub">@Empty</p>
+            }
+            else if (AlternateList is not null)
+            {
+                @AlternateList
             }
             else
             {
@@ -25,7 +29,7 @@
                         }
                         <a @key="row.Id" @ref="_links[row.Id]" id="@($"resource-{row.Id:N}")" href="@($"{Href}&record={row.Id:D}")"
                            class="entry" data-tone="@row.Tone" aria-current="@(Selected == row.Id ? "true" : null)">
-                            @if (row.Initials is not null) { <span class="portrait" aria-hidden="true">@row.Initials</span> }
+                            @if (Portrait is not null) { @Portrait(row) }
                             else if (row.Icon is not null) { <span class="glyph"><MudIcon Icon="@row.Icon" Size="Size.Small" /></span> }
                             <span class="entry-body">
                                 @if (!string.IsNullOrWhiteSpace(row.Status)) { <small class="state">@row.Status</small> }
@@ -37,7 +41,7 @@
                     }
                 </div>
             }
-            @if (_limit < Rows.Count)
+            @if (AlternateList is null && _limit < Rows.Count)
             {
                 <button type="button" class="jump" @onclick="() => _limit += PageSize">@L["Common.ShowMore"] · @(Rows.Count - _limit)</button>
             }
@@ -63,6 +67,8 @@
     [Parameter] public string? Empty { get; set; }
     [Parameter] public RenderFragment? Controls { get; set; }
     [Parameter] public RenderFragment? BeforeList { get; set; }
+    [Parameter] public RenderFragment? AlternateList { get; set; }
+    [Parameter] public RenderFragment<ProjectRow>? Portrait { get; set; }
     [Parameter] public RenderFragment? AfterList { get; set; }
     private const int PageSize = 30;
     private int _limit = PageSize;
@@ -70,7 +76,7 @@
     private ElementReference _detail;
     private Guid? _previous;
     private bool Inspecting { get; set; }
-    private Guid? Selected => Inspecting ? RequestedId : Rows.FirstOrDefault()?.Id;
+    private Guid? Selected => Inspecting ? RequestedId : AlternateList is null ? Rows.FirstOrDefault()?.Id : null;
 
     protected override void OnParametersSet()
     {
@@ -91,7 +97,7 @@
         var last = _previous;
         _previous = RequestedId;
         if (Inspecting) await _detail.FocusAsync();
-        else if (last is Guid id && Rows.Any(r => r.Id == id) && _links.TryGetValue(id, out var link))
+        else if (AlternateList is null && last is Guid id && Rows.Any(r => r.Id == id) && _links.TryGetValue(id, out var link))
             await link.FocusAsync();
     }
 }

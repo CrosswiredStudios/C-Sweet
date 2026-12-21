@@ -1,0 +1,14 @@
+.member-avatar {
+    display: inline-grid;
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+    place-items: center;
+    flex: none;
+    inline-size: var(--portrait-size, 42px);
+    block-size: var(--portrait-size, 42px);
+    overflow: hidden;
+    border-radius: 50%;
+    background: var(--activity-tint);
+    color: var(--activity-accent);
+    box-shadow: 0 0 0 2px var(--activity-raised), 0 0 0 3px var(--portrait-ring, var(--activity-border));
+}
+.member-avatar ::deep svg { font-size: calc(var(--portrait-size, 42px) * .64); }

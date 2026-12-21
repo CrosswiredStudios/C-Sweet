@@ -135,7 +135,9 @@
                     <WorkEfficiencyPanel OrganizationId="OrganizationId" WorkstreamId="WorkstreamId" Records="Records" />
                     break;
                 case "people":
-                    <ProjectPeople Records="Records" />
+                    <EmployeePortraitScope OrganizationId="OrganizationId">
+                        <ProjectPeople Records="Records" />
+                    </EmployeePortraitScope>
                     break;
                 case "work":
                     @if (ProjectBoards.Any())
