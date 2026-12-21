@@ -23,13 +23,43 @@ public sealed partial class ProjectsWorkspaceTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task Rename_action_is_shown_only_to_authorized_project_editors(bool allowed)
+    public async Task Project_heading_is_editable_only_for_authorized_project_editors(bool allowed)
     {
         var api = new Api { CanRename = allowed };
         var html = await Render(api, new() { ["OrganizationId"] = api.OrganizationId, ["WorkstreamId"] = api.ProjectId });
-        Assert.Equal(allowed, html.Contains("Edit name"));
+        var heading = html[html.IndexOf("<h1", StringComparison.Ordinal)..html.IndexOf("</h1>", StringComparison.Ordinal)];
+        Assert.Contains("Neon Bash", heading);
+        Assert.Equal(allowed, heading.Contains("<button"));
+        Assert.Equal(allowed, heading.Contains("Edit project name"));
+        Assert.DoesNotContain(">Edit name<", html);
         Assert.All(api.Methods, method => Assert.Equal(HttpMethod.Get, method));
     }
+    [Fact]
+    public async Task Title_edit_cancels_on_escape_and_mobile_selection_follows_the_section_link()
+    {
+        var api = new Api { CanRename = true };
+        await using var provider = ProjectServices(api);
+        await using var renderer = new ProjectRenderer(provider, provider.GetRequiredService<ILoggerFactory>());
+        await renderer.Dispatcher.InvokeAsync(async () =>
+        {
+            await renderer.Mount<Projects>(new() { ["OrganizationId"] = api.OrganizationId, ["WorkstreamId"] = api.ProjectId });
+            await renderer.Click("class", "project-title");
+            Assert.Contains("value=\"Neon Bash\"", renderer.Html());
+            await renderer.Send("input", "id", "project-name", "oninput", new ChangeEventArgs { Value = "Draft name" });
+            Assert.Contains("value=\"Draft name\"", renderer.Html());
+            if (Environment.GetEnvironmentVariable("CSWEET_DETAIL_PREVIEWS") is string path)
+                await File.WriteAllTextAsync(Path.Combine(path, "overview-edit.html"), renderer.Html());
+            await renderer.Send("form", "class", "project-name-editor", "onkeydown", new KeyboardEventArgs { Key = "Escape" });
+            Assert.Contains("class=\"project-title\"", renderer.Html());
+            Assert.DoesNotContain("Draft name", renderer.Html());
+            Assert.All(api.Methods, method => Assert.Equal(HttpMethod.Get, method));
+
+            var navigation = provider.GetRequiredService<NavigationManager>();
+            await renderer.Send("select", "aria-label", "Project sections", "onchange", new ChangeEventArgs { Value = "work" });
+            Assert.Equal($"http://localhost/organizations/{api.OrganizationId}/projects/{api.ProjectId}?tab=work", navigation.Uri);
+        });
+    }
+
     [Fact]
     public async Task Overview_shows_preparation_failure_without_a_plan_or_an_approval_button()
     {
@@ -90,6 +120,12 @@ public sealed partial class ProjectsWorkspaceTests
         Assert.Contains("Neon Bash", html);
         Assert.DoesNotContain("New project", html);
         Assert.Contains("aurora-page project-detail-workspace", html);
+        Assert.DoesNotContain("/members", html.Split("</header>")[0]);
+        if (tab is "people" or "overview") Assert.Contains($"/projects/{api.ProjectId}/members", html);
+        var picker = html.Split("class=\"project-section-picker\"")[1].Split("</select>")[0];
+        Assert.Contains($"aria-label=\"Project sections\" value=\"{tab}\"", picker);
+        Assert.Equal(9, picker.Split("<option ").Length - 1);
+        Assert.Contains($"?tab={tab}\" aria-current=\"page\"", html);
         Assert.DoesNotContain("Refresh delivery status", html);
         if (Environment.GetEnvironmentVariable("CSWEET_DETAIL_PREVIEWS") is string path) await File.WriteAllTextAsync(Path.Combine(path, $"detail-{tab}.html"), html);
         Assert.All(api.Methods, method => Assert.Contains(method, tab == "delivery" ? new[] { HttpMethod.Get, HttpMethod.Post } : new[] { HttpMethod.Get }));
@@ -303,7 +339,7 @@ public sealed partial class ProjectsWorkspaceTests
 
     private static Task<string> Render(Api api, Dictionary<string, object?> parameters) => Render<Projects>(api, parameters);
 
-    private static async Task<string> Render<T>(HttpMessageHandler api, Dictionary<string, object?> parameters) where T : IComponent
+    private static ServiceProvider ProjectServices(HttpMessageHandler api)
     {
         var services = new ServiceCollection().AddLogging(); services.AddMudServices(); services.AddCSweetLocalization();
         services.AddSingleton<IJSRuntime, NoJavaScript>();
@@ -311,7 +347,12 @@ public sealed partial class ProjectsWorkspaceTests
         services.AddSingleton(new HttpClient(api) { BaseAddress = new("http://localhost/") });
         services.AddScoped<AppRealtimeState>();
         services.AddScoped<ICurrentActivityClient, CurrentActivityClient>();
-        await using var provider = services.BuildServiceProvider();
+        return services.BuildServiceProvider();
+    }
+
+    private static async Task<string> Render<T>(HttpMessageHandler api, Dictionary<string, object?> parameters) where T : IComponent
+    {
+        await using var provider = ProjectServices(api);
         await using var renderer = new HtmlRenderer(provider, provider.GetRequiredService<ILoggerFactory>());
         return await renderer.Dispatcher.InvokeAsync(async () => (await renderer.RenderComponentAsync<T>(ParameterView.FromDictionary(parameters))).ToHtmlString());
     }
@@ -327,6 +368,10 @@ public sealed partial class ProjectsWorkspaceTests
         public ProjectPlayableBuild? LatestBuild { get; init; }
         public bool HasProjectUsage { get; init; }
         public ProjectSprintTransition? Transition { get; init; }
+        public ProjectPortfolioItem? Overview { get; set; }
+        public ProjectInspectionResponse? Detail { get; set; }
+        public bool PortfolioUnavailable { get; init; }
+        public List<string> PortfolioQueries { get; } = [];
         public List<CurrentActivityItem> CurrentActivities { get; } = [];
         public List<string> Paths { get; } = [];
         public List<HttpMethod> Methods { get; } = [];
@@ -338,9 +383,14 @@ public sealed partial class ProjectsWorkspaceTests
         {
             var path = request.RequestUri!.AbsolutePath; Paths.Add(path); Methods.Add(request.Method);
             object result;
-            if (path.EndsWith($"/{ProjectId}/inspection")) result = Inspection();
-            else if (path.EndsWith("/workstreams/inspection")) result = new ProjectPortfolioResponse(DateTimeOffset.UtcNow, 1, 1,
-                [new(ProjectId, "Neon Bash", "Ship a prototype", "Active", "Development", "software-prototype.v1", 1, ManagerId, null, null, null, 1, DateTimeOffset.UtcNow, 1, 1, 5, 0, 0, null) { AccountableManagerName = "Matt", BlockedItems = 2, ReleaseReady = false, BetweenSprints = Transition }]);
+            if (path.EndsWith($"/{ProjectId}/inspection")) result = Detail ?? Inspection();
+            else if (path.EndsWith("/workstreams/inspection"))
+            {
+                PortfolioQueries.Add(request.RequestUri.Query);
+                if (PortfolioUnavailable) return Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
+                result = new ProjectPortfolioResponse(DateTimeOffset.UtcNow, 1, 1,
+                    [Overview ?? new(ProjectId, "Neon Bash", "Ship a prototype", "Active", "Development", "software-prototype.v1", 1, ManagerId, null, null, null, 1, DateTimeOffset.UtcNow, 1, 1, 5, 0, 0, null) { AccountableManagerName = "Matt", BlockedItems = 2, ReleaseReady = false, BetweenSprints = Transition }]);
+            }
             else if (path.EndsWith("/dashboard/activity") && CurrentActivities.Count > 0)
             {
                 Assert.Contains("projectsOnly=true", request.RequestUri.Query);
@@ -383,7 +433,7 @@ public sealed partial class ProjectsWorkspaceTests
     private sealed class TestNavigation : NavigationManager
     {
         public TestNavigation() => Initialize("http://localhost/", "http://localhost/projects");
-        protected override void NavigateToCore(string uri, bool forceLoad) { }
+        protected override void NavigateToCore(string uri, bool forceLoad) => Uri = ToAbsoluteUri(uri).AbsoluteUri;
     }
     private sealed class NoJavaScript : IJSRuntime
     {

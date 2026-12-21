@@ -4,10 +4,13 @@
 @inject IJSRuntime JS
 
 <div class="sprint" @ref="_element">
-    <div class="sprint-heading">
-        <a href="@Href" title="@Sprint.Goal">@Sprint.Name ↗</a>
-        <span>@L.Format("Portfolio.Done", new { done = Sprint.Tickets.Count(t => t.Status == "Completed"), total = Sprint.Tickets.Count })</span>
-    </div>
+    @if (ShowHeading)
+    {
+        <div class="sprint-heading">
+            <a href="@Href" title="@Sprint.Goal">@Sprint.Name ↗</a>
+            <span>@L.Format("Portfolio.Done", new { done = Sprint.Tickets.Count(t => t.Status == "Completed"), total = Sprint.Tickets.Count })</span>
+        </div>
+    }
     @if (Sprint.Tickets.Count > 0)
     {
         <div class="strip" role="group" aria-label="@Sprint.Name">
@@ -51,6 +54,7 @@
 @code {
     [Parameter, EditorRequired] public ProjectSprint Sprint { get; set; } = default!;
     [Parameter, EditorRequired] public string WorkHref { get; set; } = "";
+    [Parameter] public bool ShowHeading { get; set; } = true;
     private string Href => $"{WorkHref}&board={Sprint.BoardId:D}&sprint={Sprint.Id:D}";
     private ElementReference _element;
 

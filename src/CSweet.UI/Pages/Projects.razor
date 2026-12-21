@@ -13,40 +13,65 @@
 
 <PageTitle>@(_project?.Project.Title is { } pageProjectTitle ? L.Format("Projects.PageTitleWithProject", new { title = pageProjectTitle }) : L["Projects.PageTitle"])</PageTitle>
 <div class="projects-workspace aurora-page @(WorkstreamId.HasValue ? "project-detail-workspace" : "portfolio-workspace")">
-    @if (WorkstreamId.HasValue || HubView != "portfolio") { <nav class="project-breadcrumb" aria-label="@L["Projects.Breadcrumb"]"><a href="@PortfolioHref">@L["Projects.Title"]</a><span>/</span><span>@(WorkstreamId.HasValue ? _project?.Project.Title ?? L["Projects.ProjectFallback"] : HubView == "boards" ? L["Projects.AllBoards"] : L["Projects.PersonalBoards"])</span></nav> }
+    @if (WorkstreamId.HasValue || HubView != "portfolio")
+    {
+        <nav class="project-breadcrumb" aria-label="@L["Projects.Breadcrumb"]">
+            <a href="@PortfolioHref">@if (WorkstreamId.HasValue) { <MudIcon Icon="@Icons.Material.Outlined.ArrowBack" Size="Size.Small" /> }@L["Projects.Title"]</a>
+            <span>/</span>
+            <span>@(WorkstreamId.HasValue ? _project?.Project.Title ?? L["Projects.ProjectFallback"] : HubView == "boards" ? L["Projects.AllBoards"] : L["Projects.PersonalBoards"])</span>
+        </nav>
+    }
     <header class="project-header">
-        <div>
-            <h1>@(WorkstreamId.HasValue ? _project?.Project.Title ?? L["Projects.ProjectFallback"] : L["Projects.Title"])</h1>
-            @if (_project is not null && WorkstreamId.HasValue)
+        <div class="project-identity">
+            @if (ShowingOverview && _overview is not null)
             {
-                <div class="project-meta"><span class="project-status">@(_project.Project.Status == "Proposed" && _project.ImportedProject is not null ? "Setup pending" : _project.Project.Status)</span><span>@ProjectPresentation.Metadata(_project.Project, "LifecycleStage", L["Projects.NotSet"])</span></div>
+                <ProjectIconPicker @key="_overview.Id" OrganizationId="OrganizationId" Project="_overview" Changed="RefreshAsync" />
             }
-            else if (HubView != "portfolio") { <p>@L["Projects.Lead"]</p> }
-        </div>
-        @if (WorkstreamId.HasValue)
-        {
-            <div class="project-header-actions">
-                @if (_project?.HasPlayableBuild == true && CurrentTab is "overview" or "work")
-                {
-                    <MudButton Href="@($"{ProjectHref(WorkstreamId.Value)}/play")" Variant="Variant.Filled"
-                               Color="Color.Primary" StartIcon="@Icons.Material.Filled.PlayArrow"
-                               Target="_blank" Rel="noopener noreferrer">@L["Projects.PlayLatestBuild"]</MudButton>
-                }
-                @if (CurrentTab == "delivery" && _project?.LatestBuild is { Kind: "Web" or "Binary" } build)
-                {
-                    var package = $"api/core/organizations/{OrganizationId:D}/workstreams/{WorkstreamId:D}/demos/{build.BuildId:D}/package";
-                    if (build.Kind == "Binary") package += "?outputs=true&paths=true";
-                    <MudButton Href="@(new Uri(Http.BaseAddress!, package).AbsoluteUri)" Variant="Variant.Outlined"
-                               StartIcon="@Icons.Material.Outlined.FileDownload" title="@build.Revision">
-                        @L["Delivery.Download"] · @build.Revision[..Math.Min(8, build.Revision.Length)]
-                    </MudButton>
-                }
-                @if (_project?.CanRename == true)
+            <div class="project-heading">
+                @if (WorkstreamId.HasValue && _project?.CanRename == true)
                 {
                     <ProjectNameEditor @key="(OrganizationId, WorkstreamId)" OrganizationId="OrganizationId" Project="_project.Project" Renamed="OnRenamedAsync" RefreshRequested="RefreshAsync" />
                 }
-                <MudButton Href="@($"{ProjectHref(WorkstreamId.Value)}/members")" Variant="Variant.Outlined">@L["Projects.ManageMembers"]</MudButton>
+                else
+                {
+                    <h1>@(WorkstreamId.HasValue ? _project?.Project.Title ?? L["Projects.ProjectFallback"] : L["Projects.Title"])</h1>
+                }
+                @if (_project is not null && WorkstreamId.HasValue)
+                {
+                    <div class="project-meta">
+                        <div class="project-stage">
+                            <span class="project-status">@(_project.Project.Status == "Proposed" && _project.ImportedProject is not null ? L["Portfolio.SetupPending"] : _project.Project.Status)</span>
+                            <span class="phase">@ProjectPresentation.Metadata(_project.Project, "LifecycleStage", L["Projects.NotSet"])</span>
+                        </div>
+                        @if (ShowingOverview && _overview is { } summary)
+                        {
+                            <div class="project-byline">
+                                <span class="manager">@L["Projects.Filter.Manager"] ·
+                                    @if (summary.AccountableManagerOrganizationUserId is Guid manager)
+                                    {
+                                        <a href="@($"/organizations/{OrganizationId:D}/employees/{manager:D}")">@(summary.AccountableManagerName ?? L["Projects.ViewEmployee"])</a>
+                                    }
+                                    else { @L["Projects.NotAssigned"] }
+                                </span>
+                                <time title="@Time.Format(summary.UpdatedAt)">@L["ProjectOverview.Field.Updated"] @Time.Format(summary.UpdatedAt, "MMM d")</time>
+                            </div>
+                        }
+                    </div>
+                }
+                else if (HubView != "portfolio") { <p>@L["Projects.Lead"]</p> }
             </div>
+        </div>
+        @if (WorkstreamId.HasValue)
+        {
+            @if (CurrentTab == "delivery" && _project?.LatestBuild is { Kind: "Web" or "Binary" } build)
+            {
+                var package = $"api/core/organizations/{OrganizationId:D}/workstreams/{WorkstreamId:D}/demos/{build.BuildId:D}/package";
+                if (build.Kind == "Binary") package += "?outputs=true&paths=true";
+                <MudButton Href="@(new Uri(Http.BaseAddress!, package).AbsoluteUri)" Variant="Variant.Outlined"
+                           StartIcon="@Icons.Material.Outlined.FileDownload" title="@build.Revision">
+                    @L["Delivery.Download"] · @build.Revision[..Math.Min(8, build.Revision.Length)]
+                </MudButton>
+            }
         }
         else
         {
@@ -67,20 +92,31 @@
         @if (_error is not null) { <MudAlert Severity="Severity.Error">@_error <MudButton OnClick="RefreshAsync">@L["Common.Retry"]</MudButton></MudAlert> }
         @if (WorkstreamId.HasValue && _project is not null)
         {
-            <nav class="project-tabs" aria-label="@L["Projects.Sections"]">
-                @foreach (var (key, label) in Tabs) { <a href="@TabHref(key)" aria-current="@(CurrentTab == key ? "page" : null)">@L[label]</a> }
-            </nav>
+            <div class="project-navigation">
+                <nav class="project-tabs" aria-label="@L["Projects.Sections"]">
+                    @foreach (var tab in Tabs) { <a href="@TabHref(tab.Key)" aria-current="@(CurrentTab == tab.Key ? "page" : null)">@L[tab.Label]</a> }
+                </nav>
+                <label class="project-section-picker">
+                    <MudIcon Icon="@Tabs.First(x => x.Key == CurrentTab).Icon" />
+                    <select aria-label="@L["Projects.Sections"]" value="@CurrentTab" @onchange="SelectTab">
+                        @foreach (var tab in Tabs) { <option value="@tab.Key">@L[tab.Label]</option> }
+                    </select>
+                    <MudIcon Icon="@Icons.Material.Outlined.ExpandMore" />
+                </label>
+            </div>
             <section class="project-section" aria-label="@L[Tabs.First(x => x.Key == CurrentTab).Label]" @key="(OrganizationId, WorkstreamId, CurrentTab)">
             @switch (CurrentTab)
             {
                 case "overview":
                     <ResourceFulfillmentPanel OrganizationId="OrganizationId" WorkstreamId="WorkstreamId" />
-                    <ProjectOverview Project="_project" ProjectHref="@ProjectHref(WorkstreamId.Value)" />
+                    <ProjectOverview Project="_project" ProjectHref="@ProjectHref(WorkstreamId.Value)" OrganizationId="OrganizationId"
+                                     Portfolio="_overview" LiveActivity="@_activity.GetValueOrDefault(WorkstreamId.Value)" />
                     break;
                 case "efficiency": <WorkEfficiencyPanel OrganizationId="OrganizationId" WorkstreamId="WorkstreamId" /> break;
                 case "people":
-
-                    <ProjectResourceSection Title="@L["Projects.People.Title"]" Description="@L["Projects.People.Description"]" Resources="_project.Teams" Groups='@(new[] { "All", "Teams", "Supervision" })' EmptyText="@L["Projects.People.Empty"]" Icon="@Icons.Material.Outlined.Groups" />
+                    <ProjectResourceSection Title="@L["Projects.People.Title"]" Description="@L["Projects.People.Description"]" Resources="_project.Teams" Groups='@(new[] { "All", "Teams", "Supervision" })' EmptyText="@L["Projects.People.Empty"]" Icon="@Icons.Material.Outlined.Groups">
+                        <a class="manage-members" href="@($"{ProjectHref(WorkstreamId.Value)}/members")">@L["Projects.ManageMembers"] →</a>
+                    </ProjectResourceSection>
                     break;
                 case "work":
                     @if (ProjectBoards.Any())
@@ -145,6 +181,9 @@
     [Parameter, SupplyParameterFromQuery(Name = "item")] public Guid? ItemId { get; set; }
     [Parameter, SupplyParameterFromQuery(Name = "sprint")] public Guid? SprintId { get; set; }
     private ProjectPortfolioResponse? _portfolio;
+    private ProjectPortfolioItem? _overview;
+    private bool ShowingOverview => WorkstreamId.HasValue && CurrentTab == "overview";
+    private bool _wasOverview;
     private Dictionary<Guid, CurrentActivityItem> _activity = [];
     private readonly CancellationTokenSource _stop = new();
     private ProjectInspectionResponse? _project;
@@ -154,7 +193,23 @@
     private (Guid, Guid?)? _scope;
     private string _search = "", _profile = "", _lifecycle = "", _manager = "", _health = "", _team = "", _release = "";
     private string _auditActor = "", _auditResource = "", _auditCorrelation = "", _auditOutcome = "";
-    private static readonly (string Key, string Label)[] Tabs = [("overview", "Projects.Tab.Overview"), ("efficiency", "Projects.Tab.Efficiency"), ("people", "Projects.Tab.People"), ("work", "Projects.Tab.Work"), ("documents", "Projects.Tab.Documents"), ("communications", "Projects.Tab.Communications"), ("decisions", "Projects.Tab.Decisions"), ("delivery", "Projects.Tab.Delivery"), ("audit", "Projects.Tab.Audit")];
+    private static readonly (string Key, string Label, string Icon)[] Tabs =
+    [
+        ("overview", "Projects.Tab.Overview", Icons.Material.Outlined.Dashboard),
+        ("efficiency", "Projects.Tab.Efficiency", Icons.Material.Outlined.Insights),
+        ("people", "Projects.Tab.People", Icons.Material.Outlined.Groups),
+        ("work", "Projects.Tab.Work", Icons.Material.Outlined.ViewKanban),
+        ("documents", "Projects.Tab.Documents", Icons.Material.Outlined.Description),
+        ("communications", "Projects.Tab.Communications", Icons.Material.Outlined.Forum),
+        ("decisions", "Projects.Tab.Decisions", Icons.Material.Outlined.Flag),
+        ("delivery", "Projects.Tab.Delivery", Icons.Material.Outlined.RocketLaunch),
+        ("audit", "Projects.Tab.Audit", Icons.Material.Outlined.History)
+    ];
+    private void SelectTab(ChangeEventArgs args)
+    {
+        if (args.Value is string key && key != CurrentTab && Tabs.Any(t => t.Key == key))
+            Navigation.NavigateTo(TabHref(key));
+    }
     private PeriodicTimer? _usageTimer;
     protected override void OnAfterRender(bool firstRender)
     {
@@ -164,8 +219,9 @@
     {
         while (await timer.WaitForNextTickAsync())
         {
-            if (_disposed || _loading || WorkstreamId.HasValue || HubView != "portfolio") continue;
-            await RefreshAsync();
+            if (_disposed || _loading || (WorkstreamId.HasValue ? !ShowingOverview || _project is null : HubView != "portfolio")) continue;
+            // Usage changes independently of work events. Avoid reloading the entire audit on each tick.
+            await RefreshAsync(portfolioOnly: true);
             if (!_disposed) StateHasChanged();
         }
     }
@@ -182,54 +238,78 @@
     protected override async Task OnParametersSetAsync()
     {
         var scope = (OrganizationId, WorkstreamId);
-        if (_scope != scope) { _scope = scope; _project = null; _portfolio = null; _error = null; ClearFilters(); ++_request; }
-        if (WorkstreamId.HasValue ? _project is null : HubView == "portfolio" && _portfolio is null) await RefreshAsync();
+        if (_scope != scope) { _scope = scope; _project = null; _portfolio = null; _overview = null; _activity.Clear(); _error = null; ClearFilters(); ++_request; }
+        var enteringOverview = ShowingOverview && !_wasOverview;
+        _wasOverview = ShowingOverview;
+        if (WorkstreamId.HasValue ? _project is null || enteringOverview : HubView == "portfolio" && _portfolio is null) await RefreshAsync();
     }
-    private async Task RefreshAsync()
+    private Task RefreshAsync() => RefreshAsync(portfolioOnly: false);
+    private async Task RefreshAsync(bool portfolioOnly)
     {
         if (!WorkstreamId.HasValue && HubView != "portfolio") return;
-        var request = ++_request; _loading = true; _error = null;
+        var request = ++_request;
+        _loading = true;
+        _error = null;
         try
         {
-            if (WorkstreamId.HasValue) { var result = await Http.GetFromJsonAsync<ProjectInspectionResponse>($"api/core/organizations/{OrganizationId:D}/workstreams/{WorkstreamId:D}/inspection"); if (request == _request) _project = result; }
-            else
+            var root = $"api/core/organizations/{OrganizationId:D}/workstreams";
+            if (WorkstreamId.HasValue && !portfolioOnly)
             {
-                var result = await Http.GetFromJsonAsync<ProjectPortfolioResponse>(
-                    $"api/core/organizations/{OrganizationId:D}/workstreams/inspection?includePortfolio=true");
+                var inspection = await Http.GetFromJsonAsync<ProjectInspectionResponse>($"{root}/{WorkstreamId:D}/inspection", _stop.Token);
                 if (request != _request) return;
-                _portfolio = result;
-                _activity.Clear();
-                // A running board card may still be queued for an agent. Use the same live state as Overview.
-                var running = result?.Projects.Where(p => p.BetweenSprints?.Activity?.Status == "Running")
-                    .ToDictionary(p => p.Id, p => p.BetweenSprints!.Activity!);
-                if (running is { Count: > 0 })
-                {
-                    StateHasChanged();
-                    try
-                    {
-                        var page = await Activity.ReadAsync(OrganizationId, projectsOnly: true, _stop.Token);
-                        if (request != _request) return;
-                        foreach (var item in page.Items)
-                            if (item.ProjectId is Guid id && running.TryGetValue(id, out var ticket) &&
-                                item.BoardId == ticket.BoardId && item.WorkItemId == ticket.Id)
-                                _activity.TryAdd(id, item);
-                    }
-                    catch (Exception e) when (e is HttpRequestException or System.Text.Json.JsonException or OperationCanceledException)
-                    {
-                        // The authorized board snapshot remains useful if the activity feed is unavailable.
-                    }
-                }
+                _project = inspection;
+                if (!ShowingOverview || inspection is null) return;
             }
+            await ReadPortfolioAsync(request, root);
         }
         catch (HttpRequestException exception) when (request == _request)
         {
             var denied = exception.StatusCode is System.Net.HttpStatusCode.Forbidden or System.Net.HttpStatusCode.Unauthorized;
             if (denied || exception.StatusCode == System.Net.HttpStatusCode.NotFound) _portfolio = null;
+            _overview = null;
             _project = null;
             _error = denied ? L["Projects.Error.Forbidden"] : L["Projects.Error.LoadFailed"];
         }
         catch (Exception) { if (request == _request) _error = L["Projects.Error.LoadFailed"]; }
         finally { if (request == _request) _loading = false; }
+    }
+    private async Task ReadPortfolioAsync(int request, string root)
+    {
+        var projectId = WorkstreamId;
+        var filter = projectId.HasValue ? $"&projectId={projectId:D}" : "";
+        ProjectPortfolioResponse? result;
+        try
+        {
+            result = await Http.GetFromJsonAsync<ProjectPortfolioResponse>($"{root}/inspection?includePortfolio=true{filter}", _stop.Token);
+        }
+        catch (Exception e) when (projectId.HasValue && e is HttpRequestException or System.Text.Json.JsonException or OperationCanceledException)
+        {
+            // Keep the independently authorized inspection usable if the extra sprint read fails.
+            if (request == _request) { _overview = null; _activity.Clear(); }
+            return;
+        }
+        if (request != _request) return;
+        if (projectId.HasValue) _overview = result?.Projects.FirstOrDefault(p => p.Id == projectId);
+        else _portfolio = result;
+        _activity.Clear();
+        // A running board card may still be queued for an agent.
+        var running = result?.Projects.Where(p => (!projectId.HasValue || p.Id == projectId) && p.BetweenSprints?.Activity?.Status == "Running")
+            .ToDictionary(p => p.Id, p => p.BetweenSprints!.Activity!);
+        if (running is not { Count: > 0 }) return;
+        StateHasChanged();
+        try
+        {
+            var page = await Activity.ReadAsync(OrganizationId, projectsOnly: true, _stop.Token);
+            if (request != _request) return;
+            foreach (var item in page.Items)
+                if (item.ProjectId is Guid id && running.TryGetValue(id, out var ticket) &&
+                    item.BoardId == ticket.BoardId && item.WorkItemId == ticket.Id)
+                    _activity.TryAdd(id, item);
+        }
+        catch (Exception e) when (e is HttpRequestException or System.Text.Json.JsonException or OperationCanceledException)
+        {
+            // The authorized board snapshot remains useful if the activity feed is unavailable.
+        }
     }
     private async Task OnRenamedAsync(RenameProjectResponse renamed)
     {
@@ -239,7 +319,7 @@
     }
     private void OnReconnect() { if (!_disposed) _ = InvokeAsync(async () => { await RefreshAsync(); StateHasChanged(); }); }
     private void OnRealtimeEvent(AppRealtimeEventEnvelope envelope) { if (envelope.OrganizationId == OrganizationId && IsProjectResourceEvent(envelope.EventType)) OnReconnect(); }
-    internal static bool IsProjectResourceEvent(string eventType) => eventType == AppRealtimeEvents.WorkDeliveryChanged ||
+    internal static bool IsProjectResourceEvent(string eventType) => eventType == CompanyReportingCapabilities.ReportChanged || eventType == AppRealtimeEvents.WorkDeliveryChanged ||
         eventType == AppRealtimeEvents.ResourceChanged || eventType == AppRealtimeEvents.WorkBoardChanged || eventType == AppRealtimeEvents.DocumentChanged || new[] { "com.csweet.workstream.", "com.csweet.work.", "com.csweet.decision.", "com.csweet.artifact.", "com.csweet.build.", "com.csweet.pipeline.", "com.csweet.preview.", "com.csweet.validation.", "com.csweet.evaluation-session.", "com.csweet.media-job.", "com.csweet.release-readiness." }.Any(prefix => eventType.StartsWith(prefix, StringComparison.Ordinal));
     private IEnumerable<ProjectPortfolioItem> FilteredProjects => (_portfolio?.Projects ?? [])
         .Where(x => ProjectPresentation.Matches(x, _search) && Contains(x.ProfileKey, _profile) && Contains(x.LifecycleStage, _lifecycle))

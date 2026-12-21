@@ -222,14 +222,15 @@ and unmet product criteria continue through the defect path.
 
 ## Playing a build
 
-The portfolio's **Latest deliverable** link prefers the displayed build's ready,
+The portfolio's **Latest deliverable** link and the Overview delivery widget prefer the displayed build's ready,
 unexpired hosted URL. For a packaged site it opens `/play/{buildId}` under the
 project and starts the site in `ProjectBuildPlayer` without the build picker.
 `BuildPreview.LoadAsync` retrieves the authorized package and verifies it before
 either player renders it. The Delivery tab offers the latest package download.
 
-**Play Latest Build** on Overview and Work opens `/organizations/{organizationId}/projects/{projectId}/play`
-in a new tab. A successful task can be played while the story is open and QA is pending.
+The **Builds** link in the Overview delivery widget opens `/organizations/{organizationId}/projects/{projectId}/play`
+in a new tab. If inspection indicates a playable build but omits the latest build details,
+**Play Latest Build** opens that picker directly. A successful task can be played while the story is open and QA is pending.
 `ProjectBuildCatalog.ReadAsync` checks for an accessible pinned site, a ready unexpired HTTP(S) preview
 or a recognized binary in the build outputs. A project with only documents or failed builds has no play action.
 

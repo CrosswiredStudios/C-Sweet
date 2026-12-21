@@ -22,7 +22,7 @@ and Installed Agents updates.
 
 ## Renames and continuity
 
-`Projects.razor` shows `ProjectNameEditor` beside the project heading for an authorized human manager. The editor supports save/cancel, submits the revision captured when editing starts, and reloads inspection after a conflict. A rename is a display-name change; the project brief remains separate.
+`Projects.razor` uses `ProjectNameEditor` for the heading when the viewer can rename the project. Activate the title to edit it, press Enter to save or Escape to cancel. Both actions return focus to the title. Other viewers see a plain heading. The editor submits the revision captured when editing starts and reloads inspection after a conflict. Renaming leaves the project brief unchanged.
 
 `ProjectSetupEndpoints` exposes `PUT /api/core/organizations/{organizationId}/project-setup/projects/{projectId}/name`. `ProjectSetupService.RenameAsync` requires an active human organization manager or the project's accountable human manager, validates a trimmed name of 1–512 characters, and rejects stale revisions. A same-name retry produces no additional effects. Legacy projects can be renamed without provisioning a board or delivery binding.
 

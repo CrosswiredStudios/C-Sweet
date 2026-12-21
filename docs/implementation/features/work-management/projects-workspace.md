@@ -109,11 +109,32 @@ workflow suite. For live judgment on synthetic projects, set `CSWEET_GATE_URL`,
 
 ## Project sections
 
-`ProjectOverview` provides linked health counts, an expandable brief, board/team
-navigation, release readiness and recent changes. Routine successful read activity
-is omitted from the overview; `ProjectPresentation.IsRoutineRead` also powers the
-Audit tab's optional read-event filter. Failed reads remain visible. Full event
-identifiers, hashes and correlations remain in expandable audit details.
+`Projects.razor` uses the same section list and URLs for desktop tabs and the
+compact section picker. Members can be managed from **Work & people** on
+Overview or from the People section. Authorized managers can select the
+project title to rename it in place.
+
+`Projects.ReadPortfolioAsync` requests `includePortfolio=true&projectId={id}` on
+Overview. `WorkstreamInspectionEndpoints.InspectPortfolioAsync` filters the caller's
+accessible projects before loading reports, sprints and usage. Other project tabs
+only need inspection. The 30-second usage refresh skips the audit history. An
+unavailable portfolio read leaves inspection links and evidence usable.
+
+`ProjectOverviewWork` reuses `ProjectTicketStrip` and `ProjectPortfolioDisplay`.
+Completion measures completed tickets in each visible sprint. Between sprints,
+the last completion, current activity and next planned scope are separate.
+`ProjectOverview` keeps project-wide open and blocked work totals below the
+sprint details. It groups outstanding decision, gate and document counts with
+the reviews, links decisions and gates to their rows in
+`ProjectResourceSection`, and shows the latest
+lead update, brief, team roles and boards. The inspection's playable build can
+come from a pipeline even when there is no legacy Build evidence row. Only
+recorded release readiness determines the release badge.
+
+`ProjectPresentation.IsRoutineRead` filters successful read events, including
+versioned operations, from recent changes and the default Audit view. Failed
+reads remain visible. Audit retains the original event summaries, identifiers,
+hashes and correlations.
 
 `ProjectResourceSection` adds name/type/status search, group counts and sorting by
 attention, recency or name. Unavailable technical fields are omitted rather than

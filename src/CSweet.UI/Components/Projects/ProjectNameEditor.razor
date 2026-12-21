@@ -4,9 +4,9 @@
 
 @if (_editing)
 {
-    <form class="project-name-editor" @onsubmit="SaveAsync" @onsubmit:preventDefault aria-label="@L["ProjectNameEditor.AriaLabel"]">
+    <form class="project-name-editor" @onsubmit="SaveAsync" @onsubmit:preventDefault @onkeydown="OnKeyDown" aria-label="@L["ProjectNameEditor.AriaLabel"]">
         <label for="project-name">@L["ProjectNameEditor.NameLabel"]</label>
-        <input id="project-name" @bind="_name" required disabled="@_saving" />
+        <input id="project-name" @ref="_focusTarget" @bind="_name" @bind:event="oninput" maxlength="512" required disabled="@_saving" />
         <div class="project-name-actions">
             <MudButton ButtonType="ButtonType.Submit" Variant="Variant.Filled" Color="Color.Primary" Disabled="@(_saving || string.IsNullOrWhiteSpace(_name))">@(_saving ? L["Common.Saving"] : L["ProjectNameEditor.SaveName"])</MudButton>
             <MudButton OnClick="Cancel" Disabled="@_saving">@L["Common.Cancel"]</MudButton>
@@ -16,7 +16,13 @@
 }
 else
 {
-    <MudButton OnClick="Edit" Variant="Variant.Text" StartIcon="@Icons.Material.Outlined.Edit">@L["ProjectNameEditor.EditName"]</MudButton>
+    <h1>
+        <button type="button" class="project-title" @ref="_focusTarget" @onclick="Edit"
+                title="@L["ProjectNameEditor.EditName"]" aria-label="@($"{Project.Title} · {L["ProjectNameEditor.AriaLabel"]}")">
+            <span>@Project.Title</span>
+            <MudIcon Icon="@Icons.Material.Outlined.Edit" Size="Size.Small" />
+        </button>
+    </h1>
 }
 
 @code {
@@ -29,8 +35,29 @@ else
     private string? _error;
     private long _revision;
 
-    private void Edit() { _name = Project.Title; _revision = Project.Revision ?? 0; _error = null; _editing = true; }
-    private void Cancel() { _editing = false; _error = null; }
+    private ElementReference _focusTarget;
+    private bool _moveFocus;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!_moveFocus) return;
+        _moveFocus = false;
+        await _focusTarget.FocusAsync();
+    }
+
+    private void Edit()
+    {
+        _name = Project.Title;
+        _revision = Project.Revision ?? 0;
+        _error = null;
+        _editing = true;
+        _moveFocus = true;
+    }
+    private void Cancel() { _editing = false; _error = null; _moveFocus = true; }
+    private void OnKeyDown(KeyboardEventArgs args)
+    {
+        if (args.Key == "Escape" && !_saving) Cancel();
+    }
     private async Task SaveAsync()
     {
         if (_saving || string.IsNullOrWhiteSpace(_name)) return;
@@ -52,6 +79,7 @@ else
             }
             var result = await response.Content.ReadFromJsonAsync<RenameProjectResponse>() ?? throw new HttpRequestException();
             _editing = false;
+            _moveFocus = true;
             await Renamed.InvokeAsync(result);
         }
         catch (HttpRequestException) { _error = L["ProjectNameEditor.Error.SaveFailed"]; }
