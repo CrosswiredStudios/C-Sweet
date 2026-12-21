@@ -1,0 +1,17 @@
+.people-tools, .people-tools button, .person-heading, .team-actor {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+.people-tools { flex-wrap: wrap; justify-content: space-between; }
+.people-tools .segments { flex: 0 1 auto; }
+.people-tools button { gap: 7px; justify-content: center; min-height: 36px; }
+.people-search { position: relative; flex: 1 1 210px; max-width: 380px; }
+.people-search ::deep svg { position: absolute; inset-inline-start: 12px; top: 50%; translate: 0 -50%; color: var(--activity-muted); pointer-events: none; }
+.people-tools .people-search input[type=search] { padding-inline-start: 40px; }
+.person-heading { --portrait-size: 64px; gap: 17px; }
+.person-heading .manager-label { color: var(--activity-accent); font-weight: 650; }
+.team-actor { --portrait-size: 29px; }
+@container project-split (max-width: 580px) {
+    .people-tools .segments, .people-search { width: 100%; max-width: none; }
+}

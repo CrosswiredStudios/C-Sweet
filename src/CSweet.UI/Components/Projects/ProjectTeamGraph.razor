@@ -1,0 +1,105 @@
+@using CSweet.Contracts.Core
+@inject IAppLocalizer L
+
+<div class="team-graph" role="group" aria-label="@L["EmployeeViewToggle.Graph"]">
+    @if (_manager is not null)
+    {
+        <div class="manager">
+            @Person(_manager, L["Projects.ProjectManager"])
+        </div>
+    }
+    @if (_groups.Count > 0)
+    {
+        <div class="branches @(_manager is null ? null : "connected")">
+            @foreach (var group in _groups)
+            {
+                var collapsed = _collapsed.Contains(group.Id);
+                <section class="team" @key="group.Id" aria-label="@group.Title">
+                    <button type="button" class="team-label" disabled="@(group.People.Count == 0)" aria-expanded="@(collapsed ? "false" : "true")"
+                            aria-label="@group.Title" @onclick="() => Toggle(group.Id)">
+                        <MudIcon Icon="@Icons.Material.Outlined.Groups" Size="Size.Small" />
+                        <strong>@group.Title</strong>
+                        <span class="count">@group.Count</span>
+                        @if (group.People.Count > 0)
+                        {
+                            <MudIcon Icon="@(collapsed ? Icons.Material.Outlined.ExpandMore : Icons.Material.Outlined.ExpandLess)" Size="Size.Small" />
+                        }
+                    </button>
+                    @if (!collapsed && group.People.Count > 0)
+                    {
+                        <ul class="members @(group.People.Count <= 3 ? "compact" : "roster")">
+                            @foreach (var person in group.People)
+                            {
+                                <li @key="person.Id">@Person(person, person.Id == group.LeadId ? L["Tabs.TeamLead"] : null)</li>
+                            }
+                        </ul>
+                    }
+                </section>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public ProjectRecords Records { get; set; } = default!;
+    [Parameter, EditorRequired] public IReadOnlyList<ProjectMember> Members { get; set; } = [];
+    [Parameter] public string Search { get; set; } = "";
+
+    private sealed record Branch(Guid Id, string Title, Guid? LeadId, IReadOnlyList<ProjectMember> People, int Count);
+    private readonly List<Branch> _groups = [];
+    private readonly HashSet<Guid> _collapsed = [];
+    private readonly Dictionary<Guid, ElementReference> _links = [];
+    private ProjectMember? _manager;
+    private string _previousSearch = "";
+    private Guid? _previousSelection;
+
+    protected override void OnParametersSet()
+    {
+        _manager = Members.FirstOrDefault(m => m.Id == Records.Portfolio?.AccountableManagerOrganizationUserId);
+        var others = Members.Where(m => m.Id != _manager?.Id).ToArray();
+        var assigned = new HashSet<Guid>();
+        _groups.Clear();
+        foreach (var team in Records.Project.Teams.Where(t => t.ResourceType == "Team" && t.Status == "Active").OrderBy(t => t.Title))
+        {
+            var people = others.Where(m => m.TeamIds.Contains(team.Id))
+                .OrderByDescending(m => m.Id == team.ActorOrganizationUserId).ToArray();
+            var managerMember = _manager?.TeamIds.Contains(team.Id) == true;
+            if (people.Length == 0 && !managerMember) continue;
+            _groups.Add(new(team.Id, team.Title, team.ActorOrganizationUserId, people, people.Length + (managerMember ? 1 : 0)));
+            assigned.UnionWith(people.Select(m => m.Id));
+        }
+        var remaining = others.Where(m => !assigned.Contains(m.Id)).ToArray();
+        if (remaining.Length > 0)
+            _groups.Add(new(Guid.Empty, L["ProjectSetup.MembersLabel"], null, remaining, remaining.Length));
+
+        if (_previousSearch != Search) _collapsed.Clear();
+        _previousSearch = Search;
+        if (Records.RequestedId is Guid id && id != _previousSelection)
+            foreach (var group in _groups.Where(g => g.People.Any(m => m.Id == id)))
+                _collapsed.Remove(group.Id);
+    }
+
+    private void Toggle(Guid id)
+    {
+        if (!_collapsed.Add(id)) _collapsed.Remove(id);
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        var last = _previousSelection;
+        _previousSelection = Records.RequestedId;
+        if (last is Guid id && _previousSelection is null && _links.TryGetValue(id, out var link))
+            await link.FocusAsync();
+    }
+
+    private RenderFragment Person(ProjectMember member, string? label) => @<a class="person"
+        @ref="_links[member.Id]" href="@Records.Link("people", member.Id)"
+        aria-current="@(Records.RequestedId == member.Id ? "true" : null)">
+        <ProjectMemberAvatar EmployeeId="member.Id" />
+        <span class="identity">
+            @if (label is not null) { <span class="position">@label</span> }
+            <strong>@member.Name</strong>
+            @if (!string.IsNullOrWhiteSpace(member.Role)) { <small>@member.Role</small> }
+        </span>
+    </a>;
+}

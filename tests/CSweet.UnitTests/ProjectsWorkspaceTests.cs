@@ -349,6 +349,7 @@ public sealed partial class ProjectsWorkspaceTests
         services.AddSingleton(new HttpClient(api) { BaseAddress = new("http://localhost/") });
         services.AddScoped<AppRealtimeState>();
         services.AddScoped<ICurrentActivityClient, CurrentActivityClient>();
+        services.AddScoped<IAgentApiClient, AgentApiClient>();
         return services.BuildServiceProvider();
     }
 
@@ -378,6 +379,8 @@ public sealed partial class ProjectsWorkspaceTests
         public bool HasProjectUsage { get; init; }
         public ProjectSprintTransition? Transition { get; init; }
         public ProjectPortfolioItem? Overview { get; set; }
+        public List<OrganizationUserResponse> Users { get; } = [];
+        public List<JsonElement> Installations { get; } = [];
         public ProjectInspectionResponse? Detail { get; set; }
         public bool PortfolioUnavailable { get; init; }
         public List<string> PortfolioQueries { get; } = [];
@@ -393,6 +396,8 @@ public sealed partial class ProjectsWorkspaceTests
             var path = request.RequestUri!.AbsolutePath; Paths.Add(path); Methods.Add(request.Method);
             object result;
             if (path.EndsWith($"/{ProjectId}/inspection")) result = Detail ?? Inspection();
+            else if (path == $"/api/core/organizations/{OrganizationId}/users") result = Users;
+            else if (path == "/api/agents/installations") result = Installations;
             else if (path.EndsWith("/workstreams/inspection"))
             {
                 PortfolioQueries.Add(request.RequestUri.Query);

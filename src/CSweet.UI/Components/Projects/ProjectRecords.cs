@@ -6,12 +6,13 @@ using Wire = CSweet.WorkManagement.Contracts;
 namespace CSweet.UI.Components.Projects;
 
 public sealed record ProjectRow(Guid Id, string Title, string? Subtitle, string? Status, string? Icon,
-    string Tone = "", string? Initials = null, string? Group = null);
+    string Tone = "", string? Group = null);
 
 // Per-project list settings survive a trip to a linked record in a different section.
 public sealed class ProjectListSettings
 {
     public string Search { get; set; } = "";
+    public bool ShowDirectory { get; set; }
     public string Sort { get; set; } = "attention";
     public bool Reviews { get; set; }
     public string? Group { get; set; }

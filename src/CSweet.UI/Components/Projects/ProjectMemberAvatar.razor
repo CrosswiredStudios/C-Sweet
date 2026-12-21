@@ -1,0 +1,15 @@
+<span class="member-avatar" aria-hidden="true">
+    @if (Portraits?.Find(EmployeeId) is not null)
+    {
+        <PersonAvatarContent EmployeeId="EmployeeId" IsAgent="true" />
+    }
+    else
+    {
+        <MudIcon Icon="@Icons.Material.Outlined.Person" />
+    }
+</span>
+
+@code {
+    [CascadingParameter] public EmployeePortraits? Portraits { get; set; }
+    [Parameter, EditorRequired] public Guid EmployeeId { get; set; }
+}

@@ -1,16 +1,37 @@
 @using CSweet.Contracts.Core
 @inject IAppLocalizer L
 
+@{
+    var visible = Members.Where(Matches).ToList();
+    var rows = visible.Select(m => new ProjectRow(m.Id, m.Name, m.Role,
+        m.Id == ManagerId ? L["Projects.Filter.Manager"] : null, null)).ToList();
+}
 <ProjectSplit Title="@L["ProjectSetup.MembersLabel"]" Icon="@Icons.Material.Outlined.Groups"
-              Href="@Records.Tab("people")" Rows="Rows" RequestedId="Records.RequestedId"
+              Href="@Records.Tab("people")" Rows="rows" RequestedId="Records.RequestedId"
+              AlternateList="@(Directory ? null : Graph(visible))"
               Empty="@(Records.Portfolio is null ? L["ActivityStream.Unavailable"] : Members.Count == 0 ? L["Tabs.NoMembers"] : L["Tabs.NoMatches"])">
     <Controls>
         <a href="@($"{Records.Href}/members")">@L["Projects.ManageMembers"] →</a>
     </Controls>
+    <Portrait Context="row"><ProjectMemberAvatar EmployeeId="row.Id" /></Portrait>
     <BeforeList>
         @if (Members.Count > 0)
         {
-            <input type="search" aria-label="@L["Common.Search"]" placeholder="@L["Common.Search"]" @bind="_search" @bind:event="oninput" />
+            <div class="people-tools">
+                <div class="segments" role="group" aria-label="@L["EmployeeViewToggle.EmployeeView"]">
+                    <button type="button" class="view-graph" aria-pressed="@(Directory ? "false" : "true")" @onclick="() => Directory = false">
+                        <MudIcon Icon="@Icons.Material.Outlined.AccountTree" Size="Size.Small" />@L["EmployeeViewToggle.Graph"]
+                    </button>
+                    <button type="button" class="view-directory" aria-pressed="@(Directory ? "true" : "false")" @onclick="() => Directory = true">
+                        <MudIcon Icon="@Icons.Material.Outlined.ViewList" Size="Size.Small" />@L["EmployeeViewToggle.Directory"]
+                    </button>
+                </div>
+                <label class="people-search">
+                    <MudIcon Icon="@Icons.Material.Outlined.Search" Size="Size.Small" />
+                    <input type="search" aria-label="@L["TeamClustersView.SearchTeamMembers"]" placeholder="@L["TeamClustersView.SearchPeopleOrRoles"]"
+                           @bind="_search" @bind:event="oninput" />
+                </label>
+            </div>
         }
     </BeforeList>
     <AfterList>
@@ -23,7 +44,10 @@
                 {
                     <div class="group">
                         <strong>@team.Title · @team.Status</strong>
-                        @if (Records.Name(team.ActorOrganizationUserId) is string name) { <span>@name</span> }
+                        @if (team.ActorOrganizationUserId is Guid actor && Records.Name(actor) is string name)
+                        {
+                            <span class="team-actor"><ProjectMemberAvatar EmployeeId="actor" />@name</span>
+                        }
                         @if (kind == "Team") { <a href="@team.DeepLink">@L["Common.Open"] →</a> }
                         <ProjectRecordDetails Item="team" />
                     </div>
@@ -33,15 +57,15 @@
     </AfterList>
     <Detail Context="id">
         @{ var person = Members.First(m => m.Id == id); }
-        <div class="spread">
-            <span class="portrait">@ProjectPortfolioDisplay.Initials(person.Name)</span>
-            <a href="@($"/organizations/{Records.OrganizationId:D}/employees/{id:D}")">@L["Projects.ViewEmployee"] →</a>
+        <div class="person-heading">
+            <ProjectMemberAvatar EmployeeId="id" />
+            <div>
+                @if (ManagerId == id) { <small class="manager-label">@L["Projects.ProjectManager"]</small> }
+                <h3>@person.Name</h3>
+                <small>@person.Role</small>
+            </div>
         </div>
-        <div>
-            <h3>@person.Name</h3>
-            <small>@person.Role</small>
-        </div>
-        @if (ManagerId == id) { <span class="tag">@L["Projects.Filter.Manager"]</span> }
+        <a class="jump" href="@($"/organizations/{Records.OrganizationId:D}/employees/{id:D}")">@L["Projects.ViewEmployee"]</a>
         @foreach (var team in Records.Project.Teams.Where(t => t.Status == "Active" &&
             (person.TeamIds.Contains(t.Id) || t.ActorOrganizationUserId == id)))
         {
@@ -69,6 +93,9 @@
 @code {
     [Parameter, EditorRequired] public ProjectRecords Records { get; set; } = default!;
     private string _search { get => Records.Settings.Search; set => Records.Settings.Search = value; }
+    private bool Directory { get => Records.Settings.ShowDirectory; set => Records.Settings.ShowDirectory = value; }
+    private RenderFragment Graph(IReadOnlyList<ProjectMember> visible) =>
+        @<ProjectTeamGraph Records="Records" Members="visible" Search="@_search" />;
     private Guid? _previous;
     private Guid? ManagerId => Records.Portfolio?.AccountableManagerOrganizationUserId;
     private List<ProjectMember> Members = [];
@@ -77,13 +104,12 @@
         Members = Records.Portfolio?.Members.OrderByDescending(m => m.Id == ManagerId).ThenBy(m => m.Name).ToList() ?? [];
         if (ManagerId is Guid manager && Records.Portfolio?.AccountableManagerName is string name && Members.All(m => m.Id != manager))
             Members.Insert(0, new(manager, name, null));
-        if (_previous != Records.RequestedId && Records.RequestedId is Guid id && !Rows.Any(r => r.Id == id)) _search = "";
+        if (_previous != Records.RequestedId && Records.RequestedId is Guid id && !Members.Any(m => m.Id == id && Matches(m))) _search = "";
         _previous = Records.RequestedId;
     }
-    private IReadOnlyList<ProjectRow> Rows => Members
-        .Where(m => $"{m.Name} {m.Role}".Contains(_search, StringComparison.CurrentCultureIgnoreCase))
-        .Select(m => new ProjectRow(m.Id, m.Name, m.Role, m.Id == ManagerId ? L["Projects.Filter.Manager"] : null,
-            null, m.Id == ManagerId ? "" : "review", ProjectPortfolioDisplay.Initials(m.Name))).ToList();
+    private bool Matches(ProjectMember member) =>
+        string.IsNullOrWhiteSpace(_search) ||
+        $"{member.Name} {member.Role}".Contains(_search.Trim(), StringComparison.CurrentCultureIgnoreCase);
     private List<ProjectInspectionResource> OpenWork(Guid id) => Records.Project.Work
         .Where(w => w.CanReadWorkItem && w.ActorOrganizationUserId == id && w.Status is not ("Completed" or "Cancelled")
             && string.IsNullOrEmpty(ProjectRecords.Text(w, "ArchivedAt")))

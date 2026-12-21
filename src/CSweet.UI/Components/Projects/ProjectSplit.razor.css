@@ -77,13 +77,12 @@
 .entry-body strong { display:block; margin:2px 0; line-height:1.4; }
 .entry-body .state { display:flex; align-items:center; gap:6px; color:var(--tone,var(--activity-accent)); font-weight:600; }
 .state:before { content:""; width:7px; height:7px; background:currentColor; flex:none; border-radius:50%; }
-.glyph,.sheet ::deep .portrait,.sheet ::deep .tag,.sheet ::deep .note {
+.glyph,.sheet ::deep .tag,.sheet ::deep .note {
     color:var(--tone,var(--activity-accent));
     background:color-mix(in srgb,var(--tone,var(--activity-accent)) 11%,var(--activity-raised));
     border-radius:12px;
 }
-.glyph,.sheet ::deep .portrait { width:38px; height:38px; flex:none; display:grid; place-items:center; }
-.sheet ::deep .portrait { border-radius:50%; font-size:.85rem; font-weight:650; }
+.glyph { width:38px; height:38px; flex:none; display:grid; place-items:center; }
 .sheet ::deep .tag { font-size:.8rem; font-weight:600; padding:4px 10px; justify-self:start; border-radius:20px; }
 .sheet ::deep .note { padding:14px; display:grid; gap:5px; }
 .sheet ::deep .note p { color:var(--activity-text); }
@@ -115,6 +114,8 @@
 .sheet .return,.sheet ::deep .spread:empty { display:none; }
 @container project-split (min-width:731px) {
     .inspector { position:sticky; top:12px; }
+    .alternate .split-grid.inspecting { grid-template-columns:minmax(0,1fr) clamp(290px,32%,410px); }
+    .alternate .sheet .return { display:flex; justify-content:flex-start; padding:0; background:none; }
 }
 @container project-split (max-width:730px) {
     .split-grid { grid-template-columns:minmax(0,1fr); }
