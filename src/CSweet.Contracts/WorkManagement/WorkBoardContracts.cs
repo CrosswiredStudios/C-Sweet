@@ -367,6 +367,7 @@ public sealed record WorkItemCommentResponse(
 {
     public string? Kind { get; init; }
     public string? CausationId { get; init; }
+    public string? ReviewFailureSummary { get; init; }
 }
 
 public sealed record WorkItemActivityResponse(

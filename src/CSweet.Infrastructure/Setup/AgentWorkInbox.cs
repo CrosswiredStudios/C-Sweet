@@ -859,7 +859,8 @@ public sealed partial class AgentWorkInbox(
             (ticket.Board?.Kind == CSweet.Domain.WorkManagement.WorkBoardKind.Personal &&
              ticket.AssignedAgentInstallationId != work.AgentInstallationId)) return;
         var timedOut = AgentWorkFailure.IsWorkspaceCommandTimeout(error);
-        if (timedOut || error == "The prior runtime lease expired.")
+        var interrupted = error == "The prior runtime lease expired.";
+        if (timedOut || interrupted)
         {
             var current = await db.AgentWorkAttempts.SingleOrDefaultAsync(x => x.AgentWorkItemId == work.Id && x.Attempt == attemptNumber, token);
             if (current?.LastOperationDigest is { } operation)
@@ -901,10 +902,12 @@ public sealed partial class AgentWorkInbox(
             if (timedOut && current is not null) current.Error = Truncate(error, 2048);
         }
         var willRetry = work.Status == AgentWorkStatus.Pending;
+        int? stageAttempt = null;
         if (!willRetry && work.SourceType == "WorkStageExecution" && Guid.TryParse(work.SourceId, out var stageId))
         {
             var stage = await db.WorkStageExecutions.Include(x => x.Attempts)
                 .Include(x => x.ItemExecution)!.ThenInclude(x => x!.SprintExecution).SingleOrDefaultAsync(x => x.Id == stageId, token);
+            stageAttempt = stage?.Attempts.SingleOrDefault(x => x.AgentWorkItemId == work.Id)?.Attempt;
             if (stage?.ItemExecution?.SprintExecution is { Status: CSweet.Domain.WorkManagement.WorkSprintExecutionStatus.Active } sprint)
             {
                 var policy = await db.WorkOrchestrationPolicyRevisions.Include(x => x.Stages)
@@ -914,27 +917,12 @@ public sealed partial class AgentWorkInbox(
             }
         }
         CSweet.Infrastructure.WorkManagement.AgentTicketFeedback.FailureEvidence? evidence = null;
-        if (error == "The prior runtime lease expired.")
+        if (interrupted || error.StartsWith("agent-failure:v1;code=runtime.resources.exhausted;", StringComparison.Ordinal))
         {
             var attempt = await db.AgentWorkAttempts.Include(x => x.RuntimeInstance)!.ThenInclude(x => x!.Events)
                 .SingleOrDefaultAsync(x => x.AgentWorkItemId == work.Id && x.Attempt == attemptNumber, token);
             if (attempt is not null)
-            {
-                var runtime = attempt.RuntimeInstance;
-                // Fixed explanations only: provider error text and runtime logs may contain secrets.
-                var cause = runtime?.Events.Any(x => x.Reason == AgentRuntimeStartupCleanupService.RestartCleanupReason) == true
-                    ? "Cause: control-plane restart cleanup stopped this runtime. Let the replacement runtime claim the retry."
-                    : runtime?.Reason?.StartsWith("The runtime assignment lease expired.", StringComparison.Ordinal) == true
-                        ? "Cause: the Office did not keep this runtime's VM assignment alive, so C-Sweet retired the runtime. This is an infrastructure interruption, not a problem with the work on this ticket."
-                    : runtime?.Reason == "Runtime destroy requested."
-                        ? "Cause: the control plane cancelled the runtime. The original cancellation trigger was not retained. Check WorkerHost startup and runtime lifecycle events."
-                        : runtime?.Status == AgentRuntimeStatus.RuntimeTimedOut
-                            ? "Cause: the runtime reached its configured maximum duration. Review the runtime limit or split the task before retrying."
-                            : runtime?.Events.Any(x => x.Reason == "The authenticated MCP session expired or was revoked; the runtime will be replaced.") == true
-                                ? "Cause: the authenticated runtime session ended after work heartbeats stopped. This is an infrastructure interruption, not evidence of a repeated coding error. Check runtime connectivity and guest health."
-                                : null;
-                evidence = new(work.Id, attemptNumber, attempt.RuntimeInstanceId, attempt.LastConfirmedAt ?? attempt.ClaimedAt, attempt.LeaseExpiresAt, cause);
-            }
+                evidence = CSweet.Infrastructure.WorkManagement.AgentTicketFeedback.FailureEvidence.From(attempt, stageAttempt);
         }
         if (await CSweet.Infrastructure.WorkManagement.AgentTicketFeedback.RecordFailureAsync(db, ticket,
             work.AgentInstallationId, $"{work.Id:N}:{attemptNumber}", error,

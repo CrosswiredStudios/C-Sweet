@@ -338,10 +338,68 @@ public sealed partial class FreshTeamSprintJourneyTests(Xunit.Abstractions.ITest
             (await platform.Db.AgentWorkItems.SingleAsync(w => w.Id == retry.WorkId)).AgentInstallationId);
         Assert.Null(await platform.ClaimAsync());
         var comments = await platform.Db.WorkItemComments.Where(c => c.WorkItemId == before.TaskItemId).ToListAsync();
-        Assert.Contains("HTTP 500", Assert.Single(comments, c => c.Kind == "agent.failure").Body);
+        var failure = Assert.Single(comments, c => c.Kind == "agent.failure");
+        Assert.Contains("try again automatically", failure.Body);
+        Assert.DoesNotContain("HTTP 500", failure.Body);
+        Assert.Contains("\"httpStatus\":500", (await platform.Db.WorkItemActivities.SingleAsync(
+            x => x.IdempotencyKey == failure.IdempotencyKey)).DataJson);
         Assert.Single(comments, c => c.Kind == "agent.recovery");
         Assert.DoesNotContain(comments, c => c.Kind == "review.result");
         Assert.Equal(2, await platform.Db.WorkExecutionAttempts.CountAsync(a => a.StageExecutionId == before.StageExecutionId));
+    }
+
+    [Theory, Trait("Category", "AgentHarness")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Lost_computer_then_program_abort_explains_each_interruption_and_leases_one_retry(bool software)
+    {
+        var model = new FirstSprintModel(false);
+        await using var platform = new FreshTeamSprintPlatform(useSoftwareDeveloper: software);
+        await platform.OpenAsync(model.Pitch);
+        var team = new PlanningTeam(platform, model);
+        await team.StartHostsAsync();
+        await team.PlanAsync();
+        var first = Assert.IsType<CSweet.Infrastructure.Setup.ClaimedAgentWork>(await platform.ClaimAsync());
+        var assignment = first.Payload.Deserialize<WorkExecutionAssignment>(JsonSerializerOptions.Web)!;
+        await platform.RetireWorkerBeforeLeaseExpiresAsync(first, "The runtime assignment lease expired.", null);
+        await team.RestartAndRedeliverAsync();
+        var second = Assert.IsType<CSweet.Infrastructure.Setup.ClaimedAgentWork>(await platform.ClaimAsync());
+        Assert.NotEqual(first.WorkId, second.WorkId);
+        Assert.Equal(1, second.Attempt);
+        await platform.RetireWorkerBeforeLeaseExpiresAsync(second,
+            "Headquarters rejected the authenticated guest broker session: The isolated guest workload exited (process-exited, exit 134).",
+            """{"peakMemoryBytes":1261826048,"log":"private-value.Out of memory."}""");
+        await team.RestartAndRedeliverAsync();
+        var third = Assert.IsType<CSweet.Infrastructure.Setup.ClaimedAgentWork>(await platform.ClaimAsync());
+        var resumed = third.Payload.Deserialize<WorkExecutionAssignment>(JsonSerializerOptions.Web)!;
+        Assert.Equal(assignment.StageExecutionId, resumed.StageExecutionId);
+        Assert.Equal(assignment.AssignmentRevision, resumed.AssignmentRevision);
+        Assert.Equal(assignment.TaskItemId, resumed.TaskItemId);
+        Assert.Equal(3, resumed.Attempt);
+        Assert.Equal(platform.Engineer.OrganizationUserId, resumed.OrganizationUserId);
+        await team.RestartAndRedeliverAsync();
+        Assert.Null(await platform.ClaimAsync());
+        var comments = await platform.Db.WorkItemComments.Where(c => c.WorkItemId == assignment.TaskItemId).ToListAsync();
+        var failures = comments.Where(c => c.Kind == "agent.failure").OrderBy(c => c.CreatedAt).ToArray();
+        Assert.Equal(2, failures.Length);
+        Assert.StartsWith("Attempt 1", failures[0].Body);
+        Assert.Contains("could no longer confirm", failures[0].Body);
+        Assert.StartsWith("Attempt 2", failures[1].Body);
+        Assert.Contains("reported that it ran out of memory", failures[1].Body);
+        Assert.All(failures, failure =>
+        {
+            Assert.Contains("try again automatically", failure.Body);
+            Assert.DoesNotContain("heartbeat", failure.Body);
+            Assert.DoesNotContain("private-value", failure.Body);
+        });
+        Assert.Equal(2, comments.Count(c => c.Kind == "agent.recovery"));
+        var attempts = await platform.Db.WorkExecutionAttempts.Where(a => a.StageExecutionId == assignment.StageExecutionId).ToListAsync();
+        Assert.Equal(3, attempts.Count);
+        Assert.Equal(third.WorkId, Assert.Single(attempts, a => a.Status == WorkExecutionAttemptStatus.Running).AgentWorkItemId);
+        var active = await platform.Db.AgentWorkItems.SingleAsync(i => i.Id == third.WorkId);
+        Assert.Equal(platform.Engineer.AgentInstallationId, active.AgentInstallationId);
+        Assert.Equal(0, active.ResourceReplacementCount);
+        Assert.Equal(0, active.RequestedMemoryMb);
     }
 
     [Fact, Trait("Category", "AgentHarness")]
@@ -405,8 +463,10 @@ public sealed partial class FreshTeamSprintJourneyTests(Xunit.Abstractions.ITest
         await platform.ReportTimeoutAsync(first, command);
         var firstComment = await platform.Db.WorkItemComments.SingleAsync(c => c.WorkItemId == assignment.TaskItemId &&
             c.Kind == "agent.failure");
-        Assert.Contains($"`{command}` exceeded its deadline", firstComment.Body);
-        Assert.Contains("I’ll retry from the saved work.", firstComment.Body);
+        Assert.Contains("A step took longer than allowed", firstComment.Body);
+        Assert.Contains("saved copy", firstComment.Body);
+        Assert.Contains("try again automatically", firstComment.Body);
+        Assert.DoesNotContain(command, firstComment.Body);
         var second = Assert.IsType<CSweet.Infrastructure.Setup.ClaimedAgentWork>(await platform.ClaimAsync());
         var firstRetry = second.Payload.Deserialize<WorkExecutionAssignment>(JsonSerializerOptions.Web)!;
         var interrupted = Assert.Single(firstRetry.Evidence, e => e.Kind == "workspace-command-timeout");

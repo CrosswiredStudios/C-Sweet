@@ -456,14 +456,32 @@ internal sealed class FreshTeamSprintPlatform(bool useSoftwareDeveloper = false,
         await Db.SaveChangesAsync();
     }
 
-    public async Task ReportRenewalInterruptionAsync(ClaimedAgentWork lease)
+    public async Task RetireWorkerBeforeLeaseExpiresAsync(ClaimedAgentWork lease, string reason, string? excerpt)
+    {
+        var attempt = await Db.AgentWorkAttempts.Include(a => a.RuntimeInstance)
+            .SingleAsync(a => a.AgentWorkItemId == lease.WorkId && a.Attempt == lease.Attempt);
+        var runtime = attempt.RuntimeInstance!;
+        Assert.Equal(session.RuntimeInstanceId, runtime.Id);
+        runtime.TransitionTo(AgentRuntimeStatus.Failed, clock.GetUtcNow(), reason);
+        runtime.LogExcerpt = excerpt;
+        await Db.SaveChangesAsync();
+        // A replacement's public claim settles the abandoned lease even before its deadline.
+        Assert.Null(await ClaimAsync());
+        var settled = await Db.AgentWorkAttempts.AsNoTracking().SingleAsync(a => a.Id == attempt.Id);
+        Assert.True(settled.FinishedAt < settled.LeaseExpiresAt);
+        Assert.Equal("lease_expired", settled.Error);
+        await Dispatcher(new AgentWorkInbox(Db, protection, clock)).PulseAsync();
+        clock.Advance(TimeSpan.FromMinutes(3));
+    }
+
+    public async Task ReportRenewalInterruptionAsync(ClaimedAgentWork lease,
+        string failure = "agent-failure:v1;code=runtime.lease_renewal;retryable=true;httpStatus=500")
     {
         var inbox = new AgentWorkInbox(Db, protection, clock);
         foreach (var sequence in new[] { 337, 338, 339 })
             await inbox.AppendProgressAsync(session, lease.WorkId, lease.Attempt, lease.LeaseToken, sequence,
                 JsonSerializer.SerializeToElement(new { stage = "validation" }), default);
-        await inbox.FailAsync(session, lease.WorkId, lease.Attempt, lease.LeaseToken,
-            "agent-failure:v1;code=runtime.lease_renewal;retryable=true;httpStatus=500", default);
+        await inbox.FailAsync(session, lease.WorkId, lease.Attempt, lease.LeaseToken, failure, default);
         await Dispatcher(inbox).PulseAsync();
         clock.Advance(TimeSpan.FromMinutes(2));
     }

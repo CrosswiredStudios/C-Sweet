@@ -3,6 +3,7 @@ using CSweet.Contracts.Realtime;
 using CSweet.Contracts.WorkManagement;
 using CSweet.Domain.Core;
 using CSweet.Domain.Security;
+using CSweet.Domain.Setup;
 using CSweet.Domain.WorkManagement;
 using CSweet.Infrastructure.Persistence;
 using CSweet.Infrastructure.Security;
@@ -13,6 +14,109 @@ namespace CSweet.UnitTests;
 
 public sealed class WorkItemCollaborationServiceTests
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Wording_only_changes_an_unedited_platform_comment_in_the_discussion(bool edited)
+    {
+        await using var db = CreateDb();
+        var owner = SeedOwner(db);
+        var board = Board(owner.OrganizationId, "Delivery");
+        var item = Item(owner.OrganizationId, board);
+        const string suffix = " The ticket is blocked. Automatic retries have stopped.";
+        var comment = new WorkItemComment { Id = Guid.NewGuid(), OrganizationId = owner.OrganizationId, WorkItemId = item.Id,
+            AuthorKind = GrantSubjectKind.AgentInstallation, AuthorSubjectId = Guid.NewGuid(), Kind = "agent.failure",
+            IdempotencyKey = $"ticket-failure:one:{item.Id:N}", Body = TicketFailureLanguage.Fallback + suffix,
+            EditedAt = edited ? DateTimeOffset.UtcNow : null,
+            FailureExplanation = "I couldn't read the ticket because the service was unavailable." + suffix };
+        db.AddRange(board, item, comment);
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+        var service = CreateService(db, new TestAuditEventWriter());
+        var thread = await service.GetAsync(owner.OrganizationId, board.Id, item.Id, owner.ApplicationUserId);
+        Assert.Equal(edited ? comment.Body : comment.FailureExplanation, Assert.Single(thread!.Comments).Body);
+        Assert.Equal(comment.Body, Assert.Single(db.WorkItemComments).Body);
+    }
+
+    [Theory]
+    [InlineData("Blocked", true, true)]
+    [InlineData("Completed", true, false)]
+    [InlineData("Blocked", false, false)]
+    public async Task Review_failure_summary_requires_an_exact_blocked_processing_result(
+        string disposition, bool processingError, bool explain)
+    {
+        await using var db = CreateDb();
+        var owner = SeedOwner(db);
+        var board = Board(owner.OrganizationId, "Delivery");
+        var item = Item(owner.OrganizationId, board);
+        var work = new AgentWorkItem { Id = Guid.NewGuid(), AgentInstallationId = Guid.NewGuid(), OrganizationId = owner.OrganizationId.ToString() };
+        var stage = new WorkStageExecution { Id = Guid.NewGuid(), ItemExecution = new() { Id = Guid.NewGuid(), WorkItemId = item.Id } };
+        const string detail = "Invalid response at offset 0. No review decision was accepted.";
+        var attempt = new WorkExecutionAttempt { Id = Guid.NewGuid(), StageExecution = stage, AgentWorkItem = work };
+        attempt.ResultJson = System.Text.Json.JsonSerializer.Serialize(new
+        {
+            attemptId = attempt.Id, stageExecutionId = stage.Id, disposition, outcomeCode = "blocked", summary = detail,
+            output = new { reviewProcessingError = processingError ? detail : null }, evidence = Array.Empty<string>(), diagnostics = new[] { detail }
+        });
+        var comment = new WorkItemComment { Id = Guid.NewGuid(), OrganizationId = owner.OrganizationId, WorkItemId = item.Id,
+            AuthorKind = GrantSubjectKind.AgentInstallation, AuthorSubjectId = work.AgentInstallationId, Kind = "agent.failure",
+            IdempotencyKey = $"ticket-failure:outcome:{attempt.Id:N}:{item.Id:N}", Body = detail };
+        db.AddRange(board, item, attempt, comment);
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+        var service = CreateService(db, new TestAuditEventWriter());
+        var thread = await service.GetAsync(owner.OrganizationId, board.Id, item.Id, owner.ApplicationUserId);
+        var shown = Assert.Single(thread!.Comments);
+        Assert.Equal(detail, shown.Body);
+        if (explain) Assert.Contains("No decision was recorded", shown.ReviewFailureSummary);
+        else Assert.Null(shown.ReviewFailureSummary);
+    }
+
+    [Theory]
+    [InlineData("same-ticket")]
+    [InlineData("other-ticket")]
+    [InlineData("other-installation")]
+    [InlineData("edited")]
+    public async Task Legacy_failure_is_explained_only_for_its_own_unedited_ticket_without_rewriting_history(string scenario)
+    {
+        await using var db = CreateDb();
+        var owner = SeedOwner(db);
+        var board = Board(owner.OrganizationId, "Delivery");
+        var item = Item(owner.OrganizationId, board);
+        var installation = Guid.NewGuid();
+        var now = DateTimeOffset.UtcNow;
+        var work = new AgentWorkItem { Id = Guid.NewGuid(), AgentInstallationId = installation, OrganizationId = owner.OrganizationId.ToString() };
+        var runtime = new AgentRuntimeInstance { Id = Guid.NewGuid(), AgentInstallationId = installation,
+            LogExcerpt = """{"log":"private.Out of memory."}""" };
+        runtime.TransitionTo(AgentRuntimeStatus.Failed, now, "The isolated guest workload exited (process-exited, exit 134).");
+        var claim = new AgentWorkAttempt { Id = Guid.NewGuid(), RuntimeInstance = runtime, AgentWorkItem = work,
+            Attempt = 1, Error = "lease_expired" };
+        var execution = new WorkItemExecution { Id = Guid.NewGuid(), WorkItemId = scenario == "other-ticket" ? Guid.NewGuid() : item.Id };
+        var stage = new WorkStageExecution { Id = Guid.NewGuid(), ItemExecution = execution };
+        var attempt = new WorkExecutionAttempt { Id = Guid.NewGuid(), StageExecution = stage, AgentWorkItem = work, Attempt = 2 };
+        var old = new WorkItemComment { Id = Guid.NewGuid(), OrganizationId = owner.OrganizationId, WorkItemId = item.Id,
+            AuthorKind = GrantSubjectKind.AgentInstallation, AuthorSubjectId = scenario == "other-installation" ? Guid.NewGuid() : installation,
+            EditedAt = scenario == "edited" ? now : null, Kind = "agent.failure",
+            IdempotencyKey = $"ticket-failure:{work.Id:N}:1:{item.Id:N}",
+            Body = "This execution attempt expired because C-Sweet stopped receiving its work heartbeat. I’ll retry from the saved work." };
+        db.AddRange(board, item, claim, attempt, old);
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+        var service = CreateService(db, new TestAuditEventWriter());
+        var thread = await service.GetAsync(owner.OrganizationId, board.Id, item.Id, owner.ApplicationUserId);
+        var actual = Assert.Single(thread!.Comments).Body;
+        if (scenario == "same-ticket")
+        {
+            Assert.StartsWith("Attempt 2 stopped.", actual);
+            Assert.Contains("reported that it ran out of memory", actual);
+            Assert.DoesNotContain("heartbeat", actual);
+            Assert.DoesNotContain("private", actual);
+        }
+        else Assert.Equal(old.Body, actual);
+        Assert.False(db.ChangeTracker.HasChanges());
+        Assert.Equal(old.Body, Assert.Single(db.WorkItemComments).Body);
+    }
+
     [Theory]
     [InlineData("active")]
     [InlineData("changed")]

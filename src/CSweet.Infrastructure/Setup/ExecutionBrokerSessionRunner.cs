@@ -132,7 +132,7 @@ public sealed class ExecutionBrokerSessionRunner(
                 {
                     using var persist = new CancellationTokenSource(TimeSpan.FromSeconds(10));
                     await dbContext.AgentRuntimeInstances.Where(x => x.Id == workload.WorkloadId).ExecuteUpdateAsync(updates => updates
-                        .SetProperty(x => x.ResourceFailureCode, exit.ReasonCode == "workload-memory-limit-exceeded" ? exit.ReasonCode : null)
+                        .SetProperty(x => x.ResourceFailureCode, ResourceFailure(exit.ExitCode, exit.ReasonCode))
                         .SetProperty(x => x.PeakWorkloadMemoryBytes, Math.Max(0, peak)), persist.Token);
                     if (exit.ExitCode == 0) await WorkloadResourceMeasurements.RecordAsync(dbContext, workload.WorkloadId, peak, persist.Token);
                 }
@@ -147,6 +147,11 @@ public sealed class ExecutionBrokerSessionRunner(
         }
         return ExecutionBrokerSessionOutcome.Completed;
     }
+
+    // Only the authenticated supervisor can report a resource limit. A process denial
+    // is diagnostic only. Memory recovery still requires the kernel OOM kill code.
+    internal static string? ResourceFailure(int exitCode, string reason) =>
+        exitCode != 0 && reason is "workload-memory-limit-exceeded" or "workload-process-limit-observed" ? reason : null;
 
     internal async Task<bool> WaitForRuntimeStartupAsync(Guid runtimeId, CancellationToken cancellationToken)
     {
