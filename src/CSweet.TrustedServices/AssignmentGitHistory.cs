@@ -11,6 +11,7 @@ public sealed partial class InternalGitRepositoryStore
         var repository = RepositoryPath(request.OrganizationId, request.RepositoryId);
         if (!Directory.Exists(repository)) throw new KeyNotFoundException("Repository unavailable.");
         await using var lease = await AcquireRepositoryLockAsync(repository, ct);
+        if (request.Query is not null) return await ReadProvenanceAsync(repository, request, ct);
         var head = (await RunAsync(repository, ["rev-parse", "--verify", "refs/heads/" + request.DefaultBranch + "^{commit}"], ct)).Trim();
         ValidateSha(head);
         return await ReadHistoryCoreAsync(repository, request, head, ct);
@@ -29,6 +30,14 @@ public sealed partial class InternalGitRepositoryStore
             throw new IOException("GitHub cache identity does not match this repository.");
         ValidateHistoryMetadata(repository + ".github.lock", 4096);
         await using var lease = new FileStream(repository + ".github.lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+        if (request.Query is not null)
+        {
+            // Never fetch a caller-selected object. Resolve ancestry in the assigned history only.
+            await transport.FetchHistoryAsync(repository, remote, token, request.AssignedCommitSha, ct);
+            if ((await RunAsync(repository, ["rev-parse", "--is-shallow-repository"], ct)).Trim() != "false")
+                throw new InvalidOperationException("Complete assigned history is unavailable.");
+            return await ReadProvenanceAsync(repository, request, ct);
+        }
         var refs = await transport.RefsAsync(remote, token, ct);
         var head = refs.GetValueOrDefault("refs/heads/" + request.DefaultBranch)
             ?? throw new InvalidOperationException("The default branch has no commit.");

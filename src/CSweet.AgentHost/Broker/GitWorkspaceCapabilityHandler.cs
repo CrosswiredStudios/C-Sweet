@@ -40,6 +40,7 @@ public sealed partial class GitWorkspaceCapabilityHandler(
         GitWorkspaceCapabilities.Prepare,
         GitWorkspaceCapabilities.Refresh,
         GitWorkspaceCapabilities.Inspect,
+        GitWorkspaceCapabilities.History,
         GitWorkspaceCapabilities.Publish,
         GitWorkspaceCapabilities.Cleanup,
         GitWorkspaceCapabilities.ListLocks,
@@ -92,6 +93,8 @@ public sealed partial class GitWorkspaceCapabilityHandler(
                 GitWorkspaceCapabilities.Refresh => await RefreshAsync(
                     organizationId, installationId,
                     Read<RefreshGitWorkspaceRequest>(request), cancellationToken),
+                GitWorkspaceCapabilities.History => await ReadGitHistoryAsync(organizationId, installationId,
+                    session.Grant, Read<GitHistoryQuery>(request), cancellationToken),
                 GitWorkspaceCapabilities.Inspect => await InspectAsync(
                     organizationId, installationId,
                     Read<InspectGitWorkspaceRequest>(request), cancellationToken),

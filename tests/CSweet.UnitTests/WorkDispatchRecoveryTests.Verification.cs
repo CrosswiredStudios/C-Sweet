@@ -26,6 +26,8 @@ public sealed partial class WorkDispatchRecoveryTests
         public Task<DeliveryBranchResult> DeliveryBranchAsync(DeliveryBranchOperation request, CancellationToken ct = default)
         {
             Assert.Equal(VerificationSource, request.ExpectedSourceSha);
+            if (request.Operation == "preflight")
+                return Task.FromResult(new DeliveryBranchResult(VerificationSource, new string('d', 40), null) { Mergeable = true });
             Assert.Equal(new string('d', 40), request.ExpectedTargetSha);
             if (request.Operation == "promote")
             {

@@ -11,6 +11,67 @@ namespace CSweet.UnitTests;
 public sealed class IntegrationReworkWorkspaceTests
 {
     [Theory]
+    [InlineData("readable")]
+    [InlineData("revoked")]
+    [InlineData("other-board")]
+    [InlineData("other-repository")]
+    [InlineData("other-worker")]
+    [InlineData("no-match")]
+    public async Task BlameLinksRequireAnExactPublicationAndCurrentTicketAccess(string scenario)
+    {
+        await using var db = new CSweetDbContext(new DbContextOptionsBuilder<CSweetDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
+        var org = Guid.NewGuid(); var board = Guid.NewGuid(); var repo = Guid.NewGuid(); var worker = Guid.NewGuid();
+        var ticket = new CSweet.Domain.Core.WorkTask { Id = Guid.NewGuid(), OrganizationId = org, BoardId = board,
+            Identifier = "T-23", Title = "Handle retries", Description = "Keep the same operation identity on retries." };
+        var workspace = new SourceControlWorkspace { Id = Guid.NewGuid(), OrganizationId = org, RepositoryId = repo,
+            WorkItemId = ticket.Id };
+        var publication = new SourceControlPublication { Id = Guid.NewGuid(), OrganizationId = org, RepositoryId = repo,
+            WorkspaceId = workspace.Id, CommitSha = new string('e', 40) };
+        db.AddRange(ticket, workspace, publication, new CSweet.Domain.Security.ScopedActionGrant
+        {
+            Id = Guid.NewGuid(), OrganizationId = org, SubjectId = worker, SubjectKind = CSweet.Domain.Security.GrantSubjectKind.AgentInstallation,
+            ScopeId = ticket.Id, ScopeKind = CSweet.Domain.Security.GrantScopeKind.WorkItem,
+            Action = CSweet.Contracts.WorkManagement.WorkItemActions.Read, RevokedAt = scenario == "revoked" ? DateTimeOffset.UtcNow : null
+        });
+        await db.SaveChangesAsync();
+        var links = await WorkOrchestrator.LinkedTicketsAsync(db, org, scenario == "other-board" ? Guid.NewGuid() : board,
+            scenario == "other-worker" ? Guid.NewGuid() : worker, scenario == "other-repository" ? Guid.NewGuid() : repo,
+            [scenario == "no-match" ? new string('f', 40) : publication.CommitSha], default);
+        if (scenario == "readable") Assert.Equal(ticket.Description, Assert.Single(links).Description);
+        else Assert.Empty(links);
+    }
+
+    [Theory]
+    [InlineData("preserved", "minimal")]
+    [InlineData("dropped", "focused")]
+    [InlineData("mixed", "full")]
+    [InlineData("different-paths", "full")]
+    [InlineData("failed-validation", "full")]
+    [InlineData("missing-validation", "full")]
+    [InlineData("invalid-validation", "full")]
+    [InlineData("advanced", "full")]
+    [InlineData("missing-inputs", "full")]
+    public void ResolutionGuidanceRequiresTheOriginalConflictAndSuccessfulValidation(string scenario, string level)
+    {
+        var original = JsonSerializer.SerializeToElement(new { targetCommitSha = "target", conflictPaths = new[] { "a", "b" } });
+        var result = new CSweet.Contracts.SourceControl.DeliveryBranchResult("revision", scenario == "advanced" ? "next" : "target", null)
+        {
+            Mergeable = true, Resolution = scenario == "mixed" ? null :
+                new("source", scenario != "dropped", 2, scenario == "different-paths" ? ["a"] : ["b", "a"])
+        };
+        var json = scenario switch
+        {
+            "missing-validation" => "[]",
+            "invalid-validation" => "not json",
+            _ => JsonSerializer.Serialize(new[] { new CSweet.Agent.SDK.GitValidationResult("test", true, 0),
+                new CSweet.Agent.SDK.GitValidationResult("check", true, scenario == "failed-validation" ? 1 : 0) }, JsonSerializerOptions.Web)
+        };
+        var scope = TaskIntegrationWorkActionExecutor.AssessResolution(scenario == "missing-inputs" ? null : original, result, json);
+        Assert.Equal(level, scope.Level);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task AuthorWorkspaceIsPinnedToTrustedMergedInputsAndRejectsDifferentPublication(bool wrongSource)

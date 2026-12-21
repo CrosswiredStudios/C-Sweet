@@ -40,8 +40,11 @@ internal sealed class FreshTeamSprintPlatform(bool useSoftwareDeveloper = false,
     public Guid PitchId { get; } = Guid.NewGuid();
     public Guid RevisionId { get; } = Guid.NewGuid();
     public Guid PackageId { get; } = Guid.NewGuid();
+    public bool IntegrateTasks { get; set; }
+    public HierarchicalDeliveryServiceTests.HostProxy Git => studio.Host;
     private WorkOrchestrator Dispatcher(AgentWorkInbox inbox) => new(studio.Db, inbox, new AgentAttentionInvalidationService(Db, clock),
-        new WorkDispatchRecoveryTests.Runtime(studio.Db), [], clock, new DispatchLogger(), studio.Client);
+        new WorkDispatchRecoveryTests.Runtime(studio.Db), IntegrateTasks ? [new TaskIntegrationWorkActionExecutor(Db, studio.Client, clock)] : [],
+        clock, new DispatchLogger(), studio.Client);
 
     private sealed class DispatchLogger : ILogger<WorkOrchestrator>
     {

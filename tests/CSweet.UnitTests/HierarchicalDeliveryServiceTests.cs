@@ -593,6 +593,12 @@ public sealed class HierarchicalDeliveryServiceTests
     {
         public int BranchCalls; public Guid? FailRepository;
         public bool IntegrationConflictOnce;
+        public int PreflightChecks;
+        public string? AmbiguousInspectionBranch;
+        public string? ConflictingBranch;
+        public DeliveryResolutionComparison? Resolution;
+        public IReadOnlyList<DeliveryConflictOrigin> Origins = [];
+        public void SetHead(Guid repo, string branch, string sha) => heads[(repo, branch)] = sha;
         public byte[] SnapshotArchive = [1,2];
         public int CommitHashLength = 64;
         public readonly Dictionary<Guid, int> SuccessfulPromotions = [];
@@ -613,6 +619,17 @@ public sealed class HierarchicalDeliveryServiceTests
             BranchCalls++; var r = (DeliveryBranchOperation)args![0]!;
             if (r.Operation is "promote" or "receipt" && receipts.TryGetValue(r.IdempotencyKey, out var replay)) return System.Threading.Tasks.Task.FromResult(replay);
             var source = Head(r.RepositoryId, r.SourceBranch); var target = Head(r.RepositoryId, r.TargetBranch);
+            if (r.Operation == "inspect" && r.SourceBranch == AmbiguousInspectionBranch)
+                return System.Threading.Tasks.Task.FromResult(new DeliveryBranchResult(source, target, null)
+                    { ErrorCode = "inspection_incomplete" });
+            if (r.Operation == "preflight")
+            {
+                PreflightChecks++;
+                return System.Threading.Tasks.Task.FromResult(r.SourceBranch == ConflictingBranch
+                    ? new DeliveryBranchResult(source, target, null) { ErrorCode = "integration_conflicts",
+                        ConflictPaths = ["shared.txt"], ReworkCommitSha = Sha("rework" + source + target)[..40], ConflictOrigins = Origins }
+                    : new DeliveryBranchResult(source, target, null) { Mergeable = true, Resolution = r.ReworkBaseSha is null ? null : Resolution });
+            }
             DeliveryBranchResult result = new(source, target, r.Operation == "candidate" ? Sha(source + target) : null);
             if (r.Operation == "candidate" && IntegrationConflictOnce)
                 return System.Threading.Tasks.Task.FromResult(new DeliveryBranchResult(source, target, null,

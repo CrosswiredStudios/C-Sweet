@@ -8,6 +8,62 @@ namespace CSweet.UnitTests;
 public sealed class HierarchicalGitDeliveryTests : IDisposable
 {
     [Fact]
+    public async Task History_follows_blame_to_the_exact_ancestor_and_denies_other_branches()
+    {
+        const string story = "csweet/story/provenance", path = "my [file].txt";
+        await store.ExecuteAsync(new(org, repository, "create", "main"));
+        await Ensure(story, "main");
+        var basis = await Head(story);
+        var first = await Publish("csweet/task/first", story, path, "first\nold\n");
+        await Promote("csweet/task/first", story, "one");
+        var second = await Publish("csweet/task/second", story, path, "first\nnew\n");
+        var sibling = await Publish("csweet/task/private", story, path, "unrelated\n");
+        var assigned = Assert.IsType<string>(second.CommitSha);
+        var request = new GitHistoryReadRequest(org, repository, assigned, assigned, "main");
+        async Task<GitProvenance> Read(GitProvenanceQuery query) =>
+            Assert.IsType<GitProvenance>((await store.ReadHistoryAsync(request with { Query = query })).Details);
+        var blame = await Read(new("blame", path, 1, 100, null, 0));
+        Assert.Collection(blame.Lines,
+            line => { Assert.Equal(first.CommitSha, line.CommitSha); Assert.Equal("first", line.Text); },
+            line => { Assert.Equal(second.CommitSha, line.CommitSha); Assert.Equal("new", line.Text); });
+        var original = await Read(new("show", path, 1, 20, blame.Lines[0].CommitSha, 0));
+        Assert.Equal("Task implementation", original.Message);
+        Assert.Contains("+old", original.Patch);
+        Assert.Equal([basis], original.Parents);
+        var current = await Read(new("show", null, 1, 20, null, 0));
+        Assert.Contains("-old", current.Patch);
+        Assert.Contains("+new", current.Patch);
+        var merge = await Read(new("show", null, 1, 20, current.Parents.Single(), 0));
+        Assert.Equal(2, merge.Parents.Count);
+        Assert.Contains("+old", merge.Patch);
+        Assert.Empty((await Read(new("show", null, 1, 20, basis, 0))).Parents);
+        foreach (var sha in new[] { sibling.CommitSha, new string('f', 40) })
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Read(new("show", null, 1, 20, sha, 0)));
+        foreach (var value in new[] { "../escape", "/abs", ".git/config", ":(glob)*", "a\\b" })
+            await Assert.ThrowsAsync<ArgumentException>(() => Read(new("blame", value, 1, 2, null, 0)));
+        await Assert.ThrowsAsync<ArgumentException>(() => Read(new("show", null, 1, 20, "HEAD", 0)));
+        await Assert.ThrowsAsync<ArgumentException>(() => Read(new("blame", path, 1, 101, null, 0)));
+        Assert.Equal(second.CommitSha, await Head("csweet/task/second"));
+    }
+
+    [Fact]
+    public async Task History_show_pages_large_patches_without_splitting_unicode_or_accepting_out_of_range_offsets()
+    {
+        await store.ExecuteAsync(new(org, repository, "create", "main"));
+        var published = await Publish("csweet/task/pages", "main", "data.txt", string.Concat(Enumerable.Repeat("text🪴", 3000)) + "\n");
+        var assigned = Assert.IsType<string>(published.CommitSha);
+        var request = new GitHistoryReadRequest(org, repository, assigned, assigned, "main");
+        async Task<GitProvenance> Page(int offset) => (await store.ReadHistoryAsync(request with
+            { Query = new("show", "data.txt", 1, 20, null, offset) })).Details!;
+        var first = await Page(0);
+        Assert.InRange(first.Patch!.Length, 11999, 12000);
+        var second = await Page(first.NextOffset!.Value);
+        Assert.Null(second.NextOffset);
+        Assert.EndsWith("+" + string.Concat(Enumerable.Repeat("text🪴", 3000)) + "\n", first.Patch + second.Patch);
+        await Assert.ThrowsAsync<ArgumentException>(() => Page(4000000));
+    }
+
+    [Fact]
     public async Task CorrectiveReportAndReviewOpenTheSameMergeWithoutPromotingIt()
     {
         await store.ExecuteAsync(new(org, repository, "create", "main"));
@@ -215,6 +271,99 @@ public sealed class HierarchicalGitDeliveryTests : IDisposable
             { ExpectedSourceSha = task.CommitSha, ExpectedTargetSha = target });
         Assert.Equal("unsupported_integration_conflict", result.ErrorCode); Assert.Null(result.ReworkCommitSha);
         Assert.Equal(task.CommitSha, await Head("csweet/task/one")); Assert.Equal(target, await Head("csweet/story/one"));
+    }
+
+    [Theory]
+    [InlineData("retained-source")]
+    [InlineData("retained-target")]
+    [InlineData("discarded")]
+    [InlineData("one-side")]
+    [InlineData("empty-side")]
+    [InlineData("splice")]
+    [InlineData("outside")]
+    [InlineData("mixed")]
+    [InlineData("unrelated-code")]
+    [InlineData("target-advanced")]
+    public async Task Preflight_checks_both_heads_and_classifies_the_actual_resolution(string scenario)
+    {
+        const string story = "csweet/story/one", task = "csweet/task/one/r1", replacement = "csweet/task/one/r2";
+        const string path = "shared.txt";
+        const string common = "common\n";
+        const string extended = "additional\ncommon\nmore\n";
+        var taskText = scenario is "retained-target" or "discarded" ? common :
+            scenario == "empty-side" ? "common\nextra\n" : extended;
+        var storyText = scenario == "one-side" ? "different\n" : taskText == common ? extended : common;
+        string Record(string content) => $"before\n{content}after\n" +
+            (scenario == "mixed" ? $"a\nb\nc\nd\ne\nf\ng\n{content}" : "");
+        await store.ExecuteAsync(new(org, repository, "create", "main"));
+        await Ensure(story, "main");
+        await Publish("csweet/task/base", story, path, Record("baseline\n"));
+        await Promote("csweet/task/base", story, "base");
+        var source = (await Publish(task, story, path, Record(taskText))).CommitSha;
+        var request = Operation(task, story, "preflight", "check") with { ExpectedSourceSha = source };
+        var clean = await store.DeliveryBranchAsync(request);
+        Assert.True(clean.Mergeable);
+        Assert.Null(clean.CandidateCommitSha);
+        Assert.False(clean.Promoted);
+        var other = await Publish("csweet/task/two", story, path, Record(storyText));
+        await Promote("csweet/task/two", story, "two");
+        var target = await Head(story);
+        var stale = await store.DeliveryBranchAsync(request with { ExpectedSourceSha = target });
+        Assert.False(stale.Mergeable);
+        Assert.Null(stale.ReworkCommitSha);
+        var conflict = await store.DeliveryBranchAsync(request);
+        Assert.Equal("integration_conflicts", conflict.ErrorCode);
+        Assert.Equal(conflict.ReworkCommitSha, (await store.DeliveryBranchAsync(request)).ReworkCommitSha);
+        Assert.Equal([path], conflict.ConflictPaths);
+        if (scenario == "one-side")
+        {
+            var taskOrigin = Assert.Single(conflict.ConflictOrigins, x => x.Side == "source");
+            Assert.Equal(source, taskOrigin.CommitSha);
+            Assert.Equal("Task implementation", taskOrigin.Subject);
+            Assert.Equal(2, taskOrigin.StartLine);
+            Assert.Equal(3, taskOrigin.LineCount);
+            var storyOrigin = Assert.Single(conflict.ConflictOrigins, x => x.Side == "target");
+            Assert.Equal(other.CommitSha, storyOrigin.CommitSha);
+            Assert.NotEqual(target, storyOrigin.CommitSha);
+        }
+        if (scenario == "mixed") Assert.Empty(conflict.ConflictOrigins); // identical text at two locations
+        Assert.Equal(target, await Head(story));
+        Assert.Equal(source, await Head(task));
+
+        var workspace = Guid.NewGuid();
+        var snapshot = await store.PrepareAsync(new(org, repository, workspace, story, replacement, conflict.ReworkCommitSha, "restore"), artifacts);
+        var directory = Path.Combine(root, "rework");
+        await artifacts.ExtractZipAsync(new MemoryStream(snapshot.Archive), directory);
+        var resolved = Record(scenario == "retained-target" ? storyText : taskText);
+        if (scenario == "outside") resolved += "new content\n";
+        if (scenario == "splice") resolved = Record("common\nrewritten\nadditional\n");
+        if (scenario == "mixed") resolved = resolved[..^taskText.Length] + storyText;
+        if (scenario == "unrelated-code") await File.WriteAllTextAsync(Path.Combine(directory, "app.js"), "run();");
+        await File.WriteAllTextAsync(Path.Combine(directory, path), resolved);
+        using var archive = new MemoryStream();
+        var manifest = await artifacts.CreateZipAsync(directory, archive);
+        var published = await store.ApplySnapshotAsync(new(org, repository, workspace, "publish", snapshot.BaseCommitSha,
+            replacement, story, "resolve", archive.ToArray(), manifest.Sha256, manifest.FileCount, manifest.TotalBytes, "Resolve"), artifacts);
+        if (scenario == "target-advanced")
+        {
+            await Publish("csweet/task/three", story, "other.txt", "independent");
+            await Promote("csweet/task/three", story, "three");
+        }
+        var check = await store.DeliveryBranchAsync(Operation(replacement, story, "preflight", "recheck") with
+            { ExpectedSourceSha = published.CommitSha, ReworkBaseSha = conflict.ReworkCommitSha });
+        Assert.True(check.Mergeable);
+        if (scenario is "retained-source" or "retained-target" or "discarded" or "one-side" or "empty-side")
+        {
+            var comparison = Assert.IsType<DeliveryResolutionComparison>(check.Resolution);
+            Assert.Equal(scenario == "retained-target" ? "target" : "source", comparison.SelectedSide);
+            Assert.Equal(scenario is "retained-source" or "retained-target", comparison.RetainsBothAlternatives);
+            Assert.Equal(1, comparison.HunkCount);
+            Assert.Equal([path], comparison.Paths);
+        }
+        else Assert.Null(check.Resolution);
+        Assert.Null(check.CandidateCommitSha);
+        Assert.False(check.Promoted);
+        Assert.Equal(check.TargetCommitSha, await Head(story));
     }
 
     [Fact]

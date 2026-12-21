@@ -280,6 +280,7 @@ internal static class AgentAccessPolicy
         "compute.start.v1" or
         "compute.stop.v1" or
         "git.merge.review.v2" or
+        "git.history.read.v1" or
         "git.workspace.cleanup.v2" or
         "git.workspace.inspect.v2" or
         "git.workspace.prepare.v2" or

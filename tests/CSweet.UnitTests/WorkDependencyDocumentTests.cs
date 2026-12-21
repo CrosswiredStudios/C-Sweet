@@ -40,7 +40,15 @@ public sealed class WorkDependencyDocumentTests
         dependent.ItemExecution!.WorkItem!.Dependencies.Add(new() { DependsOnWorkItemId = source.ItemExecution!.WorkItemId });
         WorkStageExecution[] ready = [queued, other, extra, source];
         Assert.Equal([source, other, extra, queued], WorkOrchestrator.OrderReadyWork(run, ready));
+        var repair = Add(idle, 6);
+        repair.Traversal = 1;
+        repair.StageKey = "technical-review";
+        repair.ItemExecution!.Stages.Add(new() { StageKey = "task-integration", LastOutcomeCode = "integration_conflicts",
+            PlatformAction = TaskIntegrationWorkActionExecutor.ActionName, Status = WorkStageExecutionStatus.Completed });
+        Assert.Equal([repair, other, extra, queued], WorkOrchestrator.OrderReadyWork(run, [queued, other, extra, repair]));
+        Assert.Same(source, WorkOrchestrator.OrderReadyWork(run, [repair, source]).First());
         queued.ItemExecution!.WorkItem!.Priority = Enum.GetValues<WorkTaskPriority>().Max();
+        Assert.Same(queued, WorkOrchestrator.OrderReadyWork(run, [repair, queued]).First());
         Assert.Same(queued, WorkOrchestrator.OrderReadyWork(run, ready).First());
     }
 
