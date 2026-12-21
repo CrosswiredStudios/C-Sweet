@@ -131,7 +131,13 @@ public static class WorkFlowMetricsBuilder
         var revision = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(source))).ToLowerInvariant();
         return new Wire.WorkFlowMetricsReport(request.BoardId, board.TeamId, board.WorkstreamId,
             start, end, request.CompletedSprintLimit, revision, DateTimeOffset.UtcNow, team, principals,
-            teamConditions.Distinct(StringComparer.Ordinal).ToList());
+            teamConditions.Distinct(StringComparer.Ordinal).ToList())
+        {
+            Planning = request.IncludePlanning
+                ? await WorkPlanningEvidenceReader.ReadAsync(db, board, start, end, activeSprint, team,
+                    items, itemExecutions, stages, token)
+                : null
+        };
     }
 
     private static decimal DurationHours(WorkStageExecution stage) =>
