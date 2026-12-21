@@ -68,7 +68,11 @@ public sealed record ProjectUsage(long Calls, long Input, long Output, long Miss
 public sealed record ProjectSprint(Guid Id, Guid BoardId, string Name, string Status, string Goal,
     IReadOnlyList<ProjectTicket> Tickets, WorkManagement.WorkSprintForecastResponse? Forecast, ProjectUsage? Usage);
 public sealed record ProjectTicket(Guid Id, string? Identifier, string Title, string Description, string Status,
-    string? Assignee, decimal? Points, string? BlockReason, ProjectUsage? Usage);
+    string? Assignee, decimal? Points, string? BlockReason, ProjectUsage? Usage)
+{
+    public ProjectTicketColumn? Column { get; init; }
+}
+public sealed record ProjectTicketColumn(Guid Id, string Name, string Category);
 
 public sealed record ProjectHealthSummary(
     int OpenItems,

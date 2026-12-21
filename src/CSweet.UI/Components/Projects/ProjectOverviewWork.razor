@@ -1,0 +1,131 @@
+@using CSweet.Contracts.Core
+@inject IAppLocalizer L
+@inject UserTime Time
+
+@foreach (var sprint in Portfolio.Sprints)
+{
+    var count = sprint.Tickets.Count;
+    var done = sprint.Tickets.Count(t => t.Status == "Completed");
+    var href = $"{WorkHref}&board={sprint.BoardId:D}&sprint={sprint.Id:D}";
+    var forecast = sprint.Forecast;
+    <section class="sprint-detail" @key="sprint.Id">
+        <header>
+            <div>
+                <small class="state" data-state="@sprint.Status">@L[sprint.Status switch
+                {
+                    "Paused" => "Portfolio.Paused",
+                    "AwaitingAcceptance" => "Portfolio.Acceptance",
+                    _ => "WorkBoardWorkspace.ActiveSprint"
+                }]</small>
+                <h2><a href="@href">@sprint.Name ↗</a></h2>
+                @if (!string.IsNullOrWhiteSpace(sprint.Goal)) { <p>@sprint.Goal</p> }
+            </div>
+            @if (count > 0)
+            {
+                var percent = 100 * done / count;
+                <div class="completion">
+                    <span class="ring" style="@($"--done:{percent}%")" aria-hidden="true"><b>@percent%</b></span>
+                    <small>@L.Format("Portfolio.Done", new { done, total = count })</small>
+                </div>
+            }
+        </header>
+        @if (count > 0)
+        {
+            <ProjectTicketStrip Sprint="sprint" WorkHref="@WorkHref" ShowHeading="false" />
+            @foreach (var ticket in sprint.Tickets.Where(IsCurrent).Take(3))
+            {
+                <a class="current" href="@($"{href}&item={ticket.Id:D}")">
+                    <div>
+                        <small>@if (ticket.Identifier is { Length: > 0 }) { <span>@ticket.Identifier · </span> }@(ticket.Column?.Name ?? L["Portfolio." + ticket.Status])</small>
+                        <strong>@ticket.Title</strong>
+                    </div>
+                    <span>@Display.Assignee(ticket)</span>
+                </a>
+            }
+        }
+        else { <p>@L["Portfolio.NoTickets"]</p> }
+        <div class="facts">
+            @if (sprint.Status == "Active")
+            {
+                <div title="@forecast?.Basis">
+                    <small>@L["Portfolio.Finish"]</small>
+                    <strong>@Display.Finish(sprint)</strong>
+                    @if (forecast is not null)
+                    {
+                        <small>@L.Format("Portfolio.Remaining", new { count = Time.FormatNumber(forecast.RemainingPoints, "0.##") })
+                            @if (forecast.UnestimatedItemCount > 0) { <span> · @L["Portfolio.Partial"]</span> }
+                        </small>
+                    }
+                </div>
+            }
+            @if (sprint.Usage is { } cost)
+            {
+                <div title="@($"{L["Portfolio.Scope"]} {Display.Breakdown(cost)}")">
+                    <small>@L["Portfolio.SprintUsage"]</small>
+                    <strong>@Display.Spend(cost)</strong>
+                    <small>@Display.Tokens(cost) @L["Portfolio.TokenUnit"]</small>
+                </div>
+            }
+            <a class="board" href="@href">@L["WorkBoardWorkspace.ViewSprint"] →</a>
+        </div>
+    </section>
+}
+@if (Portfolio.Sprints.Count == 0)
+{
+    var transition = Portfolio.BetweenSprints;
+    <section class="between">
+        <header>
+            <h2>@L[Portfolio.HasRestrictedBoards ? "Portfolio.Restricted" : "Portfolio.NoSprint"]</h2>
+            <a class="board" href="@WorkHref">@L["ProjectOverview.ViewWork"] →</a>
+        </header>
+        @if (transition?.Activity is { } ticket && (ticket.Id != BlockerId || ticket.Status == "Running"))
+        {
+            var activity = Display.Activity(ticket, LiveActivity);
+            <a class="between-ticket" href="@($"{WorkHref}&board={ticket.BoardId:D}&item={ticket.Id:D}")">
+                <small><b class="state" data-state="@activity.State">@activity.Label</b> · @activity.Owner · @Time.Format(ticket.UpdatedAt, "MMM d · h:mm tt")</small>
+                <strong>@ticket.Title ↗</strong>
+                @if (!string.IsNullOrWhiteSpace(activity.Detail)) { <p>@activity.Detail</p> }
+            </a>
+        }
+        else if (!Portfolio.HasRestrictedBoards && BlockerId is null)
+        {
+            <p>@L["Portfolio.NoActivity"]</p>
+        }
+        @if (transition is not null || !Portfolio.HasRestrictedBoards)
+        {
+            <div class="facts">
+                @if (transition?.Last is { } last)
+                {
+                    <a href="@($"{WorkHref}&board={last.BoardId:D}&sprint={last.Id:D}")">
+                        <small>@L["Portfolio.LastCompleted"]</small>
+                        <strong>@last.Name ↗</strong>
+                        @if (last.CompletedAt is { } completed) { <small>@Time.Format(completed, "MMM d · h:mm tt")</small> }
+                    </a>
+                }
+                @if (transition?.Next is { } next)
+                {
+                    <a href="@($"{WorkHref}&board={next.BoardId:D}&sprint={next.Id:D}")">
+                        <small>@L["Portfolio.NextSprint"]</small>
+                        <strong>@next.Name ↗</strong>
+                        <small>@L["Portfolio.Planned"] · @(next.TicketCount == 0 ? L["Portfolio.NoTickets"] : L.Format("Portfolio.Tickets", new { count = next.TicketCount }))</small>
+                    </a>
+                }
+                else if (!Portfolio.HasRestrictedBoards)
+                {
+                    <div><small>@L["Portfolio.NextSprint"]</small><strong>@L["Portfolio.NotPlanned"]</strong></div>
+                }
+            </div>
+        }
+    </section>
+}
+
+@code {
+    [Parameter, EditorRequired] public ProjectPortfolioItem Portfolio { get; set; } = default!;
+    [Parameter, EditorRequired] public string WorkHref { get; set; } = "";
+    [Parameter] public Guid? BlockerId { get; set; }
+    [Parameter] public CurrentActivityItem? LiveActivity { get; set; }
+    private ProjectPortfolioDisplay Display => new(L, Time);
+    private bool IsCurrent(ProjectTicket ticket) => ticket.Id != BlockerId &&
+        (ticket.Status is "Running" or "WaitingForApproval" or "Failed" or "Blocked" ||
+         ticket is { Status: "Ready", Column.Category: "InProgress" });
+}

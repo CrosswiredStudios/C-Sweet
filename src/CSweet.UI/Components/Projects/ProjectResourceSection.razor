@@ -4,7 +4,14 @@
 @inject UserTime Time
 
 <article class="resource-section" aria-label="@TitleText">
-    <header><div><h2>@TitleText</h2>@if (!string.IsNullOrWhiteSpace(Description)) { <p>@Description</p> }</div><span>@L.Format("ProjectResourceSection.VisibleOf", new { visible = Visible.Count(), total = Resources.Count })</span></header>
+    <header>
+        <div>
+            <h2>@TitleText</h2>
+            @if (!string.IsNullOrWhiteSpace(Description)) { <p>@Description</p> }
+            @ChildContent
+        </div>
+        <span>@L.Format("ProjectResourceSection.VisibleOf", new { visible = Visible.Count(), total = Resources.Count })</span>
+    </header>
     @if (Resources.Count > 0)
     {
         <div class="resource-toolbar"><label class="resource-search">@L["Common.Search"] <input aria-label="@L.Format("ProjectResourceSection.SearchAriaLabel", new { title = TitleText })" placeholder="@L["ProjectResourceSection.SearchPlaceholder"]" @bind="_search" @bind:event="oninput" /></label><label class="resource-sort">@L["ProjectResourceSection.Sort"] <select @bind="_sort"><option value="attention">@L["ProjectResourceSection.Sort.Attention"]</option><option value="recent">@L["ProjectResourceSection.Sort.Recent"]</option><option value="name">@L["ProjectResourceSection.Sort.Name"]</option></select></label></div>
@@ -27,7 +34,7 @@
     {
         @foreach (var resource in Visible)
         {
-            <article class="resource-row" @key="resource.Id">
+            <article class="resource-row" id="@($"resource-{resource.Id:N}")" @key="resource.Id">
                 <div class="resource-heading"><div><small>@resource.ResourceType</small><h3><a href="@resource.DeepLink">@resource.Title</a></h3></div><span class="resource-status">@resource.Status</span></div>
                 @if (resource.ResourceType == "Gate")
                 {
@@ -61,6 +68,7 @@
 </article>
 
 @code {
+    [Parameter] public RenderFragment? ChildContent { get; set; }
     [Parameter] public string? Title { get; set; }
     [Parameter] public string Description { get; set; } = "";
     [Parameter] public string? EmptyText { get; set; }

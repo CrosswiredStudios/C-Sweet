@@ -30,11 +30,19 @@ public sealed class InternalCertificationProjectTests
         var http = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity(
             new[] { new Claim(ClaimTypes.NameIdentifier, appUser.ToString()) }, "test")) };
         var portfolioMethod = typeof(WorkstreamInspectionEndpoints).GetMethod("InspectPortfolioAsync", BindingFlags.Static | BindingFlags.NonPublic)!;
-        var result = await (Task<IResult>)portfolioMethod.Invoke(null, new object[] { org, http, db, CancellationToken.None, includePortfolio })!;
+        var result = await (Task<IResult>)portfolioMethod.Invoke(null, [org, http, db, CancellationToken.None, includePortfolio, null])!;
         var portfolio = Assert.IsType<Ok<ProjectPortfolioResponse>>(result).Value!;
         Assert.Equal(1, portfolio.Total);
         Assert.Equal(game.Id, Assert.Single(portfolio.Projects).Id);
         Assert.Equal(includePortfolio, portfolio.Projects[0].CanChangeIcon);
+        db.Workstreams.Add(new Workstream { Id = Guid.NewGuid(), OrganizationId = org, Name = "Other project", Status = WorkstreamStatus.Active });
+        await db.SaveChangesAsync();
+        async Task<ProjectPortfolioResponse> Overview(Guid id) => Assert.IsType<Ok<ProjectPortfolioResponse>>(
+            await (Task<IResult>)portfolioMethod.Invoke(null, [org, http, db, CancellationToken.None, includePortfolio, id])!).Value!;
+        var selected = await Overview(game.Id);
+        Assert.Equal(1, selected.Total);
+        Assert.Equal(game.Id, Assert.Single(selected.Projects).Id);
+        Assert.Empty((await Overview(fixture.Id)).Projects);
         var detailMethod = typeof(WorkstreamInspectionEndpoints).GetMethod("InspectAsync", BindingFlags.Static | BindingFlags.NonPublic)!;
         Assert.IsType<NotFound>(await (Task<IResult>)detailMethod.Invoke(null,
             new object[] { org, fixture.Id, http, db, CancellationToken.None })!);

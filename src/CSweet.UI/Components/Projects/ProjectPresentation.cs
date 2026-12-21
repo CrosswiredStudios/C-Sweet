@@ -1,10 +1,11 @@
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using CSweet.Contracts.Core;
 using CSweet.UI.Localization;
 
 namespace CSweet.UI.Components.Projects;
 
-public static class ProjectPresentation
+public static partial class ProjectPresentation
 {
     public static string BlockedWorkHref(string workHref, ProjectBoardActivity? blocker, int count) =>
         blocker is null ? workHref : $"{workHref}&board={blocker.BoardId:D}" +
@@ -12,10 +13,11 @@ public static class ProjectPresentation
 
     public static bool IsRoutineRead(ProjectAuditEntry entry) =>
         entry.Outcome is not ("Failed" or "Error" or "Denied" or "Cancelled" or "Blocked") &&
-        (entry.EventType.EndsWith(".read", StringComparison.OrdinalIgnoreCase) ||
-        entry.EventType.EndsWith(".listed", StringComparison.OrdinalIgnoreCase) ||
-        entry.Summary.StartsWith("Completed ", StringComparison.OrdinalIgnoreCase) &&
-        entry.Summary.EndsWith(".read.", StringComparison.OrdinalIgnoreCase));
+        (ReadSuffix().IsMatch(entry.EventType) ||
+         entry.Summary.StartsWith("Completed ", StringComparison.OrdinalIgnoreCase) && ReadSuffix().IsMatch(entry.Summary));
+
+    [GeneratedRegex(@"\.(read|listed)(\.v[0-9]+)?\.?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex ReadSuffix();
 
     public static string Metadata(ProjectInspectionResource resource, string key, string fallback = "Not set")
     {

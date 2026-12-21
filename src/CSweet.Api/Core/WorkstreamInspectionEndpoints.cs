@@ -29,7 +29,8 @@ public static class WorkstreamInspectionEndpoints
     }
 
     private static async Task<IResult> InspectPortfolioAsync(
-        Guid organizationId, HttpContext http, CSweetDbContext db, CancellationToken token, bool includePortfolio = false)
+        Guid organizationId, HttpContext http, CSweetDbContext db, CancellationToken token,
+        bool includePortfolio = false, Guid? projectId = null)
     {
         var applicationUserId = http.User.GetApplicationUserId();
         if (!applicationUserId.HasValue) return Results.Forbid();
@@ -37,6 +38,8 @@ public static class WorkstreamInspectionEndpoints
             x.OrganizationId == organizationId && x.ApplicationUserId == applicationUserId && x.IsActive, token);
         if (actor is null) return Results.Forbid();
         var query = ArtifactDocumentService.AccessibleProjects(db, actor).AsNoTracking();
+        // Overview needs the same authorized sprint and usage projection as one portfolio card.
+        if (projectId.HasValue) query = query.Where(x => x.Id == projectId.Value);
         var projects = await query.OrderBy(x => x.Status).ThenBy(x => x.TargetDate).ThenBy(x => x.Name)
             .Select(x => new
             {
