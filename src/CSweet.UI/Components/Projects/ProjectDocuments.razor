@@ -1,0 +1,99 @@
+@using CSweet.Contracts.Core
+@using static CSweet.UI.Components.Projects.ProjectRecords
+@inject IAppLocalizer L
+@inject UserTime Time
+
+<ProjectSplit Title="@L["Projects.Tab.Documents"]" Icon="@Icons.Material.Outlined.Description"
+              Href="@Records.Tab("documents")" Rows="Rows" RequestedId="RequestedDocument"
+              Empty="@(Documents.Count == 0 ? L["Projects.Documents.Empty"] : L["ProjectResourceSection.NoMatchesHint"])">
+    <Controls>
+        <div class="segments">
+            <button type="button" aria-pressed="@Pressed(true)" @onclick="() => _reviews = true">@L["ProjectResourceSection.Group.Reviews"] · @Documents.Count(NeedsReview)</button>
+            <button type="button" aria-pressed="@Pressed(false)" @onclick="() => _reviews = false">@L["ProjectResourceSection.Group.All"] · @Documents.Count</button>
+        </div>
+    </Controls>
+    <BeforeList>
+        <ProjectRecordSearch Settings="Records.Settings" Changed="StateHasChanged" />
+    </BeforeList>
+    <Detail Context="id">
+        @{
+            var doc = Documents.First(x => x.Id == id);
+            var latest = Id(doc, "LatestRevisionId");
+            var approved = Id(doc, "AcceptedRevisionId");
+            var submitted = Id(doc, "SubmittedRevisionId");
+            var reviews = Reviews[id].OrderByDescending(x => x.OccurredAt).ToList();
+            var current = reviews.FirstOrDefault(x => latest.HasValue && Id(x, "RevisionId") == latest);
+        }
+        <span class="tag" data-tone="@Tone(doc.Status)">@Label(L, doc.Status)</span>
+        <h3>@doc.Title</h3>
+        @if (doc.OccurredAt is { } updated)
+        { <small>@L["ProjectOverview.Field.Updated"] · @Time.Format(updated)</small> }
+        @if (approved.HasValue && approved != latest)
+        { <a class="action" href="@RevisionHref(doc, approved.Value)">@L["Tabs.ApprovedRevision"]</a> }
+        @if (latest.HasValue)
+        {
+            <a class="@(approved.HasValue && approved != latest ? "jump" : "action")" href="@RevisionHref(doc, latest.Value)">@L[approved == latest ? "Tabs.ApprovedRevision" : "Tabs.LatestRevision"]</a>
+        }
+        else { <a class="action" href="@doc.DeepLink">@L["Security.OpenDocument"]</a> }
+        @if (submitted.HasValue && submitted != latest && submitted != approved)
+        { <a class="jump" href="@RevisionHref(doc, submitted.Value)">@L["Documents.InReview"]</a> }
+        @if (!approved.HasValue && doc.ResourceType == "Document") { <small>@L["Tabs.NoApproval"]</small> }
+        @if (current is not null) { @Review(current) }
+        @if (reviews.Count > (current is null ? 0 : 1))
+        {
+            <details open="@(Records.RequestedId != id && reviews.Any(r => r.Id == Records.RequestedId))">
+                <summary>@L["ArtifactWorkspace.Tab.History"] · @L["ProjectResourceSection.Group.Reviews"]</summary>
+                @foreach (var review in reviews.Where(x => x != current)) { @Review(review) }
+            </details>
+        }
+        @if (Records.Source(Id(doc, "OriginWorkItemId")) is string work)
+        { <a class="jump" href="@work">@L["Portfolio.OpenTicket"]</a> }
+        @foreach (var gate in Records.Project.Governance.Where(g => Evidence(g).Any(e => e.ResourceId == id)))
+        { <a class="jump" href="@Records.Link("decisions", gate.Id)">@gate.Title</a> }
+        <ProjectRecordDetails Item="doc" />
+    </Detail>
+</ProjectSplit>
+
+@code {
+    [Parameter, EditorRequired] public ProjectRecords Records { get; set; } = default!;
+    private bool _reviews { get => Records.Settings.Reviews; set => Records.Settings.Reviews = value; }
+    private Guid? _previous;
+    private string Pressed(bool v) => (_reviews == v).ToString().ToLowerInvariant();
+    private List<ProjectInspectionResource> Documents = [];
+    private ILookup<Guid?, ProjectInspectionResource> Reviews = default!;
+    private Guid? RequestedDocument;
+    protected override void OnParametersSet()
+    {
+        var docs = Records.Project.Documents;
+        Reviews = docs.Where(x => x.ResourceType == "DocumentReview").ToLookup(x => Id(x, "ArtifactId"));
+        Documents = docs.Where(x => x.ResourceType == "Document" || Id(x, "ArtifactId") is null)
+            .OrderByDescending(NeedsReview).ThenByDescending(x => x.OccurredAt).ToList();
+        RequestedDocument = docs.FirstOrDefault(x => x.Id == Records.RequestedId && x.ResourceType == "DocumentReview") is { } review
+            ? Id(review, "ArtifactId") ?? review.Id : Records.RequestedId;
+        if (_previous != RequestedDocument && RequestedDocument is Guid id && !Rows.Any(r => r.Id == id))
+        {
+            Records.Settings.Search = "";
+            _reviews = false;
+        }
+        _previous = RequestedDocument;
+    }
+    private IEnumerable<ProjectInspectionResource> Ordered => Records.Settings.Sort switch
+    {
+        "name" => Documents.OrderBy(x => x.Title),
+        "recent" => Documents.OrderByDescending(x => x.OccurredAt),
+        _ => Documents
+    };
+    private IReadOnlyList<ProjectRow> Rows => Ordered.Where(d => (!_reviews || NeedsReview(d)) &&
+        $"{d.Title} {d.TypeKey} {Label(L,d.Status)}".Contains(Records.Settings.Search, StringComparison.CurrentCultureIgnoreCase))
+        .Select(d => new ProjectRow(d.Id, d.Title, string.Join(" · ", new[] { Records.Name(Reviews[d.Id].OrderByDescending(r => r.OccurredAt).FirstOrDefault()?.ActorOrganizationUserId) ?? d.TypeKey, d.OccurredAt is { } at ? Time.Format(at, "MMM d") : null }
+            .Where(x => !string.IsNullOrWhiteSpace(x))), Label(L, d.Status), Icons.Material.Outlined.Description, Tone(d.Status))).ToList();
+    private RenderFragment Review(ProjectInspectionResource review) => @<div class="note" data-tone="@Tone(review.Status)">
+        <b>@Label(L, review.Status)@if (Records.Name(review.ActorOrganizationUserId) is { } reviewer) { <span> · @reviewer</span> }</b>
+        @if (review.OccurredAt is { } at) { <small>@Time.Format(at)</small> }
+        @if (Text(review, "Comment") is { Length: > 0 } comment) { <p>@comment</p> }
+        @foreach (var finding in Findings(review)) { <p>@finding.Summary @finding.RequiredFollowUp</p> }
+        <a href="@review.DeepLink">@L["ProjectOverview.Field.Revision"] →</a>
+        @if (review.DiscussionHref is not null) { <a href="@review.DiscussionHref">@L["LinkedCommitments.OpenConversation"] →</a> }
+        <ProjectRecordDetails Item="review" />
+    </div>;
+}

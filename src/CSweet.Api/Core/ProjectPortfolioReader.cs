@@ -79,7 +79,7 @@ internal static class ProjectPortfolioReader
                   m.OrganizationId == org && m.EndedAt == null && m.Team!.ArchivedAt == null &&
                   u.OrganizationId == org && u.IsActive && u.ArchivedAt == null
             orderby u.DisplayName, u.Id
-            select new { a.WorkstreamId, u.Id, u.DisplayName, Role = m.TeamRole!.Name ?? u.Role!.Name }).ToListAsync(token);
+            select new { a.WorkstreamId, a.TeamId, u.Id, u.DisplayName, Role = m.TeamRole!.Name ?? u.Role!.Name }).ToListAsync(token);
 
         var allowed = await ReadBoardPermissionsAsync(db, actor, token);
         var boards = await db.WorkBoards.AsNoTracking().Where(b => b.OrganizationId == org &&
@@ -199,8 +199,11 @@ internal static class ProjectPortfolioReader
                 Blocker = blockers.GetValueOrDefault(p.Id),
                 BetweenSprints = transitions.GetValueOrDefault(p.Id), SoftwareReview = reviews.GetValueOrDefault(p.Id),
                 LatestDocumentId = doc?.Id, LatestDocumentTitle = doc?.Title,
-                Members = members.Where(m => m.WorkstreamId == p.Id).DistinctBy(m => m.Id)
-                    .Select(m => new ProjectMember(m.Id, m.DisplayName, m.Role)).ToList()
+                Members = members.Where(m => m.WorkstreamId == p.Id).GroupBy(m => m.Id)
+                    .Select(group => new ProjectMember(group.Key, group.First().DisplayName, group.First().Role)
+                    {
+                        TeamIds = group.Select(m => m.TeamId).Distinct().ToArray()
+                    }).ToList()
             });
         }
         return result;

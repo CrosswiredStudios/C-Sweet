@@ -1,0 +1,47 @@
+@using CSweet.Contracts.Core
+@inject HttpClient Http
+@inject IAppLocalizer L
+
+<details>
+    <summary>@L["ArtifactWorkspace.ReviewDecision"]</summary>
+    <div class="group">
+        <select aria-label="@L["Attention.Decision"]" @bind="_choice" disabled="@_busy">
+            <option value="">@L["Attention.Decision"]</option>
+            <option value="approved">@L["Common.Approve"]</option>
+            <option value="changes-required">@L["ArtifactWorkspace.RequestChanges"]</option>
+            <option value="rejected">@L["Common.Reject"]</option>
+        </select>
+        <label>@L["Tabs.Rationale"]<textarea aria-label="@L["Tabs.Rationale"]" rows="3" @bind="_reason" @bind:event="oninput" disabled="@_busy"></textarea></label>
+        <button class="action" type="button" disabled="@(_busy || _choice.Length == 0 || string.IsNullOrWhiteSpace(_reason))" @onclick="Submit">
+            @L["Common.Confirm"] · @L["ArtifactWorkspace.ReviewDecision"]
+        </button>
+        @if (_failed) { <p role="alert">@L["Tabs.ReviewError"]</p> }
+    </div>
+</details>
+
+@code {
+    [Parameter] public Guid ProjectId { get; set; }
+    [Parameter] public Guid OrganizationId { get; set; }
+    [Parameter, EditorRequired] public ProjectInspectionResource Gate { get; set; } = default!;
+    [Parameter] public EventCallback Refresh { get; set; }
+    private bool _busy, _failed;
+    private string _choice = "", _reason = "";
+    private readonly string _key = Guid.NewGuid().ToString("N");
+    private async Task Submit()
+    {
+        if (_busy || _choice is not ("approved" or "changes-required" or "rejected") || string.IsNullOrWhiteSpace(_reason) || !Gate.CanDecide || Gate.Status != "Submitted") return;
+        _busy = true;
+        _failed = false;
+        try
+        {
+            using var response = await Http.PostAsJsonAsync(
+                $"api/core/organizations/{OrganizationId:D}/workstreams/{ProjectId:D}/gates/{Gate.Id:D}/decide",
+                new { ExpectedRevision = Gate.Revision, Decision = _choice, Rationale = _reason.Trim(), Findings = Array.Empty<object>(), IdempotencyKey = _key });
+            _failed = !response.IsSuccessStatusCode;
+            if (!_failed || response.StatusCode is System.Net.HttpStatusCode.Conflict or System.Net.HttpStatusCode.Forbidden)
+                await Refresh.InvokeAsync();
+        }
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException) { _failed = true; }
+        finally { _busy = false; }
+    }
+}

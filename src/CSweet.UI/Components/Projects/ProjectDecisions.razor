@@ -1,0 +1,131 @@
+@using CSweet.Contracts.Core
+@using static CSweet.UI.Components.Projects.ProjectRecords
+@inject IAppLocalizer L
+@inject UserTime Time
+
+<ProjectSplit Title="@L["Projects.Tab.Decisions"]" Icon="@Icons.Material.Outlined.Flag"
+              Href="@Records.Tab("decisions")" Rows="Rows" RequestedId="Records.RequestedId"
+              Empty="@(_filter == "open" && _search.Length == 0 ? L["Tabs.NoOpen"] : L["Tabs.NoMatches"])">
+    <Controls>
+        <div class="segments">
+            @foreach (var filter in new[] { "open", "history", "milestones" })
+            {
+                <button type="button" aria-pressed="@((_filter == filter).ToString().ToLowerInvariant())" @onclick="() => _filter = filter">
+                    @L[filter switch { "open" => "Common.Open", "history" => "ArtifactWorkspace.Tab.History", _ => "ProjectResourceSection.Group.Milestones" }] · @Items.Count(x => Group(x) == filter)
+                </button>
+            }
+        </div>
+    </Controls>
+    <BeforeList>
+        <ProjectRecordSearch Settings="Records.Settings" Changed="StateHasChanged" />
+    </BeforeList>
+    <AfterList>
+        @if (_filter == "open" && NextMilestone is { } milestone)
+        {
+            <div class="group foot">
+                <small>@L["Tabs.NextMilestone"]</small>
+                <a class="jump" href="@Records.Link("decisions", milestone.Id)">@milestone.Title @When(milestone)</a>
+            </div>
+        }
+    </AfterList>
+    <Detail Context="id">
+        @{
+            var item = Items.First(x => x.Id == id);
+            var parent = Items.FirstOrDefault(m => m.Id == Id(item,"MilestoneId"));
+            var rationale = Text(item, item.ResourceType == "Gate" ? "DecisionRationale" : "Rationale");
+            var summary = Text(item, "SubmissionSummary");
+            var evidence = Evidence(item);
+        }
+        <div class="spread"><span class="tag" data-tone="@Tone(item.Status)">@Label(L,item.Status)</span><small>@Kind(item)</small></div>
+        <h3>@item.Title</h3>
+        @if (parent is not null) { <a href="@Records.Link("decisions",parent.Id)">@parent.Title →</a> }
+        <div class="spread">
+            @if (Records.Name(item.ActorOrganizationUserId) is { } name)
+            { <div><small>@L["Projects.Audit.ActorLabel"]</small><strong>@name</strong></div> }
+            @if ((Date(item, "DueAt") ?? Date(item, "TargetDate")) is DateTimeOffset due)
+            { <div><small>@L["ProjectResourceSection.Summary.Due"]</small><strong>@Time.Format(due,"MMM d, yyyy")</strong></div> }
+        </div>
+        @if (!string.IsNullOrWhiteSpace(rationale))
+        { <div class="note" data-tone="@Tone(item.Status)"><b>@L["Tabs.Rationale"]</b><p>@rationale</p></div> }
+        @if (!string.IsNullOrWhiteSpace(summary) && summary != rationale) { <p>@summary</p> }
+        @if (Text(item, "BlockingImpact") is { Length: > 0 } impact) { <p>@impact</p> }
+        @foreach (var finding in Findings(item))
+        { <div class="note" data-tone="@(finding.Blocking ? "danger" : "")"><p>@finding.Summary</p><p>@finding.RequiredFollowUp</p></div> }
+        @foreach (var gate in Items.Where(x => Id(x, "MilestoneId") == item.Id))
+        { <a class="jump" href="@Records.Link("decisions",gate.Id)">@gate.Title · @Label(L,gate.Status)</a> }
+        @if (evidence.Count > 0)
+        {
+            <div class="group foot">
+                <b>@L["ProjectReleases.Decision.Evidence"]</b>
+                @foreach (var e in evidence)
+                {
+                    var document = Records.Project.Documents.FirstOrDefault(x => x.ResourceType == "Document" && x.Id == e.ResourceId);
+                    var href = Records.Source(e.ResourceId);
+                    @if (document is not null && e.RevisionId is Guid revision)
+                    {
+                        <a class="jump" href="@RevisionHref(document,revision)">@document.Title · @L["ProjectOverview.Field.Revision"]</a>
+                        <a href="@href">@L["Projects.Documents.Title"] →</a>
+                    }
+                    else if (href is not null)
+                    {
+                        var title = document?.Title ?? Records.Project.Work.FirstOrDefault(x => x.Id == e.ResourceId)?.Title ?? e.TypeKey;
+                        <a class="@(Records.Project.Blocker?.Id == e.ResourceId ? "action" : "jump")" href="@href">@title · @e.Status</a>
+                    }
+                    else { <span>@e.TypeKey · @e.Status</span> }
+                }
+            </div>
+        }
+        @if (item is { ResourceType: "Gate", Status: "Submitted", CanDecide: true, Revision: not null })
+        { <ProjectGateReview @key="(item.Id,item.Revision)" OrganizationId="Records.OrganizationId" ProjectId="Records.Project.Project.Id" Gate="item" Refresh="Refresh" /> }
+        <ProjectRecordDetails Item="item" />
+    </Detail>
+</ProjectSplit>
+
+@code {
+    [Parameter, EditorRequired] public ProjectRecords Records { get; set; } = default!;
+    [Parameter] public EventCallback Refresh { get; set; }
+    private string _filter { get => Records.Settings.Group ?? "open"; set => Records.Settings.Group = value; }
+    private string _search { get => Records.Settings.Search; set => Records.Settings.Search = value; }
+    private Guid? _requested;
+    private bool _initialized;
+    private string? _requestedGroup;
+    private IReadOnlyList<ProjectInspectionResource> Items => Records.Project.Governance;
+    private static string Group(ProjectInspectionResource item) =>
+        item.ResourceType == "Milestone" ? "milestones" : NeedsDecision(item) ? "open" : "history";
+    private ProjectInspectionResource? NextMilestone => Items.Where(x => x.ResourceType == "Milestone" &&
+        Items.Any(g => NeedsDecision(g) && Id(g, "MilestoneId") == x.Id)).OrderBy(x => x.OccurredAt ?? DateTimeOffset.MaxValue).FirstOrDefault();
+    private string Kind(ProjectInspectionResource item) => L[item.ResourceType switch
+    {
+        "Gate" => "ProjectOverview.Gate", "Decision" => "Attention.Decision", _ => "ProjectResourceSection.Group.Milestones"
+    }];
+    protected override void OnParametersSet()
+    {
+        var group = Items.FirstOrDefault(x => x.Id == Records.RequestedId) is { } requested ? Group(requested) : null;
+        if (_initialized && _requested == Records.RequestedId && group == _requestedGroup) return;
+        _requestedGroup = group;
+        _requested = Records.RequestedId;
+        if (Items.FirstOrDefault(x => x.Id == _requested) is { } record)
+        {
+            _filter = Group(record);
+            if (!Matches(record)) _search = "";
+        }
+        else if (!_initialized && Records.Settings.Group is null && !Items.Any(NeedsDecision))
+            _filter = Items.Any(x => Group(x) == "history") ? "history" : "milestones";
+        _initialized = true;
+    }
+    private bool Matches(ProjectInspectionResource item) =>
+        $"{item.Title} {Kind(item)} {Label(L,item.Status)}".Contains(_search, StringComparison.CurrentCultureIgnoreCase);
+    private string When(ProjectInspectionResource item) =>
+        (NeedsDecision(item) ? Date(item,"DueAt") : item.OccurredAt) is { } at ? " · " + Time.Format(at,"MMM d") : "";
+    private IEnumerable<ProjectInspectionResource> Ordered => Records.Settings.Sort switch
+    {
+        "name" => Items.OrderBy(x => x.Title),
+        "recent" => Items.OrderByDescending(x => x.OccurredAt),
+        _ => Items.OrderBy(x => _filter != "open" ? 0 : x.CanDecide ? 0 : x.Status == "ChangesRequired" ? 1 : x.Status == "Submitted" ? 2 : 3)
+        .ThenBy(x => _filter == "open" ? Date(x,"DueAt") ?? DateTimeOffset.MaxValue : _filter == "milestones" ? x.OccurredAt : null)
+        .ThenByDescending(x => x.OccurredAt)
+    };
+    private IReadOnlyList<ProjectRow> Rows => Ordered.Where(x => Group(x) == _filter && Matches(x))
+        .Select(x => new ProjectRow(x.Id, x.Title, (Items.FirstOrDefault(m => m.Id == Id(x,"MilestoneId"))?.Title ?? Kind(x)) + When(x),
+            x.CanDecide && x.Status == "Submitted" ? L["Tabs.ReadyForReview"] : Label(L,x.Status), x.ResourceType == "Gate" ? Icons.Material.Outlined.Flag : Icons.Material.Outlined.HowToVote, Tone(x.Status))).ToList();
+}
