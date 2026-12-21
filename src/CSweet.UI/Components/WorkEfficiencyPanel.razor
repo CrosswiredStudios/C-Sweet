@@ -6,7 +6,14 @@
 
 <section class="efficiency-panel @(Records is null ? "" : "project-efficiency")" aria-label="@L["WorkEfficiencyPanel.WorkEfficiency"]">
     <div class="efficiency-toolbar">
-        <div><MudText Typo="Typo.h6">@L["WorkEfficiencyPanel.WorkEfficiency"]</MudText><MudText Typo="Typo.caption">@L["WorkEfficiencyPanel.UsageDeliveryTimeAndRework"]</MudText></div>
+        @if (Records is null)
+        {
+            <div><MudText Typo="Typo.h6">@L["WorkEfficiencyPanel.WorkEfficiency"]</MudText><MudText Typo="Typo.caption">@L["WorkEfficiencyPanel.UsageDeliveryTimeAndRework"]</MudText></div>
+        }
+        else
+        {
+            <h2 class="tree-heading"><MudIcon Icon="@Icons.Material.Outlined.AccountTree" Size="Size.Small" />@L["Tabs.Hierarchy"]</h2>
+        }
         <MudSelect T="string" Label="@L["WorkEfficiencyPanel.UsagePeriod"]" Value="_window" ValueChanged="ChangeWindow" Dense="true" Class="efficiency-period">
             <MudSelectItem Value="@("lifetime")">@L["WorkEfficiencyPanel.Lifetime"]</MudSelectItem>
             <MudSelectItem Value="@("7d")">@L["WorkEfficiencyPanel.Last7Days"]</MudSelectItem>
@@ -28,78 +35,168 @@
     @if (_report is not null && (SelectedScope is not null || !WorkstreamId.HasValue && !WorkItemId.HasValue))
     {
         var total = SelectedScope?.Total ?? _report.BusinessTotal;
+        @if (_report.Truncated) { <MudAlert Severity="Severity.Warning">@L["WorkEfficiencyPanel.PartialReportNarrowTheDate"]</MudAlert> }
         @if (Records is not null && SelectedScope is not null)
         {
-            <ProjectSplit Title="@L["Tabs.DirectCosts"]" Icon="@Icons.Material.Outlined.Insights" Href="@Records.Tab("efficiency")"
-                          Rows="_rows" RequestedId="Records.RequestedId" Empty="@L["WorkEfficiencyPanel.NoWorkHasBeenRecorded"]">
-                <BeforeList>
-                    <div>
-                        <small>@L["Tabs.ProjectCost"] · USD</small>
-                        <div class="money">@InferenceCostDisplay.Total(total.Cost)</div>
-                        <small>@L["WorkEfficiencyPanel.ActiveAgentTime"] · @Duration(total.ActiveAgentTimeMs) · @L["WorkEfficiencyPanel.TotalTokens"] · @Tokens(total,true)</small>
-                    </div>
-                    <div class="spread foot">
-                        <strong>@L["WorkEfficiencyPanel.UsageCoverage"]</strong>
-                        <span class="tag" data-tone="@(total.FullyReportedCalls == total.ModelCalls ? "done" : "waiting")">
-                            @total.FullyReportedCalls / @total.ModelCalls @L["WorkEfficiencyPanel.ModelCalls"]
-                        </span>
-                    </div>
-                </BeforeList>
-                <Detail Context="id">
-                    @{
-                        var item = _ranked.First(x => x.Id == id);
-                        var usage = item.Direct;
-                        var resource = Records.Project.Work.FirstOrDefault(w => w.Id == id && w.CanReadWorkItem);
-                    }
-                    <span class="tag" data-tone="@ProjectRecords.Tone(item.Status)">@ProjectRecords.Label(L,item.Status)</span>
-                    <h3>@item.Title</h3>
-                    <div class="spread">
-                        <div><small>@L["Tabs.Direct"] · USD</small><b>@InferenceCostDisplay.Total(usage.Cost)</b></div>
-                        <div><small>@L["WorkEfficiencyPanel.TotalTokens"]</small><b>@Tokens(usage,true)</b></div>
-                        <div><small>@L["WorkEfficiencyPanel.ActiveAgentTime"]</small><b>@Duration(usage.ActiveAgentTimeMs)</b></div>
-                    </div>
-                    <div class="note" data-tone="@(usage.FullyReportedCalls == usage.ModelCalls ? "done" : "waiting")">
-                        <b>@L["WorkEfficiencyPanel.UsageCoverage"] · @usage.FullyReportedCalls / @usage.ModelCalls</b>
-                        <p>@item.AttributionCoverage</p>
-                    </div>
-                    <div class="group foot">
-                        <b>@L["WorkEfficiencyPanel.Lifetime"]</b>
-                        <div class="spread">
-                            <div><small>@L["WorkEfficiencyPanel.ElapsedTime"]</small>@Elapsed(item)</div>
-                            <div><small>@L["LinkedCommitments.Waiting"]</small>@Duration(item.Lifecycle.WaitingTimeMs)</div>
+            <section class="usage-tree" aria-label="@L["Tabs.Hierarchy"]">
+                <header>
+                    <p>@L["Tabs.RollupHint"]</p>
+                    @if (_branches.Count > 0)
+                    {
+                        <div class="tree-actions">
+                            <button type="button" class="collapse-all" disabled="@(_collapsed.Count == _branches.Count)" @onclick="CollapseAll">@L["Tabs.CollapseAll"]</button>
+                            <button type="button" class="expand-all" disabled="@(_collapsed.Count == 0)" @onclick="ExpandAll">@L["EmployeeGraphView.ExpandAll"]</button>
                         </div>
-                        @if (!item.Lifecycle.CompleteHistory) { <small>@L["WorkEfficiencyPanel.LifecycleRecordingBeganAfterThis"]</small> }
+                    }
+                </header>
+                <div class="usage-line captions" aria-hidden="true">
+                    <span>@L["WorkEfficiencyPanel.Work"]</span>
+                    <span>@L["Tabs.EstimatedCost"] · USD</span>
+                    <span>@L["WorkEfficiencyPanel.TotalTokens"]</span>
+                    <span>@L["WorkEfficiencyPanel.ModelCalls"]</span>
+                    <span>@L["WorkEfficiencyPanel.ActiveAgentTime"]</span>
+                    <span class="elapsed">@L["WorkEfficiencyPanel.ElapsedTime"] · @L["WorkEfficiencyPanel.Lifetime"]</span>
+                </div>
+                @foreach (var node in _visible.Take(_limit))
+                {
+                    var row = node.Row;
+                    var project = node.Depth == 0;
+                    var inspecting = Records.RequestedId == row.Id;
+                    var resource = project ? null : _tickets.GetValueOrDefault(row.Id);
+                    var usage = row.Total;
+                    <div @key="row.Id" class="usage-node @(project ? "project-total" : null)" data-kind="@row.Kind" data-depth="@node.Depth"
+                         style="--level:@Math.Clamp(node.Depth - 1, 0, 8)">
+                        <div class="usage-line @(inspecting ? "selected" : null)">
+                            <div class="work-name">
+                                @if (_branches.Contains(row.Id))
+                                {
+                                    var collapsed = _collapsed.Contains(row.Id);
+                                    <button type="button" class="branch" aria-expanded="@(collapsed ? "false" : "true")"
+                                            aria-label="@($"{(collapsed ? L["Mud.MudTreeView_ExpandItem"] : L["Mud.MudTreeView_CollapseItem"])} {row.Title}")"
+                                            @onclick="() => Toggle(row.Id)">
+                                        <MudIcon Icon="@(collapsed ? Icons.Material.Outlined.ChevronRight : Icons.Material.Outlined.ExpandMore)" Size="Size.Small" />
+                                    </button>
+                                }
+                                else if (!project) { <span class="leaf" aria-hidden="true"></span> }
+                                <a href="@(inspecting ? Records.Tab("efficiency") : Records.Link("efficiency", row.Id))"
+                                   aria-describedby="@(node.Depth > 1 ? $"resource-{row.ParentId:N}" : null)"
+                                   aria-current="@(inspecting ? "true" : null)" id="@($"resource-{row.Id:N}")">
+                                    @if (project)
+                                    {
+                                        <strong>@L["Tabs.ProjectTotal"]</strong>
+                                        <small>@L.Format("Portfolio.Tickets", new { count = _items.Count }) · @L["WorkEfficiencyPanel.UsageCoverage"] @usage.FullyReportedCalls / @usage.ModelCalls</small>
+                                    }
+                                    else
+                                    {
+                                        <small class="ticket-meta">
+                                            <b>@(row.Kind switch
+                                            {
+                                                "Initiative" => L["Tabs.Initiative"],
+                                                "Epic" => L["Tabs.Epic"],
+                                                "Story" => L["Tabs.Story"],
+                                                "Task" => L["Tabs.Task"],
+                                                "Bug" => L["Tabs.Bug"],
+                                                _ => row.Kind
+                                            })</b>
+                                            @if (resource is not null) { @ProjectRecords.Text(resource, "Identifier") }
+                                            <span data-tone="@ProjectRecords.Tone(row.Status)">@ProjectRecords.Label(L, row.Status)</span>
+                                            @if (_collapsed.Contains(row.Id))
+                                            {
+                                                <span>@L["WorkItemDetailsContent.ChildTickets"] · @_children[row.Id].Count()</span>
+                                            }
+                                        </small>
+                                        <strong>@row.Title</strong>
+                                    }
+                                </a>
+                            </div>
+                            @Metrics(usage)
+                            <span class="elapsed"><small>@L["WorkEfficiencyPanel.ElapsedTime"] · @L["WorkEfficiencyPanel.Lifetime"]</small>@Elapsed(row)</span>
+                        </div>
+                        @if (inspecting)
+                        {
+                            <section class="usage-detail" aria-labelledby="@($"resource-{row.Id:N}")" tabindex="-1" @ref="_detail">
+                                @if (project || _branches.Contains(row.Id) || row.Direct != usage)
+                                {
+                                    <div class="usage-line direct">
+                                        <strong>@L["WorkEfficiencyPanel.DirectWorkOnly"]</strong>
+                                        @Metrics(row.Direct)
+                                    </div>
+                                }
+                                <div class="detail-info">
+                                    <div>
+                                        <strong>@L["WorkEfficiencyPanel.UsageCoverage"] · @usage.FullyReportedCalls / @usage.ModelCalls</strong>
+                                        <p>@row.AttributionCoverage</p>
+                                        <p>@L["WorkEfficiencyPanel.Input"] @TokenUsageDisplay.Format(usage.InputTokens, usage.ModelCalls, usage.InputReportedCalls, usage.PendingCalls, true) ·
+                                            @L["WorkEfficiencyPanel.Output"] @TokenUsageDisplay.Format(usage.OutputTokens, usage.ModelCalls, usage.OutputReportedCalls, usage.PendingCalls, true)</p>
+                                        <p>@L["Tabs.FailedCalls"] @usage.FailedCalls · @L["Tabs.CancelledCalls"] @usage.CancelledCalls ·
+                                            @L["AgentQuestionCard.Pending"] @usage.PendingCalls · @L["Common.Unknown"] @usage.UnknownUsageCalls</p>
+                                    </div>
+                                    <div>
+                                        <strong>@L["WorkEfficiencyPanel.Lifetime"]</strong>
+                                        <p>@L["WorkEfficiencyPanel.ElapsedTime"] @Elapsed(row) · @L["LinkedCommitments.Waiting"] @Duration(row.Lifecycle.WaitingTimeMs)</p>
+                                        <p>@row.TimingCoverage</p>
+                                        @if (!row.Lifecycle.CompleteHistory) { <small>@L["WorkEfficiencyPanel.LifecycleRecordingBeganAfterThis"]</small> }
+                                    </div>
+                                </div>
+                                <div class="detail-actions">
+                                    @if (resource is not null)
+                                    {
+                                        <a href="@Records.WorkLink(resource)">@L["Portfolio.OpenTicket"]</a>
+                                        @if (resource.ActorOrganizationUserId is Guid member && Records.Name(member) is { } name)
+                                        { <a href="@Records.Link("people", member)">@name</a> }
+                                    }
+                                    @if (_selected?.Id != row.Id)
+                                    {
+                                        <button type="button" @onclick="() => SelectAsync(row)">@L["WorkEfficiencyPanel.ModelCallHistorySelectedReporting"]</button>
+                                    }
+                                    <a href="@Records.Tab("efficiency")">@L["Common.Close"]</a>
+                                </div>
+                                @if (_selected?.Id == row.Id) { @CallDetails }
+                            </section>
+                        }
                     </div>
-                    @if (resource is not null)
-                    {
-                        <a class="action" href="@Records.WorkLink(resource)">@L["Portfolio.OpenTicket"]</a>
-                        @if (resource.ActorOrganizationUserId is Guid member && Records.Name(member) is { } name)
-                        { <a class="jump" href="@Records.Link("people",member)">@name</a> }
-                    }
-                    @if (_inlineCalls && _selected?.Id == item.Id)
-                    {
-                        @CallDetails
-                    }
-                    else
-                    {
-                        <button class="jump" type="button" @onclick="() => SelectAsync(item, inline: true)">@L["WorkEfficiencyPanel.ModelCallHistorySelectedReporting"]</button>
-                    }
-                </Detail>
-            </ProjectSplit>
-            <button type="button" class="hierarchy-toggle" aria-expanded="@_hierarchy" @onclick="() => _hierarchy = !_hierarchy">
-                <MudIcon Icon="@(_hierarchy ? Icons.Material.Outlined.ExpandLess : Icons.Material.Outlined.ExpandMore)" />
-                @L["Tabs.Hierarchy"]
-            </button>
+                }
+                @if (_visible.Count > _limit)
+                {
+                    <button type="button" class="show-more" @onclick="() => _limit += PageSize">@L["Common.ShowMore"] · @(_visible.Count - _limit)</button>
+                }
+                @if (_items.Count == 0) { <p class="no-tickets">@L["Portfolio.NoTickets"]</p> }
+            </section>
         }
-        @if (Records is null || _hierarchy)
+        else
         {
-        <div class="efficiency-stats">
-            <div class="efficiency-stat"><small>Estimated inference cost (USD)</small><strong>@InferenceCostDisplay.Total(total.Cost)</strong></div>
-<div class="efficiency-stat"><small>@L["WorkEfficiencyPanel.TotalTokens"]</small><strong>@Tokens(total, SelectedScope is not null)</strong><small>@TokenUsageDisplay.Format(total.InputTokens, total.ModelCalls, total.InputReportedCalls, total.PendingCalls, SelectedScope is not null) input · @TokenUsageDisplay.Format(total.OutputTokens, total.ModelCalls, total.OutputReportedCalls, total.PendingCalls, SelectedScope is not null) output</small></div>
-            <div class="efficiency-stat"><small>@L["WorkEfficiencyPanel.ModelCalls"]</small><strong>@total.ModelCalls.ToString("N0")</strong><small>@total.FailedCalls failed · @total.CancelledCalls cancelled</small></div>
-            <div class="efficiency-stat"><small>@L["WorkEfficiencyPanel.UsageCoverage"]</small><strong>@total.FullyReportedCalls / @total.ModelCalls</strong><small>@total.PendingCalls pending · @total.UnknownUsageCalls unknown</small></div>
-            <div class="efficiency-stat"><small>@L["WorkEfficiencyPanel.ActiveAgentTime"]</small><strong>@Duration(total.ActiveAgentTimeMs)</strong><small>@L["WorkEfficiencyPanel.ConfirmedEffortSelectedPeriodParallel"]</small></div>
-        </div>
+            <div class="efficiency-stats">
+                <div class="efficiency-stat"><small>Estimated inference cost (USD)</small><strong>@InferenceCostDisplay.Total(total.Cost)</strong></div>
+                <div class="efficiency-stat"><small>@L["WorkEfficiencyPanel.TotalTokens"]</small><strong>@Tokens(total, SelectedScope is not null)</strong><small>@TokenUsageDisplay.Format(total.InputTokens, total.ModelCalls, total.InputReportedCalls, total.PendingCalls, SelectedScope is not null) input · @TokenUsageDisplay.Format(total.OutputTokens, total.ModelCalls, total.OutputReportedCalls, total.PendingCalls, SelectedScope is not null) output</small></div>
+                <div class="efficiency-stat"><small>@L["WorkEfficiencyPanel.ModelCalls"]</small><strong>@total.ModelCalls.ToString("N0")</strong><small>@total.FailedCalls failed · @total.CancelledCalls cancelled</small></div>
+                <div class="efficiency-stat"><small>@L["WorkEfficiencyPanel.UsageCoverage"]</small><strong>@total.FullyReportedCalls / @total.ModelCalls</strong><small>@total.PendingCalls pending · @total.UnknownUsageCalls unknown</small></div>
+                <div class="efficiency-stat"><small>@L["WorkEfficiencyPanel.ActiveAgentTime"]</small><strong>@Duration(total.ActiveAgentTimeMs)</strong><small>@L["WorkEfficiencyPanel.ConfirmedEffortSelectedPeriodParallel"]</small></div>
+            </div>
+            <div class="efficiency-table">
+                <table>
+                    <thead><tr><th>@L["WorkEfficiencyPanel.Work"]</th><th>@L["WorkEfficiencyPanel.Status"]</th><th>Estimated cost (USD)</th><th>@L["WorkEfficiencyPanel.TotalTokens"]</th><th>@L["WorkEfficiencyPanel.ModelCalls"]</th><th>@L["WorkEfficiencyPanel.ElapsedTime"] <small>(lifetime)</small></th><th>@L["WorkEfficiencyPanel.ActiveAgentTime"]</th></tr></thead>
+                    <tbody>
+                    @foreach (var node in _visible)
+                    {
+                        var row = node.Row;
+                        <tr>
+                            <td><div class="efficiency-tree-node" style="padding-left: @(node.Depth * 20)px">
+                                @if (_children.Contains(row.Id))
+                                { <button class="efficiency-expand" aria-label="@($"{(_collapsed.Contains(row.Id) ? "Expand" : "Collapse")} {row.Title}")" aria-expanded="@(!_collapsed.Contains(row.Id))" @onclick="() => Toggle(row.Id)">@(_collapsed.Contains(row.Id) ? "+" : "-")</button> }
+                                else { <span class="efficiency-expand-spacer"></span> }
+                                <button class="efficiency-work-link" @onclick="() => SelectAsync(row)"><small>@row.Kind</small> @row.Title</button>
+                            </div></td>
+                            <td>@row.Status</td><td>@InferenceCostDisplay.Total(row.Total.Cost)</td><td>@Tokens(row.Total, true)<br /><small>@row.AttributionCoverage</small></td>
+                            <td>@row.Total.ModelCalls.ToString("N0")</td><td>@Elapsed(row)@if (row.Lifecycle.ElapsedTimeMs.HasValue) { <br /><small>@row.Lifecycle.TimingState</small> }</td>
+                            <td>@Duration(row.Total.ActiveAgentTimeMs)<br /><small>@row.TimingCoverage</small></td>
+                        </tr>
+                    }
+                    </tbody>
+                </table>
+            </div>
+            @if (!_report.WorkItems.Any() && !_report.Projects.Any()) { <MudText Class="pa-4">@L["WorkEfficiencyPanel.NoWorkHasBeenRecorded"]</MudText> }
+            @CallDetails
+        }
         @if ((SelectedScope?.EmployeeCosts ?? _report.EmployeeCosts) is { Count: > 0 } costs)
         {
             <details class="efficiency-coverage"><summary>Estimated cost by employee</summary>
@@ -108,38 +205,7 @@
                 </tbody></table>
             </details>
         }
-        @if (_report.Truncated) { <MudAlert Severity="Severity.Warning">@L["WorkEfficiencyPanel.PartialReportNarrowTheDate"]</MudAlert> }
         <details class="efficiency-coverage"><summary>@L["WorkEfficiencyPanel.HowTheseNumbersAreMeasured"]</summary><p>@_report.CoverageNote</p></details>
-        <div class="efficiency-table">
-            <table>
-                <thead><tr><th>@L["WorkEfficiencyPanel.Work"]</th><th>@L["WorkEfficiencyPanel.Status"]</th><th>Estimated cost (USD)</th><th>@L["WorkEfficiencyPanel.TotalTokens"]</th><th>@L["WorkEfficiencyPanel.ModelCalls"]</th><th>@L["WorkEfficiencyPanel.ElapsedTime"] <small>(lifetime)</small></th><th>@L["WorkEfficiencyPanel.ActiveAgentTime"]</th></tr></thead>
-                <tbody>
-                @foreach (var node in TreeRows)
-                {
-                    var row = node.Row;
-                    <tr>
-                        <td><div class="efficiency-tree-node" style="padding-left: @(node.Depth * 20)px">
-                            @if (HasChildren(row))
-                            { <button class="efficiency-expand" aria-label="@($"{(_collapsed.Contains(row.Id) ? "Expand" : "Collapse")} {row.Title}")" aria-expanded="@(!_collapsed.Contains(row.Id))" @onclick="() => Toggle(row.Id)">@(_collapsed.Contains(row.Id) ? "+" : "-")</button> }
-                            else { <span class="efficiency-expand-spacer"></span> }
-                            <button class="efficiency-work-link" @onclick="() => SelectAsync(row)"><small>@row.Kind</small> @row.Title</button>
-                        </div></td>
-                        <td>@row.Status</td><td>@InferenceCostDisplay.Total(row.Total.Cost)</td><td>@Tokens(row.Total, true)<br /><small>@row.AttributionCoverage</small></td>
-                        <td>@row.Total.ModelCalls.ToString("N0")</td><td>@Elapsed(row)@if (row.Lifecycle.ElapsedTimeMs.HasValue) { <br /><small>@row.Lifecycle.TimingState</small> }</td>
-                        <td>@Duration(row.Total.ActiveAgentTimeMs)<br /><small>@row.TimingCoverage</small></td>
-                    </tr>
-                }
-                </tbody>
-            </table>
-        </div>
-        }
-        @if (Records is not null && !_hierarchy)
-        {
-            @if (_report.Truncated) { <MudAlert Severity="Severity.Warning">@L["WorkEfficiencyPanel.PartialReportNarrowTheDate"]</MudAlert> }
-            <details class="efficiency-coverage"><summary>@L["WorkEfficiencyPanel.HowTheseNumbersAreMeasured"]</summary><p>@_report.CoverageNote</p></details>
-        }
-        @if (!_report.WorkItems.Any() && !_report.Projects.Any()) { <MudText Class="pa-4">@L["WorkEfficiencyPanel.NoWorkHasBeenRecorded"]</MudText> }
-        @if (!_inlineCalls) { @CallDetails }
         @if (!WorkstreamId.HasValue && !WorkItemId.HasValue) { <MudText Typo="Typo.caption" Class="mt-4">Business overhead: @Tokens(_report.BusinessOverhead) tokens · Unattributed: @Tokens(_report.Unattributed) · Historical calls with partial instrumentation: @_report.BusinessTotal.LegacyCalls.ToString("N0")</MudText> }
         <div class="efficiency-toolbar mt-3">
             <MudLink Href="@($"api/organizations/{OrganizationId}/analytics/efficiency/export{ReportQuery()}")" download="work-efficiency.csv">Export business report (CSV)</MudLink>
@@ -151,7 +217,13 @@
 </section>
 
 @code {
-    private bool _inlineCalls;
+    private RenderFragment<EfficiencyUsage> Metrics => usage => @<text>
+        <strong class="price"><small>@L["Tabs.EstimatedCost"] · USD</small>@InferenceCostDisplay.Total(usage.Cost)</strong>
+        <span><small>@L["WorkEfficiencyPanel.TotalTokens"]</small>@Tokens(usage, true)</span>
+        <span><small>@L["WorkEfficiencyPanel.ModelCalls"]</small>@usage.ModelCalls.ToString("N0")</span>
+        <span><small>@L["WorkEfficiencyPanel.ActiveAgentTime"]</small>@Duration(usage.ActiveAgentTimeMs)</span>
+    </text>;
+
     private RenderFragment CallDetails => @<text>
         @if (_selected is not null)
         {
@@ -188,17 +260,6 @@
     [Parameter] public Guid? WorkstreamId { get; set; }
     [Parameter] public Guid? WorkItemId { get; set; }
     [Parameter] public ProjectRecords? Records { get; set; }
-    private bool _hierarchy;
-    private List<WorkEfficiencyRow> _ranked = [];
-    private IReadOnlyList<ProjectRow> _rows = [];
-    private void RankDirectCosts()
-    {
-        _ranked = _report?.WorkItems.Where(x => x.WorkstreamId == WorkstreamId)
-            .OrderByDescending(x => x.Direct.Cost.HighUsd).ThenByDescending(x => x.Direct.ModelCalls).ThenBy(x => x.Title).ToList() ?? [];
-        var maximum = _ranked.FirstOrDefault()?.Direct.Cost.HighUsd ?? 0;
-        _rows = _ranked.Select(x => new ProjectRow(x.Id, x.Title, ProjectRecords.Label(L,x.Status), x.Kind, null,
-            Cost:InferenceCostDisplay.Total(x.Direct.Cost), Share:maximum > 0 ? x.Direct.Cost.HighUsd / maximum : null)).ToList();
-    }
     private WorkEfficiencyResponse? _report;
     private WorkEfficiencyRow? _selected;
     private EfficiencyActivityResponse? _activity;
@@ -213,33 +274,6 @@
     private readonly CancellationTokenSource _dispose = new();
     private Task? _timer;
     private DateTimeOffset _receivedAt;
-    private IEnumerable<WorkEfficiencyRow> Children(WorkEfficiencyRow row) => _report is null ? [] :
-        _report.WorkItems.Where(x => row.Kind == "Project" ? x.WorkstreamId == row.Id &&
-            (!x.ParentId.HasValue || !_report.WorkItems.Any(p => p.Id == x.ParentId && p.WorkstreamId == row.Id)) : x.ParentId == row.Id)
-            .OrderBy(x => x.Kind == "Epic" ? 0 : x.Kind == "Story" ? 1 : 2).ThenBy(x => x.Title);
-    private bool HasChildren(WorkEfficiencyRow row) => Children(row).Any();
-    private void Toggle(Guid id) { if (!_collapsed.Add(id)) _collapsed.Remove(id); }
-    private IEnumerable<(WorkEfficiencyRow Row, int Depth)> TreeRows
-    {
-        get
-        {
-            if (_report is null) yield break;
-            var visited = new HashSet<Guid>();
-            var roots = SelectedScope is { } scope ? new[] { scope } : _report.Projects.Concat(_report.WorkItems.Where(x =>
-                (!x.ParentId.HasValue || !_report.WorkItems.Any(p => p.Id == x.ParentId)) &&
-                (!x.WorkstreamId.HasValue || !_report.Projects.Any(p => p.Id == x.WorkstreamId))));
-            foreach (var root in roots)
-                foreach (var node in Walk(root, 0)) yield return node;
-            IEnumerable<(WorkEfficiencyRow, int)> Walk(WorkEfficiencyRow row, int depth)
-            {
-                if (!visited.Add(row.Id)) yield break;
-                yield return (row, depth);
-                if (!_collapsed.Contains(row.Id))
-                    foreach (var child in Children(row))
-                        foreach (var node in Walk(child, depth + 1)) yield return node;
-            }
-        }
-    }
     protected override void OnInitialized() => _timer = TickAsync();
     private async Task TickAsync()
     {
@@ -259,10 +293,13 @@
     private Guid? _previousRecord;
     protected override Task OnParametersSetAsync()
     {
+        if (Records is not null)
+            _tickets = Records.Project.Work.Where(x => x.CanReadWorkItem).ToDictionary(x => x.Id);
         if (Records is not null && _report is not null && _previousRecord != Records.RequestedId)
         {
             _previousRecord = Records.RequestedId;
             ClearSelection();
+            RevealRecord();
             return Task.CompletedTask;
         }
         _previousRecord = Records?.RequestedId;
@@ -289,29 +326,29 @@
     }
     private async Task LoadAsync()
     {
-        _loading = true; _error = null; var selectedId = _selected?.Id;
+        _loading = true; _error = null;
         try
         {
             using var response = await Http.GetAsync($"api/organizations/{OrganizationId}/analytics/efficiency{Query()}");
             if (response.StatusCode == System.Net.HttpStatusCode.Forbidden) { _report = null; ClearSelection(); _error = L["WorkEfficiencyPanel.EfficiencyReportingIsAvailableTo"]; return; }
             response.EnsureSuccessStatusCode(); _report = await response.Content.ReadFromJsonAsync<WorkEfficiencyResponse>();
             _receivedAt = DateTimeOffset.UtcNow;
-            if (Records is not null) RankDirectCosts();
-            _selected = _report?.Projects.Concat(_report.WorkItems).FirstOrDefault(x => x.Id == selectedId);
+            if (_report is not null) BuildHierarchy(_report);
+            if (_selected is { } selected)
+                _selected = _report?.Projects.Concat(_report.WorkItems).FirstOrDefault(x => x.Id == selected.Id);
             if (_selected is not null) await LoadActivityAsync(_activity?.Offset ?? 0);
         }
         catch (Exception) { _error = L["WorkEfficiencyPanel.TheEfficiencyReportCouldNot"]; }
         finally { _loading = false; }
     }
-    private async Task SelectAsync(WorkEfficiencyRow row, bool inline = false)
+    private async Task SelectAsync(WorkEfficiencyRow row)
     {
-        _inlineCalls = inline;
         _activity = null;
         _selected = row;
-        _subtree = !inline;
+        _subtree = true;
         await LoadActivityAsync(0);
     }
-    private void ClearSelection() { _inlineCalls = false; _selected = null; _activity = null; }
+    private void ClearSelection() { _selected = null; _activity = null; }
     private int _activityRequest;
     private Task PreviousAsync() => LoadActivityAsync(Math.Max(0, (_activity?.Offset ?? 0) - 25));
     private Task NextAsync() => LoadActivityAsync((_activity?.Offset ?? 0) + 25);
