@@ -61,6 +61,33 @@ public sealed partial class WorkDeliveryService
     public async Task<WorkDeliveryEvidenceResponse> ReadEvidenceAsync(Guid org, Guid actorId,
         ReadWorkDeliveryEvidenceRequest request, CancellationToken ct = default)
     {
+        if (request.ArchiveOffset is < 0 || request.ArchiveOffset.HasValue && !request.RepositoryId.HasValue)
+            throw new ArgumentException("Archive pages require a repository and a nonnegative byte offset.");
+        var evidence = await ReadAuthorizedEvidenceAsync(org, actorId, request, ct);
+        return request.ArchiveOffset is { } offset ? ArchivePage(evidence, offset) : evidence;
+    }
+
+    internal static WorkDeliveryEvidenceResponse ArchivePage(WorkDeliveryEvidenceResponse evidence, int offset)
+    {
+        // Leave space for base64, JSON and the broker envelope. The digest is for the entire ZIP.
+        if (evidence.Archive is not { } archive || offset < 0 || offset >= archive.Length)
+            throw new ArgumentException("Archive page is outside the authorized snapshot.");
+        var size = Math.Min(ArchivePageBytes, archive.Length - offset);
+        return evidence with
+        {
+            ArchiveOffset = offset, ArchiveLength = archive.Length,
+            Archive = size == archive.Length ? archive : archive.AsSpan(offset, size).ToArray(),
+            Documents = offset == 0 ? evidence.Documents : [],
+            Builds = offset == 0 ? evidence.Builds : [],
+            Children = offset == 0 ? evidence.Children : []
+        };
+    }
+
+    private const int ArchivePageBytes = 2 * 1024 * 1024;
+
+    private async Task<WorkDeliveryEvidenceResponse> ReadAuthorizedEvidenceAsync(Guid org, Guid actorId,
+        ReadWorkDeliveryEvidenceRequest request, CancellationToken ct)
+    {
         var plan = await Load().SingleOrDefaultAsync(x => x.Id == request.PlanId && x.OrganizationId == org, ct)
             ?? throw new KeyNotFoundException("Delivery plan not found.");
         var member = await MemberAsync(org, actorId, ct);
@@ -88,8 +115,10 @@ public sealed partial class WorkDeliveryService
         Collect(Scopes(plan).Single(x => x.Scope == execution.Scope && x.ItemId == execution.WorkItemId));
         foreach (var boardId in boardIds)
             await AuthorizeBoardAsync(org, actorId, boardId, CSweet.Contracts.WorkManagement.WorkItemActions.Read, ct);
+        var continuation = request.ArchiveOffset is > 0;
         var children = new List<WorkDeliveryChildEvidence>();
-        foreach (var task in await db.CoreWorkTasks.AsNoTracking().Where(x => taskIds.Contains(x.Id) && x.OrganizationId == org).ToListAsync(ct))
+        var tasks = continuation ? [] : await db.CoreWorkTasks.AsNoTracking().Where(x => taskIds.Contains(x.Id) && x.OrganizationId == org).ToListAsync(ct);
+        foreach (var task in tasks)
         {
             var latest = await db.WorkItemExecutions.AsNoTracking().Include(x => x.Stages).ThenInclude(x => x.Attempts)
                 .Where(x => x.WorkItemId == task.Id).OrderByDescending(x => x.CreatedAt).FirstOrDefaultAsync(ct);
@@ -109,12 +138,14 @@ public sealed partial class WorkDeliveryService
             if (!(await authorization.AuthorizeAsync(org, member.AgentInstallationId.HasValue ? GrantSubjectKind.AgentInstallation : GrantSubjectKind.OrganizationUser,
                 member.AgentInstallationId ?? member.Id, "artifact.read", GrantScopeKind.Artifact, entry.ArtifactId, ct)).Allowed)
                 throw new UnauthorizedAccessException("Explicit artifact read access is required for the exact candidate document.");
-            var revision = await db.ArtifactRevisions.AsNoTracking().SingleAsync(x => x.Id == entry.RevisionId && x.ArtifactId == entry.ArtifactId && x.OrganizationId == org, ct);
+            var revision = await db.ArtifactRevisions.AsNoTracking()
+                .Where(x => x.Id == entry.RevisionId && x.ArtifactId == entry.ArtifactId && x.OrganizationId == org)
+                .Select(x => new { x.ContentSha256, Content = continuation ? "" : x.Content }).SingleAsync(ct);
             if (revision.ContentSha256 != entry.Sha256) throw new InvalidOperationException("The document candidate identity changed.");
-            documents.Add(new(entry.ArtifactId, entry.RevisionId, entry.Sha256, revision.Content));
+            if (!continuation) documents.Add(new(entry.ArtifactId, entry.RevisionId, entry.Sha256, revision.Content));
         }
         var buildIds = candidate.Repositories.Where(x => x.BuildId.HasValue).Select(x => x.BuildId!.Value).ToArray();
-        var builds = await db.DeliveryBuilds.AsNoTracking().Where(x => x.OrganizationId == org && x.WorkstreamId == plan.WorkstreamId && buildIds.Contains(x.Id)).ToListAsync(ct);
+        var builds = continuation ? [] : await db.DeliveryBuilds.AsNoTracking().Where(x => x.OrganizationId == org && x.WorkstreamId == plan.WorkstreamId && buildIds.Contains(x.Id)).ToListAsync(ct);
         var buildEvidence = builds.Select(x => new DeliveryBuildV2(x.Id, x.WorkstreamId, x.TeamId, x.ToolchainDefinitionId,
             x.ProviderInstallationId, x.RepositoryId, x.SourceRevision, x.RecipeKey, x.TargetKey,
             Decode<System.Text.Json.JsonElement>(x.ConfigurationJson), x.DefinitionDigest, x.Status, x.Attempt, x.MaximumAttempts,
@@ -128,6 +159,13 @@ public sealed partial class WorkDeliveryService
         if (!await db.TeamRepositoryPolicies.AnyAsync(x => x.OrganizationId == org && x.RepositoryId == repositoryId && teams.Contains(x.TeamId) && x.DisabledAt == null, ct))
             throw new UnauthorizedAccessException("The reviewer requires explicit team access to every requested repository.");
         var branch = CandidateBranch(execution.Id, repositoryCandidate);
+        // Every page goes through the assignment, board, artifact and repository checks above.
+        // Always refresh at offset zero. External providers retain their own access checks.
+        var cacheKey = request.ArchiveOffset.HasValue && repository.Connection!.Provider == SourceControlProvider.InternalGit
+            ? new DeliveryArchiveCache.Key(org, actorId, execution.Id, repositoryId, candidate.Digest, repositoryCandidate.CandidateCommitSha, branch)
+            : null;
+        if (continuation && cacheKey is not null && archiveCache?.Read(cacheKey) is { } saved)
+            return new(candidate, [], saved.Archive, saved.Sha256, repositoryCandidate.CandidateCommitSha);
         var snapshot = repository.Connection!.Provider == SourceControlProvider.InternalGit
             ? await sourceControl.PrepareInternalWorkspaceAsync(new(org, repositoryId, execution.Id, repositoryCandidate.TargetBranch,
                 branch, repositoryCandidate.CandidateCommitSha, $"delivery-evidence:{execution.Id:N}:{candidate.Digest}"), ct)
@@ -136,7 +174,10 @@ public sealed partial class WorkDeliveryService
                 $"delivery-evidence:{execution.Id:N}:{candidate.Digest}"), ct);
         if (snapshot.BaseCommitSha != repositoryCandidate.CandidateCommitSha) throw new InvalidOperationException("The provider returned a different candidate revision.");
         // ArchiveSha256 is the transport ZIP digest; ArtifactSha256 is a distinct file-manifest digest.
-        return new(candidate, documents, snapshot.Archive, Convert.ToHexStringLower(SHA256.HashData(snapshot.Archive)), snapshot.BaseCommitSha) { Builds = buildEvidence, Children = children };
+        var sha256 = Convert.ToHexStringLower(SHA256.HashData(snapshot.Archive));
+        if (cacheKey is not null && snapshot.Archive.Length > ArchivePageBytes)
+            archiveCache?.Remember(cacheKey, new(snapshot.Archive, sha256));
+        return new(candidate, documents, snapshot.Archive, sha256, snapshot.BaseCommitSha) { Builds = buildEvidence, Children = children };
     }
 
     internal static string CandidateBranch(Guid executionId, WorkDeliveryRepositoryCandidate repository)

@@ -2,6 +2,7 @@ using System.Text.Json;
 using CSweet.Domain.Setup;
 using CSweet.Domain.WorkManagement;
 using CSweet.Infrastructure.Core;
+using CSweet.Infrastructure.Setup;
 using CSweet.WorkManagement.Contracts;
 using Microsoft.EntityFrameworkCore;
 
@@ -10,12 +11,13 @@ namespace CSweet.Infrastructure.WorkManagement;
 public sealed partial class WorkDeliveryService
 {
     private static bool IsSourceProcessorFailure(WorkDeliveryExecution execution) =>
+        execution.BlockedReason == AgentWorkInbox.PriorRuntimeLeaseExpired ||
         execution.BlockedReason?.StartsWith("agent-failure:v1;code=agent.invalid_operation;", StringComparison.Ordinal) == true;
 
-    // A newly installed reviewer can repeat a read-only inspection that returned no verdict.
+    // An updated reviewer or a replacement for a lost runtime can resume a read-only inspection.
     // Retain the failed lease. The normal dispatch path creates the new traversal and rechecks
     // authority, evidence, current Git heads and capacity in the plan transaction.
-    private async Task<bool> CanResumeUpdatedReviewerAsync(WorkDeliveryPlan plan, WorkDeliveryExecution execution,
+    private async Task<bool> CanResumeSourceReviewAsync(WorkDeliveryPlan plan, WorkDeliveryExecution execution,
         CancellationToken ct)
     {
         if (inbox is null || execution.ScopeRevision != plan.ScopeRevision || execution.CandidateJson is null ||
@@ -32,8 +34,9 @@ public sealed partial class WorkDeliveryService
             execution.Stages.Where(s => s.StageKey == stage.StageKey).SelectMany(s => s.Attempts)
                 .Count(a => a.Status == WorkExecutionAttemptStatus.Failed) >= 3) return false;
 
-        // Reading the deployment and the completed lease also covers an update made while the
-        // scheduler was offline. A restart, a grant edit or a staged package cannot satisfy this.
+        // An invalid operation requires a newer installed package. An interrupted processor
+        // requires the inbox's own expiry record and a failed runtime, never an agent's message.
+        var interrupted = execution.BlockedReason == AgentWorkInbox.PriorRuntimeLeaseExpired;
         var work = await (from item in db.AgentWorkItems.AsNoTracking()
             join lease in db.AgentWorkAttempts on item.Id equals lease.AgentWorkItemId
             join agent in db.AgentInstallations on item.AgentInstallationId equals agent.Id
@@ -42,10 +45,17 @@ public sealed partial class WorkDeliveryService
                 item.AgentInstallationId == installation && item.SourceType == "WorkDeliveryStage" &&
                 item.SourceId == stage.Id.ToString("D") && item.Name == WorkManagementCapabilityNames.ExecutionRun &&
                 item.Status == AgentWorkStatus.DeadLetter && item.LastError == execution.BlockedReason &&
-                lease.Attempt == item.AttemptCount && lease.Error == item.LastError && lease.FinishedAt != null &&
+                lease.Attempt == item.AttemptCount && lease.FinishedAt != null &&
+                item.ProtectedResult == null && item.ResultHash == null && lease.CompletionHash == null &&
+                (interrupted
+                    ? lease.Error == AgentWorkInbox.LeaseExpiredError && lease.WorkSucceeded == null &&
+                      lease.FinishedAt < item.DeadlineAt &&
+                      db.AgentRuntimeInstances.Any(runtime => runtime.Id == lease.RuntimeInstanceId &&
+                          runtime.AgentInstallationId == installation && runtime.Status == AgentRuntimeStatus.Failed &&
+                          runtime.CompletedAt != null)
+                    : lease.Error == item.LastError && package.ImportedAt > lease.FinishedAt && package.BuiltAt > lease.FinishedAt) &&
                 agent.IsEnabled && agent.BusinessId == item.OrganizationId && agent.RevisionStatus == PluginRevisionStatus.Active &&
                 agent.SetupState == PluginSetupState.Ready && package.Status == AgentPackageVersionStatus.Built &&
-                package.ImportedAt > lease.FinishedAt && package.BuiltAt > lease.FinishedAt &&
                 package.PackageDigest != null && package.PackageDigest != "" &&
                 package.ArtifactSignature != null && package.ArtifactSignature != ""
             select item).SingleOrDefaultAsync(ct);

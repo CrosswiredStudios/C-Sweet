@@ -540,6 +540,7 @@ public static class DependencyInjection
         builder.Services.AddScoped<AgentWorkRouter>();
         builder.Services.AddScoped<IWorkOrchestrationService, WorkOrchestrationService>();
         builder.Services.AddScoped<IWorkOrchestrator, WorkOrchestrator>();
+        builder.Services.AddSingleton<DeliveryArchiveCache>();
         builder.Services.AddScoped<IWorkDeliveryService, WorkDeliveryService>();
         var trustedServiceKey = builder.Configuration["CSweet:SourceControl:TrustedServiceKeyBase64"];
         var trustedServiceKeyFile = builder.Configuration["CSweet:SourceControl:TrustedServiceKeyFile"];

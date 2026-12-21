@@ -44,6 +44,10 @@ public sealed class UpdatedReviewerRecoveryTests
     [InlineData("repeated")]
     [InlineData("paused")]
     [InlineData("different-candidate")]
+    [InlineData("interrupted")]
+    [InlineData("repeated-interruption")]
+    [InlineData("cancelled")]
+    [InlineData("reported-expiry")]
     public async Task Updated_reviewer_claims_one_fresh_release_lease_across_restart(string scenario)
     {
         var options = new DbContextOptionsBuilder<CSweetDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString())
@@ -121,7 +125,12 @@ public sealed class UpdatedReviewerRecoveryTests
             return assignment;
         }
         await Pulse();
-        var initial = await Deliver(await Session(), scenario == "other-error" ? "Human decision required" : Failure);
+        var initial = await Deliver(await Session(), scenario switch
+        {
+            "other-error" => "Human decision required",
+            "reported-expiry" => "The prior runtime lease expired.",
+            _ => Failure
+        });
         await Pulse();
         await Pulse();
         var stopped = await db.WorkDeliveryExecutions.SingleAsync(e => e.Id == initial.ExecutionId);
@@ -139,22 +148,61 @@ public sealed class UpdatedReviewerRecoveryTests
         await Pulse();
         await Pulse();
         var updated = await Session();
-        if (scenario is not ("upgrade" or "repeated"))
+        var interrupted = scenario is "interrupted" or "repeated-interruption" or "cancelled";
+        if (!interrupted && scenario is not ("upgrade" or "repeated"))
         {
             Assert.Null(await inbox.ClaimAsync(updated, default));
             Assert.Single(await db.AgentWorkItems.ToListAsync());
             return;
         }
+        // A host restart after an upgrade can interrupt the read-only inspection.
+        // The next runtime settles the lost lease through the ordinary inbox claim.
+        async Task<McpAgentSession> Interrupt(McpAgentSession owner, int traversal)
+        {
+            var lease = await inbox.ClaimAsync(owner, default);
+            Assert.NotNull(lease);
+            var assignment = lease.Payload.Deserialize<WorkExecutionAssignment>(JsonSerializerOptions.Web)!;
+            Assert.Equal(initial.Candidate!.Digest, assignment.Candidate!.Digest);
+            Assert.Equal(traversal, assignment.Traversal);
+            var old = await db.AgentRuntimeInstances.SingleAsync(r => r.Id == owner.RuntimeInstanceId);
+            old.TransitionTo(AgentRuntimeStatus.Stopping, DateTimeOffset.UtcNow);
+            old.TransitionTo(scenario == "cancelled" ? AgentRuntimeStatus.Cancelled : AgentRuntimeStatus.Failed,
+                DateTimeOffset.UtcNow);
+            await db.SaveChangesAsync();
+            var replacementSession = await Session();
+            Assert.Null(await inbox.ClaimAsync(replacementSession, default));
+            var lost = await db.AgentWorkAttempts.SingleAsync(a => a.AgentWorkItemId == lease.WorkId);
+            Assert.Equal("lease_expired", lost.Error);
+            await Pulse();
+            await Pulse();
+            await Pulse();
+            Assert.Equal(WorkExecutionAttemptStatus.Failed,
+                (await db.WorkExecutionAttempts.SingleAsync(a => a.Id == assignment.AttemptId)).Status);
+            return replacementSession;
+        }
+        if (interrupted)
+        {
+            updated = await Interrupt(updated, initial.Traversal + 1);
+            if (scenario == "repeated-interruption")
+                updated = await Interrupt(updated, initial.Traversal + 2);
+            if (scenario != "interrupted")
+            {
+                Assert.Null(await inbox.ClaimAsync(updated, default));
+                Assert.Equal(scenario == "cancelled" ? 2 : 3, await db.AgentWorkItems.CountAsync());
+                Assert.Equal("Blocked", (await f.Read()).Executions.Single(e => e.Id == initial.ExecutionId).Status);
+                return;
+            }
+        }
         var retry = await Deliver(updated, scenario == "repeated" ? Failure : null);
         Assert.Equal(initial.ExecutionId, retry.ExecutionId);
         Assert.Equal(initial.Candidate!.Digest, retry.Candidate!.Digest);
-        Assert.Equal(initial.Traversal + 1, retry.Traversal);
+        Assert.Equal(initial.Traversal + (interrupted ? 2 : 1), retry.Traversal);
         Assert.NotEqual(initial.AttemptId, retry.AttemptId);
         await Pulse();
         await Pulse();
         Assert.Null(await inbox.ClaimAsync(updated, default));
-        Assert.Equal(2, await db.AgentWorkItems.CountAsync());
-        Assert.Equal(2, await db.AgentWorkAttempts.CountAsync());
+        Assert.Equal(interrupted ? 3 : 2, await db.AgentWorkItems.CountAsync());
+        Assert.Equal(interrupted ? 3 : 2, await db.AgentWorkAttempts.CountAsync());
         Assert.Equal(WorkExecutionAttemptStatus.Failed, (await db.WorkExecutionAttempts.SingleAsync(a => a.Id == initial.AttemptId)).Status);
         var release = (await f.Read()).Executions.Single(e => e.Id == retry.ExecutionId);
         Assert.Equal(scenario == "repeated" ? "Blocked" : "WaitingForHuman", release.Status);

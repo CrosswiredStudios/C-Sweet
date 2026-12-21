@@ -20,6 +20,34 @@ public sealed class DeliveryComputeGenerationTests
     private static readonly JsonSerializerOptions Json=new(JsonSerializerDefaults.Web);
     private static string Encode<T>(T value)=>JsonSerializer.Serialize(value,Json);
 
+    [Fact]
+    public async Task Paged_release_uses_one_internal_snapshot_but_rechecks_repository_grants_after_restart()
+    {
+        await using var f = await HierarchicalDeliveryServiceTests.Fixture.Create(false);
+        var ready = await ReachReadiness(f);
+        using var cache = new DeliveryArchiveCache();
+        WorkDeliveryService Service() => new(f.Db, new CSweet.Infrastructure.Security.ScopedActionAuthorizationService(f.Db),
+            f.Client, TimeProvider.System, archiveCache: cache);
+        var repositoryId = ready.Candidate!.Repositories.Single().RepositoryId;
+        var request = new ReadWorkDeliveryEvidenceRequest(f.PlanId, ready.Id, repositoryId) { ArchiveOffset = 0 };
+        f.Host.SnapshotArchive = new byte[2 * 1024 * 1024 + 1];
+        f.Host.SnapshotArchive[^1] = 42;
+        var first = await Service().ReadEvidenceAsync(f.Org, f.Technical.Id, request);
+        Assert.Equal(2 * 1024 * 1024, first.Archive!.Length);
+        f.Host.SnapshotArchive = [1, 2];
+        var next = request with { ArchiveOffset = first.Archive.Length };
+        var final = await Service().ReadEvidenceAsync(f.Org, f.Technical.Id, next);
+        Assert.Equal(first.ArchiveSha256, final.ArchiveSha256);
+        Assert.Equal((byte)42, Assert.Single(final.Archive!));
+        Assert.Empty(final.Children);
+        Assert.Empty(final.Documents);
+        Assert.Empty(final.Builds);
+        var policy = await f.Db.TeamRepositoryPolicies.SingleAsync(p => p.RepositoryId == repositoryId);
+        policy.DisabledAt = DateTimeOffset.UtcNow;
+        await f.Db.SaveChangesAsync();
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Service().ReadEvidenceAsync(f.Org, f.Technical.Id, next));
+    }
+
     private static async Task<WorkDeliveryExecutionResponse> ReachReadiness(HierarchicalDeliveryServiceTests.Fixture f)
     {
         f.Host.CommitHashLength=40;

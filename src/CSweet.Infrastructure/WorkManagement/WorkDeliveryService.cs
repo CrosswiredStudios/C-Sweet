@@ -21,7 +21,7 @@ namespace CSweet.Infrastructure.WorkManagement;
 
 public sealed partial class WorkDeliveryService(CSweetDbContext db, IScopedActionAuthorizationService authorization,
     ITrustedSourceControlHostClient sourceControl, TimeProvider clock, AgentWorkInbox? inbox = null,
-    IAgentRuntimeManager? runtimes = null) : IWorkDeliveryService
+    IAgentRuntimeManager? runtimes = null, DeliveryArchiveCache? archiveCache = null) : IWorkDeliveryService
 {
     internal static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     internal static T Decode<T>(string json) => JsonSerializer.Deserialize<T>(json, Json)!;

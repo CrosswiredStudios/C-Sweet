@@ -64,6 +64,8 @@ public sealed partial class AgentWorkInbox(
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     public static readonly TimeSpan LeaseDuration = TimeSpan.FromMinutes(3);
     internal const string DeadlineElapsedBeforeClaimReason = "The work deadline elapsed before the item could be claimed.";
+    internal const string PriorRuntimeLeaseExpired = "The prior runtime lease expired.";
+    internal const string LeaseExpiredError = "lease_expired";
     private const int MaximumPayloadBytes = 256 * 1024;
     private const int MaximumProgressBytes = 64 * 1024;
     private const int MaximumResultBytes = 1024 * 1024;
@@ -336,13 +338,13 @@ public sealed partial class AgentWorkInbox(
         foreach (var expiredAttempt in expired)
         {
             expiredAttempt.FinishedAt = now;
-            expiredAttempt.Error = "lease_expired";
+            expiredAttempt.Error = LeaseExpiredError;
             var work = expiredAttempt.AgentWorkItem!;
             work.Status = work.AttemptCount - work.ResourceReplacementCount - work.MaintenanceInterruptionCount - work.BudgetInterruptionCount >= work.MaximumAttempts
                 ? AgentWorkStatus.DeadLetter
                 : AgentWorkStatus.Pending;
             work.AvailableAt = now;
-            work.LastError = "The prior runtime lease expired.";
+            work.LastError = PriorRuntimeLeaseExpired;
             await CSweet.Infrastructure.WorkManagement.ChiefWorkCards.SettleAsync(db, work, now, cancellationToken);
             await RecordTicketFailureAsync(work, expiredAttempt.Attempt, work.LastError, now, cancellationToken);
             if (work.Status == AgentWorkStatus.DeadLetter)

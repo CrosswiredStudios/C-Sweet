@@ -99,7 +99,7 @@ public sealed partial class WorkDeliveryService
         if (pins.Count != 1) return false;
         var archive = pins[0].Groups[1].Value;
         var root = $"/var/lib/csweet-compute/work/review-{repository.RepositoryId:N}-{candidate.Digest[..16]}";
-        if (!command.Arguments.SequenceEqual(new[] { "-c", LegacyVerboseNodeValidationScript(root, repository, archive, plan.Id) }) ||
+        if (!MatchesReadinessScript(command.Arguments, LegacyVerboseNodeValidationScript(root, repository, archive, plan.Id)) ||
             System.Text.Encoding.UTF8.GetString(output.StandardOutput).Contains(CSweet.Agent.SDK.DeliveryComputeTest.Marker(repository.CandidateCommitSha, archive), StringComparison.Ordinal)) return false;
         var stopped = execution.Stages.Where(s => s.CreatedAt < prior!.CreatedAt && s.LastOutcomeCode is "changes_requested" or "rejected")
             .OrderBy(s => s.CreatedAt).LastOrDefault();
@@ -118,7 +118,7 @@ public sealed partial class WorkDeliveryService
             installed.RequestId != install.RequestId || install.Executable != "/bin/sh" || install.WorkingDirectory != command.WorkingDirectory ||
             install.RequestId != new Guid(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes($"{key}:{step - 1}")).AsSpan(0, 16))) return false;
         dependencies.Validate();
-        return install.Arguments.SequenceEqual(new[] { "-c", CSweet.Agent.SDK.DeliveryComputeTest.RestoreScript(root, archive, dependencies.LockfileSha256) });
+        return MatchesReadinessScript(install.Arguments, CSweet.Agent.SDK.DeliveryComputeTest.RestoreScript(root, archive, dependencies.LockfileSha256));
     }
     internal const string ManagedRestoreDiagnosticScript = "set -eu\nfor d in /var/lib/csweet-compute/work/npm-*; do [ -d \"$d\" ] || continue; find \"$d/packages\" -maxdepth 1 -type f -printf '%f %s bytes\\n'; if [ -d \"$d/cache\" ]; then du -sk \"$d/cache\"; fi; done\nsystemctl list-units --all 'csweet-command-*' --no-pager\ndocker ps --format '{{.Names}} {{.Status}}'\ndf -h /var/lib/csweet-compute/work\n";
 
@@ -275,7 +275,7 @@ public sealed partial class WorkDeliveryService
         var root = $"/var/lib/csweet-compute/work/review-{repository.RepositoryId:N}-{candidate.Digest[..16]}";
         return command.Executable == "/bin/sh" &&
             command.WorkingDirectory == "/var/lib/csweet-compute/work" &&
-            command.Arguments.SequenceEqual(new[] { "-c", CSweet.Agent.SDK.DeliveryComputeTest.RestoreScript(root, pins[0].Groups[1].Value, dependencies.LockfileSha256) });
+            MatchesReadinessScript(command.Arguments, CSweet.Agent.SDK.DeliveryComputeTest.RestoreScript(root, pins[0].Groups[1].Value, dependencies.LockfileSha256));
     }
 
     internal async Task<bool> IsLegacyMissingDependencyFailureAsync(WorkDeliveryPlan plan, WorkDeliveryExecution execution, CancellationToken ct)
@@ -311,7 +311,7 @@ public sealed partial class WorkDeliveryService
         var root = $"/var/lib/csweet-compute/work/review-{repository.RepositoryId:N}-{candidate.Digest[..16]}";
         var legacy = CSweet.Agent.SDK.DeliveryComputeTest.ValidationScript(root, repository, match.Groups[1].Value, "docker", plan.Id)
             .Replace("if [ 'docker' != node ] && [ -f source/package.json ]; then", "if [ -f source/package.json ]; then", StringComparison.Ordinal);
-        if (command.Arguments[1] != legacy) return false;
+        if (!MatchesReadinessScript(command.Arguments, legacy)) return false;
         return await db.ComputeEnvironments.AsNoTracking().AnyAsync(e => e.Id == operation.EnvironmentId && e.OrganizationId == plan.OrganizationId &&
             e.WorkstreamId == plan.WorkstreamId && e.InstallationId == installation && e.Generation == operation.Generation &&
             e.State == ComputeLifecycleState.Ready && e.TeardownConfirmedAt == null && e.LeaseExpiresAt > clock.GetUtcNow(), ct);

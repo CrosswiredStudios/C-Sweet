@@ -36,7 +36,7 @@ public sealed partial class WorkDeliveryService
                     {
                         if (execution.Status == "Blocked" && !(execution.BlockedReason == ReviewDeadlineExpired
                             ? await CanResumeUnclaimedOfficeReviewAsync(plan, execution, ct)
-                            : await CanResumeUpdatedReviewerAsync(plan, execution, ct))) continue;
+                            : await CanResumeSourceReviewAsync(plan, execution, ct))) continue;
                         await ValidateExecutionInputsAsync(plan, ScopeFor(plan, execution), ct);
                         await ReconcileDeliveryAsync(plan, execution, runtimeHints, ct);
                     }

@@ -22,6 +22,16 @@ public sealed class ReviewVerificationJourneyTests(ITestOutputHelper output)
     private static readonly JsonSerializerOptions Json = JsonSerializerOptions.Web;
     private readonly Dictionary<string, AgentOperatingStateResponse> states = [];
     private bool live;
+    private bool contradictoryAdvisory;
+
+    [Fact]
+    public async Task Contradictory_advisory_requests_one_measurement_before_integration_and_final_QA()
+    {
+        contradictoryAdvisory = true;
+        await ExerciseVerification("fresh", Respond);
+        Assert.Equal(4, launches);
+        Assert.Equal(2, comments);
+    }
     private bool legacyGateway;
     private int judgments;
     private int comments;
@@ -158,6 +168,11 @@ public sealed class ReviewVerificationJourneyTests(ITestOutputHelper output)
         });
         runtime.RegisterCapability<JsonElement, JsonElement>(PlatformCapabilities.LlmChatStream, async (r, ct) =>
         {
+            if (qa && r.GetRawText().Contains("Audit the proposed QA pass"))
+            {
+                if (live) return await Infer(r, false, ct);
+                return Answer(new { assessments = new[] { new { supported = true, requiresJourney = false, reason = Evidence } } });
+            }
             if (!live && calls == 0)
             {
                 Assert.Contains("git_blame", r.GetRawText());
@@ -194,6 +209,17 @@ public sealed class ReviewVerificationJourneyTests(ITestOutputHelper output)
             if (resumed && live) return await Infer(r, false, ct);
             if (prompt.TryGetProperty("page", out _)) return Answer(new { summary = "Observed numeric decrement.",
                 blockingFindings = Array.Empty<object>(), observations = Array.Empty<string>(), questions = Array.Empty<string>() });
+            if (contradictoryAdvisory && !resumed)
+            {
+                if (prompt.TryGetProperty("advisories", out _))
+                    return Answer(new { reviews = new[] { new { confirmedDefect = false, withinScope = true, unresolvedContradiction = true,
+                        reason = "The numeric decrement conflicts with the visible count.", criterionNumber = 1,
+                        check = "Measure the trigger and the visible count after rendering." } } });
+                return Answer(new { summary = "Decrement observed.", additionalFindings = Array.Empty<object>(),
+                    resolutions = Array.Empty<object>(), advisories = new[] { "The display still shows the previous count. It might refresh later." },
+                    criteria = new[] { new { satisfied = true, evidence = "Count decremented.",
+                        evidenceOffsets = new[] { prompt.GetProperty("pages")[0].GetProperty("offset").GetInt32() } } } });
+            }
             if (resumed) Assert.Contains("Independent pre-integration observation", prompt.ToString());
             return Answer(new { summary = resumed ? Evidence : "The receipt shows only an event and the reset position.",
                 additionalFindings = Array.Empty<object>(), resolutions = Array.Empty<object>(), advisories = Array.Empty<string>(),
@@ -308,7 +334,8 @@ public sealed class ReviewVerificationJourneyTests(ITestOutputHelper output)
         launches++;
         Assert.Equal(launches <= 2 ? VerificationSource : IntegratedSha, run.Commit);
         if (run.Script != null) Assert.Equal(Probe, run.Script);
-        if (live) return Chromium(run, ct);
+        if (live || contradictoryAdvisory && Environment.GetEnvironmentVariable("CSWEET_REVIEW_BROWSER") == "1")
+            return Chromium(run, ct);
         object report = run.Script is null
             ? new QA.GameQaBrowserTesting.BrowserReport(run.RequestId, run.Commit, run.BuildHash, "Chromium fixture", true,
                 [new(1280, 720, true, true, false, [])], "", 0)

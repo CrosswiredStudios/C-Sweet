@@ -3,6 +3,7 @@
     <IsPackable>false</IsPackable>
     <CSweetSourceRepositoriesRoot Condition="'$(CSweetSourceRepositoriesRoot)' == ''">$(MSBuildThisFileDirectory)..\..\..</CSweetSourceRepositoriesRoot>
     <CSweetGameDirectorRepositoryRoot Condition="'$(CSweetGameDirectorRepositoryRoot)' == ''">$(CSweetSourceRepositoriesRoot)/CSweet.Agent.Director.VideoGame</CSweetGameDirectorRepositoryRoot>
+    <CSweetGameTechnicalDirectorRepositoryRoot Condition="'$(CSweetGameTechnicalDirectorRepositoryRoot)' == ''">$(CSweetSourceRepositoriesRoot)/CSweet.Agent.TechnicalDirector.VideoGame</CSweetGameTechnicalDirectorRepositoryRoot>
     <CSweetGameProducerRepositoryRoot Condition="'$(CSweetGameProducerRepositoryRoot)' == ''">$(CSweetSourceRepositoriesRoot)/CSweet.Agent.Producer.VideoGame</CSweetGameProducerRepositoryRoot>
   </PropertyGroup>
   <ItemGroup>
@@ -41,7 +42,7 @@
     <EmbeddedResource Include="$(CSweetSourceRepositoriesRoot)/CSweet.Agent.SoftwareDeveloper/csweet-plugin.json" LogicalName="software-developer.json" />
     <EmbeddedResource Include="$(CSweetGameDirectorRepositoryRoot)/profiles/video-game-production.v2.8.json" LogicalName="first-sprint-profile.json" />
     <EmbeddedResource Include="$(CSweetGameDirectorRepositoryRoot)/csweet-plugin.json" LogicalName="game-director.json" />
-    <EmbeddedResource Include="$(CSweetSourceRepositoriesRoot)/CSweet.Agent.TechnicalDirector.VideoGame/csweet-plugin.json" LogicalName="game-technical-director.json" />
+    <EmbeddedResource Include="$(CSweetGameTechnicalDirectorRepositoryRoot)/csweet-plugin.json" LogicalName="game-technical-director.json" />
     <EmbeddedResource Include="$(CSweetGameProducerRepositoryRoot)/csweet-plugin.json" LogicalName="game-producer.json" />
     <EmbeddedResource Include="$(CSweetSourceRepositoriesRoot)/CSweet.Agent.CreativeDirector.VideoGame/csweet-plugin.json" LogicalName="creative-director.json" />
     <EmbeddedResource Include="$(CSweetSourceRepositoriesRoot)/CSweet.Agent.Engineer.VideoGame/csweet-plugin.json" LogicalName="game-engineer.json" />
@@ -49,6 +50,6 @@
     <ProjectReference Include="$(CSweetGameDirectorRepositoryRoot)/src/CSweet.Agent.Director.VideoGame/CSweet.Agent.Director.VideoGame.csproj" Aliases="Director" />
     <ProjectReference Include="$(CSweetSourceRepositoriesRoot)/CSweet.Agent.CreativeDirector.VideoGame/src/CSweet.Agent.CreativeDirector.VideoGame/CSweet.Agent.CreativeDirector.VideoGame.csproj" Aliases="Creative" />
     <ProjectReference Include="$(CSweetGameProducerRepositoryRoot)/src/CSweet.Agent.Producer.VideoGame/CSweet.Agent.Producer.VideoGame.csproj" Aliases="Producer" />
-    <ProjectReference Include="$(CSweetSourceRepositoriesRoot)/CSweet.Agent.TechnicalDirector.VideoGame/src/CSweet.Agent.TechnicalDirector.VideoGame/CSweet.Agent.TechnicalDirector.VideoGame.csproj" Aliases="Technical" />
+    <ProjectReference Include="$(CSweetGameTechnicalDirectorRepositoryRoot)/src/CSweet.Agent.TechnicalDirector.VideoGame/CSweet.Agent.TechnicalDirector.VideoGame.csproj" Aliases="Technical" />
   </ItemGroup>
 </Project>

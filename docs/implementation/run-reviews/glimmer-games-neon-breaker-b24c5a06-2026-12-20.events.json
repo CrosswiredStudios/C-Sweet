@@ -1031,6 +1031,246 @@
       "result": "Gabriel deferred drafting further work pending resolution of the uncertainty. Sprint 4 has no scheduled items.",
       "nextOwner": "Gabriel Reyes",
       "source": "CoreWorkTasks ea738f80-803d-4f43-b4d4-8d6f4630897c and AgentWorkItems a1c64eed-c887-488e-bf92-35418f88f686"
+    },
+    {
+      "id": "release-reviewer-updated",
+      "observedAt": "2026-12-21T20:18:17.966926Z",
+      "from": "Owner",
+      "to": "Headquarters",
+      "purpose": "Install the published Technical Director 6.27.4 update",
+      "result": "The same Victor installation moved to revision 5, using the signed 6.27.4 release from commit 16afdef9f917. The failed 6.27.2 work remained in the inbox history.",
+      "nextOwner": "Headquarters",
+      "source": "AgentInstallations 1baf9e94-f261-46c7-811f-d5a8a367b4d0 and AgentPackageVersions 1dbf14b8-2864-4561-a9ae-2d38301daeb8"
+    },
+    {
+      "id": "release-review-redispatched",
+      "observedAt": "2026-12-21T20:18:22.674383Z",
+      "from": "Headquarters",
+      "to": "Victor Lin",
+      "purpose": "Resume the failed source inspection on #30",
+      "result": "The scheduler created traversal 1 on the original release execution with the previous build approval. The old attempt remained failed.",
+      "nextOwner": "Victor Lin",
+      "source": "WorkStageExecutions 272148d7-556d-4593-8bcd-73332095f8e0 and WorkExecutionAttempts 7720e6e5-f192-4f4b-b90b-78d7c7320c0f"
+    },
+    {
+      "id": "release-review-reclaimed",
+      "observedAt": "2026-12-21T20:18:49.735261Z",
+      "from": "Headquarters",
+      "to": "Victor Lin",
+      "purpose": "Claim the renewed technical review",
+      "result": "Victor claimed the new review lease on #30.",
+      "nextOwner": "Victor Lin",
+      "source": "AgentWorkItems e0a25df7-d020-43c6-82d7-bb68558bd1d1 and AgentWorkAttempts 65115d45-82d9-4fb7-991a-6ac7a1b9f223"
+    },
+    {
+      "id": "release-review-first-batch",
+      "observedAt": "2026-12-21T20:19:11.360919Z",
+      "from": "Victor Lin",
+      "to": "Headquarters",
+      "purpose": "Retain the first authorized source inspection",
+      "result": "The first live model result was verified and saved. The old pre-inference failure was cleared.",
+      "nextOwner": "Victor Lin",
+      "source": "PluginOperationalStates 4b73297b-e3e7-4c3e-964a-c828bccc990d"
+    },
+    {
+      "id": "release-review-interrupted",
+      "observedAt": "2026-12-21T20:33:11.962177Z",
+      "from": "AgentHost",
+      "to": "Headquarters",
+      "purpose": "Account for the live inference interrupted by a Debug restart",
+      "result": "The host recorded the interrupted call after 24 validated batches covering 26 unique source parts. No verdict was submitted.",
+      "nextOwner": "Headquarters",
+      "source": "AgentRunLogs 91f44970-03a7-41d9-84b5-1ea3ca0f7a50"
+    },
+    {
+      "id": "release-review-runtime-failed",
+      "observedAt": "2026-12-21T20:34:05.915502Z",
+      "from": "AgentHost",
+      "to": "Headquarters",
+      "purpose": "Retire the interrupted runtime",
+      "result": "The runtime that had been reviewing #30 entered Failed.",
+      "nextOwner": "Headquarters",
+      "source": "AgentRuntimeInstances 41aec4d5-d66f-45b4-8a66-81e696905b5a"
+    },
+    {
+      "id": "release-review-lease-lost",
+      "observedAt": "2026-12-21T20:35:07.016728Z",
+      "from": "Headquarters",
+      "to": "Headquarters",
+      "purpose": "Settle the expired lease when the replacement connected",
+      "result": "The inbox recorded lease_expired on the lost attempt. The single-claim assignment went to DeadLetter.",
+      "nextOwner": "Headquarters",
+      "source": "AgentWorkAttempts 65115d45-82d9-4fb7-991a-6ac7a1b9f223"
+    },
+    {
+      "id": "release-review-interruption-blocked",
+      "observedAt": "2026-12-21T20:35:09.991134Z",
+      "from": "Headquarters",
+      "to": "Headquarters",
+      "purpose": "Reconcile the release after the interruption",
+      "result": "The review stopped on the expired lease. The previous update recovery only recognized the processing exception.",
+      "nextOwner": "Headquarters",
+      "source": "WorkDeliveryExecutions 106ecaed-1fa1-40f3-8ce9-9ceb90aeef19"
+    },
+    {
+      "id": "release-review-reassigned-after-interruption",
+      "observedAt": "2026-12-21T21:04:28.347454Z",
+      "from": "Headquarters",
+      "to": "Victor Lin",
+      "purpose": "Reauthorize #30 after the lost runtime",
+      "result": "The API created a fresh technical review on traversal 2 of the original execution, with Victor still on 6.27.4. The prior lease remained closed.",
+      "nextOwner": "Victor Lin",
+      "source": "WorkStageExecutions 1d77aaed-6bc7-4217-a4b4-351f8ca5a224 and WorkExecutionAttempts d5f2fe5c-4f50-41e5-8b23-c62803d28ed5"
+    },
+    {
+      "id": "release-review-checkpoint-lease",
+      "observedAt": "2026-12-21T21:06:15.361244Z",
+      "from": "Headquarters",
+      "to": "Victor Lin",
+      "purpose": "Resume #30 after recovery of the interrupted lease",
+      "result": "Victor 6.27.4 claimed the single replacement assignment on the same release candidate. The two previous attempts remained closed.",
+      "nextOwner": "Victor Lin",
+      "source": "AgentWorkItems 837b450f-65e4-4389-aeea-6f53a9bd119b and AgentWorkAttempts e7868175-7b54-4de8-837d-cc27a9e5c5ab"
+    },
+    {
+      "id": "release-review-next-inspection",
+      "observedAt": "2026-12-21T21:06:58.889390Z",
+      "from": "Victor Lin",
+      "to": "Headquarters",
+      "purpose": "Resume inspection at the first unfinished batch",
+      "result": "Progress on the fresh lease marked batches 1 through 24 as reused. The first new live inference produced the stored batch 25. The 25 batches covered 27 unique parts under one identity.",
+      "nextOwner": "Victor Lin",
+      "source": "PluginOperationalStates cf5a84d1-a871-423e-b8f2-8080208c29e7 and AgentWorkAttempts e7868175-7b54-4de8-837d-cc27a9e5c5ab"
+    },
+    {
+      "id": "release-review-all-inspections",
+      "observedAt": "2026-12-21T21:35:16.797276Z",
+      "from": "Victor Lin",
+      "to": "Headquarters",
+      "purpose": "Finish source coverage for #30",
+      "result": "Checkpoint 72 completed all 92 distinct parts. The replacement lease reused 24 prior checkpoints and wrote 48 new inspections.",
+      "nextOwner": "Victor Lin",
+      "source": "PluginOperationalStates ee0b3359-d6c6-4bd1-ad50-0e25d903d773"
+    },
+    {
+      "id": "release-review-requested-changes",
+      "observedAt": "2026-12-21T21:43:56.957688Z",
+      "from": "Victor Lin",
+      "to": "Gabriel Reyes",
+      "purpose": "Return the independent technical verdict for #30",
+      "result": "One completed review requested changes. Headquarters retained 74 findings for the candidate in one correction handoff. The release remains unaccepted.",
+      "nextOwner": "Gabriel Reyes",
+      "source": "WorkExecutionAttempts d5f2fe5c-4f50-41e5-8b23-c62803d28ed5 and WorkDeliveryPlans.CorrectionsJson 1acf349e-c410-4a39-89c4-0c8d7352a754"
+    },
+    {
+      "id": "first-release-correction-plan",
+      "observedAt": "2026-12-21T21:46:51.872418Z",
+      "from": "Gabriel Reyes",
+      "to": "Headquarters",
+      "purpose": "Coordinate corrective work on the rejected increment",
+      "result": "One corrective plan covers the 74 findings through #32, #33, #34 and #35. The rejected release remains linked to the correction.",
+      "nextOwner": "Gabriel Reyes",
+      "source": "WorkDeliveryPlans ebb859ae-6b2f-446b-978c-bd13661ebc4d"
+    },
+    {
+      "id": "corrective-sprint-four-start",
+      "observedAt": "2026-12-21T21:48:58.048268Z",
+      "from": "Gabriel Reyes",
+      "to": "Headquarters",
+      "purpose": "Start the planned fourth sprint for corrective delivery",
+      "result": "Production Sprint 4 became Active with four corrective tasks. One execution was created. The rejected release was neither promoted nor accepted.",
+      "nextOwner": "Adrian Silva",
+      "source": "WorkSprints 23e005b8-be18-4165-9238-3f59fa000e54 and WorkSprintExecutions a9dfb847-9366-4b16-9a65-6315ade1bc20"
+    },
+    {
+      "id": "corrective-sprint-four-pickup",
+      "observedAt": "2026-12-21T21:48:59.434194Z",
+      "from": "Headquarters",
+      "to": "Adrian Silva",
+      "purpose": "Dispatch the first corrective task",
+      "result": "Adrian 4.12.1 took the specialist execution lease for #32. The remaining three tasks were Ready.",
+      "nextOwner": "Adrian Silva",
+      "source": "AgentWorkItems 5331a60f-20a7-4b24-b378-80968896c207 and AgentWorkAttempts 4e75087e-719e-4002-b4b4-edc73bad4735"
+    },
+    {
+      "id": "sprint-four-second-correction-pickup",
+      "observedAt": "2026-12-21T22:04:03.144077Z",
+      "from": "Headquarters",
+      "to": "Adrian Silva",
+      "purpose": "Dispatch #33 after the first development handoff",
+      "result": "Adrian took the specialist lease on #33 within the existing corrective sprint.",
+      "nextOwner": "Adrian Silva",
+      "source": "AgentWorkAttempts cd9b84c0-ba4e-4c23-a676-d3d01cddd8b5"
+    },
+    {
+      "id": "sprint-four-first-correction-review",
+      "observedAt": "2026-12-21T22:04:10.658464Z",
+      "from": "Headquarters",
+      "to": "Victor Lin",
+      "purpose": "Review #32 independently",
+      "result": "Victor claimed technical review of #32 while Adrian worked on #33. Sprint 4 retained one execution.",
+      "nextOwner": "Victor Lin",
+      "source": "AgentWorkAttempts a1d8de2c-fc18-49e9-a179-b5e2bc5e7bc0"
+    },
+    {
+      "id": "sprint-four-restart-third-task",
+      "observedAt": "2026-12-21T22:34:48.340439Z",
+      "from": "Headquarters",
+      "to": "Adrian Silva",
+      "purpose": "Continue autonomous execution following Debug restart",
+      "result": "Adrian claimed #34. The expired #33 lease was retained in history and its stage returned to the pending queue.",
+      "nextOwner": "Adrian Silva",
+      "source": "AgentWorkAttempts 309d60a6-2868-4c45-a93f-a4a1ea71ce05 and cd9b84c0-ba4e-4c23-a676-d3d01cddd8b5"
+    },
+    {
+      "id": "sprint-four-retry-first-review",
+      "observedAt": "2026-12-21T22:37:43.281702Z",
+      "from": "Headquarters",
+      "to": "Victor Lin",
+      "purpose": "Dispatch the interrupted #32 review again",
+      "result": "After the expired lease was reconciled, the scheduler made one replacement review available. The installation was transitioning to 6.27.5.",
+      "nextOwner": "Victor Lin",
+      "source": "AgentWorkItems 223ea11d-f2b2-43bf-8b2f-f0262fb8d861"
+    },
+    {
+      "id": "sprint-four-updated-review-lease",
+      "observedAt": "2026-12-21T22:39:54.255988Z",
+      "from": "Headquarters",
+      "to": "Victor Lin",
+      "purpose": "Resume technical review of #32 under 6.27.5",
+      "result": "After the installed package became Current, Victor acquired the one pending review lease. The corrective sprint still had four tasks and one execution.",
+      "nextOwner": "Victor Lin",
+      "source": "AgentWorkAttempts 6ad848d5-42a1-42e1-8526-42cc3a1dea6a"
+    },
+    {
+      "id": "sprint-four-33-workspace-search",
+      "observedAt": "2026-12-21T22:49:54.952Z",
+      "from": "Adrian Silva",
+      "to": "Workspace",
+      "purpose": "Locate code for #33, the combo scoring correction",
+      "result": "Search files returned in 200 ms as operation 12. The progress record identifies the tool but omits the search expression and paths.",
+      "nextOwner": "Adrian Silva",
+      "source": "AgentWorkItems 108e973e-d20d-4c13-b7d7-2a904c03b457, workspace progress 45–47"
+    },
+    {
+      "id": "sprint-four-33-large-inference",
+      "observedAt": "2026-12-21T22:49:55.438180Z",
+      "from": "Adrian Silva",
+      "to": "Model provider",
+      "purpose": "Continue implementation of #33 after workspace search",
+      "result": "Invocation 9 carried 3,766,766 message characters and used 685,184 input tokens. The prior request used 43,928 input tokens.",
+      "nextOwner": "Adrian Silva",
+      "source": "AgentRunLogs c3e10416-8876-4bce-aa0c-5c69213309d5"
+    },
+    {
+      "id": "sprint-four-33-search-retention",
+      "observedAt": "2026-12-21T22:55:08.815Z",
+      "from": "Adrian Silva",
+      "to": "Model provider",
+      "purpose": "Continue #33 after a directory listing and a file read",
+      "result": "Invocation 10 still carried 3,770,934 message characters after the prior response returned only 140 output tokens.",
+      "nextOwner": "Adrian Silva",
+      "source": "AgentWorkItems 108e973e-d20d-4c13-b7d7-2a904c03b457, development-implementation invocation 10"
     }
   ]
 }
