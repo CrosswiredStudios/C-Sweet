@@ -48,7 +48,10 @@ public sealed record ProjectPortfolioItem(
     public DashboardReport<ProjectLeadUpdate>? LatestLeadUpdate { get; init; }
 }
 
-public sealed record ProjectMember(Guid Id, string Name, string? Role);
+public sealed record ProjectMember(Guid Id, string Name, string? Role)
+{
+    public IReadOnlyList<Guid> TeamIds { get; init; } = [];
+}
 public sealed record ProjectSprintTransition(ProjectCompletedSprint? Last, ProjectPlannedSprint? Next,
     ProjectBoardActivity? Activity);
 public sealed record ProjectCompletedSprint(Guid Id, Guid BoardId, string Name, DateTimeOffset? CompletedAt);
@@ -103,7 +106,12 @@ public sealed record ProjectInspectionResource(
     string? ProviderPackageVersion,
     DateTimeOffset? OccurredAt,
     string DeepLink,
-    JsonElement Metadata);
+    JsonElement Metadata)
+{
+    public bool CanDecide { get; init; }
+    public bool CanReadWorkItem { get; init; }
+    public string? DiscussionHref { get; init; }
+}
 
 public sealed record ProjectAuditEntry(
     Guid Id,
@@ -140,6 +148,7 @@ public sealed record ProjectInspectionResponse(
     IReadOnlyList<ProjectAuditEntry> Audit,
     DateTimeOffset GeneratedAt)
 {
+    public IReadOnlyDictionary<Guid, string> ActorNames { get; init; } = new Dictionary<Guid, string>();
     public bool CanRename { get; init; }
     public ProjectBoardActivity? Blocker { get; init; }
     public bool HasPlayableBuild { get; init; }

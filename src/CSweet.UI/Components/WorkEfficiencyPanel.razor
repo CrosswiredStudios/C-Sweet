@@ -1,9 +1,10 @@
 @using CSweet.Contracts.Analytics
+@using CSweet.UI.Components.Projects
 @inject HttpClient Http
 @implements IAsyncDisposable
 @inject IAppLocalizer L
 
-<section class="efficiency-panel" aria-label="@L["WorkEfficiencyPanel.WorkEfficiency"]">
+<section class="efficiency-panel @(Records is null ? "" : "project-efficiency")" aria-label="@L["WorkEfficiencyPanel.WorkEfficiency"]">
     <div class="efficiency-toolbar">
         <div><MudText Typo="Typo.h6">@L["WorkEfficiencyPanel.WorkEfficiency"]</MudText><MudText Typo="Typo.caption">@L["WorkEfficiencyPanel.UsageDeliveryTimeAndRework"]</MudText></div>
         <MudSelect T="string" Label="@L["WorkEfficiencyPanel.UsagePeriod"]" Value="_window" ValueChanged="ChangeWindow" Dense="true" Class="efficiency-period">
@@ -27,6 +28,71 @@
     @if (_report is not null && (SelectedScope is not null || !WorkstreamId.HasValue && !WorkItemId.HasValue))
     {
         var total = SelectedScope?.Total ?? _report.BusinessTotal;
+        @if (Records is not null && SelectedScope is not null)
+        {
+            <ProjectSplit Title="@L["Tabs.DirectCosts"]" Icon="@Icons.Material.Outlined.Insights" Href="@Records.Tab("efficiency")"
+                          Rows="_rows" RequestedId="Records.RequestedId" Empty="@L["WorkEfficiencyPanel.NoWorkHasBeenRecorded"]">
+                <BeforeList>
+                    <div>
+                        <small>@L["Tabs.ProjectCost"] · USD</small>
+                        <div class="money">@InferenceCostDisplay.Total(total.Cost)</div>
+                        <small>@L["WorkEfficiencyPanel.ActiveAgentTime"] · @Duration(total.ActiveAgentTimeMs) · @L["WorkEfficiencyPanel.TotalTokens"] · @Tokens(total,true)</small>
+                    </div>
+                    <div class="spread foot">
+                        <strong>@L["WorkEfficiencyPanel.UsageCoverage"]</strong>
+                        <span class="tag" data-tone="@(total.FullyReportedCalls == total.ModelCalls ? "done" : "waiting")">
+                            @total.FullyReportedCalls / @total.ModelCalls @L["WorkEfficiencyPanel.ModelCalls"]
+                        </span>
+                    </div>
+                </BeforeList>
+                <Detail Context="id">
+                    @{
+                        var item = _ranked.First(x => x.Id == id);
+                        var usage = item.Direct;
+                        var resource = Records.Project.Work.FirstOrDefault(w => w.Id == id && w.CanReadWorkItem);
+                    }
+                    <span class="tag" data-tone="@ProjectRecords.Tone(item.Status)">@ProjectRecords.Label(L,item.Status)</span>
+                    <h3>@item.Title</h3>
+                    <div class="spread">
+                        <div><small>@L["Tabs.Direct"] · USD</small><b>@InferenceCostDisplay.Total(usage.Cost)</b></div>
+                        <div><small>@L["WorkEfficiencyPanel.TotalTokens"]</small><b>@Tokens(usage,true)</b></div>
+                        <div><small>@L["WorkEfficiencyPanel.ActiveAgentTime"]</small><b>@Duration(usage.ActiveAgentTimeMs)</b></div>
+                    </div>
+                    <div class="note" data-tone="@(usage.FullyReportedCalls == usage.ModelCalls ? "done" : "waiting")">
+                        <b>@L["WorkEfficiencyPanel.UsageCoverage"] · @usage.FullyReportedCalls / @usage.ModelCalls</b>
+                        <p>@item.AttributionCoverage</p>
+                    </div>
+                    <div class="group foot">
+                        <b>@L["WorkEfficiencyPanel.Lifetime"]</b>
+                        <div class="spread">
+                            <div><small>@L["WorkEfficiencyPanel.ElapsedTime"]</small>@Elapsed(item)</div>
+                            <div><small>@L["LinkedCommitments.Waiting"]</small>@Duration(item.Lifecycle.WaitingTimeMs)</div>
+                        </div>
+                        @if (!item.Lifecycle.CompleteHistory) { <small>@L["WorkEfficiencyPanel.LifecycleRecordingBeganAfterThis"]</small> }
+                    </div>
+                    @if (resource is not null)
+                    {
+                        <a class="action" href="@Records.WorkLink(resource)">@L["Portfolio.OpenTicket"]</a>
+                        @if (resource.ActorOrganizationUserId is Guid member && Records.Name(member) is { } name)
+                        { <a class="jump" href="@Records.Link("people",member)">@name</a> }
+                    }
+                    @if (_inlineCalls && _selected?.Id == item.Id)
+                    {
+                        @CallDetails
+                    }
+                    else
+                    {
+                        <button class="jump" type="button" @onclick="() => SelectAsync(item, inline: true)">@L["WorkEfficiencyPanel.ModelCallHistorySelectedReporting"]</button>
+                    }
+                </Detail>
+            </ProjectSplit>
+            <button type="button" class="hierarchy-toggle" aria-expanded="@_hierarchy" @onclick="() => _hierarchy = !_hierarchy">
+                <MudIcon Icon="@(_hierarchy ? Icons.Material.Outlined.ExpandLess : Icons.Material.Outlined.ExpandMore)" />
+                @L["Tabs.Hierarchy"]
+            </button>
+        }
+        @if (Records is null || _hierarchy)
+        {
         <div class="efficiency-stats">
             <div class="efficiency-stat"><small>Estimated inference cost (USD)</small><strong>@InferenceCostDisplay.Total(total.Cost)</strong></div>
 <div class="efficiency-stat"><small>@L["WorkEfficiencyPanel.TotalTokens"]</small><strong>@Tokens(total, SelectedScope is not null)</strong><small>@TokenUsageDisplay.Format(total.InputTokens, total.ModelCalls, total.InputReportedCalls, total.PendingCalls, SelectedScope is not null) input · @TokenUsageDisplay.Format(total.OutputTokens, total.ModelCalls, total.OutputReportedCalls, total.PendingCalls, SelectedScope is not null) output</small></div>
@@ -66,7 +132,27 @@
                 </tbody>
             </table>
         </div>
+        }
+        @if (Records is not null && !_hierarchy)
+        {
+            @if (_report.Truncated) { <MudAlert Severity="Severity.Warning">@L["WorkEfficiencyPanel.PartialReportNarrowTheDate"]</MudAlert> }
+            <details class="efficiency-coverage"><summary>@L["WorkEfficiencyPanel.HowTheseNumbersAreMeasured"]</summary><p>@_report.CoverageNote</p></details>
+        }
         @if (!_report.WorkItems.Any() && !_report.Projects.Any()) { <MudText Class="pa-4">@L["WorkEfficiencyPanel.NoWorkHasBeenRecorded"]</MudText> }
+        @if (!_inlineCalls) { @CallDetails }
+        @if (!WorkstreamId.HasValue && !WorkItemId.HasValue) { <MudText Typo="Typo.caption" Class="mt-4">Business overhead: @Tokens(_report.BusinessOverhead) tokens · Unattributed: @Tokens(_report.Unattributed) · Historical calls with partial instrumentation: @_report.BusinessTotal.LegacyCalls.ToString("N0")</MudText> }
+        <div class="efficiency-toolbar mt-3">
+            <MudLink Href="@($"api/organizations/{OrganizationId}/analytics/efficiency/export{ReportQuery()}")" download="work-efficiency.csv">Export business report (CSV)</MudLink>
+            @if (!WorkstreamId.HasValue && !WorkItemId.HasValue) { <MudLink Href="benchmarks">@L["WorkEfficiencyPanel.CompareBusinesses"]</MudLink> }
+            <MudText Typo="Typo.caption">Generated @_report.GeneratedAt.ToLocalTime().ToString("g")</MudText>
+        </div>
+    }
+    @if (_report is not null && (WorkstreamId.HasValue || WorkItemId.HasValue) && SelectedScope is null) { <div class="efficiency-empty"><h3>@L["WorkEfficiencyPanel.NoUsageRecordedForThis"]</h3><p>@L["WorkEfficiencyPanel.TryADifferentReportingPeriod"]</p></div> }
+</section>
+
+@code {
+    private bool _inlineCalls;
+    private RenderFragment CallDetails => @<text>
         @if (_selected is not null)
         {
             <MudPaper Outlined="true" Class="pa-4 mt-4">
@@ -96,20 +182,23 @@
                 }
             </MudPaper>
         }
-        @if (!WorkstreamId.HasValue && !WorkItemId.HasValue) { <MudText Typo="Typo.caption" Class="mt-4">Business overhead: @Tokens(_report.BusinessOverhead) tokens · Unattributed: @Tokens(_report.Unattributed) · Historical calls with partial instrumentation: @_report.BusinessTotal.LegacyCalls.ToString("N0")</MudText> }
-        <div class="efficiency-toolbar mt-3">
-            <MudLink Href="@($"api/organizations/{OrganizationId}/analytics/efficiency/export{ReportQuery()}")" download="work-efficiency.csv">Export business report (CSV)</MudLink>
-            @if (!WorkstreamId.HasValue && !WorkItemId.HasValue) { <MudLink Href="benchmarks">@L["WorkEfficiencyPanel.CompareBusinesses"]</MudLink> }
-            <MudText Typo="Typo.caption">Generated @_report.GeneratedAt.ToLocalTime().ToString("g")</MudText>
-        </div>
-    }
-    @if (_report is not null && (WorkstreamId.HasValue || WorkItemId.HasValue) && SelectedScope is null) { <div class="efficiency-empty"><h3>@L["WorkEfficiencyPanel.NoUsageRecordedForThis"]</h3><p>@L["WorkEfficiencyPanel.TryADifferentReportingPeriod"]</p></div> }
-</section>
+    </text>;
 
-@code {
     [Parameter] public Guid OrganizationId { get; set; }
     [Parameter] public Guid? WorkstreamId { get; set; }
     [Parameter] public Guid? WorkItemId { get; set; }
+    [Parameter] public ProjectRecords? Records { get; set; }
+    private bool _hierarchy;
+    private List<WorkEfficiencyRow> _ranked = [];
+    private IReadOnlyList<ProjectRow> _rows = [];
+    private void RankDirectCosts()
+    {
+        _ranked = _report?.WorkItems.Where(x => x.WorkstreamId == WorkstreamId)
+            .OrderByDescending(x => x.Direct.Cost.HighUsd).ThenByDescending(x => x.Direct.ModelCalls).ThenBy(x => x.Title).ToList() ?? [];
+        var maximum = _ranked.FirstOrDefault()?.Direct.Cost.HighUsd ?? 0;
+        _rows = _ranked.Select(x => new ProjectRow(x.Id, x.Title, ProjectRecords.Label(L,x.Status), x.Kind, null,
+            Cost:InferenceCostDisplay.Total(x.Direct.Cost), Share:maximum > 0 ? x.Direct.Cost.HighUsd / maximum : null)).ToList();
+    }
     private WorkEfficiencyResponse? _report;
     private WorkEfficiencyRow? _selected;
     private EfficiencyActivityResponse? _activity;
@@ -167,7 +256,18 @@
         ? Duration(value + (row.Lifecycle.IsOpen ? Math.Max(0, (long)(DateTimeOffset.UtcNow - _receivedAt).TotalMilliseconds) : 0))
         : row.Lifecycle.TimingState;
     private async Task ChangeActivityScope(bool value) { _subtree = value; await LoadActivityAsync(0); }
-    protected override Task OnParametersSetAsync() => LoadAsync();
+    private Guid? _previousRecord;
+    protected override Task OnParametersSetAsync()
+    {
+        if (Records is not null && _report is not null && _previousRecord != Records.RequestedId)
+        {
+            _previousRecord = Records.RequestedId;
+            ClearSelection();
+            return Task.CompletedTask;
+        }
+        _previousRecord = Records?.RequestedId;
+        return LoadAsync();
+    }
     private async Task ChangeWindow(string value) { _window = value; if (value != "custom") await LoadAsync(); }
     private string Query()
     {
@@ -193,23 +293,38 @@
         try
         {
             using var response = await Http.GetAsync($"api/organizations/{OrganizationId}/analytics/efficiency{Query()}");
-            if (response.StatusCode == System.Net.HttpStatusCode.Forbidden) { _error = L["WorkEfficiencyPanel.EfficiencyReportingIsAvailableTo"]; return; }
+            if (response.StatusCode == System.Net.HttpStatusCode.Forbidden) { _report = null; ClearSelection(); _error = L["WorkEfficiencyPanel.EfficiencyReportingIsAvailableTo"]; return; }
             response.EnsureSuccessStatusCode(); _report = await response.Content.ReadFromJsonAsync<WorkEfficiencyResponse>();
             _receivedAt = DateTimeOffset.UtcNow;
+            if (Records is not null) RankDirectCosts();
             _selected = _report?.Projects.Concat(_report.WorkItems).FirstOrDefault(x => x.Id == selectedId);
             if (_selected is not null) await LoadActivityAsync(_activity?.Offset ?? 0);
         }
         catch (Exception) { _error = L["WorkEfficiencyPanel.TheEfficiencyReportCouldNot"]; }
         finally { _loading = false; }
     }
-    private async Task SelectAsync(WorkEfficiencyRow row) { _selected = row; await LoadActivityAsync(0); }
-    private void ClearSelection() { _selected = null; _activity = null; }
+    private async Task SelectAsync(WorkEfficiencyRow row, bool inline = false)
+    {
+        _inlineCalls = inline;
+        _activity = null;
+        _selected = row;
+        _subtree = !inline;
+        await LoadActivityAsync(0);
+    }
+    private void ClearSelection() { _inlineCalls = false; _selected = null; _activity = null; }
+    private int _activityRequest;
     private Task PreviousAsync() => LoadActivityAsync(Math.Max(0, (_activity?.Offset ?? 0) - 25));
     private Task NextAsync() => LoadActivityAsync((_activity?.Offset ?? 0) + 25);
     private async Task LoadActivityAsync(int offset)
     {
         if (_selected is null) return;
-        try { _activity = await Http.GetFromJsonAsync<EfficiencyActivityResponse>($"api/organizations/{OrganizationId}/analytics/efficiency/activity?{(_selected.Kind == "Project" ? "workstreamId" : "workItemId")}={_selected.Id}&offset={offset}&limit=25&subtree={_subtree.ToString().ToLowerInvariant()}{ReportQuery().Replace("?", "&")}"); }
+        var request = ++_activityRequest;
+        var selected = _selected;
+        try
+        {
+            var result = await Http.GetFromJsonAsync<EfficiencyActivityResponse>($"api/organizations/{OrganizationId}/analytics/efficiency/activity?{(_selected.Kind == "Project" ? "workstreamId" : "workItemId")}={_selected.Id}&offset={offset}&limit=25&subtree={_subtree.ToString().ToLowerInvariant()}{ReportQuery().Replace("?", "&")}");
+            if (request == _activityRequest && selected == _selected) _activity = result;
+        }
         catch { _error = L["WorkEfficiencyPanel.CallHistoryCouldNotBe"]; }
     }
     private static string Tokens(EfficiencyUsage usage, bool unlinked = false) => TokenUsageDisplay.Format(usage.TotalTokens, usage.ModelCalls * 2, usage.InputReportedCalls + usage.OutputReportedCalls, usage.PendingCalls * 2, unlinked);

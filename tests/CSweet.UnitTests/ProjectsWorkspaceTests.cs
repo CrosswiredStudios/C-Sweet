@@ -77,6 +77,7 @@ public sealed partial class ProjectsWorkspaceTests
     [InlineData("teams", "people")]
     [InlineData("governance", "decisions")]
     [InlineData("evidence", "delivery")]
+    [InlineData("communications", "overview")]
     [InlineData("invalid", "overview")]
     public void ExistingSectionLinksRemainSupported(string oldTab, string current) => Assert.Equal(current, ProjectPresentation.Tab(oldTab));
 
@@ -108,8 +109,7 @@ public sealed partial class ProjectsWorkspaceTests
     [InlineData("efficiency", "Work efficiency")]
     [InlineData("people", "Supervision")]
     [InlineData("documents", "Reviews")]
-    [InlineData("communications", "No communications yet")]
-    [InlineData("decisions", "Authority")]
+    [InlineData("decisions", "Milestones")]
     [InlineData("delivery", "Evaluations")]
     [InlineData("audit", "Audit timeline")]
     public async Task ProjectSectionsRenderTheirOwnContent(string tab, string expected)
@@ -124,7 +124,8 @@ public sealed partial class ProjectsWorkspaceTests
         if (tab is "people" or "overview") Assert.Contains($"/projects/{api.ProjectId}/members", html);
         var picker = html.Split("class=\"project-section-picker\"")[1].Split("</select>")[0];
         Assert.Contains($"aria-label=\"Project sections\" value=\"{tab}\"", picker);
-        Assert.Equal(9, picker.Split("<option ").Length - 1);
+        Assert.DoesNotContain("communications", picker);
+        Assert.Equal(8, picker.Split("<option ").Length - 1);
         Assert.Contains($"?tab={tab}\" aria-current=\"page\"", html);
         Assert.DoesNotContain("Refresh delivery status", html);
         if (Environment.GetEnvironmentVariable("CSWEET_DETAIL_PREVIEWS") is string path) await File.WriteAllTextAsync(Path.Combine(path, $"detail-{tab}.html"), html);
@@ -190,7 +191,6 @@ public sealed partial class ProjectsWorkspaceTests
     [Theory]
     [InlineData("people")]
     [InlineData("documents")]
-    [InlineData("communications")]
     [InlineData("decisions")]
     [InlineData("audit")]
     public async Task ResourceTabsKeepUsefulLinksAndHideMissingRecordFields(string tab)
@@ -200,8 +200,10 @@ public sealed partial class ProjectsWorkspaceTests
         Assert.DoesNotContain("Not provided", html);
         Assert.DoesNotContain("Completed work.item.read.", html);
         if (tab == "audit") Assert.Contains("Show routine reads", html);
-        else { Assert.Contains("Needs attention first", html); Assert.Contains("Record details", html); Assert.Contains("href=\"/linked-record\"", html); }
-        if (tab is "people" or "documents" or "decisions") Assert.Contains("aria-pressed=\"true\"", html);
+        if (tab == "people") { Assert.Contains("Video Game Team", html); Assert.Contains("Matt", html); }
+        if (tab == "decisions") { Assert.Contains("Choose launch platforms", html); Assert.DoesNotContain("Authority", html); }
+        if (tab is "people" or "documents") Assert.Contains("href=\"/linked-record\"", html);
+        if (tab is "documents" or "decisions") Assert.Contains("Record details", html);
         if (tab == "documents") Assert.True(html.IndexOf("Technical feasibility", StringComparison.Ordinal) < html.IndexOf("Creative brief", StringComparison.Ordinal));
         if (Environment.GetEnvironmentVariable("CSWEET_DETAIL_PREVIEWS") is string path) await File.WriteAllTextAsync(Path.Combine(path, $"detail-{tab}-populated.html"), html);
     }
@@ -372,6 +374,7 @@ public sealed partial class ProjectsWorkspaceTests
         public bool CanRename { get; init; }
         public bool HasPlayableBuild { get; init; }
         public ProjectPlayableBuild? LatestBuild { get; init; }
+        public IReadOnlyList<WorkEfficiencyRow> Costs { get; set; } = [];
         public bool HasProjectUsage { get; init; }
         public ProjectSprintTransition? Transition { get; init; }
         public ProjectPortfolioItem? Overview { get; set; }
@@ -408,9 +411,9 @@ public sealed partial class ProjectsWorkspaceTests
             else if (path.EndsWith("/analytics/efficiency"))
             {
                 var total = new EfficiencyUsage(10, 999999, 0, 0, 0, 10, 10, 0, 0, 0, 1000);
-                var project = total with { InputTokens = 15000, OutputTokens = 5000, FullyReportedCalls = 10, ActiveAgentTimeMs = 90000 };
+                var project = total with { InputTokens = 15000, OutputTokens = 5000, FullyReportedCalls = 10, ActiveAgentTimeMs = 90000, Cost = new(14, 14, 9, 1) };
                 result = new WorkEfficiencyResponse(OrganizationId, DateTimeOffset.UtcNow, null, null, total, total, total,
-                    HasProjectUsage ? [new(ProjectId, null, ProjectId, "Project", "Neon Bash", "Active", project, project, new(null, null, null, null, null, 0, 0, false))] : [], [], false, "Only reported provider usage is counted.");
+                    HasProjectUsage ? [new(ProjectId, null, ProjectId, "Project", "Neon Bash", "Active", project, project, new(null, null, null, null, null, 0, 0, false))] : [], Costs, false, "Only reported provider usage is counted.");
             }
             else if (path.EndsWith("/resources"))
             {
@@ -422,7 +425,7 @@ public sealed partial class ProjectsWorkspaceTests
             else return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Forbidden));
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(result, result.GetType()) });
         }
-        private ProjectInspectionResponse Inspection()
+        public ProjectInspectionResponse Inspection()
         {
             if (!Populated) return new(Resource() with { Id = ProjectId }, new(0, 0, 0, 0, 0, 0, 0, false), [], [], [], [], [], [], [], DateTimeOffset.UtcNow) { CanRename = CanRename, HasPlayableBuild = HasPlayableBuild, LatestBuild = LatestBuild };
             ProjectInspectionResource Item(string type, string title, string status) => Resource() with { ResourceType = type, Title = title, Status = status, TypeKey = null, Revision = null, DeepLink = "/linked-record" };

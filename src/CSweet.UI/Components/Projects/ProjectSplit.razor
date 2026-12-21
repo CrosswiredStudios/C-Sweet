@@ -1,0 +1,100 @@
+@inject IAppLocalizer L
+
+<div class="project-split">
+    <div class="split-grid @(Inspecting ? "inspecting" : null)">
+        <section class="sheet directory">
+            <div class="heading">
+                <h2><MudIcon Icon="@Icon" Size="Size.Small" />@Title</h2>
+                @Controls
+            </div>
+            @BeforeList
+            @if (Rows.Count == 0)
+            {
+                <p class="sub">@Empty</p>
+            }
+            else
+            {
+                <div class="entries">
+                    @{ string? last = null; }
+                    @foreach (var row in Rows.Take(_limit))
+                    {
+                        @if (row.Group is not null && last != row.Group)
+                        {
+                            last = row.Group;
+                            <strong class="day">@row.Group</strong>
+                        }
+                        <a @key="row.Id" @ref="_links[row.Id]" id="@($"resource-{row.Id:N}")" href="@($"{Href}&record={row.Id:D}")"
+                           class="entry" data-tone="@row.Tone" aria-current="@(Selected == row.Id ? "true" : null)">
+                            @if (row.Initials is not null) { <span class="portrait" aria-hidden="true">@row.Initials</span> }
+                            else if (row.Icon is not null) { <span class="glyph"><MudIcon Icon="@row.Icon" Size="Size.Small" /></span> }
+                            <span class="entry-body">
+                                @if (!string.IsNullOrWhiteSpace(row.Status)) { <small class="state">@row.Status</small> }
+                                <strong>@row.Title</strong>
+                                @if (!string.IsNullOrWhiteSpace(row.Subtitle)) { <small>@row.Subtitle</small> }
+                                @if (row.Share is decimal share)
+                                { <progress max="1" value="@share.ToString(System.Globalization.CultureInfo.InvariantCulture)" aria-hidden="true"></progress> }
+                            </span>
+                            @if (row.Cost is not null) { <strong class="amount">@row.Cost</strong> }
+                            <MudIcon Icon="@Icons.Material.Outlined.ChevronRight" Size="Size.Small" />
+                        </a>
+                    }
+                </div>
+            }
+            @if (_limit < Rows.Count)
+            {
+                <button type="button" class="jump" @onclick="() => _limit += PageSize">@L["Common.ShowMore"] · @(Rows.Count - _limit)</button>
+            }
+            @AfterList
+        </section>
+        @if (Selected is Guid id)
+        {
+            <article class="sheet inspector" @key="id" tabindex="-1" @ref="_detail" aria-label="@Rows.First(x => x.Id == id).Title">
+                <a class="return" href="@Href"><MudIcon Icon="@Icons.Material.Outlined.ArrowBack" Size="Size.Small" />@L["Common.Back"] · @Title</a>
+                @Detail(id)
+            </article>
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+    [Parameter, EditorRequired] public string Href { get; set; } = "";
+    [Parameter, EditorRequired] public string Icon { get; set; } = "";
+    [Parameter, EditorRequired] public IReadOnlyList<ProjectRow> Rows { get; set; } = [];
+    [Parameter, EditorRequired] public RenderFragment<Guid> Detail { get; set; } = default!;
+    [Parameter] public Guid? RequestedId { get; set; }
+    [Parameter] public string? Empty { get; set; }
+    [Parameter] public RenderFragment? Controls { get; set; }
+    [Parameter] public RenderFragment? BeforeList { get; set; }
+    [Parameter] public RenderFragment? AfterList { get; set; }
+    private const int PageSize = 30;
+    private int _limit = PageSize;
+    private readonly Dictionary<Guid, ElementReference> _links = [];
+    private ElementReference _detail;
+    private Guid? _previous;
+    private bool Inspecting { get; set; }
+    private Guid? Selected => Inspecting ? RequestedId : Rows.FirstOrDefault()?.Id;
+
+    protected override void OnParametersSet()
+    {
+        Inspecting = false;
+        if (!RequestedId.HasValue) return;
+        for (var i = 0; i < Rows.Count; i++)
+        {
+            if (Rows[i].Id != RequestedId) continue;
+            Inspecting = true;
+            _limit = Math.Max(_limit, i + 1);
+            break;
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (RequestedId == _previous) return;
+        var last = _previous;
+        _previous = RequestedId;
+        if (Inspecting) await _detail.FocusAsync();
+        else if (last is Guid id && Rows.Any(r => r.Id == id) && _links.TryGetValue(id, out var link))
+            await link.FocusAsync();
+    }
+}

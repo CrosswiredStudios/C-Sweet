@@ -1,0 +1,110 @@
+@using CSweet.Contracts.Core
+@inject IAppLocalizer L
+@inject UserTime Time
+
+<ProjectSplit Title="@L["Projects.Audit.Title"]" Icon="@Icons.Material.Outlined.History"
+              Href="@Records.Tab("audit")" Rows="Rows" RequestedId="Records.RequestedId"
+              Empty="@L["Projects.Audit.NoMatches"]">
+    <Controls>
+        <div class="segments">
+            <button type="button" aria-pressed="@(Filter.Failures.ToString().ToLowerInvariant())" @onclick="() => Filter.Failures = true">@L["Tabs.Failures"]</button>
+            <button type="button" aria-pressed="@((!Filter.Failures).ToString().ToLowerInvariant())" @onclick="() => Filter.Failures = false">@L["EmployeeTimeline.AllOutcomes"]</button>
+        </div>
+    </Controls>
+    <BeforeList>
+        <div class="spread">
+            <small>@L["Tabs.RecentEvents"]</small>
+            <label><input type="checkbox" @bind="Filter.RoutineReads" /> @L["Projects.Audit.ShowRoutineReads"]</label>
+        </div>
+        <details>
+            <summary>@L["Projects.Audit.Filter"] · @L.Format("Projects.Audit.EventCount", new { count = Filtered.Count() })</summary>
+            <div class="group">
+                <label>@L["Projects.Audit.ActorLabel"]<input type="search" @bind="Filter.Actor" @bind:event="oninput" /></label>
+                <label>@L["Projects.Audit.ResourceLabel"]<input type="search" @bind="Filter.Resource" @bind:event="oninput" /></label>
+                <label>@L["Projects.Audit.CorrelationLabel"]<input type="search" @bind="Filter.Correlation" @bind:event="oninput" /></label>
+                <label>@L["Projects.Audit.OutcomeLabel"]<input type="search" @bind="Filter.Outcome" @bind:event="oninput" /></label>
+            </div>
+        </details>
+    </BeforeList>
+    <Detail Context="id">
+        @{
+            var entry = Records.Project.Audit.First(e => e.Id == id);
+            var related = Records.Project.Audit.Where(e => e.Id != id && !string.IsNullOrWhiteSpace(entry.CorrelationId)
+                && e.CorrelationId == entry.CorrelationId && (Filter.RoutineReads || !ProjectPresentation.IsRoutineRead(e))).ToList();
+        }
+        <span class="tag" data-tone="@ProjectRecords.Tone(entry.Outcome)">@entry.Outcome</span>
+        <h3>@Summary(entry)</h3>
+        <div class="spread"><strong>@Actor(entry)</strong><small>@Time.Format(entry.OccurredAt, "MMM d, yyyy · h:mm:ss tt")</small></div>
+        @if (Records.Source(entry.EntityId) is string link)
+        { <a class="action" href="@link">@L["Common.Open"] · @(entry.EntityType ?? entry.Category)</a> }
+        @if (related.Count != 0)
+        {
+            <div class="group foot">
+                <b>@L["Tabs.RelatedActivity"]</b>
+                @foreach (var other in related.Take(5))
+                {
+                    <a href="@Records.Link("audit",other.Id)" class="jump">@Summary(other)</a>
+                }
+                @if (related.Count > 5)
+                {
+                    <details>
+                        <summary>@L["Common.ShowMore"] (@(related.Count - 5))</summary>
+                        @foreach (var other in related.Skip(5))
+                        { <a href="@Records.Link("audit",other.Id)" class="jump">@Summary(other)</a> }
+                    </details>
+                }
+            </div>
+        }
+        <details>
+            <summary>@L["Projects.Audit.EventDetails"]</summary>
+            <dl>
+                <dt>@L["Projects.Audit.Field.Event"]</dt><dd>@entry.EventType</dd>
+                @if (entry.EntityId.HasValue) { <dt>@L["Projects.Audit.Field.Resource"]</dt><dd>@entry.EntityType @entry.EntityId</dd> }
+                @if (entry.CorrelationId is not null) { <dt>@L["Projects.Audit.Field.Correlation"]</dt><dd>@entry.CorrelationId</dd> }
+                @if (entry.ParentEventId.HasValue) { <dt>@L["Projects.Audit.Field.Causation"]</dt><dd>@entry.ParentEventId</dd> }
+                @if (entry.TraceId.HasValue) { <dt>@L["Projects.Audit.Field.Trace"]</dt><dd>@entry.TraceId</dd> }
+                <dt>@L["Projects.Audit.Field.Hash"]</dt><dd>@entry.RecordHash</dd>
+            </dl>
+        </details>
+    </Detail>
+</ProjectSplit>
+
+@code {
+    [Parameter, EditorRequired] public ProjectRecords Records { get; set; } = default!;
+    private ProjectListSettings Filter => Records.Settings;
+    private Guid? _requested;
+    protected override void OnParametersSet()
+    {
+        if (_requested == Records.RequestedId) return;
+        _requested = Records.RequestedId;
+        if (Records.Project.Audit.FirstOrDefault(x => x.Id == _requested) is { } selected && !Filtered.Contains(selected))
+        {
+            ClearFilters();
+            Filter.RoutineReads |= ProjectPresentation.IsRoutineRead(selected);
+        }
+    }
+    private void ClearFilters()
+    {
+        Filter.Actor = Filter.Resource = Filter.Outcome = "";
+        Filter.Failures = false;
+        Filter.Correlation = "";
+    }
+    private static bool Has(string text, string filter) => text.Contains(filter.Trim(), StringComparison.CurrentCultureIgnoreCase);
+    private static string Actor(ProjectAuditEntry entry) => entry.ActorDisplayName ?? entry.ActorAgentId ?? entry.ActorKind;
+    private string Summary(ProjectAuditEntry entry) => entry.Summary switch
+    {
+        "Completed work.item.comment." => L["ProjectOverview.Comment"],
+        _ when string.IsNullOrWhiteSpace(entry.Summary) || entry.Summary == $"Completed {entry.EventType}." =>
+            entry.EventType.Replace('.', ' ').Replace('-', ' '),
+        _ => entry.Summary
+    };
+    private IEnumerable<ProjectAuditEntry> Filtered => Records.Project.Audit
+        .Where(e => (Filter.RoutineReads || !ProjectPresentation.IsRoutineRead(e)) && (!Filter.Failures || ProjectRecords.Failed(e.Outcome)) &&
+            Has($"{Actor(e)} {e.ActorAgentId} {e.ActorInstallationId}",Filter.Actor) && Has($"{e.Summary} {e.EventType} {e.EntityType} {e.EntityId}",Filter.Resource) &&
+            Has($"{e.CorrelationId} {e.ParentEventId} {e.TraceId}",Filter.Correlation) && Has(e.Outcome,Filter.Outcome))
+        .OrderByDescending(e => e.OccurredAt).ThenByDescending(e => e.Sequence);
+    private IReadOnlyList<ProjectRow> Rows => Filtered.Select(e => new ProjectRow(e.Id, Summary(e),
+        $"{Actor(e)} · {Time.Format(e.OccurredAt,"t")}", e.Outcome, ProjectRecords.Failed(e.Outcome)
+            ? Icons.Material.Outlined.ErrorOutline : Icons.Material.Outlined.History, ProjectRecords.Tone(e.Outcome),
+        Group:Time.Format(e.OccurredAt,"MMM d, yyyy"))).ToArray();
+}

@@ -144,3 +144,8 @@ details { margin-top:16px; font-size:.85rem; color:var(--mud-palette-text-second
 }
 @media(prefers-reduced-motion:reduce) { .project-detail-workspace .project-tabs a { transition:none; } }
 .project-header-actions { display:flex; flex-wrap:wrap; gap:12px; }
+
+.legacy-chats { display:flex; align-items:center; gap:14px; flex-wrap:wrap; margin-bottom:18px; overflow-wrap:anywhere; }
+.legacy-chats a { color:var(--activity-accent); }
+.project-mark { width:60px; height:60px; display:grid; place-items:center; border-radius:15px; background:linear-gradient(145deg,#47346e,#8864b4); color:white; flex:none; overflow:hidden; }
+.project-mark img { width:100%; height:100%; object-fit:cover; }

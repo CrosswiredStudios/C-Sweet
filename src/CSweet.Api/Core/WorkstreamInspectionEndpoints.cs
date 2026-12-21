@@ -103,6 +103,15 @@ public static class WorkstreamInspectionEndpoints
             includePortfolio ? await ProjectPortfolioReader.PopulateAsync(db, actor, summaries, token) : summaries));
     }
 
+    private static bool CanDecideGate(WorkstreamGateRecord gate, OrganizationPermissionLevel permission,
+        bool accountableManager, bool supervisor)
+    {
+        var roles = JsonSerializer.Deserialize<string[]>(gate.RequiredReviewerRoleKeysJson) ?? [];
+        return roles.Contains("human-owner", StringComparer.Ordinal)
+            ? permission == OrganizationPermissionLevel.Owner
+            : permission >= OrganizationPermissionLevel.Manager || accountableManager || supervisor;
+    }
+
     private static async Task<IResult> DecideGateAsync(
         Guid organizationId, Guid workstreamId, Guid gateId, HumanGateDecisionRequest request,
         HttpContext http, CSweetDbContext db, IAuditEventWriter audit, CancellationToken token)
@@ -116,15 +125,10 @@ public static class WorkstreamInspectionEndpoints
         var gate = await db.WorkstreamGates.SingleOrDefaultAsync(x =>
             x.OrganizationId == organizationId && x.WorkstreamId == workstreamId && x.Id == gateId, token);
         if (actor is null || workstream is null || gate is null) return Results.NotFound();
-        var requiredRoles = JsonSerializer.Deserialize<IReadOnlyList<string>>(gate.RequiredReviewerRoleKeysJson) ?? [];
-        var requiresOwner = requiredRoles.Contains("human-owner", StringComparer.Ordinal);
         var supervisor = await db.WorkstreamSupervisionAssignments.AsNoTracking().AnyAsync(x =>
             x.WorkstreamId == workstreamId && x.SupervisorOrganizationUserId == actor.Id && x.EndsAt == null, token);
-        var authorized = requiresOwner
-            ? actor.PermissionLevel == OrganizationPermissionLevel.Owner
-            : actor.PermissionLevel >= OrganizationPermissionLevel.Manager ||
-              workstream.AccountableManagerOrganizationUserId == actor.Id || supervisor;
-        if (!authorized) return Results.Forbid();
+        if (!CanDecideGate(gate, actor.PermissionLevel, workstream.AccountableManagerOrganizationUserId == actor.Id, supervisor))
+            return Results.Forbid();
         if (gate.Revision != request.ExpectedRevision)
             return Results.Conflict(new { error = "stale_gate", currentRevision = gate.Revision });
         if (gate.Status != W.WorkstreamGateStatuses.Submitted)
@@ -219,9 +223,9 @@ public static class WorkstreamInspectionEndpoints
             x.Status is not ("Completed" or "Cancelled") &&
             (x.Status == "Blocked" || !string.IsNullOrWhiteSpace(x.BlockReason))).ToList();
         ProjectBoardActivity? blocker = null;
+        var allowed = await ProjectPortfolioReader.ReadBoardPermissionsAsync(db, actor, token);
         if (blocked.Count > 0)
         {
-            var allowed = await ProjectPortfolioReader.ReadBoardPermissionsAsync(db, actor, token);
             var readable = blocked.Select(x => x.BoardId!.Value).Distinct().Where(id =>
                 allowed(id, WorkBoardActions.Read) && allowed(id, WorkItemActions.Read)).ToArray();
             blocker = (await ProjectPortfolioReader.ReadBlockersAsync(db, organizationId, readable, token, actor.Id))
@@ -232,11 +236,11 @@ public static class WorkstreamInspectionEndpoints
 
         var artifacts = await db.CoreArtifacts.AsNoTracking().Where(x => x.OrganizationId == organizationId && x.WorkstreamId == workstreamId)
             .Select(x => new { x.Id, x.Title, x.DocumentType, Status = x.DocumentStatus.ToString(), x.LatestRevisionId,
-                x.AcceptedRevisionId, x.OriginWorkItemId, x.TeamId, x.UpdatedAt }).ToListAsync(token);
+                x.AcceptedRevisionId, x.SubmittedRevisionId, x.OriginWorkItemId, x.TeamId, x.UpdatedAt }).ToListAsync(token);
         var artifactIds = artifacts.Select(x => x.Id).ToList();
         var reviews = await db.ArtifactReviews.AsNoTracking().Where(x => artifactIds.Contains(x.ArtifactId))
             .Select(x => new { x.Id, x.ArtifactId, x.RevisionId, x.RevisionDigest, x.RubricTypeKey, x.Disposition,
-                x.FindingsJson, x.ReviewerOrganizationUserId, x.CreatedAt }).ToListAsync(token);
+                x.FindingsJson, x.Comment, x.EvidenceConversationMessageId, x.ReviewerOrganizationUserId, x.CreatedAt }).ToListAsync(token);
 
         var conversationQuery = db.CoreConversations.AsNoTracking().Where(x => x.OrganizationId == organizationId && x.WorkstreamId == workstreamId);
         if (actor.PermissionLevel < OrganizationPermissionLevel.Manager)
@@ -245,6 +249,15 @@ public static class WorkstreamInspectionEndpoints
             ParticipantCount = x.Participants.Count(p => p.LeftAt == null),
             MessageCount = x.Messages.Count,
             LastMessageAt = x.Messages.Select(m => (DateTimeOffset?)m.CreatedAt).Max() }).ToListAsync(token);
+
+        // Only link evidence messages from conversations in this viewer's project projection.
+        var chatIds = conversations.Select(x => x.Id).ToArray();
+        var messageIds = reviews.Where(r => r.EvidenceConversationMessageId.HasValue)
+            .Select(r => r.EvidenceConversationMessageId!.Value).Distinct().ToArray();
+        Dictionary<Guid, Guid> messageChats = chatIds.Length == 0 || messageIds.Length == 0 ? [] :
+            await db.CoreConversationMessages.AsNoTracking()
+                .Where(m => chatIds.Contains(m.ConversationId) && messageIds.Contains(m.Id))
+                .ToDictionaryAsync(m => m.Id, m => m.ConversationId, token);
 
         var milestones = await db.WorkstreamMilestones.AsNoTracking().Where(x => x.WorkstreamId == workstreamId).OrderBy(x => x.Position).ToListAsync(token);
         var gates = await db.WorkstreamGates.AsNoTracking().Where(x => x.WorkstreamId == workstreamId).OrderBy(x => x.DueAt).ToListAsync(token);
@@ -287,7 +300,10 @@ public static class WorkstreamInspectionEndpoints
                 null, null, null, board.UpdatedAt, $"/organizations/{organizationId:D}/work/boards/{board.Id:D}", board))
             .Concat(workItems.Select(item => Resource(item.Id, "WorkItem", item.TypeKey, item.Title, item.Status,
                 item.Revision, null, item.AssignedEmployeeId, item.AssignedAgentInstallationId, null, null,
-                item.UpdatedAt, $"/organizations/{organizationId:D}/work/boards/{item.BoardId:D}?item={item.Id:D}", item)))
+                item.UpdatedAt, $"/organizations/{organizationId:D}/work/boards/{item.BoardId:D}?item={item.Id:D}", item) with
+                {
+                    CanReadWorkItem = item.BoardId is Guid board && allowed(board, WorkBoardActions.Read) && allowed(board, WorkItemActions.Read)
+                }))
             .Concat(sprints.Select(item => Resource(item.Id, "Sprint", null, item.Name, item.Status,
                 item.Revision, null, null, null, null, null, item.StartsAt,
                 $"/organizations/{organizationId:D}/work/boards/{item.BoardId:D}?sprint={item.Id:D}", item))).ToList();
@@ -297,7 +313,11 @@ public static class WorkstreamInspectionEndpoints
             .Concat(reviews.Select(item => Resource(item.Id, "DocumentReview", item.RubricTypeKey,
                 $"Review {item.RevisionId:D}", item.Disposition, null, item.RevisionDigest,
                 item.ReviewerOrganizationUserId, null, null, null, item.CreatedAt,
-                $"/organizations/{organizationId:D}/documents?artifact={item.ArtifactId:D}&revision={item.RevisionId:D}", item))).ToList();
+                $"/organizations/{organizationId:D}/documents?artifact={item.ArtifactId:D}&revision={item.RevisionId:D}", item) with
+                {
+                    DiscussionHref = item.EvidenceConversationMessageId is Guid message && messageChats.TryGetValue(message, out var chat)
+                        ? $"/organizations/{organizationId:D}/communications/{chat:D}?message={message:D}" : null
+                })).ToList();
         var communicationResources = conversations.Select(item => Resource(item.Id, "Conversation", item.Kind.ToString(),
             item.Title ?? "Project conversation", item.ArchivedAt.HasValue ? "Archived" : "Active", null, null,
             null, null, null, null, item.LastMessageAt,
@@ -308,7 +328,12 @@ public static class WorkstreamInspectionEndpoints
             .Concat(gates.Select(item => Resource(item.Id, "Gate", item.Key, item.Name, item.Status,
                 item.Revision, null, item.DecidedByOrganizationUserId ?? item.SubmittedByOrganizationUserId,
                 null, null, null, item.DecidedAt ?? item.SubmittedAt ?? item.DueAt,
-                $"{projectLink}?tab=governance&gate={item.Id:D}", item)))
+                $"{projectLink}?tab=governance&gate={item.Id:D}", item) with
+                {
+                    CanDecide = item.Status == W.WorkstreamGateStatuses.Submitted && CanDecideGate(item, actor.PermissionLevel,
+                        workstream.AccountableManagerOrganizationUserId == actor.Id,
+                        supervision.Any(x => x.SupervisorOrganizationUserId == actor.Id && x.EndsAt == null))
+                }))
             .Concat(decisions.Select(item => Resource(item.Id, "Decision", item.TypeKey, item.Summary, item.Status,
                 item.Revision, null, item.DecidedByOrganizationUserId ?? item.RequestedByOrganizationUserId,
                 item.RequestedByInstallationId, null, null, item.UpdatedAt,
@@ -347,6 +372,13 @@ public static class WorkstreamInspectionEndpoints
         var latestBuild = await GameDemoPackage.CanPlayAsync(db, actor, workstream, token)
             ? (await ProjectBuildCatalog.ReadAsync(db, organizationId, workstreamId, token, latestOnly: true)).FirstOrDefault()
             : null;
+        var actorIds = teamResources.Concat(documentResources).Concat(governanceResources)
+            .Concat(workResources.Where(w => w.CanReadWorkItem))
+            .Select(r => r.ActorOrganizationUserId).Append(workstream.AccountableManagerOrganizationUserId)
+            .OfType<Guid>().Distinct().ToArray();
+        var actorNames = await db.CoreOrganizationUsers.AsNoTracking()
+            .Where(u => u.OrganizationId == organizationId && actorIds.Contains(u.Id))
+            .ToDictionaryAsync(u => u.Id, u => u.DisplayName, token);
         return Results.Ok(new ProjectInspectionResponse(
             Resource(workstream.Id, "Workstream", workstream.ProfileKey, workstream.Name, workstream.Status.ToString(),
                 workstream.Revision, workstream.ProfileDefinitionDigest, workstream.AccountableManagerOrganizationUserId,
@@ -368,6 +400,7 @@ public static class WorkstreamInspectionEndpoints
                 item.CorrelationId, item.TraceId, item.ParentEventId, item.RecordHash ?? string.Empty)).ToList(),
             DateTimeOffset.UtcNow)
         {
+            ActorNames = actorNames,
             HasPlayableBuild = latestBuild != null,
             Blocker = blocker,
             LatestBuild = latestBuild,

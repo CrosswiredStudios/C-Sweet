@@ -12,7 +12,7 @@ public static partial class ProjectPresentation
             (count == 1 ? $"&item={blocker.Id:D}" : "");
 
     public static bool IsRoutineRead(ProjectAuditEntry entry) =>
-        entry.Outcome is not ("Failed" or "Error" or "Denied" or "Cancelled" or "Blocked") &&
+        !ProjectRecords.Failed(entry.Outcome) &&
         (ReadSuffix().IsMatch(entry.EventType) ||
          entry.Summary.StartsWith("Completed ", StringComparison.OrdinalIgnoreCase) && ReadSuffix().IsMatch(entry.Summary));
 
@@ -31,7 +31,7 @@ public static partial class ProjectPresentation
     public static string Tab(string? tab) => tab?.ToLowerInvariant() switch
     {
         "efficiency" => "efficiency", "teams" or "people" => "people", "work" => "work",
-        "documents" => "documents", "communications" => "communications",
+        "documents" => "documents",
         "governance" or "decisions" => "decisions", "evidence" or "delivery" => "delivery", "audit" => "audit",
         _ => "overview"
     };

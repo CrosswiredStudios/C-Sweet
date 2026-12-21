@@ -23,9 +23,17 @@
     }
     <header class="project-header">
         <div class="project-identity">
-            @if (ShowingOverview && _overview is not null)
+            @if ((ShowingOverview || CurrentTab == "people") && _overview is not null)
             {
                 <ProjectIconPicker @key="_overview.Id" OrganizationId="OrganizationId" Project="_overview" Changed="RefreshAsync" />
+            }
+            else if (ShowProjectSummary && !ShowingOverview && _project is not null)
+            {
+                <a class="icon project-mark" href="@TabHref("overview")" aria-label="@L["Projects.Tab.Overview"]">
+                    @if (ProjectRecords.Id(_project.Project, "IconArtifactId") is Guid id)
+                    { <img src="@(new Uri(Http.BaseAddress!, $"api/organizations/{OrganizationId:D}/documents/{id:D}/image"))" alt="" /> }
+                    else { <MudIcon Icon="@Icons.Material.Outlined.Layers" /> }
+                </a>
             }
             <div class="project-heading">
                 @if (WorkstreamId.HasValue && _project?.CanRename == true)
@@ -43,17 +51,18 @@
                             <span class="project-status">@(_project.Project.Status == "Proposed" && _project.ImportedProject is not null ? L["Portfolio.SetupPending"] : _project.Project.Status)</span>
                             <span class="phase">@ProjectPresentation.Metadata(_project.Project, "LifecycleStage", L["Projects.NotSet"])</span>
                         </div>
-                        @if (ShowingOverview && _overview is { } summary)
+                        @if (ShowProjectSummary && (!ShowingOverview || _overview is not null))
                         {
                             <div class="project-byline">
                                 <span class="manager">@L["Projects.Filter.Manager"] ·
-                                    @if (summary.AccountableManagerOrganizationUserId is Guid manager)
+                                    @if (((ShowingOverview || CurrentTab == "people" ? _overview?.AccountableManagerOrganizationUserId : null) ?? _project.Project.ActorOrganizationUserId) is Guid manager)
                                     {
-                                        <a href="@($"/organizations/{OrganizationId:D}/employees/{manager:D}")">@(summary.AccountableManagerName ?? L["Projects.ViewEmployee"])</a>
+                                        <a href="@($"/organizations/{OrganizationId:D}/employees/{manager:D}")">@(Records.Name(manager) ?? L["Projects.ViewEmployee"])</a>
                                     }
                                     else { @L["Projects.NotAssigned"] }
                                 </span>
-                                <time title="@Time.Format(summary.UpdatedAt)">@L["ProjectOverview.Field.Updated"] @Time.Format(summary.UpdatedAt, "MMM d")</time>
+                                @if (((ShowingOverview ? _overview?.UpdatedAt : null) ?? _project.Project.OccurredAt) is { } updated)
+                                { <time title="@Time.Format(updated)">@L["ProjectOverview.Field.Updated"] @Time.Format(updated, "MMM d")</time> }
                             </div>
                         }
                     </div>
@@ -108,15 +117,25 @@
             @switch (CurrentTab)
             {
                 case "overview":
+                    @if (string.Equals(Tab, "communications", StringComparison.OrdinalIgnoreCase))
+                    {
+                        <aside class="project-panel legacy-chats">
+                            <a href="@($"/organizations/{OrganizationId:D}/communications")">@L["Projects.Tab.Communications"] →</a>
+                            @foreach (var chat in _project.Communications.OrderByDescending(c => c.OccurredAt))
+                            {
+                                <a href="@chat.DeepLink">@chat.Title</a>
+                            }
+                        </aside>
+                    }
                     <ResourceFulfillmentPanel OrganizationId="OrganizationId" WorkstreamId="WorkstreamId" />
                     <ProjectOverview Project="_project" ProjectHref="@ProjectHref(WorkstreamId.Value)" OrganizationId="OrganizationId"
                                      Portfolio="_overview" LiveActivity="@_activity.GetValueOrDefault(WorkstreamId.Value)" />
                     break;
-                case "efficiency": <WorkEfficiencyPanel OrganizationId="OrganizationId" WorkstreamId="WorkstreamId" /> break;
+                case "efficiency":
+                    <WorkEfficiencyPanel OrganizationId="OrganizationId" WorkstreamId="WorkstreamId" Records="Records" />
+                    break;
                 case "people":
-                    <ProjectResourceSection Title="@L["Projects.People.Title"]" Description="@L["Projects.People.Description"]" Resources="_project.Teams" Groups='@(new[] { "All", "Teams", "Supervision" })' EmptyText="@L["Projects.People.Empty"]" Icon="@Icons.Material.Outlined.Groups">
-                        <a class="manage-members" href="@($"{ProjectHref(WorkstreamId.Value)}/members")">@L["Projects.ManageMembers"] →</a>
-                    </ProjectResourceSection>
+                    <ProjectPeople Records="Records" />
                     break;
                 case "work":
                     @if (ProjectBoards.Any())
@@ -126,18 +145,19 @@
                     }
                     else { <div class="project-empty"><h2>@L["Projects.NoBoards.Title"]</h2><p>@L["Projects.NoBoards.Hint"]</p><a href="@($"{PortfolioHref}?view=boards")">@L["Projects.NoBoards.Link"] →</a></div> }
                     break;
-                case "documents": <ProjectResourceSection Title="@L["Projects.Documents.Title"]" Description="@L["Projects.Documents.Description"]" Resources="_project.Documents" Groups='@(new[] { "All", "Documents", "Reviews" })' EmptyText="@L["Projects.Documents.Empty"]" Icon="@Icons.Material.Outlined.Description" /> break;
-                case "communications": <ProjectResourceSection Title="@L["Projects.Communications.Title"]" Description="@L["Projects.Communications.Description"]" Resources="_project.Communications" EmptyText="@L["Projects.Communications.Empty"]" Icon="@Icons.Material.Outlined.Forum" /> break;
-                case "decisions": <ProjectResourceSection Title="@L["Projects.Decisions.Title"]" Description="@L["Projects.Decisions.Description"]" Resources="_project.Governance" Groups='@(new[] { "All", "Decisions", "Milestones", "Gates", "Authority" })' EmptyText="@L["Projects.Decisions.Empty"]" Icon="@Icons.Material.Outlined.Flag" /> break;
+                case "documents":
+                    <ProjectDocuments Records="Records" />
+                    break;
+                case "decisions":
+                    <ProjectDecisions Records="Records" Refresh="RefreshAsync" />
+                    break;
                 case "delivery":
                     <ProjectReleases OrganizationId="OrganizationId" ProjectId="WorkstreamId!.Value" ReviewSoftware="@(Review == "software")"
                                      WorkResources="_project.Work" Evidence="_project.Evidence"
                                      ProjectIconId="@(Guid.TryParse(ProjectPresentation.Metadata(_project.Project, "IconArtifactId", ""), out var iconId) ? iconId : null)" />
                     break;
                 case "audit":
-                    <div class="panel-heading"><div><h2>@L["Projects.Audit.Title"]</h2><p class="section-description">@L["Projects.Audit.Description"]</p></div><span>@L.Format("Projects.Audit.EventCount", new { count = FilteredAudit.Count() })</span></div><label class="audit-toggle"><input type="checkbox" @bind="_showRoutineReads" /> @L["Projects.Audit.ShowRoutineReads"]</label>
-                    <details class="audit-filter-disclosure"><summary>@L["Projects.Audit.Filter"]</summary><div class="project-filters audit-filters"><MudTextField @bind-Value="_auditActor" Label="@L["Projects.Audit.ActorLabel"]" Immediate="true" Variant="Variant.Outlined" /><MudTextField @bind-Value="_auditResource" Label="@L["Projects.Audit.ResourceLabel"]" Immediate="true" Variant="Variant.Outlined" /><MudTextField @bind-Value="_auditCorrelation" Label="@L["Projects.Audit.CorrelationLabel"]" Immediate="true" Variant="Variant.Outlined" /><MudTextField @bind-Value="_auditOutcome" Label="@L["Projects.Audit.OutcomeLabel"]" Immediate="true" Variant="Variant.Outlined" /></div></details>
-                    <div class="project-panel audit-timeline">@foreach (var entry in FilteredAudit) { <article class="audit-entry"><div class="panel-heading"><h3>@(string.IsNullOrWhiteSpace(entry.Summary) ? entry.EventType : entry.Summary)</h3><span class="project-status">@entry.Outcome</span></div><p>@Actor(entry) · @Time.Format(entry.OccurredAt, "MMM d, yyyy · h:mm tt")</p><details><summary>@L["Projects.Audit.EventDetails"]</summary><dl><dt>@L["Projects.Audit.Field.Event"]</dt><dd>@entry.EventType</dd><dt>@L["Projects.Audit.Field.Resource"]</dt><dd>@entry.EntityType @entry.EntityId</dd><dt>@L["Projects.Audit.Field.Correlation"]</dt><dd>@entry.CorrelationId</dd><dt>@L["Projects.Audit.Field.Causation"]</dt><dd>@entry.ParentEventId</dd><dt>@L["Projects.Audit.Field.Trace"]</dt><dd>@entry.TraceId</dd><dt>@L["Projects.Audit.Field.Hash"]</dt><dd>@entry.RecordHash</dd></dl></details></article> }@if (!FilteredAudit.Any()) { <p>@L["Projects.Audit.NoMatches"]</p> }</div>
+                    <ProjectAudit Records="Records" />
                     break;
             }
             </section>
@@ -180,20 +200,45 @@
     [Parameter, SupplyParameterFromQuery(Name = "board")] public Guid? BoardId { get; set; }
     [Parameter, SupplyParameterFromQuery(Name = "item")] public Guid? ItemId { get; set; }
     [Parameter, SupplyParameterFromQuery(Name = "sprint")] public Guid? SprintId { get; set; }
+    [Parameter, SupplyParameterFromQuery(Name = "record")] public Guid? RecordId { get; set; }
+    [Parameter, SupplyParameterFromQuery(Name = "gate")] public Guid? GateId { get; set; }
+    [Parameter, SupplyParameterFromQuery(Name = "milestone")] public Guid? MilestoneId { get; set; }
+    [Parameter, SupplyParameterFromQuery(Name = "decision")] public Guid? DecisionId { get; set; }
+    private Guid? RequestedRecord
+    {
+        get
+        {
+            if (RecordId.HasValue || CurrentTab != "decisions") return RecordId;
+            var fragment = Navigation.ToAbsoluteUri(Navigation.Uri).Fragment;
+            return GateId ?? DecisionId ?? MilestoneId ??
+                (fragment.StartsWith("#resource-") && Guid.TryParse(fragment[10..], out var id) ? id : null);
+        }
+    }
+    private readonly Dictionary<string, ProjectListSettings> _sectionSettings = [];
+    private ProjectRecords Records
+    {
+        get
+        {
+            if (!_sectionSettings.TryGetValue(CurrentTab, out var settings))
+                _sectionSettings[CurrentTab] = settings = new();
+            return new(OrganizationId, ProjectHref(WorkstreamId!.Value), _project!,
+                ShowingOverview || CurrentTab == "people" ? _overview : null, RequestedRecord) { Settings = settings };
+        }
+    }
+    private bool ShowProjectSummary => WorkstreamId.HasValue && CurrentTab != "delivery";
     private ProjectPortfolioResponse? _portfolio;
     private ProjectPortfolioItem? _overview;
     private bool ShowingOverview => WorkstreamId.HasValue && CurrentTab == "overview";
-    private bool _wasOverview;
+    private bool _wasOverview, _wasPeople;
     private Dictionary<Guid, CurrentActivityItem> _activity = [];
     private readonly CancellationTokenSource _stop = new();
     private ProjectInspectionResponse? _project;
-    private bool _loading, _disposed, _showFilters, _onlyBlockers, _targetDue, _showRoutineReads;
+    private bool _loading, _disposed, _showFilters, _onlyBlockers, _targetDue;
     private bool _refreshPending;
     private string? _error;
     private int _request;
     private (Guid, Guid?)? _scope;
     private string _search = "", _profile = "", _lifecycle = "", _manager = "", _health = "", _team = "", _release = "";
-    private string _auditActor = "", _auditResource = "", _auditCorrelation = "", _auditOutcome = "";
     private static readonly (string Key, string Label, string Icon)[] Tabs =
     [
         ("overview", "Projects.Tab.Overview", Icons.Material.Outlined.Dashboard),
@@ -201,7 +246,6 @@
         ("people", "Projects.Tab.People", Icons.Material.Outlined.Groups),
         ("work", "Projects.Tab.Work", Icons.Material.Outlined.ViewKanban),
         ("documents", "Projects.Tab.Documents", Icons.Material.Outlined.Description),
-        ("communications", "Projects.Tab.Communications", Icons.Material.Outlined.Forum),
         ("decisions", "Projects.Tab.Decisions", Icons.Material.Outlined.Flag),
         ("delivery", "Projects.Tab.Delivery", Icons.Material.Outlined.RocketLaunch),
         ("audit", "Projects.Tab.Audit", Icons.Material.Outlined.History)
@@ -239,10 +283,12 @@
     protected override async Task OnParametersSetAsync()
     {
         var scope = (OrganizationId, WorkstreamId);
-        if (_scope != scope) { _scope = scope; _project = null; _portfolio = null; _overview = null; _activity.Clear(); _error = null; ClearFilters(); ++_request; }
+        if (_scope != scope) { _scope = scope; _project = null; _portfolio = null; _overview = null; _activity.Clear(); _sectionSettings.Clear(); _error = null; ClearFilters(); ++_request; }
         var enteringOverview = ShowingOverview && !_wasOverview;
+        var enteringPeople = CurrentTab == "people" && !_wasPeople;
+        _wasPeople = CurrentTab == "people";
         _wasOverview = ShowingOverview;
-        if (WorkstreamId.HasValue ? _project is null || enteringOverview : HubView == "portfolio" && _portfolio is null) await RefreshAsync();
+        if (WorkstreamId.HasValue ? _project is null || enteringOverview || enteringPeople : HubView == "portfolio" && _portfolio is null) await RefreshAsync();
     }
     private Task RefreshAsync() => RefreshAsync(portfolioOnly: false);
     private async Task RefreshAsync(bool portfolioOnly)
@@ -276,7 +322,7 @@
                 var inspection = await Http.GetFromJsonAsync<ProjectInspectionResponse>($"{root}/{WorkstreamId:D}/inspection", _stop.Token);
                 if (request != _request) return;
                 _project = inspection;
-                if (!ShowingOverview || inspection is null) return;
+                if (inspection is null || (!ShowingOverview && CurrentTab != "people")) return;
             }
             await ReadPortfolioAsync(request, root);
         }
@@ -309,6 +355,7 @@
         if (projectId.HasValue) _overview = result?.Projects.FirstOrDefault(p => p.Id == projectId);
         else _portfolio = result;
         _activity.Clear();
+        if (projectId.HasValue && !ShowingOverview) return;
         // A running board card may still be queued for an agent.
         var running = result?.Projects.Where(p => (!projectId.HasValue || p.Id == projectId) && p.BetweenSprints?.Activity?.Status == "Running")
             .ToDictionary(p => p.Id, p => p.BetweenSprints!.Activity!);
@@ -362,8 +409,6 @@
         .Where(x => !_targetDue || x.TargetDate <= DateTimeOffset.UtcNow)
         .Where(x => _health switch { "blocked" => x.BlockedItems > 0, "decision" => x.OpenDecisions > 0, "build-failed" => x.LatestBuildStatus == "Failed", "on-track" => x.BlockedItems == 0 && x.OpenDecisions == 0 && x.LatestBuildStatus != "Failed", _ => true })
         .Where(x => _release switch { "ready" => x.ReleaseReady, "not-ready" => !x.ReleaseReady, _ => true });
-    private IEnumerable<ProjectAuditEntry> FilteredAudit => (_project?.Audit ?? []).Where(x => _showRoutineReads || !ProjectPresentation.IsRoutineRead(x)).OrderByDescending(x => x.OccurredAt).Where(x => Contains($"{x.ActorDisplayName} {x.ActorAgentId} {x.ActorInstallationId}", _auditActor) && Contains($"{x.EventType} {x.EntityType} {x.EntityId}", _auditResource) && Contains($"{x.CorrelationId} {x.ParentEventId} {x.TraceId}", _auditCorrelation) && Contains(x.Outcome, _auditOutcome));
-    private static string Actor(ProjectAuditEntry entry) => entry.ActorDisplayName ?? entry.ActorAgentId ?? entry.ActorKind;
     private static bool Contains(string? value, string filter) => string.IsNullOrWhiteSpace(filter) || (value?.Contains(filter, StringComparison.OrdinalIgnoreCase) ?? false);
     private void ClearFilters() { _search = _profile = _lifecycle = _manager = _health = _team = _release = ""; _onlyBlockers = _targetDue = false; }
     public void Dispose() { _disposed = true; _usageTimer?.Dispose(); ++_request; _stop.Cancel(); _stop.Dispose(); Realtime.EventReceived -= OnRealtimeEvent; Realtime.Reconnected -= OnReconnect; Realtime.Connected -= OnReconnect; }

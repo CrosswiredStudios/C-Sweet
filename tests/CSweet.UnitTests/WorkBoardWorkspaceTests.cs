@@ -26,6 +26,30 @@ public sealed class WorkBoardWorkspaceTests
         Assert.Contains("Consolidated review",html);
         Assert.Matches("class=\"ticket-column-status\" title=\"Cancelled\"[^>]*>Cancelled</span>",html);
     }
+    [Fact]
+    public async Task ProjectSprintShowsGoalAndBlockedWorkFirstOnMobile()
+    {
+        var sprint = Sprint("Active");
+        var prerequisite = Item("Collect input trace", sprint.Id);
+        var blocked = Item("Restore keyboard focus", sprint.Id) with
+        {
+            Status = "Blocked", BlockReason = "Waiting for QA", AssignedDisplayName = "Adrian Park",
+            DependencyItemIds = [prerequisite.Id], Identifier = "GAME-2"
+        };
+        var detail = Detail([prerequisite, blocked], [WorkSprintActions.Read]);
+        var (html, _) = await Render(detail, [sprint], embedded: true);
+        Assert.Contains("Deliver the core loop", html);
+        Assert.Contains("board-picker", html);
+        var list = html.Split("class=\"mobile-work\"")[1].Split("class=\"workflow-columns\"")[0];
+        Assert.True(list.IndexOf(blocked.Title, StringComparison.Ordinal) < list.IndexOf(prerequisite.Title, StringComparison.Ordinal));
+        Assert.Contains("Waiting for QA", list);
+        Assert.Contains("Adrian Park", list);
+        Assert.Contains("dependency-link", list);
+        Assert.DoesNotContain("mobile-work", (await Render(detail, [sprint])).Html);
+        if (Environment.GetEnvironmentVariable("CSWEET_DETAIL_PREVIEWS") is string path)
+            await File.WriteAllTextAsync(Path.Combine(path, "project-sprint.html"), html);
+    }
+
     private static readonly Guid BoardId = Guid.NewGuid(), ColumnId = Guid.NewGuid();
 
     [Fact]
@@ -584,7 +608,7 @@ public sealed class WorkBoardWorkspaceTests
     private static Wire.WorkItemExecutionResponse ExecutionItem(WorkBoardItemResponse item, string reason) => new(Guid.NewGuid(), item.Id, item.Identifier!, "Build", 1, "Blocked", reason, [], DateTimeOffset.UtcNow);
 
     private static async Task<(string Html, List<string> Requests)> Render(WorkBoardDetailResponse board, IReadOnlyList<WorkSprintResponse> sprints,
-        HttpStatusCode response = HttpStatusCode.NotFound, Wire.WorkSprintExecutionResponse? execution = null, Guid? initialSprintId = null)
+        HttpStatusCode response = HttpStatusCode.NotFound, Wire.WorkSprintExecutionResponse? execution = null, Guid? initialSprintId = null, bool embedded = false)
     {
         var requests = new List<string>();
         var services = new ServiceCollection().AddLogging(); services.AddMudServices(); services.AddCSweetLocalization();
@@ -595,7 +619,7 @@ public sealed class WorkBoardWorkspaceTests
         var html = await renderer.Dispatcher.InvokeAsync(async () =>
         {
             var component = await renderer.RenderComponentAsync<WorkBoardWorkspace>(ParameterView.FromDictionary(new Dictionary<string, object?>
-            { [nameof(WorkBoardWorkspace.Detail)] = board, [nameof(WorkBoardWorkspace.Sprints)] = sprints, [nameof(WorkBoardWorkspace.InitialSprintId)] = initialSprintId }));
+            { [nameof(WorkBoardWorkspace.Detail)] = board, [nameof(WorkBoardWorkspace.Sprints)] = sprints, [nameof(WorkBoardWorkspace.InitialSprintId)] = initialSprintId, [nameof(WorkBoardWorkspace.Embedded)] = embedded }));
             return component.ToHtmlString();
         });
         if (Environment.GetEnvironmentVariable("CSWEET_DETAIL_PREVIEWS") is string path) await File.WriteAllTextAsync(Path.Combine(path, "detail-board-component.html"), html);

@@ -1,0 +1,15 @@
+@inject IAppLocalizer L
+<div class="record-search">
+    <input type="search" aria-label="@L["Common.Search"]" placeholder="@L["ProjectResourceSection.SearchPlaceholder"]"
+           @bind="Settings.Search" @bind:event="oninput" @bind:after="Notify" />
+    <select aria-label="@L["ProjectResourceSection.Sort"]" @bind="Settings.Sort" @bind:after="Notify">
+        <option value="attention">@L["ProjectResourceSection.Sort.Attention"]</option>
+        <option value="recent">@L["ProjectResourceSection.Sort.Recent"]</option>
+        <option value="name">@L["ProjectResourceSection.Sort.Name"]</option>
+    </select>
+</div>
+@code {
+    [Parameter, EditorRequired] public ProjectListSettings Settings { get; set; } = default!;
+    [Parameter] public EventCallback Changed { get; set; }
+    private Task Notify() => Changed.InvokeAsync();
+}

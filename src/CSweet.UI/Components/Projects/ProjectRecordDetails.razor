@@ -1,0 +1,16 @@
+@using CSweet.Contracts.Core
+@inject IAppLocalizer L
+
+<details>
+    <summary>@L["ProjectResourceSection.RecordDetails"]</summary>
+    <dl>
+        @if (!string.IsNullOrWhiteSpace(Item.TypeKey)) { <dt>@L["ProjectResourceSection.Field.Type"]</dt><dd>@Item.TypeKey</dd> }
+        @if (Item.Revision.HasValue) { <dt>@L["ProjectResourceSection.Field.Revision"]</dt><dd>@Item.Revision</dd> }
+        @if (Item.Sha256 is not null) { <dt>@L["ProjectResourceSection.Field.Hash"]</dt><dd>@Item.Sha256</dd> }
+        <dt>@L["ProjectResourceSection.Field.ResourceId"]</dt><dd>@Item.Id</dd>
+    </dl>
+</details>
+
+@code {
+    [Parameter, EditorRequired] public ProjectInspectionResource Item { get; set; } = default!;
+}
