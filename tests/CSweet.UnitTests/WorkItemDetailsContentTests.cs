@@ -18,6 +18,21 @@ namespace CSweet.UnitTests;
 
 public sealed class WorkItemDetailsContentTests
 {
+    [Fact]
+    public async Task RelatedWorkIncludesBoardPrerequisitesAndResolvesTransitiveWaits()
+    {
+        await using var f = new Fixture();
+        var root = f.Api.Item with { Id = Guid.NewGuid(), Identifier = "PRISM-6", Title = "Build assets", Status = "Blocked", Planning = null, ProposalProvenance = null };
+        var source = root with { Id = Guid.NewGuid(), Identifier = "PRISM-7", Title = "Prepare scene", Status = "Ready", DependencyItemIds = [root.Id] };
+        f.Api.Item = f.Api.Item with { Status = "Ready", DependencyItemIds = [source.Id] };
+        f.Api.Board = f.Api.Board with { Items = [f.Api.Item, root, source] };
+        await f.Render();
+        var html = WebUtility.HtmlDecode(await f.Html());
+        Assert.Contains("Waiting for Build assets (Blocked)", html);
+        Assert.Contains("Prepare scene", html);
+        Assert.Contains("PRISM-7 · Ready", html);
+    }
+
     [Theory]
     [InlineData("AutomationIdentity", "delivery-remediation", true)]
     [InlineData("OrganizationUser", "delivery-remediation", false)]
@@ -194,8 +209,8 @@ public sealed class WorkItemDetailsContentTests
     {
         public Guid Revision { get; } = Guid.NewGuid();
         private readonly Guid _artifact = Guid.NewGuid();
-        public WorkBoardItemResponse Item { get; }
-        public WorkBoardDetailResponse Board { get; }
+        public WorkBoardItemResponse Item { get; set; }
+        public WorkBoardDetailResponse Board { get; set; }
         public List<string> Requests { get; } = [];
         public WorkItemCommentResponse? Comment { get; set; }
         public bool DenyReads { get; set; }

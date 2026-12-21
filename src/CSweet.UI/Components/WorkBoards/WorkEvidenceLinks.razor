@@ -2,25 +2,38 @@
 
 @if (_entries.Count > 0)
 {
-    <div class="work-evidence">
-        @if (Collapsed)
-        {
-            <details>
-                <summary><MudIcon Icon="@Icons.Material.Outlined.AttachFile" Size="Size.Small" /><span>@Summary</span></summary>
+    if (Compact)
+    {
+        <button type="button" class="evidence-count" title="@Summary" aria-label="@Summary"
+                aria-expanded="@(_expanded ? "true" : "false")" @onclick="() => _expanded = !_expanded">
+            <MudIcon Icon="@Icons.Material.Outlined.AttachFile" Size="Size.Small" />@_entries.Count
+        </button>
+        <div class="ticket-evidence" hidden="@(!_expanded)">@EvidenceList</div>
+    }
+    else
+    {
+        <div class="work-evidence">
+            @if (Collapsed)
+            {
+                <details>
+                    <summary><MudIcon Icon="@Icons.Material.Outlined.AttachFile" Size="Size.Small" /><span>@Summary</span></summary>
+                    @EvidenceList
+                </details>
+            }
+            else
+            {
                 @EvidenceList
-            </details>
-        }
-        else
-        {
-            @EvidenceList
-        }
-    </div>
+            }
+        </div>
+    }
 }
 
 @code {
     [Parameter] public Guid OrganizationId { get; set; }
     [Parameter] public IEnumerable<Wire.WorkExecutionEvidence> Evidence { get; set; } = [];
     [Parameter] public bool Collapsed { get; set; } = true;
+    [Parameter] public bool Compact { get; set; }
+    private bool _expanded;
     private IReadOnlyList<WorkEvidenceEntry> _entries = [];
     private string Summary => _entries.All(x => x.Commit is null && x.MediaAssetId is null)
         ? $"{_entries.Count} document revision{(_entries.Count == 1 ? "" : "s")}" : $"{_entries.Count} evidence item{(_entries.Count == 1 ? "" : "s")}";

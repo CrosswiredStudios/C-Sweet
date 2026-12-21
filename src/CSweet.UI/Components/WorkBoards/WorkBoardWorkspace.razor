@@ -5,8 +5,9 @@
 @implements IDisposable
 @inject HttpClient Http
 @inject IAppLocalizer L
+@inject IJSRuntime JS
 
-<main class="work-board @(Embedded ? "project-board" : "") @(_compact ? "is-compact" : "")" aria-label="@Detail.Board.Name">
+<main @ref="_board" class="work-board @(Embedded ? "project-board" : "") @(_compact ? "is-compact" : "")" aria-label="@Detail.Board.Name">
     <header class="board-header @(Embedded ? "is-embedded" : "")">
         @if (!Embedded)
         {
@@ -232,23 +233,7 @@
                 <div class="mobile-work" aria-label="@L["WorkBoardWorkspace.AllWork"]">
                     @foreach (var item in VisibleItems.OrderByDescending(IsBlocked).ThenByDescending(i => Attention(i) is not null).ThenBy(i => i.Status is "Completed" or "Cancelled"))
                     {
-                        <article @key="item.Id">
-                            <button type="button" class="mobile-ticket" @onclick="() => OnOpenItem.InvokeAsync(item)">
-                                <small>@item.Identifier · @(IsBlocked(item) ? L["LinkedCommitments.Blocked"] : ColumnName(item))</small>
-                                <strong>@WorkBoardPresentation.DisplayTitle(item, IsProjectBoard)</strong>
-                                <span>@(item.AssignedDisplayName ?? L["ProjectReleases.Owner.Unassigned"])</span>
-                                @if (Attention(item) is { } reason) { <span class="wait-reason">@reason</span> }
-                                @if (_showDescriptions) { <span>@WorkBoardPresentation.DescriptionPreview(item.Description)</span> }
-                            </button>
-                            @Dependencies(item)
-                            @if (item.WaitingForCompute)
-                            { <a class="dependency-link" href="@($"/organizations/{Detail.Board.OrganizationId:D}/compute?tab=instances")">@L["Portfolio.ComputeBlocked"]</a> }
-                            @if (_executionItems.GetValueOrDefault(item.Id) is { } mobileExecution)
-                            {
-                                <WorkEvidenceLinks OrganizationId="Detail.Board.OrganizationId" Evidence="@(mobileExecution.Stages.SelectMany(x => x.LatestOutcome?.Evidence ?? []))" />
-                            }
-                            @if (CanRetry(item)) { <button type="button" class="quiet-button" disabled="@Busy" @onclick="() => OnRetryItem.InvokeAsync(item)">@L["Common.Retry"]</button> }
-                        </article>
+                        @Ticket(item)
                     }
                 </div>
             }
@@ -263,57 +248,7 @@
                                            OnDragEnter="@(() => _dropTarget = column.Id)" OnDrop="@(() => DropAsync(column, null))">
                         @foreach (var item in columnItems)
                         {
-                            var execution = _executionItems.GetValueOrDefault(item.Id);
-                            var dependencyWait = DependencyWait(item);
-                            var columnName = ColumnName(item);
-                            var titleStart = WorkBoardPresentation.DisplayTitleStart(item, IsProjectBoard);
-                            var title = item.Title[titleStart..];
-                            var mentions = titleStart == 0 ? item.Mentions : item.Mentions
-                                .Where(x => x.Field == Wire.WorkItemMentionFields.Title && x.Offset >= titleStart)
-                                .Select(x => x with { Offset = x.Offset - titleStart }).ToArray();
-                            <WorkBoardKanbanCard @key="item.Id" Title="@title" TitleMentions="mentions" Attention="@Present.AttentionReason(item, execution)"
-                                                 OwnerId="item.AssignedEmployeeId" OwnerName="@item.AssignedDisplayName" OwnerIsAgent="item.AssignedInstallationId.HasValue"
-                                                 Priority="@item.Priority" Status="@(dependencyWait is null ? Present.CardText(columnName, 24) : "Waiting for prerequisites")"
-                                                 StatusTitle="@(dependencyWait ?? columnName)" Compact="_compact" OpenLabel="@($"Open {item.Identifier}: {title}")"
-                                                 OnOpen="@(() => OnOpenItem.InvokeAsync(item))" OnDrop="@(() => DropAsync(column, item.Id))"
-                                                 OnDragStart="@(CanDrag(item) ? EventCallback.Factory.Create(this, () => _draggedItem = item) : default)"
-                                                 OnDragEnd="EndDrag" DragLabel="@($"Drag {item.Identifier}; open item for Move or assign actions")">
-                                <Heading>
-                                    <span title="@item.Identifier">@Present.CardText(Present.ShortIdentifier(item, Detail.Board.Key), 24) · <WorkItemTypeBadge Kind="@item.Kind" /></span><span>@(item.EstimatePoints.HasValue ? $"{item.EstimatePoints:0.##} pts" : "")</span>
-                                </Heading>
-                                <Details>
-                                    @if (Detail.Items.FirstOrDefault(x => x.Id == item.ParentItemId) is { } parent)
-                                    {
-                                        var parentLabel = $"{parent.Kind} {WorkBoardPresentation.DisplayTitle(parent, IsProjectBoard)} · {parent.Status}";
-                                        <span class="ticket-sprint" title="@parentLabel">@parentLabel</span>
-                                    }
-                                    @if (_showDescriptions && !string.IsNullOrWhiteSpace(item.Description)) { <span class="ticket-description">@WorkBoardPresentation.DescriptionPreview(item.Description)</span> }
-                                    @if (item.RestoringDependencies)
-                                    {
-                                        <span class="ticket-restore-progress">@item.InputWaitReason</span>
-                                    }
-                                    else if (dependencyWait is not null)
-                                    {
-                                        <span class="ticket-attention" title="@dependencyWait"><MudIcon Icon="@Icons.Material.Outlined.ErrorOutline" Size="Size.Small" /><span class="ticket-dependency-label">@dependencyWait</span></span>
-                                    }
-                                    @if (_view == WorkBoardView.All && Sprints.FirstOrDefault(x => x.Id == item.SprintId) is { } sprint) { <span class="ticket-sprint" title="@($"{sprint.Name} · {Present.SprintLabel(sprint)}")">@Present.CardText($"{sprint.Name} · {Present.SprintLabel(sprint)}")</span> }
-                                    else if (_view == WorkBoardView.All && item.SprintId is null && item.Planning?.Workflow is not null) { <span class="ticket-sprint">Delivery review outside sprints</span> }
-                                </Details>
-                                <FooterContent>
-                                    @if (Embedded) { @Dependencies(item) }
-                                    @if (item.WaitingForCompute)
-                                    {
-                                        <a href="@($"/organizations/{Detail.Board.OrganizationId:D}/compute?tab=instances")">@(item.RestoringDependencies ? "View compute" : "Review compute access")</a>
-                                    }
-                                    @if (execution is not null)
-                                    {
-                                        <WorkEvidenceLinks OrganizationId="Detail.Board.OrganizationId" Evidence="@(execution.Stages.SelectMany(x => x.LatestOutcome?.Evidence ?? []))" />
-                                    }
-                                </FooterContent>
-                                <Actions>
-                                    @if (CanRetry(item)) { <button type="button" class="ticket-retry" disabled="@Busy" @onclick="@(() => OnRetryItem.InvokeAsync(item))" aria-label="Retry @item.Identifier"><MudIcon Icon="@Icons.Material.Outlined.Replay" Size="Size.Small" />@L["Common.Retry"]</button> }
-                                </Actions>
-                            </WorkBoardKanbanCard>
+                            @Ticket(item, column)
                         }
                     </WorkBoardKanbanColumn>
                 }
@@ -321,6 +256,7 @@
         }
     </div>
     @if (Embedded) { @BoardNotes }
+    <div class="ticket-title-tooltip" popover="manual" role="tooltip"></div>
 </main>
 
 @code {
@@ -400,20 +336,74 @@
     private void SetBlocked(bool value) { _blockedOnly = value; _attentionOnly = false; }
     private bool IsBlocked(WorkBoardItemResponse item) => item.Status is not ("Completed" or "Cancelled") &&
         (Present.HasBlocker(item) || DependencyWait(item) is not null || _executionItems.GetValueOrDefault(item.Id)?.Status == "Blocked");
-    private RenderFragment Dependencies(WorkBoardItemResponse item) => @<text>
-        @foreach (var dependency in item.DependencyItemIds)
-        {
-            @if (Detail.Items.FirstOrDefault(x => x.Id == dependency && x.Status is not ("Completed" or "Cancelled")) is { } ticket)
-            {
-                <button type="button" class="dependency-link" @onclick:stopPropagation @onclick="() => OnOpenItem.InvokeAsync(ticket)">
-                    @ticket.Identifier · @WorkBoardPresentation.DisplayTitle(ticket, IsProjectBoard) →
-                </button>
-            }
+    private RenderFragment Ticket(WorkBoardItemResponse item, WorkBoardColumnResponse? column = null) => @<text>
+        @{
+            var execution = _executionItems.GetValueOrDefault(item.Id);
+            var titleStart = WorkBoardPresentation.DisplayTitleStart(item, IsProjectBoard);
+            var title = item.Title[titleStart..];
+            var mentions = titleStart == 0 ? item.Mentions : item.Mentions
+                .Where(x => x.Field == Wire.WorkItemMentionFields.Title && x.Offset >= titleStart)
+                .Select(x => x with { Offset = x.Offset - titleStart }).ToArray();
+            var context = column is null || item.Status == "Cancelled" ? ColumnName(item) : null;
         }
+        <WorkBoardKanbanCard @key="item.Id" Title="@title" TitleMentions="mentions" Attention="@Present.AttentionReason(item, execution)"
+                             OwnerId="item.AssignedEmployeeId" OwnerName="@item.AssignedDisplayName" OwnerIsAgent="item.AssignedInstallationId.HasValue"
+                             Priority="@item.Priority" EstimatePoints="item.EstimatePoints" Status="@context" Compact="_compact"
+                             OpenLabel="@($"Open {item.Identifier}: {title}")" OnOpen="@(() => OnOpenItem.InvokeAsync(item))"
+                             OnDrop="@(column is null ? default : EventCallback.Factory.Create(this, () => DropAsync(column, item.Id)))"
+                             OnDragStart="@(column is not null && CanDrag(item) ? EventCallback.Factory.Create(this, () => _draggedItem = item) : default)"
+                             OnDragEnd="EndDrag" DragLabel="@($"Drag {item.Identifier}; open item for Move or assign actions")">
+            <Heading>
+                <WorkItemTypeBadge Kind="@item.Kind" IconOnly="true" />
+                <span class="ticket-number" title="@item.Identifier">@Present.ShortIdentifier(item, Detail.Board.Key)</span>
+            </Heading>
+            <Details>
+                @if (_showDescriptions && !string.IsNullOrWhiteSpace(item.Description))
+                {
+                    <span class="ticket-description">@WorkBoardPresentation.DescriptionPreview(item.Description)</span>
+                }
+                @if (_view == WorkBoardView.All && Sprints.FirstOrDefault(x => x.Id == item.SprintId) is { } sprint)
+                {
+                    <span class="ticket-sprint" title="@($"{sprint.Name} · {Present.SprintLabel(sprint)}")">@Present.CardText($"{sprint.Name} · {Present.SprintLabel(sprint)}")</span>
+                }
+                else if (_view == WorkBoardView.All && item.SprintId is null && item.Planning?.Workflow is not null)
+                {
+                    <span class="ticket-sprint">Delivery review outside sprints</span>
+                }
+            </Details>
+            <FooterContent>
+                @if (execution is not null)
+                {
+                    <WorkEvidenceLinks OrganizationId="Detail.Board.OrganizationId" Evidence="@(execution.Stages.SelectMany(x => x.LatestOutcome?.Evidence ?? []))" Compact="true" />
+                }
+            </FooterContent>
+            <Actions>
+                @if (item.WaitingForCompute)
+                {
+                    <a class="ticket-link" href="@($"/organizations/{Detail.Board.OrganizationId:D}/compute?tab=instances")">@(item.RestoringDependencies ? "View compute" : "Review compute access")</a>
+                }
+                @if (CanRetry(item))
+                {
+                    <button type="button" class="ticket-retry" disabled="@Busy" @onclick="@(() => OnRetryItem.InvokeAsync(item))" aria-label="Retry @item.Identifier"><MudIcon Icon="@Icons.Material.Outlined.Replay" Size="Size.Small" />@L["Common.Retry"]</button>
+                }
+            </Actions>
+        </WorkBoardKanbanCard>
     </text>;
+
     private bool _attentionOnly, _compact, _showDescriptions, _showInfo, _disposed;
     private bool _actionsOpen, _displayOpen;
-    private ElementReference _displaySummary, _actionsSummary;
+    private ElementReference _board, _displaySummary, _actionsSummary;
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        try
+        {
+            await using var module = await JS.InvokeAsync<IJSObjectReference>("import", "./_content/CSweet.UI/js/workBoard.js");
+            if (!_disposed) await module.InvokeVoidAsync("enableTicketTitles", _board);
+        }
+        catch (JSDisconnectedException) { }
+    }
+
     private void CloseMenus() => (_actionsOpen, _displayOpen) = (false, false);
     private void ToggleActions() => (_actionsOpen, _displayOpen) = (!_actionsOpen, false);
     private void ToggleDisplay() => (_displayOpen, _actionsOpen) = (!_displayOpen, false);

@@ -1,10 +1,11 @@
-<span class="work-item-type @Kind.ToLowerInvariant()" title="@Kind" aria-label="@Kind">
+<span class="work-item-type @Kind.ToLowerInvariant() @(IconOnly ? "icon-only" : null)" title="@Kind" aria-label="@Kind">
     <MudIcon Icon="@Icon" Size="Size.Small" />
-    <span>@Kind</span>
+    @if (!IconOnly) { <span>@Kind</span> }
 </span>
 
 @code {
     [Parameter] public string Kind { get; set; } = "Task";
+    [Parameter] public bool IconOnly { get; set; }
     private string Icon => Kind switch
     {
         "Initiative" => Icons.Material.Outlined.Flag,

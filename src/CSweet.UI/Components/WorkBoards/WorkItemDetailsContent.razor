@@ -116,6 +116,10 @@
                                     <button type="button" class="ticket-related-link" @onclick="@(() => OnSelectItem.InvokeAsync(child))"><MudIcon Icon="@Icons.Material.Outlined.SubdirectoryArrowRight" Size="Size.Small" /><span>@DisplayTitle(child)<small>@child.Identifier · @child.Status</small></span></button>
                                 }
                             </div></details>
+                            @if (WorkBoardWorkspacePresentation.DependencyWait(Item, Board.Items, Board.Board.WorkstreamId.HasValue) is { } wait)
+                            {
+                                <p class="ticket-secondary">@wait</p>
+                            }
                             @foreach (var related in RelatedItems)
                             {
                                 <button type="button" class="ticket-related-link" @onclick="@(() => OnSelectItem.InvokeAsync(related))"><MudIcon Icon="@Icons.Material.Outlined.Link" Size="Size.Small" /><span>@DisplayTitle(related)<small>@related.Identifier · @related.Status</small></span></button>
@@ -200,7 +204,9 @@
     private Task SelectCorrection(Guid id) => Board.Items.FirstOrDefault(t => t.Id == id) is { } task
         ? OnSelectItem.InvokeAsync(task) : Task.CompletedTask;
     private IEnumerable<WorkBoardItemResponse> RelatedItems => Board.Items.Where(x => x.Id != Item.Id &&
-        ((Item.Planning?.DependencyItemIds.Contains(x.Id) ?? false) || (x.Planning?.DependencyItemIds.Contains(Item.Id) ?? false))).OrderBy(x => x.Rank);
+        (DependsOn(Item, x.Id) || DependsOn(x, Item.Id))).OrderByDescending(x => DependsOn(Item, x.Id)).ThenBy(x => x.Rank);
+    private static bool DependsOn(WorkBoardItemResponse item, Guid id) =>
+        item.DependencyItemIds.Contains(id) || item.Planning?.DependencyItemIds.Contains(id) == true;
 
     protected override async Task OnParametersSetAsync()
     {

@@ -3,3 +3,9 @@
 .work-item-type.story { color: #197455; }
 .work-item-type.bug { color: #b34040; }
 .work-item-type.initiative { color: #8a6414; }
+.work-item-type.icon-only { flex: none; color: light-dark(#2d61b3, #94c2ff); }
+.icon-only ::deep svg { font-size: 17px; }
+.icon-only.epic { color: light-dark(#7750ad, #c8a6ef); }
+.icon-only.story { color: light-dark(#197455, #7ddcbd); }
+.icon-only.bug { color: light-dark(#b34040, #ffac98); }
+.icon-only.initiative { color: light-dark(#8a6414, #ffcd7c); }
