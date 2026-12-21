@@ -199,6 +199,9 @@ public sealed class WorkItemComment
     public string AuthorDisplayName { get; set; } = string.Empty;
     public string Body { get; set; } = string.Empty;
     public string? Kind { get; set; }
+    // Presentation only. The recorded failure and recovery decision remain in Body.
+    public string? FailureExplanationRequest { get; set; }
+    public string? FailureExplanation { get; set; }
     public Guid? CoordinationSessionId { get; set; }
     public string? CausationId { get; set; }
     public string? ArtifactDigest { get; set; }

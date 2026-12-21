@@ -1,6 +1,6 @@
 # Coding workload resources and recovery
 
-Verified: October 16, 2026. Implementation entry points are `WorkloadResourcePolicy`,
+Verified: December 20, 2026. Implementation entry points are `WorkloadResourcePolicy`,
 `AgentRuntimeManager.TryStartAsync`, `AgentWorkInbox.StageResourceHandoffAsync`,
 `GitWorkspaceCapabilityHandler.SyncWorkspaceAsync` and Office's `GuestWorkloadSupervisor`.
 
@@ -76,6 +76,26 @@ produces `workload-memory-limit-exceeded` through the authenticated guest exit, 
 peak measurement. Headquarters persists this separately from arbitrary process log text.
 Exit 137, a model assertion, a timeout and a missing heartbeat are not memory proof.
 
+Office 0.20.7 adds `GuestWorkloadSupervisor.ProcessLimitDenials` to distinguish a different
+failure. Linux can refuse to create a thread when the combined number of processes and
+threads reaches `pids.max`. In the [Neon Breaker reproduction](run-reviews/neon-breaker-ticket-24-2026-12-20.md),
+`.NET Thread.Start` threw `OutOfMemoryException` at that limit with no memory kills.
+Doubling memory did not help. Closing Chromium on each failed check did.
+
+`ExecutionBrokerSessionRunner.ResourceFailure` accepts `workload-process-limit-observed`
+from a failed guest exit. This observation never authorizes memory growth. Check for
+programs left running after a failed command before raising either limit. Only consider
+more RAM when a clean run needs it. On older guests, an exit 134 and the final program
+message can explain what the program reported, but cannot prove that the VM ran out of RAM.
+Office needs a newly certified guest image to collect the new signal.
+
+`AgentTicketFeedback.FailureEvidence` separates the stage attempt from its inbox claim.
+`AgentTicketFeedback.RecordFailureAsync` keeps the work and runtime IDs, timing, diagnostic ID
+and verified source revision in the activity record. The discussion describes the interruption,
+any verified saved copy and the next action. `WorkItemCollaborationService.GetAsync` can explain
+older stage interruptions without editing receipts. A blocked review with a matching
+`reviewProcessingError` keeps the original report under the expandable review details.
+
 `AgentWorkInbox.RecoverResourceFailureAsync` uses the last completed pre-command checkpoint
 for a bounded larger-tier retry. It can recover a late typed exit that raced normal VM
 teardown. Missing checkpoints, changed authority, simultaneous callbacks, exhausted
@@ -83,6 +103,44 @@ replacement budgets or an exhausted ceiling enter `DiagnosisRequired` instead. A
 lease expiry never increases memory. Successful supervisor measurements update future
 profile recommendations with guest overhead and 30% burst headroom. Measurements are
 recorded once per runtime. This implementation does not automatically downsize a profile.
+
+## Browser cleanup in the developer agents
+
+Video Game Engineer 4.12.1 and Software Developer 2.11.1 run each Linux workspace
+command under `LinuxCommandScope`. The original command goes through the existing
+deny policy and stateless framework executor. A separate unprivileged Python process
+uses Linux child subreaping to adopt descendants, including detached browsers.
+After normal completion it allows half a second for tools to close on their own.
+Cancellation starts cleanup immediately. The supervisor signals only its direct
+children, escalates to a forced stop after half a second and waits for child exits.
+The outer `BoundedWorkspaceShell` still limits command duration and cleanup time.
+Unconfirmed cleanup stops the session and uses the existing replacement path.
+
+`workspace.command.leftovers` tells the developer which command needed cleanup.
+An original failure keeps its code. A zero exit requiring cleanup becomes a failed
+check. Fix the script and run the original check again on the repaired source.
+The supplied `withBrowserPage` helper also stops its own Chromium child on early
+Node exit. Normal checks close the browser in `finally`. This protection applies
+to the two developer agents. QA uses independent harnesses.
+
+## Plain-language failure comments
+
+`AgentTicketFeedback.RecordFailureAsync` saves the explanation and the recovery
+decision together. Known failures skip inference. For unfamiliar errors,
+`TicketFailureLanguage` recognizes a limited set of actions, response codes and
+exception types. When evidence is missing, the comment says the cause is unknown.
+Logs, arbitrary messages and ticket contents stay outside the prompt.
+
+`TicketFailureExplanationWorker` claims an optional request on the original
+comment. The installed agent must still have an active employee, a model grant
+and a configured provider. The model composes a sentence from supported phrases.
+The validator rejects additional claims. Code copies the recorded next action.
+The approved wording and the board notification are saved together.
+`WorkItemCollaborationService.GetAsync` shows that wording only on the original,
+unedited failure. It leaves the stored body and agent recovery context intact.
+An interrupted request keeps the immediate explanation and is never billed again
+by replaying the comment. The database initializer applies `TicketFailureWording`
+at normal startup. Agent packages follow the Installed Agents update flow.
 
 ## Other reliability changes
 

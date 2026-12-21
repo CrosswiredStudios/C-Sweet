@@ -71,7 +71,17 @@
                         }
                         else
                         {
-                            @if (DeliveryReviewPresentation.Findings(comment) is { Length: > 0 } findings)
+                            @if (comment.ReviewFailureSummary is { Length: > 0 } summary)
+                            {
+                                <div class="review">
+                                    <p>@summary</p>
+                                    <details>
+                                        <summary>@L["WorkItemComments.FullReview"]</summary>
+                                        <p class="review-original">@comment.Body</p>
+                                    </details>
+                                </div>
+                            }
+                            else if (DeliveryReviewPresentation.Findings(comment) is { Length: > 0 } findings)
                             {
                                 <div class="review">
                                     <strong>@L["WorkItemComments.ChangesRequested"]</strong>

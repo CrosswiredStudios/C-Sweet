@@ -56,9 +56,14 @@ public sealed class WorkItemCollaborationService(
             .ToListAsync(cancellationToken);
         var authorNames = await WorkItemCommentAuthors.ResolveAsync(
             db, organizationId, comments, cancellationToken);
+        var explanations = await AgentTicketFeedback.LegacyExplanationsAsync(
+            db, organizationId, itemId, comments, cancellationToken);
+        var reviewFailures = await ReadReviewFailuresAsync(organizationId, itemId, comments, cancellationToken);
         var commentResponses = comments
             .Select(x => ToComment(x, member.Id, permissions) with
             {
+                Body = explanations.GetValueOrDefault(x.Id, TicketFailureLanguage.Display(x)),
+                ReviewFailureSummary = reviewFailures.GetValueOrDefault(x.Id),
                 AuthorDisplayName = WorkItemCommentAuthors.DisplayName(x, authorNames)
             })
             .ToList();
@@ -73,6 +78,44 @@ public sealed class WorkItemCollaborationService(
             .ToListAsync(cancellationToken);
         return new WorkItemCollaborationResponse(
             commentResponses, activity, canComment, member.Id);
+    }
+
+    // The original report is still available to the reviewer and manager. Only a
+    // matching structured processing failure can stand in for it in the discussion.
+    private async Task<Dictionary<Guid, string>> ReadReviewFailuresAsync(Guid organizationId, Guid itemId,
+        IReadOnlyList<WorkItemComment> comments, CancellationToken token)
+    {
+        var candidates = new Dictionary<Guid, WorkItemComment>();
+        foreach (var comment in comments)
+        {
+            if (comment.OrganizationId == organizationId && comment.Kind == "agent.failure" &&
+                comment.AuthorKind == GrantSubjectKind.AgentInstallation && comment.EditedAt is null &&
+                comment.IdempotencyKey.Split(':') is ["ticket-failure", "outcome", var id, var ticket] &&
+                ticket == itemId.ToString("N") && Guid.TryParseExact(id, "N", out var attemptId))
+                candidates[attemptId] = comment;
+        }
+        var summaries = new Dictionary<Guid, string>();
+        if (candidates.Count == 0) return summaries;
+        var ids = candidates.Keys.ToArray();
+        var attempts = await db.WorkExecutionAttempts.AsNoTracking()
+            .Where(a => ids.Contains(a.Id) && a.StageExecution!.ItemExecution!.WorkItemId == itemId &&
+                a.AgentWorkItem!.OrganizationId == organizationId.ToString() && a.ResultJson != null)
+            .Select(a => new { a.Id, a.ResultJson, a.AgentWorkItem!.AgentInstallationId }).ToListAsync(token);
+        foreach (var attempt in attempts)
+        {
+            var comment = candidates[attempt.Id];
+            if (comment.AuthorSubjectId != attempt.AgentInstallationId) continue;
+            try
+            {
+                var result = JsonSerializer.Deserialize<CSweet.WorkManagement.Contracts.WorkExecutionOutcomeV1>(attempt.ResultJson!, JsonOptions);
+                if (result is { Disposition: "Blocked", Output: { ValueKind: JsonValueKind.Object } output } &&
+                    result.AttemptId == attempt.Id && output.TryGetProperty("reviewProcessingError", out var reason) &&
+                    reason.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(reason.GetString()))
+                    summaries[comment.Id] = "C-Sweet couldn’t process the review. No decision was recorded. A manager needs to decide how to proceed.";
+            }
+            catch (JsonException) { /* Keep the original report for unreadable historical results. */ }
+        }
+        return summaries;
     }
 
     public async Task<WorkItemCommentResponse?> AddCommentAsync(
@@ -449,7 +492,12 @@ public sealed class WorkItemCollaborationService(
             OccurredAt = occurredAt
         });
 
-    private async Task QueueRealtimeAsync(
+    private Task QueueRealtimeAsync(Guid organizationId, Guid boardId, Guid itemId, string changeType, long revision,
+        CancellationToken cancellationToken, Guid? relatedBoardId = null) =>
+        QueueRealtimeAsync(db, organizationId, boardId, itemId, changeType, revision, cancellationToken, relatedBoardId);
+
+    internal static async Task QueueRealtimeAsync(
+        CSweetDbContext db,
         Guid organizationId,
         Guid boardId,
         Guid itemId,
@@ -458,7 +506,7 @@ public sealed class WorkItemCollaborationService(
         CancellationToken cancellationToken,
         Guid? relatedBoardId = null)
     {
-        var recipients = await ResolveRecipientsAsync(
+        var recipients = await ResolveRecipientsAsync(db,
             organizationId, boardId, cancellationToken);
         var now = DateTimeOffset.UtcNow;
         db.ApplicationRealtimeOutbox.Add(new ApplicationRealtimeOutboxItem
@@ -482,7 +530,8 @@ public sealed class WorkItemCollaborationService(
         });
     }
 
-    private async Task<IReadOnlyList<Guid>> ResolveRecipientsAsync(
+    private static async Task<IReadOnlyList<Guid>> ResolveRecipientsAsync(
+        CSweetDbContext db,
         Guid organizationId,
         Guid boardId,
         CancellationToken cancellationToken)

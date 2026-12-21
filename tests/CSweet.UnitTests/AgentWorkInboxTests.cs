@@ -229,7 +229,8 @@ public sealed partial class AgentWorkInboxTests
         await inbox.FailAsync(session, claim.WorkId, claim.Attempt, claim.LeaseToken, "agent-failure:v1;code=runtime.transport;retryable=true", default);
         Assert.Equal(AgentWorkStatus.DeadLetter, (await inbox.ReadStateAsync(work.Id, default)).Status);
         var body = Assert.Single(db.WorkItemComments).Body;
-        Assert.Equal(retry, body.Contains("I’ll retry"));
+        Assert.Equal(retry, body.Contains("try again automatically"));
+        Assert.DoesNotContain("saved", body);
         Assert.Equal(!retry, body.Contains("needs attention before"));
     }
 

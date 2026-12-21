@@ -15,26 +15,30 @@ using Microsoft.EntityFrameworkCore;
 namespace CSweet.Infrastructure.WorkManagement;
 
 /// <summary>Platform-owned feedback for an authenticated ticket execution. The caller commits it with the failure.</summary>
-public static class AgentTicketFeedback
+public static partial class AgentTicketFeedback
 {
-    public sealed record FailureEvidence(Guid WorkId, int Attempt, Guid RuntimeId,
-        DateTimeOffset LastHeartbeatAt, DateTimeOffset LeaseExpiresAt, string? RuntimeCause);
+    internal const string RecoveryComment = "I’ve started working on this ticket again. You don’t need to restart it.";
 
     public static async Task RecordRecoveryAsync(CSweetDbContext db, WorkTask ticket, Guid installationId,
         Guid workId, DateTimeOffset now, CancellationToken ct)
     {
+        // A retry can fail in the same clock tick as its start. Bind the next recovery
+        // to that failure so a tied timestamp neither hides it nor creates extra starts.
         var latest = await db.WorkItemComments.Where(x => x.WorkItemId == ticket.Id && x.DeletedAt == null &&
                 (x.Kind == "agent.failure" || x.Kind == "agent.recovery"))
-            .OrderByDescending(x => x.CreatedAt).Select(x => x.Kind).FirstOrDefaultAsync(ct);
-        if (latest != "agent.failure") return;
+            .OrderByDescending(x => x.CreatedAt).ThenByDescending(x => x.Kind == "agent.failure")
+            .ThenByDescending(x => x.Id).Select(x => new { x.Kind, x.Id }).FirstOrDefaultAsync(ct);
+        if (latest?.Kind != "agent.failure") return;
+        var cause = $"failure:{latest.Id:N}";
         var key = $"ticket-recovery:{workId:N}:{ticket.Id:N}";
-        if (await db.WorkItemComments.AnyAsync(x => x.WorkItemId == ticket.Id && x.IdempotencyKey == key, ct)) return;
+        if (await db.WorkItemComments.AnyAsync(x => x.WorkItemId == ticket.Id &&
+            (x.IdempotencyKey == key || x.Kind == "agent.recovery" && x.CausationId == cause), ct)) return;
         var name = await db.CoreOrganizationUsers.Where(x => x.OrganizationId == ticket.OrganizationId &&
             x.AgentInstallationId == installationId && x.IsActive).Select(x => x.DisplayName).SingleOrDefaultAsync(ct) ?? "Agent";
         var comment = new WorkItemComment { Id = Guid.NewGuid(), OrganizationId = ticket.OrganizationId, WorkItemId = ticket.Id,
             AuthorKind = GrantSubjectKind.AgentInstallation, AuthorSubjectId = installationId, AuthorDisplayName = name,
-            Kind = "agent.recovery", IdempotencyKey = key, CreatedAt = now,
-            Body = "C-Sweet has started a fresh execution attempt after the earlier failure. Automatic recovery is underway; no manual requeue is needed. This confirms the retry started, not that the ticket is complete." };
+            Kind = "agent.recovery", IdempotencyKey = key, CausationId = cause, CreatedAt = now,
+            Body = RecoveryComment };
         db.WorkItemComments.Add(comment);
         // Commit the comment and its wake together with the inbox claim.
         var readers = await db.ScopedActionGrants.Where(x => x.OrganizationId == ticket.OrganizationId &&
@@ -349,15 +353,17 @@ public static class AgentTicketFeedback
             // Each decision request goes to the decision maker; a repeat is not a failure to block again.
             repeated |= blockRepeat && !(decisionRequired && awaitingManager);
             // A decision request is not a failure: keep the specialist's own words instead of "I couldn't finish".
-            var body = decisionRequired && awaitingManager && error.StartsWith("reported:", StringComparison.Ordinal)
+            var decision = decisionRequired && awaitingManager && error.StartsWith("reported:", StringComparison.Ordinal);
+            var body = decision
                 ? ReportedReason(error["reported:".Length..]) + " This is now waiting for a manager decision."
-                : FailureSentence(error) + (blockRepeat
-                ? " The same issue happened again, so I’ve blocked the ticket until we resolve it."
-                : willRetry && renewal ? " C-Sweet will retry this stage automatically."
-                : willRetry ? " I’ll retry from the saved work."
-                : awaitingManager ? " This is now waiting for a manager to decide how to proceed."
-                : " This needs attention before I can continue.");
-            if (renewal)
+                : CommentReason(error, evidence);
+            // Queue only verified, unfamiliar failures. The fallback and the actual
+            // recovery decision are durable before any optional model request.
+            var wording = !decision && body == TicketFailureLanguage.Fallback && evidence is null
+                ? TicketFailureLanguage.Describe(error) : null;
+            if (wording is not null) body = TicketFailureLanguage.ImmediateReason(wording);
+            string? checkpoint = null;
+            if (renewal || evidence is not null || CSweet.Infrastructure.Setup.AgentWorkFailure.IsWorkspaceCommandTimeout(error))
             {
                 var saved = await db.SourceControlWorkspaces.AsNoTracking()
                     .Where(w => w.OrganizationId == ticket.OrganizationId && w.WorkItemId == ticket.Id &&
@@ -365,20 +371,26 @@ public static class AgentTicketFeedback
                         w.CheckpointAt <= now && w.CheckpointDigest != null)
                     .OrderByDescending(w => w.CheckpointAt).Select(w => w.CheckpointDigest).FirstOrDefaultAsync(ct);
                 if (saved is { Length: 40 or 64 } && saved.All(Uri.IsHexDigit))
-                    body += $" Source checkpoint `{saved[..12]}` is saved. The next attempt will recheck which results still apply.";
+                {
+                    checkpoint = saved;
+                    body += " A saved copy of the work is available.";
+                }
             }
-            if (evidence is not null)
-                body += $"\n\nExecution attempt {evidence.Attempt}: work `{evidence.WorkId:D}`, runtime `{evidence.RuntimeId:D}`. " +
-                    $"Last work heartbeat: {evidence.LastHeartbeatAt:u}; lease expiry: {evidence.LeaseExpiresAt:u}." +
-                    (evidence.RuntimeCause is null ? "" : "\n\n" + evidence.RuntimeCause) +
-                    "\n\nUse these identifiers in the agent runtime diagnostics and AgentHost/WorkerHost logs to locate this attempt.";
-            var diagnosticId = error.Split(';').FirstOrDefault(x => x.StartsWith("diagnosticId=", StringComparison.Ordinal))?["diagnosticId=".Length..];
-            if (Guid.TryParse(diagnosticId, out var diagnostic)) body += $"\n\nDiagnostic ID: `{diagnostic:D}`.";
+            if (!decision)
+                body += blockRepeat ? " The ticket is blocked. Automatic retries have stopped."
+                    : willRetry ? " C-Sweet will try again automatically."
+                    : awaitingManager ? " I’m waiting for a manager to decide how to proceed."
+                    : " This needs attention before I can continue.";
+            var diagnosticId = Guid.TryParse(DiagnosticField(error, "diagnosticId"), out var diagnostic)
+                ? diagnostic : (Guid?)null;
+            var httpStatus = int.TryParse(DiagnosticField(error, "httpStatus"), out var status) && status is >= 400 and <= 599
+                ? status : (int?)null;
             db.WorkItemComments.Add(new WorkItemComment
             {
                 Id = Guid.NewGuid(), OrganizationId = ticket.OrganizationId, WorkItemId = ticket.Id,
                 AuthorKind = GrantSubjectKind.AgentInstallation, AuthorSubjectId = installationId,
                 AuthorDisplayName = owner?.DisplayName ?? "Agent", Body = body, Kind = "agent.failure",
+                FailureExplanationRequest = !sameIssue && owner is not null ? wording : null,
                 IdempotencyKey = key, CreatedAt = now
             });
             db.WorkItemActivities.Add(new WorkItemActivity
@@ -387,7 +399,14 @@ public static class AgentTicketFeedback
                 WorkItemId = ticket.Id, EventType = "agent.ticket.failed", Action = "platform.ticket-feedback",
                 ActorKind = GrantSubjectKind.AgentInstallation, ActorSubjectId = installationId,
                 ActorDisplayName = owner?.DisplayName ?? "Agent", IdempotencyKey = key,
-                DataJson = JsonSerializer.Serialize(new { fingerprint, repeated = sameIssue, failureCode = DiagnosticField(error, "code"), failedCapability = DiagnosticField(error, "capability"), blockedRevision = blockRepeat ? (long?)(ticket.Revision + 1) : null }), OccurredAt = now
+                DataJson = JsonSerializer.Serialize(new
+                {
+                    fingerprint, repeated = sameIssue, failureCode = DiagnosticField(error, "code"),
+                    failedCapability = DiagnosticField(error, "capability"), blockedRevision = blockRepeat ? (long?)(ticket.Revision + 1) : null,
+                    diagnosticId, httpStatus, checkpoint, workId = evidence?.WorkId, runtimeId = evidence?.RuntimeId,
+                    claim = evidence?.Attempt, stageAttempt = evidence?.StageAttempt, interruption = evidence?.Cause.ToString(),
+                    lastHeartbeatAt = evidence?.LastHeartbeatAt, leaseExpiresAt = evidence?.LeaseExpiresAt
+                }), OccurredAt = now
             });
         }
         if (!added) return root.BlockReason?.StartsWith(RepeatedIssuePrefix, StringComparison.Ordinal) == true;

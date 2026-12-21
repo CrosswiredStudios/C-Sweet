@@ -301,6 +301,9 @@ internal static class WorkManagementConfigurations
             entity.Property(x => x.AuthorDisplayName).HasMaxLength(160).IsRequired();
             entity.Property(x => x.Body).HasColumnType("text").IsRequired();
             entity.Property(x => x.Kind).HasMaxLength(80);
+            entity.Property(x => x.FailureExplanationRequest).HasMaxLength(64).IsConcurrencyToken();
+            entity.Property(x => x.FailureExplanation).HasMaxLength(240);
+            entity.HasIndex(x => x.CreatedAt).HasFilter("\"FailureExplanationRequest\" IS NOT NULL");
             entity.Property(x => x.CausationId).HasMaxLength(160);
             entity.Property(x => x.ArtifactDigest).HasMaxLength(128);
             entity.Property(x => x.IdempotencyKey).HasMaxLength(160).IsRequired();

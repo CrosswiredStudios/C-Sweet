@@ -19,6 +19,8 @@ builder.Services.AddHostedService<AgentScheduleWorker>();
 builder.Services.AddHostedService<AgentRuntimeCleanupWorker>();
 builder.Services.AddHostedService<PluginBootstrapWorker>();
 builder.Services.AddHostedService<CommunicationDeliveryWorker>();
+builder.Services.AddScoped<CSweet.Infrastructure.WorkManagement.TicketFailureExplanationService>();
+builder.Services.AddHostedService<TicketFailureExplanationWorker>();
 builder.Services.AddHostedService<RepositoryProvisioningWorker>();
 builder.Services.AddHostedService<ExecutionFleetReconciliationWorker>();
 

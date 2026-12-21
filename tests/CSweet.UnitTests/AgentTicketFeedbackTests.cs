@@ -3,6 +3,7 @@ using CSweet.Domain.Security;
 using CSweet.Domain.Setup;
 using CSweet.Domain.WorkManagement;
 using CSweet.Infrastructure.Persistence;
+using CSweet.Infrastructure.Setup;
 using CSweet.Infrastructure.WorkManagement;
 using Microsoft.EntityFrameworkCore;
 
@@ -11,6 +12,56 @@ namespace CSweet.UnitTests;
 public sealed class AgentTicketFeedbackTests
 {
     private const string Error = "agent-failure:v1;code=runtime.transport;exceptionType=IOException;diagnosticId=one";
+
+    [Theory]
+    [InlineData("workload-process-limit-observed", "couldn’t start more tasks")]
+    [InlineData("workload-memory-limit-exceeded", "reached its memory limit")]
+    [InlineData("process-exited", "reported that it ran out of memory")]
+    public async Task Interruption_comments_distinguish_observations_without_disclosing_output(string code, string expected)
+    {
+        await using var db = CreateDb();
+        var (ticket, owner, _) = Seed(db, false);
+        var now = DateTimeOffset.UtcNow;
+        var runtime = new AgentRuntimeInstance { Id = Guid.NewGuid(), AgentInstallationId = owner.AgentInstallationId!.Value,
+            ResourceFailureCode = ExecutionBrokerSessionRunner.ResourceFailure(134, code),
+            LogExcerpt = """{"log":"confidential.Out of memory."}""" };
+        runtime.TransitionTo(AgentRuntimeStatus.Failed, now, "The isolated guest workload exited (process-exited, exit 134).");
+        var attempt = new AgentWorkAttempt { RuntimeInstance = runtime, RuntimeInstanceId = runtime.Id, Attempt = 1,
+            AgentWorkItemId = Guid.NewGuid(), LastConfirmedAt = now, LeaseExpiresAt = now.AddMinutes(3) };
+        await AgentTicketFeedback.RecordFailureAsync(db, ticket, runtime.AgentInstallationId,
+            "abort", "The prior runtime lease expired.", false, now, default,
+            evidence: AgentTicketFeedback.FailureEvidence.From(attempt, 2));
+        await db.SaveChangesAsync();
+        var body = Assert.Single(db.WorkItemComments).Body;
+        Assert.Contains(expected, body);
+        Assert.DoesNotContain("confidential", body);
+        Assert.DoesNotContain("confidential", Assert.Single(db.WorkItemActivities).DataJson);
+        Assert.DoesNotContain("automatically", body);
+        Assert.DoesNotContain("saved copy", body);
+        Assert.DoesNotContain("heartbeat", body);
+        Assert.DoesNotContain(runtime.Id.ToString(), body);
+        if (code != "workload-memory-limit-exceeded") Assert.DoesNotContain("reached its memory limit", body);
+    }
+
+    [Theory]
+    [InlineData("The runtime assignment lease expired.", "{}", AgentTicketFeedback.Interruption.LostAssignment)]
+    [InlineData("Runtime destroy requested.", "{}", AgentTicketFeedback.Interruption.Cancelled)]
+    [InlineData("The isolated guest workload exited (process-exited, exit 134).", "{broken", AgentTicketFeedback.Interruption.ProgramStopped)]
+    [InlineData("The isolated guest workload exited (process-exited, exit 134).", "{\"log\":123}", AgentTicketFeedback.Interruption.ProgramStopped)]
+    [InlineData("The isolated guest workload exited (process-exited, exit 1).", "{\"log\":\"Out of memory.\"}", AgentTicketFeedback.Interruption.ProgramStopped)]
+    [InlineData("Other failure", "{\"log\":\"workload-memory-limit-exceeded\"}", AgentTicketFeedback.Interruption.ProgramStopped)]
+    public void Only_matching_evidence_explains_the_interruption(string reason, string excerpt, AgentTicketFeedback.Interruption expected)
+    {
+        var runtime = new AgentRuntimeInstance { LogExcerpt = excerpt };
+        var attempt = new AgentWorkAttempt { RuntimeInstance = runtime };
+        Assert.Equal(AgentTicketFeedback.Interruption.MissingUpdate, AgentTicketFeedback.FailureEvidence.From(attempt, null).Cause);
+        runtime.TransitionTo(AgentRuntimeStatus.Failed, DateTimeOffset.UtcNow, reason);
+        Assert.Equal(expected, AgentTicketFeedback.FailureEvidence.From(attempt, null).Cause);
+        runtime.Events.Add(new() { Reason = AgentRuntimeStartupCleanupService.RestartCleanupReason });
+        Assert.Equal(AgentTicketFeedback.Interruption.Restart, AgentTicketFeedback.FailureEvidence.From(attempt, null).Cause);
+        Assert.Null(ExecutionBrokerSessionRunner.ResourceFailure(0, "workload-process-limit-observed"));
+        Assert.Null(ExecutionBrokerSessionRunner.ResourceFailure(134, "out-of-memory"));
+    }
 
     [Theory]
     [InlineData("platform.capability.validation_failed", "input", "work.item.estimate")]
@@ -77,12 +128,16 @@ public sealed class AgentTicketFeedbackTests
             await db.SaveChangesAsync();
         }
         var body = Assert.Single(db.WorkItemComments).Body;
-        Assert.Contains("HTTP 500", body);
-        Assert.Contains("no review or QA verdict", body);
-        Assert.Contains("retry this stage automatically", body);
-        Assert.Contains("aaaaaaaaaaaa", body);
+        Assert.Contains("couldn’t confirm", body);
+        Assert.Contains("try again automatically", body);
+        Assert.Contains("saved copy", body);
+        Assert.DoesNotContain("HTTP", body);
+        Assert.DoesNotContain("aaaaaaaaaaaa", body);
         Assert.DoesNotContain("secret", body);
-        Assert.Single(db.WorkItemActivities.Where(a => a.EventType == "agent.ticket.failed"));
+        var activity = Assert.Single(db.WorkItemActivities.Where(a => a.EventType == "agent.ticket.failed"));
+        Assert.Contains("\"httpStatus\":500", activity.DataJson);
+        Assert.Contains(new string('a', 40), activity.DataJson);
+        Assert.DoesNotContain("secret", activity.DataJson);
     }
 
     [Fact]
@@ -116,22 +171,23 @@ public sealed class AgentTicketFeedbackTests
         var workId = Guid.NewGuid(); var runtimeId = Guid.NewGuid();
         await AgentTicketFeedback.RecordFailureAsync(db, ticket, owner.AgentInstallationId!.Value,
             "expired-one", "The prior runtime lease expired.", true, now, default,
-            evidence: new(workId, 1, runtimeId, now.AddMinutes(-3), now, "Cause: the control plane cancelled the runtime."));
+            evidence: new(workId, 1, runtimeId, now.AddMinutes(-3), now, AgentTicketFeedback.Interruption.Cancelled, 2));
         await db.SaveChangesAsync();
         var failure = Assert.Single(db.WorkItemComments);
-        Assert.Contains("work heartbeat", failure.Body);
-        Assert.Contains(workId.ToString("D"), failure.Body);
-        Assert.Contains(runtimeId.ToString("D"), failure.Body);
-        Assert.Contains("Last work heartbeat", failure.Body);
-        Assert.Contains("I’ll retry", failure.Body);
+        Assert.Equal("Attempt 2 stopped. C-Sweet ended this run without recording a reason. C-Sweet will try again automatically.", failure.Body);
+        var activity = Assert.Single(db.WorkItemActivities);
+        Assert.Contains(workId.ToString("D"), activity.DataJson);
+        Assert.Contains(runtimeId.ToString("D"), activity.DataJson);
+        Assert.Contains("lastHeartbeatAt", activity.DataJson);
+        Assert.Contains("leaseExpiresAt", activity.DataJson);
         Assert.DoesNotContain("needs attention before", failure.Body);
         await AgentTicketFeedback.RecordRecoveryAsync(db, ticket, owner.AgentInstallationId.Value, Guid.NewGuid(), now.AddMinutes(1), default);
         await db.SaveChangesAsync();
         await AgentTicketFeedback.RecordRecoveryAsync(db, ticket, owner.AgentInstallationId.Value, Guid.NewGuid(), now.AddMinutes(2), default);
         await db.SaveChangesAsync();
         var recovery = Assert.Single(db.WorkItemComments.Where(x => x.Kind == "agent.recovery"));
-        Assert.Contains("no manual requeue", recovery.Body);
-        Assert.Contains("not that the ticket is complete", recovery.Body);
+        Assert.Contains("started working", recovery.Body);
+        Assert.DoesNotContain("complete", recovery.Body);
         Assert.Equal(2, await db.ApplicationRealtimeOutbox.CountAsync(x => x.EventType == CSweet.Contracts.Realtime.AppRealtimeEvents.WorkBoardChanged));
     }
 
@@ -173,7 +229,9 @@ public sealed class AgentTicketFeedbackTests
         await AgentTicketFeedback.RecordFailureAsync(db, ticket, owner.AgentInstallationId!.Value,
             "diagnostic", $"agent-failure:v1;code=runtime.transport;diagnosticId={id:D};exceptionMessage=secret-token", true, DateTimeOffset.UtcNow, default);
         await db.SaveChangesAsync();
-        Assert.Contains(id.ToString("D"), Assert.Single(db.WorkItemComments).Body);
+        Assert.DoesNotContain(id.ToString("D"), Assert.Single(db.WorkItemComments).Body);
+        Assert.Contains(id.ToString("D"), Assert.Single(db.WorkItemActivities).DataJson);
+        Assert.DoesNotContain("secret-token", Assert.Single(db.WorkItemActivities).DataJson);
         Assert.DoesNotContain("secret-token", Assert.Single(db.WorkItemComments).Body);
     }
 
@@ -576,6 +634,91 @@ public sealed class AgentTicketFeedbackTests
         await db.SaveChangesAsync();
         Assert.Empty(db.UserNotifications);
         Assert.Empty(db.CoreConversationMessages);
+    }
+
+    [Theory]
+    [InlineData("agent-failure:v1;code=runtime.transport;httpStatus=503")]
+    [InlineData("agent-failure:v1;code=platform.capability.denied;capability=work.item.read")]
+    [InlineData("agent-failure:v1;code=llm.provider_unavailable;httpStatus=503")]
+    [InlineData("agent-failure:v1;code=agent.unhandled;exceptionType=PrivateClass;exceptionMessage=secret")]
+    [InlineData("agent-failure:v1;code=extension.unknown;httpStatus=503;httpStatus=404")]
+    [InlineData("reported:Please review the delivery plan.")]
+    public async Task Known_or_unsupported_failures_never_request_wording(string failure)
+    {
+        await using var db = CreateDb();
+        var (ticket, owner, _) = Seed(db, false);
+        await AgentTicketFeedback.RecordFailureAsync(db, ticket, owner.AgentInstallationId!.Value,
+            "once", failure, true, DateTimeOffset.UtcNow, default);
+        await db.SaveChangesAsync();
+        var comment = Assert.Single(db.WorkItemComments);
+        Assert.Null(comment.FailureExplanationRequest);
+        Assert.DoesNotContain("secret", comment.Body);
+    }
+
+    [Theory]
+    [InlineData("I couldn't finish this step because I could not find a file I needed.", true)]
+    [InlineData("A file I needed could not be found, so I couldn't finish this step.", true)]
+    [InlineData("I couldn't finish this step because the service was unavailable.", false)]
+    [InlineData("I couldn't finish this step because I could not find a file I needed. I restarted it.", false)]
+    [InlineData("The VM was out of memory. Increase the RAM.", false)]
+    [InlineData("[click here](https://example.invalid/)", false)]
+    [InlineData("", false)]
+    public async Task Only_a_supported_explanation_can_replace_the_reason(string reply, bool accepted)
+    {
+        await using var db = CreateDb();
+        var (ticket, owner, _) = Seed(db, false);
+        const string error = "agent-failure:v1;code=agent.unhandled;exceptionType=FileNotFoundException;exceptionMessage=secret";
+        await AgentTicketFeedback.RecordFailureAsync(db, ticket, owner.AgentInstallationId!.Value,
+            "once", error, false, DateTimeOffset.UtcNow, default, awaitingManager: true);
+        await db.SaveChangesAsync();
+        var original = Assert.Single(db.WorkItemComments).Body;
+        using var client = new ExplanationClient(reply);
+        Assert.True(await TicketFailureExplanationService.ProcessAsync(db,
+            (_, request, ct) => TicketFailureLanguage.WriteAsync(client, request, 256, ct), default));
+        db.ChangeTracker.Clear();
+        var comment = Assert.Single(db.WorkItemComments);
+        Assert.Equal(original, comment.Body);
+        Assert.Null(comment.FailureExplanationRequest);
+        Assert.Contains("could not find a file", original);
+        Assert.Equal(accepted, comment.FailureExplanation is not null);
+        Assert.Equal(accepted ? reply + " I’m waiting for a manager to decide how to proceed." : original,
+            TicketFailureLanguage.Display(comment));
+        Assert.Equal(accepted ? 1 : 0, db.ApplicationRealtimeOutbox.Count(x => x.DataJson.Contains("comment.updated")));
+        Assert.False(await TicketFailureExplanationService.ProcessAsync(db, (_, _, _) => throw new Exception(), default));
+    }
+
+    [Fact]
+    public async Task A_provider_failure_leaves_the_original_comment_without_rebilling_after_restart()
+    {
+        await using var db = CreateDb();
+        var (ticket, owner, _) = Seed(db, false);
+        await AgentTicketFeedback.RecordFailureAsync(db, ticket, owner.AgentInstallationId!.Value, "once",
+            "agent-failure:v1;code=agent.unhandled;exceptionType=TimeoutException", true, DateTimeOffset.UtcNow, default);
+        await db.SaveChangesAsync();
+        await Assert.ThrowsAsync<TimeoutException>(() => TicketFailureExplanationService.ProcessAsync(db,
+            (_, _, _) => throw new TimeoutException(), default));
+        db.ChangeTracker.Clear();
+        Assert.False(await TicketFailureExplanationService.ProcessAsync(db, (_, _, _) => throw new Exception(), default));
+        var comment = Assert.Single(db.WorkItemComments);
+        Assert.Null(comment.FailureExplanation);
+        Assert.Contains("try again automatically", TicketFailureLanguage.Display(comment));
+    }
+
+    private sealed class ExplanationClient(string reply) : Microsoft.Extensions.AI.IChatClient
+    {
+        public Task<Microsoft.Extensions.AI.ChatResponse> GetResponseAsync(IEnumerable<Microsoft.Extensions.AI.ChatMessage> messages,
+            Microsoft.Extensions.AI.ChatOptions? options = null, CancellationToken cancellationToken = default)
+        {
+            Assert.DoesNotContain("secret", string.Join(" ", messages.Select(x => x.Text)));
+            Assert.Equal(256, options!.MaxOutputTokens);
+            return Task.FromResult(new Microsoft.Extensions.AI.ChatResponse(new Microsoft.Extensions.AI.ChatMessage(
+                Microsoft.Extensions.AI.ChatRole.Assistant, reply)));
+        }
+        public IAsyncEnumerable<Microsoft.Extensions.AI.ChatResponseUpdate> GetStreamingResponseAsync(
+            IEnumerable<Microsoft.Extensions.AI.ChatMessage> messages, Microsoft.Extensions.AI.ChatOptions? options = null,
+            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public object? GetService(Type serviceType, object? serviceKey = null) => null;
+        public void Dispose() { }
     }
 
     private static (WorkTask, OrganizationUser, OrganizationUser) Seed(CSweetDbContext db, bool agentManager)
