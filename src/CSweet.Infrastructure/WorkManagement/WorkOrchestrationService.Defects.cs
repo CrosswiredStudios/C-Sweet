@@ -26,6 +26,18 @@ public sealed partial class WorkOrchestrationService
             throw new UnauthorizedAccessException("Current board recovery authority is required.");
         if (!await HoldsBoardGrantAsync(organizationId, member, WorkItemActions.Create, boardId, cancellationToken))
             throw new UnauthorizedAccessException("Creating the Bug requires the board's create grant.");
+        var id = await FileLinkedDefectAsync(board, member, itemId, request, null, cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return id;
+    }
+
+    // Both entry points hold a serializable transaction. Only the scheduler can supply
+    // a report, derived from a completed inbox assignment and its accepted outcome.
+    private async Task<Guid> FileLinkedDefectAsync(WorkBoard board, OrganizationUser member, Guid itemId,
+        CreateLinkedDefectRequest request, QaDefect? report, CancellationToken cancellationToken)
+    {
+        var organizationId = board.OrganizationId;
+        var boardId = board.Id;
         var prior = await db.WorkOrchestrationEvents.AsNoTracking().SingleOrDefaultAsync(x => x.OrganizationId == organizationId &&
             x.EventType == "item.defect.created" && x.IdempotencyKey == request.IdempotencyKey, cancellationToken);
         if (prior is not null)
@@ -41,7 +53,7 @@ public sealed partial class WorkOrchestrationService
                 data.RootElement.GetProperty("qaItemId").GetGuid() != request.QaItemId ||
                 data.RootElement.GetProperty("expectedQaRevision").GetInt64() != request.ExpectedQaRevision)
                 throw new InvalidOperationException("The rework key is already bound to a different request.");
-            await transaction.CommitAsync(cancellationToken); return data.RootElement.GetProperty("bugId").GetGuid();
+            return data.RootElement.GetProperty("bugId").GetGuid();
         }
         var item = await db.WorkItemExecutions.Include(x => x.WorkItem).ThenInclude(x => x!.Approvals)
             .Include(x => x.SprintExecution).Include(x => x.Stages).ThenInclude(x => x.Attempts)
@@ -58,6 +70,11 @@ public sealed partial class WorkOrchestrationService
         await RequireDefectScopeAuthorityAsync(member, plan, cancellationToken);
         var delivery = JsonSerializer.Deserialize<Shared.WorkItemDeliverySpecification>(task.DeliverySpecificationJson!, JsonOptions)!;
         if (delivery.DeliveryKind != "Code") throw new InvalidOperationException("Completed-task engineering rework requires code delivery.");
+        if (report is not null && (plan.Id != report.Assignment.DeliveryPlanId ||
+            plan.ScopeRevision != report.Assignment.ScopeRevision || item.SprintExecutionId != report.Assignment.SprintExecutionId ||
+            delivery.RepositoryId != report.RepositoryId || task.MergeCommitSha != report.Commit ||
+            task.MergeStatus != "Merged" || task.ArchivedAt.HasValue))
+            throw new InvalidOperationException("The tested integration no longer belongs to this active delivery.");
         if (!await db.WorkTaskIntegrationReceipts.AnyAsync(x => x.WorkItemId == itemId && x.ItemExecutionId == item.Id &&
             x.PlanId == plan.Id && x.Status == "Completed" && x.CandidateCommitSha == task.MergeCommitSha, cancellationToken))
             throw new InvalidOperationException("The completed ticket must retain its exact trusted integration receipt.");
@@ -96,11 +113,22 @@ public sealed partial class WorkOrchestrationService
                 PlatformAction = x.PlatformAction, RequirementsJson = x.RequirementsJson, SelectionEvidenceJson = x.SelectionEvidenceJson }).ToList();
         if (!assignments.Any(x => x.StageKey == author.Key && (x.AgentInstallationId.HasValue || x.PrincipalKind == WorkOrchestrationPrincipalKind.Human && x.OrganizationUserId.HasValue)))
             throw new InvalidOperationException("The existing engineering assignment must be staffed before reopening.");
+        if (report is not null && WorkDeliveryService.TaskDeliveryDigest(task, assignments) !=
+            WorkDeliveryService.TaskDeliveryDigest(task, await db.WorkItemStageAssignments.AsNoTracking()
+                .Where(s => s.WorkItemId == task.Id).ToListAsync(cancellationToken)))
+            throw new InvalidOperationException("The sprint staffing snapshot no longer matches the approved engineering assignments.");
         var qaExecution = await db.WorkItemExecutions.Include(x => x.WorkItem).ThenInclude(x => x!.StageAssignments)
             .Include(x => x.WorkItem).ThenInclude(x => x!.Approvals).Include(x => x.Stages)
             .SingleOrDefaultAsync(x => x.WorkItemId == request.QaItemId && x.SprintExecutionId == execution.Id, cancellationToken)
             ?? throw new InvalidOperationException("Select the blocked QA ticket in this sprint.");
         var qa = qaExecution.WorkItem!;
+        if (report is not null && (WorkOrchestrationBoardState.CurrentStage(qaExecution).Id != report.Assignment.StageExecutionId ||
+            !dependencies.Any(d => d.WorkItemId == qa.Id && d.DependsOnWorkItemId == task.Id) ||
+            !qa.StageAssignments.Any(s => s.StageKey == author.Key && s.OrganizationUserId == report.Assignment.OrganizationUserId &&
+                s.AgentInstallationId == report.Assignment.AgentInstallationId) ||
+            !qa.StageAssignments.Any(s => s.StageKey == "quality" && s.OrganizationUserId == member.Id) ||
+            assignments.Any(s => s.StageKey == author.Key && s.OrganizationUserId == report.Assignment.OrganizationUserId)))
+            throw new InvalidOperationException("The original independent QA assignment and tested dependency are required.");
         if (qa.Revision != request.ExpectedQaRevision) throw new DbUpdateConcurrencyException("The QA ticket changed. Refresh before filing the bug.");
         if (qa.Status != WorkTaskStatus.Blocked || qaExecution.Status != WorkItemExecutionStatus.Blocked ||
             qa.ParentWorkTaskId != task.ParentWorkTaskId || qa.Approvals.Count != 0 ||
@@ -118,11 +146,19 @@ public sealed partial class WorkOrchestrationService
         var now = timeProvider.GetUtcNow();
         var bugId = Guid.NewGuid();
         var planning = JsonSerializer.Deserialize<Shared.WorkItemPlanningSpecification>(task.PlanningSpecificationJson!, JsonOptions)!;
+        var qaPlanning = JsonSerializer.Deserialize<Shared.WorkItemPlanningSpecification>(qa.PlanningSpecificationJson!, JsonOptions)!;
+        if (report is not null)
+        {
+            // The receipt identifies the tested baseline and its approved staffing.
+            // The failed checks define the repair.
+            (planning, delivery) = report.RepairScope(planning, delivery, qaPlanning);
+        }
+        var origin = report is null ? $"Defect in {task.Identifier}" : $"QA finding on {report.Commit} ({task.Identifier} integration)";
         var bug = new WorkTask { Id = bugId, OrganizationId = organizationId, BoardId = boardId, SprintId = execution.SprintId,
             ParentWorkTaskId = task.ParentWorkTaskId, AccountableOrganizationUserId = task.AccountableOrganizationUserId,
-            CreatedByOrganizationUserId = member.Id, Kind = WorkItemKind.Bug, TypeKey = registeredBug.Key, IsExecutable = true,
+            CreatedByOrganizationUserId = report?.Assignment.OrganizationUserId ?? member.Id, Kind = WorkItemKind.Bug, TypeKey = registeredBug.Key, IsExecutable = true,
             IdentifierSequence = board.NextItemSequence, Identifier = $"{board.Key}-{board.NextItemSequence}",
-            Title = request.Title.Trim(), Description = $"Defect in {task.Identifier}; blocks {qa.Identifier}.\n\n{request.Description}",
+            Title = request.Title.Trim(), Description = $"{origin}; blocks {qa.Identifier}.\n\n{request.Description}",
             PlanningRevision = 1, AssignmentRevision = 1, Revision = 1, Status = WorkTaskStatus.Ready, Priority = WorkTaskPriority.High,
             CreatedAt = now, UpdatedAt = now,
             PlanningSpecificationJson = JsonSerializer.Serialize(planning with { Requirements = [request.Description], DependencyItemIds = [task.Id] }, JsonOptions),
@@ -135,17 +171,28 @@ public sealed partial class WorkOrchestrationService
         db.CoreWorkTasks.Add(bug);
         db.WorkItemDependencies.Add(new() { WorkItemId = bug.Id, DependsOnWorkItemId = task.Id });
         db.WorkItemDependencies.Add(new() { WorkItemId = qa.Id, DependsOnWorkItemId = bug.Id });
-        var qaPlanning = JsonSerializer.Deserialize<Shared.WorkItemPlanningSpecification>(qa.PlanningSpecificationJson!, JsonOptions)!;
         var qaDelivery = JsonSerializer.Deserialize<Shared.WorkItemDeliverySpecification>(qa.DeliverySpecificationJson!, JsonOptions)!;
         qa.PlanningSpecificationJson = JsonSerializer.Serialize(qaPlanning with { DependencyItemIds = qaPlanning.DependencyItemIds.Append(bug.Id).ToArray() }, JsonOptions);
         qa.DeliverySpecificationJson = JsonSerializer.Serialize(qaDelivery with { DependencyItemIds = qaDelivery.DependencyItemIds.Append(bug.Id).ToArray() }, JsonOptions);
         qa.PlanningRevision++; qa.AssignmentRevision++; qa.Revision++; qa.UpdatedAt = now;
+        // Retire the old cursor so a delayed retry cannot run it alongside the retest.
         WorkOrchestrationBoardState.CurrentStage(qaExecution).Status = WorkStageExecutionStatus.Cancelled;
         qaExecution.Traversal++;
         var qaStage = CreateStageExecution(qaExecution, author, qa.StageAssignments, board.ManagerOrganizationUserId!.Value, now);
-        qaStage.Status = WorkStageExecutionStatus.Blocked; qaStage.LastError = $"Waiting for {bug.Identifier}: {bug.Title}. Retry QA after its trusted integration and independent QA.";
-        qaExecution.Status = WorkItemExecutionStatus.Blocked; qaExecution.BlockedReason = qaStage.LastError;
-        qa.BlockReason = qaStage.LastError; qa.WaitingReason = null; qa.WaitingDependencyJson = null;
+        if (report is null)
+        {
+            qaStage.Status = WorkStageExecutionStatus.Blocked; qaStage.LastError = $"Waiting for {bug.Identifier}: {bug.Title}. Retry QA after its trusted integration and independent QA.";
+            qaExecution.Status = WorkItemExecutionStatus.Blocked; qaExecution.BlockedReason = qaStage.LastError;
+            qa.BlockReason = qaStage.LastError;
+        }
+        else
+        {
+            qaStage.Status = WorkStageExecutionStatus.Backoff;
+            qaStage.LastOutcomeCode = WorkOrchestrator.ReplanWait;
+            qa.BlockReason = qaStage.LastSummary = $"Waiting for {bug.Identifier}";
+            qaExecution.UpdatedAt = now;
+        }
+        qa.WaitingReason = null; qa.WaitingDependencyJson = null;
         db.WorkStageExecutions.Add(qaStage);
         var bugExecution = new WorkItemExecution { Id = Guid.NewGuid(), WorkItemId = bug.Id, WorkItem = bug,
             SprintExecutionId = execution.Id, SprintExecution = execution, ItemIdentifier = bug.Identifier!, CreatedAt = now, UpdatedAt = now };
@@ -159,7 +206,8 @@ public sealed partial class WorkOrchestrationService
         await IncludeCorrectiveBugAsync(plan, currentScopes, bug, qa, now, cancellationToken);
         execution.Revision++; execution.UpdatedAt = now;
         AddEvent(organizationId, boardId, execution.Id, bugExecution.Id, stage.Id, null, "item.defect.created",
-            new { id = member.Id, itemId, expectedRevision = request.ExpectedRevision, reason = request.Description, title = request.Title,
+            new { id = bug.CreatedByOrganizationUserId, qaAttemptId = report?.Assignment.AttemptId, qaStageId = qaStage.Id,
+                testedCommit = report?.Commit, itemId, expectedRevision = request.ExpectedRevision, reason = request.Description, title = request.Title,
                 qaItemId = qa.Id, expectedQaRevision = request.ExpectedQaRevision, bugId = bug.Id, planId = plan.Id }, request.IdempotencyKey);
         var wake = new Shared.GenericResourceEvent(Guid.NewGuid(), now,
             new(organizationId, plan.WorkstreamId, board.TeamId, boardId, bug.Id, null, null, execution.Id, null, null),
@@ -171,7 +219,6 @@ public sealed partial class WorkOrchestrationService
         deliveryService.Queue(plan, "defect.created");
         await WorkOrchestrationBoardState.SaveBoardChangesAsync(db, execution, now, cancellationToken);
         await deliveryService.ValidateCurrentScopeAsync(plan, cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
         return bug.Id;
     }
 }

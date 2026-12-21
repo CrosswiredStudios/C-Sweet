@@ -2,6 +2,7 @@ using System.Reflection;
 using CSweet.Agent.SDK;
 using CSweet.Agent.Testing;
 using AgentWorkKind = CSweet.Domain.Setup.AgentWorkKind;
+using ArtifactRevision = CSweet.Domain.Core.ArtifactRevision;
 using CSweet.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -23,6 +24,190 @@ namespace CSweet.UnitTests;
 
 public sealed class ArtifactRepositoryInputTests
 {
+    [Theory, Trait("Category", "AgentHarness")]
+    [InlineData("fresh")]
+    [InlineData("retained-hold")]
+    [InlineData("document-only")]
+    [InlineData("active-source")]
+    [InlineData("external-code")]
+    [InlineData("foreign-project")]
+    [InlineData("stale-plan")]
+    [InlineData("changed-staffing")]
+    [InlineData("unreviewed")]
+    [InlineData("undeclared")]
+    [InlineData("paused")]
+    [InlineData("missing-receipt")]
+    public async Task Playthrough_report_keeps_prior_Story_evidence_and_leases_once_after_restart(string scenario)
+    {
+        var options = new DbContextOptionsBuilder<CSweetDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString())
+            .ConfigureWarnings(w => w.Ignore(InMemoryEventId.TransactionIgnoredWarning)).Options;
+        await using var f = new HierarchicalDeliveryServiceTests.Fixture(false, options);
+        await f.Seed();
+        await f.Activate(await f.Configure());
+        var plan = await f.Db.WorkDeliveryPlans.SingleAsync();
+        var (specification, revision) = AddPriorSpecification(f, scenario);
+        f.Task.Status = WorkTaskStatus.Completed;
+        f.Task.MergeStatus = "Merged";
+        f.Task.MergeCommitSha = new string('a', 40);
+        if (scenario != "missing-receipt")
+            f.Db.Add(new WorkTaskIntegrationReceipt { Id = Guid.NewGuid(), OrganizationId = f.Org, PlanId = plan.Id,
+                WorkItemId = f.Task.Id, RepositoryId = f.Repositories.Single(), Status = "Completed", CandidateCommitSha = f.Task.MergeCommitSha });
+        Guid[] dependencies = scenario == "document-only" ? [specification.Id] : [f.Task.Id, specification.Id];
+        var report = new WorkTask { Id = Guid.NewGuid(), OrganizationId = f.Org, BoardId = f.Board.Id,
+            ParentWorkTaskId = f.Story.Id, Identifier = "GAME-27", Kind = WorkItemKind.Task, IsExecutable = true,
+            PlanningRevision = 2, AssignmentRevision = 1, Status = WorkTaskStatus.Ready,
+            PlanningSpecificationJson = WorkDeliveryService.Encode(new WorkItemPlanningSpecification(["Playthrough"], ["Observed"])
+                { DeliveryKind = "Artifact", DependencyItemIds = dependencies }),
+            DeliverySpecificationJson = WorkDeliveryService.Encode(new WorkItemDeliverySpecification(Guid.Empty, ["Playthrough"], ["Observed"])
+                { DeliveryPlanId = plan.Id, DeliveryKind = "Artifact", DependencyItemIds = dependencies }) };
+        foreach (var id in dependencies)
+            if (scenario != "undeclared" || id != specification.Id)
+                report.Dependencies.Add(new() { WorkItemId = report.Id, DependsOnWorkItemId = id });
+        var (install, staffing, stage) = AddReportStage(f, report);
+        f.Db.Add(report);
+        var scopes = WorkDeliveryService.Scopes(plan).ToArray();
+        var story = scopes.Single(s => s.Scope == "Story");
+        scopes[Array.IndexOf(scopes, story)] = story with
+        {
+            ChildIds = [.. story.ChildIds, report.Id],
+            ChildPlanningRevisions = new Dictionary<Guid, long>(story.ChildPlanningRevisions) { [report.Id] = report.PlanningRevision },
+            ChildDeliveryDigests = new Dictionary<Guid, string>(story.ChildDeliveryDigests)
+                { [report.Id] = WorkDeliveryService.TaskDeliveryDigest(report, [staffing]) }
+        };
+        plan.ScopesJson = WorkDeliveryService.Encode(scopes);
+        if (scenario == "retained-hold")
+        {
+            stage.LastOutcomeCode = "prerequisite-unavailable";
+            stage.LastSummary = report.WaitingReason = "Repository inputs must belong to declared dependencies in the same approved Story.";
+        }
+        await f.Db.SaveChangesAsync();
+
+        var protection = new EphemeralDataProtectionProvider();
+        var client = DispatchProxy.Create<ITrustedSourceControlHostClient, InputHost>();
+        var host = (InputHost)client;
+        async Task Pulse()
+        {
+            await using var context = new CSweetDbContext(options);
+            await new WorkOrchestrator(context, new AgentWorkInbox(context, protection, TimeProvider.System), null!,
+                new WorkDispatchRecoveryTests.Runtime(context), [], TimeProvider.System,
+                NullLogger<WorkOrchestrator>.Instance, client).PulseAsync();
+        }
+        await Pulse();
+        await Pulse();
+        await using var db = new CSweetDbContext(options);
+        var current = await db.WorkStageExecutions.SingleAsync(s => s.Id == stage.Id);
+        if (scenario is not ("fresh" or "retained-hold" or "document-only" or "active-source"))
+        {
+            Assert.Equal("prerequisite-unavailable", current.LastOutcomeCode);
+            Assert.Single(await db.WorkOrchestrationEvents.Where(e => e.EventType == "stage.prerequisite.missing").ToArrayAsync());
+            Assert.False(await db.WorkExecutionAttempts.AnyAsync(a => a.StageExecutionId == stage.Id));
+            Assert.Empty(db.AgentWorkItems);
+            Assert.Equal(0, host.Inspections);
+            return;
+        }
+        Assert.Null(current.LastOutcomeCode);
+        Assert.Null(current.LastSummary);
+        Assert.Null((await db.CoreWorkTasks.SingleAsync(t => t.Id == report.Id)).WaitingReason);
+        Assert.Equal(scenario == "retained-hold" ? 1 : 0,
+            await db.WorkOrchestrationEvents.CountAsync(e => e.StageExecutionId == stage.Id && e.EventType == "stage.prerequisite.restored"));
+        var runtime = new AgentRuntimeInstance { Id = Guid.NewGuid(), AgentInstallationId = install.Id, TickId = Guid.NewGuid(),
+            QueuedAt = DateTimeOffset.UtcNow, RuntimeDeadlineAt = DateTimeOffset.UtcNow.AddMinutes(10) };
+        db.Add(runtime);
+        await db.SaveChangesAsync();
+        var inbox = new AgentWorkInbox(db, protection, TimeProvider.System);
+        var session = new McpAgentSession { Id = Guid.NewGuid(), OrganizationId = f.Org.ToString(),
+            AgentInstallationId = install.Id, RuntimeInstanceId = runtime.Id, TickId = runtime.TickId };
+        var lease = Assert.IsType<ClaimedAgentWork>(await inbox.ClaimAsync(session, default));
+        var assignment = lease.Payload.Deserialize<WorkExecutionAssignment>(JsonSerializerOptions.Web)!;
+        Assert.Equal(report.Id, assignment.TaskItemId);
+        Assert.Equal(install.Id, assignment.AgentInstallationId);
+        Assert.Equal(stage.Id, assignment.StageExecutionId);
+        Assert.Equal(1, assignment.Attempt);
+        Assert.Equal(report.AssignmentRevision, assignment.AssignmentRevision);
+        Assert.Equal(f.Author.Id, assignment.OrganizationUserId);
+        var evidence = Assert.Single(assignment.Evidence, e => e.Kind == "dependency-document.v1");
+        Assert.Equal(revision.Id, JsonSerializer.Deserialize<JsonElement>(evidence.Value).GetProperty("revisionId").GetGuid());
+        Assert.DoesNotContain(assignment.Evidence, e => e.Kind == "corrective-release-input.v1");
+        if (scenario == "document-only")
+        {
+            Assert.Null(assignment.Candidate);
+            Assert.Equal(0, host.Inspections);
+            return;
+        }
+        Assert.Equal(f.Repositories.Single(), Assert.Single(assignment.Candidate!.Repositories).RepositoryId);
+        Assert.Empty(assignment.Candidate.Documents);
+        Assert.False(await db.ScopedActionGrants.AnyAsync(g => g.SubjectId == install.Id &&
+            (g.Action == GitWorkspaceCapabilities.Prepare || g.Action == GitWorkspaceCapabilities.Publish)));
+        Assert.Empty(host.CandidateKeys);
+        var service = new WorkDeliveryService(db, new ScopedActionAuthorizationService(db), client, TimeProvider.System, inbox);
+        var platform = new AgentTestRuntime().RegisterCapability<ReadWorkDeliveryEvidenceRequest, WorkDeliveryEvidenceResponse>(
+            WorkDeliveryCapabilities.Evidence, (request, ct) => service.ReadEvidenceAsync(f.Org, install.Id, request, ct));
+        for (var replay = 0; replay < 2; replay++)
+        {
+            var reader = new AgentTestHost(new ReportReader(), platform);
+            var result = await reader.ExecuteCapabilityAsync(WorkManagementCapabilityNames.ExecutionRun, assignment);
+            Assert.True(result.Succeeded, result.Error);
+            await Pulse();
+        }
+        Assert.Equal(1, host.Inspections);
+        Assert.Null(await inbox.ClaimAsync(session, default));
+        var attempt = await db.WorkExecutionAttempts.SingleAsync(a => a.StageExecutionId == stage.Id);
+        Assert.Equal(assignment.AttemptId, attempt.Id);
+        Assert.Equal(attempt.AgentWorkItemId, (await db.AgentWorkAttempts.SingleAsync()).AgentWorkItemId);
+        Assert.Single(await db.WorkOrchestrationEvents.Where(e => e.EventType == "attempt.dispatched" && e.StageExecutionId == stage.Id).ToArrayAsync());
+        (await db.ArtifactRevisions.SingleAsync(r => r.Id == revision.Id)).Content = "Changed after dispatch";
+        await db.SaveChangesAsync();
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            service.ReadEvidenceAsync(f.Org, install.Id, new(plan.Id, assignment.ExecutionId)));
+    }
+
+    private static (WorkTask, ArtifactRevision) AddPriorSpecification(HierarchicalDeliveryServiceTests.Fixture f, string scenario)
+    {
+        var plan = new WorkDeliveryPlan { Id = Guid.NewGuid(), OrganizationId = f.Org,
+            WorkstreamId = scenario == "foreign-project" ? Guid.NewGuid() : f.Project, ManagerOrganizationUserId = f.Manager.Id,
+            Status = scenario switch { "paused" => "Paused", "active-source" => "Active", _ => "Completed" } };
+        var source = new WorkTask { Id = Guid.NewGuid(), OrganizationId = f.Org, BoardId = f.Board.Id,
+            ParentWorkTaskId = Guid.NewGuid(), Identifier = "GAME-9", Kind = WorkItemKind.Task, IsExecutable = true,
+            Status = WorkTaskStatus.Completed, PlanningRevision = 2, AssignmentRevision = 1,
+            DeliverySpecificationJson = WorkDeliveryService.Encode(new WorkItemDeliverySpecification(
+                scenario == "external-code" ? f.Repositories.Single() : Guid.Empty, ["Specify"], ["Scoring"])
+                { DeliveryKind = scenario == "external-code" ? "Code" : "Artifact", DeliveryPlanId = plan.Id,
+                  BaseBranch = scenario == "external-code" ? "csweet/story/earlier" : "" }) };
+        var staffing = new WorkItemStageAssignment { Id = Guid.NewGuid(), OrganizationId = f.Org, BoardId = f.Board.Id,
+            WorkItemId = source.Id, StageKey = "specialist-execution", PrincipalKind = WorkOrchestrationPrincipalKind.Human,
+            OrganizationUserId = f.Technical.Id };
+        plan.ScopesJson = WorkDeliveryService.Encode(new[] { new WorkDeliveryScopeSnapshot("Story", source.ParentWorkTaskId,
+            f.Board.Id, 1, [source.Id], new(["Specify"], ["Scoring"]), [])
+        {
+            ChildPlanningRevisions = new Dictionary<Guid, long> { [source.Id] = source.PlanningRevision },
+            ChildDeliveryDigests = new Dictionary<Guid, string> { [source.Id] = WorkDeliveryService.TaskDeliveryDigest(source, [staffing]) }
+        } });
+        if (scenario == "stale-plan") source.PlanningRevision++;
+        if (scenario == "changed-staffing") staffing.OrganizationUserId = f.Manager.Id;
+        var sprint = new WorkSprintExecution { Id = Guid.NewGuid(), OrganizationId = f.Org, BoardId = f.Board.Id,
+            Status = WorkSprintExecutionStatus.Completed };
+        var execution = new WorkItemExecution { Id = Guid.NewGuid(), SprintExecutionId = sprint.Id,
+            WorkItemId = source.Id, Status = WorkItemExecutionStatus.Completed };
+        var worker = new WorkStageExecution { Id = Guid.NewGuid(), ItemExecutionId = execution.Id, StageKey = "specialist-execution",
+            Status = WorkStageExecutionStatus.Completed, LastOutcomeCode = "completed",
+            PrincipalKind = WorkOrchestrationPrincipalKind.Human, OrganizationUserId = f.Technical.Id };
+        var review = new WorkStageExecution { Id = Guid.NewGuid(), ItemExecutionId = execution.Id, StageKey = "quality",
+            Status = WorkStageExecutionStatus.Completed, LastOutcomeCode = scenario == "unreviewed" ? "rejected" : "passed",
+            OrganizationUserId = f.Manager.Id };
+        var document = new Artifact { Id = Guid.NewGuid(), OrganizationId = f.Org, WorkstreamId = f.Project, TeamId = f.Board.TeamId,
+            OriginWorkItemId = source.Id, CreatedByOrganizationUserId = f.Technical.Id, Title = "Scoring specification" };
+        const string content = "Ten points per brick.";
+        var revision = new ArtifactRevision { Id = Guid.NewGuid(), OrganizationId = f.Org, ArtifactId = document.Id,
+            CreatedByOrganizationUserId = f.Technical.Id, Content = content,
+            ContentSha256 = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(content))) };
+        var attempt = new WorkExecutionAttempt { Id = Guid.NewGuid(), StageExecutionId = worker.Id,
+            Status = WorkExecutionAttemptStatus.Completed, Attempt = 1 };
+        attempt.ResultJson = WorkDeliveryService.Encode(new WorkExecutionOutcomeV1(worker.Id, attempt.Id, WorkExecutionDispositions.Completed,
+            "completed", "Delivered", new WorkArtifactDelivery(document.Id, revision.Id, revision.ContentSha256).ToOutput(), [], []));
+        f.Db.AddRange(plan, source, staffing, sprint, execution, worker, review, document, revision, attempt);
+        return (source, revision);
+    }
+
     [Theory, Trait("Category", "AgentHarness")]
     [InlineData(false)]
     [InlineData(true)]
@@ -47,30 +232,7 @@ public sealed class ArtifactRepositoryInputTests
         var report = Report(plan.Id, prior.Id);
         report.Status = WorkTaskStatus.Ready;
         report.Identifier = "REPORT-2";
-        var install = new AgentInstallation { Id = Guid.NewGuid(), BusinessId = f.Org.ToString(), IsEnabled = true,
-            RevisionStatus = PluginRevisionStatus.Active, SetupState = PluginSetupState.Ready,
-            PackageVersion = new AgentPackageVersion { Id = Guid.NewGuid(), ManifestJson = """{"provides":[{"name":"work.execution.run"}]}""" } };
-        f.Author.AgentInstallationId = install.Id;
-        f.Author.EmployeeType = EmployeeType.Agent;
-        var staffing = new WorkItemStageAssignment { Id = Guid.NewGuid(), OrganizationId = f.Org, BoardId = f.Board.Id,
-            WorkItemId = report.Id, StageKey = "specialist-execution", PrincipalKind = WorkOrchestrationPrincipalKind.AgentInstallation,
-            OrganizationUserId = f.Author.Id, AgentInstallationId = install.Id };
-        var policy = new CSweet.Domain.WorkManagement.WorkOrchestrationPolicyRevision { Id = Guid.NewGuid(), OrganizationId = f.Org, BoardId = f.Board.Id };
-        policy.Stages.Add(new() { Id = Guid.NewGuid(), PolicyRevisionId = policy.Id, Key = staffing.StageKey,
-            Type = WorkOrchestrationStageType.AgentExecution, TimeoutSeconds = 300 });
-        var sprint = new CSweet.Domain.WorkManagement.WorkSprint { Id = Guid.NewGuid(), OrganizationId = f.Org, BoardId = f.Board.Id,
-            Status = WorkSprintStatus.Active, StartedAt = DateTimeOffset.UtcNow };
-        report.SprintId = sprint.Id;
-        var run = new WorkSprintExecution { Id = Guid.NewGuid(), OrganizationId = f.Org, BoardId = f.Board.Id, SprintId = sprint.Id,
-            PolicyRevisionId = policy.Id, Status = WorkSprintExecutionStatus.Active,
-            AssignmentSnapshotJson = JsonSerializer.Serialize(new[] { new { workItemId = report.Id, stageKey = staffing.StageKey,
-                principalKind = 1, agentInstallationId = install.Id } }) };
-        var item = new WorkItemExecution { Id = Guid.NewGuid(), SprintExecutionId = run.Id, WorkItemId = report.Id,
-            CurrentStageKey = staffing.StageKey, Status = WorkItemExecutionStatus.Pending };
-        item.Stages.Add(new() { Id = Guid.NewGuid(), ItemExecutionId = item.Id, StageKey = staffing.StageKey,
-            StageType = WorkOrchestrationStageType.AgentExecution, Status = WorkStageExecutionStatus.Pending,
-            PrincipalKind = staffing.PrincipalKind, OrganizationUserId = f.Author.Id, AgentInstallationId = install.Id });
-        db.AddRange(install, staffing, policy, sprint, run, item);
+        var (install, staffing, _) = AddReportStage(f, report);
         var correction = new WorkDeliveryCorrection(Guid.NewGuid(), rejection.Id, "digest", f.Board.Id, parent.ManagerOrganizationUserId,
             "Assigned", 3, [Guid.NewGuid()], prior.Id, plan.Id, [report.Id, f.Task.Id]);
         var client = DispatchProxy.Create<ITrustedSourceControlHostClient, InputHost>();
@@ -186,6 +348,37 @@ public sealed class ArtifactRepositoryInputTests
         (await db.WorkDeliveryPlans.SingleAsync(p => p.Id == parent.Id)).CorrectionsJson = "[]";
         await db.SaveChangesAsync();
         await Assert.ThrowsAsync<UnauthorizedAccessException>(Pin);
+    }
+
+    private static (AgentInstallation, WorkItemStageAssignment, WorkStageExecution) AddReportStage(
+        HierarchicalDeliveryServiceTests.Fixture f, WorkTask report)
+    {
+        var db = f.Db;
+        var install = new AgentInstallation { Id = Guid.NewGuid(), BusinessId = f.Org.ToString(), IsEnabled = true,
+            RevisionStatus = PluginRevisionStatus.Active, SetupState = PluginSetupState.Ready,
+            PackageVersion = new AgentPackageVersion { Id = Guid.NewGuid(), ManifestJson = """{"provides":[{"name":"work.execution.run"}]}""" } };
+        f.Author.AgentInstallationId = install.Id;
+        f.Author.EmployeeType = EmployeeType.Agent;
+        var staffing = new WorkItemStageAssignment { Id = Guid.NewGuid(), OrganizationId = f.Org, BoardId = f.Board.Id,
+            WorkItemId = report.Id, StageKey = "specialist-execution", PrincipalKind = WorkOrchestrationPrincipalKind.AgentInstallation,
+            OrganizationUserId = f.Author.Id, AgentInstallationId = install.Id };
+        var policy = new CSweet.Domain.WorkManagement.WorkOrchestrationPolicyRevision { Id = Guid.NewGuid(), OrganizationId = f.Org, BoardId = f.Board.Id };
+        policy.Stages.Add(new() { Id = Guid.NewGuid(), PolicyRevisionId = policy.Id, Key = staffing.StageKey,
+            Type = WorkOrchestrationStageType.AgentExecution, TimeoutSeconds = 300 });
+        var sprint = new CSweet.Domain.WorkManagement.WorkSprint { Id = Guid.NewGuid(), OrganizationId = f.Org, BoardId = f.Board.Id,
+            Status = WorkSprintStatus.Active, StartedAt = DateTimeOffset.UtcNow };
+        report.SprintId = sprint.Id;
+        var run = new WorkSprintExecution { Id = Guid.NewGuid(), OrganizationId = f.Org, BoardId = f.Board.Id, SprintId = sprint.Id,
+            PolicyRevisionId = policy.Id, Status = WorkSprintExecutionStatus.Active,
+            AssignmentSnapshotJson = JsonSerializer.Serialize(new[] { new { workItemId = report.Id, stageKey = staffing.StageKey,
+                principalKind = 1, agentInstallationId = install.Id } }) };
+        var item = new WorkItemExecution { Id = Guid.NewGuid(), SprintExecutionId = run.Id, WorkItemId = report.Id,
+            CurrentStageKey = staffing.StageKey, Status = WorkItemExecutionStatus.Pending };
+        item.Stages.Add(new() { Id = Guid.NewGuid(), ItemExecutionId = item.Id, StageKey = staffing.StageKey,
+            StageType = WorkOrchestrationStageType.AgentExecution, Status = WorkStageExecutionStatus.Pending,
+            PrincipalKind = staffing.PrincipalKind, OrganizationUserId = f.Author.Id, AgentInstallationId = install.Id });
+        db.AddRange(install, staffing, policy, sprint, run, item);
+        return (install, staffing, item.Stages.Single());
     }
 
     private sealed class ReportReader : CSweetAgentBase

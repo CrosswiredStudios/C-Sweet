@@ -1,12 +1,65 @@
 using System.Text.Json;
+using CSweet.Domain.Setup;
 using CSweet.Domain.WorkManagement;
 using CSweet.Infrastructure.Core;
 using CSweet.WorkManagement.Contracts;
+using Microsoft.EntityFrameworkCore;
 
 namespace CSweet.Infrastructure.WorkManagement;
 
 public sealed partial class WorkDeliveryService
 {
+    private static bool IsSourceProcessorFailure(WorkDeliveryExecution execution) =>
+        execution.BlockedReason?.StartsWith("agent-failure:v1;code=agent.invalid_operation;", StringComparison.Ordinal) == true;
+
+    // A newly installed reviewer can repeat a read-only inspection that returned no verdict.
+    // Retain the failed lease. The normal dispatch path creates the new traversal and rechecks
+    // authority, evidence, current Git heads and capacity in the plan transaction.
+    private async Task<bool> CanResumeUpdatedReviewerAsync(WorkDeliveryPlan plan, WorkDeliveryExecution execution,
+        CancellationToken ct)
+    {
+        if (inbox is null || execution.ScopeRevision != plan.ScopeRevision || execution.CandidateJson is null ||
+            execution.AcceptanceJson is not null || execution.Promotions.Count != 0 ||
+            plan.Findings.Any(f => f.Status == "Open") || !IsSourceProcessorFailure(execution)) return false;
+        var scope = ScopeFor(plan, execution);
+        var step = TicketStep(scope, execution.CurrentStageKey);
+        if (step?.Handler != "source-review" || step.Assignment.AgentInstallationId is not Guid installation) return false;
+        var stage = CurrentDeliveryStage(execution);
+        if (stage.Status != WorkStageExecutionStatus.Blocked || stage.LastOutcomeCode is not null ||
+            stage.AgentInstallationId != installation || stage.OrganizationUserId != step.Assignment.OrganizationUserId ||
+            stage.Attempts.MaxBy(a => a.Attempt) is not { Status: WorkExecutionAttemptStatus.Failed,
+                ResultJson: null, AgentWorkItemId: Guid workId } attempt ||
+            execution.Stages.Where(s => s.StageKey == stage.StageKey).SelectMany(s => s.Attempts)
+                .Count(a => a.Status == WorkExecutionAttemptStatus.Failed) >= 3) return false;
+
+        // Reading the deployment and the completed lease also covers an update made while the
+        // scheduler was offline. A restart, a grant edit or a staged package cannot satisfy this.
+        var work = await (from item in db.AgentWorkItems.AsNoTracking()
+            join lease in db.AgentWorkAttempts on item.Id equals lease.AgentWorkItemId
+            join agent in db.AgentInstallations on item.AgentInstallationId equals agent.Id
+            join package in db.AgentPackageVersions on agent.PackageVersionId equals package.Id
+            where item.Id == workId && item.OrganizationId == plan.OrganizationId.ToString() &&
+                item.AgentInstallationId == installation && item.SourceType == "WorkDeliveryStage" &&
+                item.SourceId == stage.Id.ToString("D") && item.Name == WorkManagementCapabilityNames.ExecutionRun &&
+                item.Status == AgentWorkStatus.DeadLetter && item.LastError == execution.BlockedReason &&
+                lease.Attempt == item.AttemptCount && lease.Error == item.LastError && lease.FinishedAt != null &&
+                agent.IsEnabled && agent.BusinessId == item.OrganizationId && agent.RevisionStatus == PluginRevisionStatus.Active &&
+                agent.SetupState == PluginSetupState.Ready && package.Status == AgentPackageVersionStatus.Built &&
+                package.ImportedAt > lease.FinishedAt && package.BuiltAt > lease.FinishedAt &&
+                package.PackageDigest != null && package.PackageDigest != "" &&
+                package.ArtifactSignature != null && package.ArtifactSignature != ""
+            select item).SingleOrDefaultAsync(ct);
+        if (work is null) return false;
+        var saved = inbox.ReadPayload(work).Deserialize<WorkExecutionAssignment>(Json);
+        return saved is { Handler: "source-review" } && saved.OrganizationId == plan.OrganizationId &&
+            saved.WorkstreamId == plan.WorkstreamId && saved.DeliveryPlanId == plan.Id &&
+            saved.ExecutionId == execution.Id && saved.ScopeRevision == plan.ScopeRevision &&
+            saved.Scope == execution.Scope && saved.ItemId == execution.WorkItemId && saved.BoardId == execution.BoardId &&
+            saved.StageExecutionId == stage.Id && saved.StageKey == stage.StageKey && saved.Traversal == stage.Traversal &&
+            saved.AttemptId == attempt.Id && saved.Attempt == attempt.Attempt && saved.AgentInstallationId == installation &&
+            saved.OrganizationUserId == stage.OrganizationUserId && saved.Candidate?.Digest == Candidate(execution)?.Digest;
+    }
+
     internal static WorkStageExecution CurrentDeliveryStage(WorkDeliveryExecution execution)
     {
         var matching = execution.Stages.Where(stage => stage.StageKey == execution.CurrentStageKey).ToArray();

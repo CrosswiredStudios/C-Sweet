@@ -741,6 +741,296 @@
       "result": "Victor saved offset 0 once in 29.45 seconds with three provider calls and two different Git reads. The next section was accepted at 07:47:39 UTC. The review continued without a verdict at this checkpoint.",
       "nextOwner": "Victor Lin",
       "source": "WorkExecutionAttempts fcf0a416-d728-412b-99de-576ab621e9e4 and PluginOperationalStates task-file:716fb3b2f49a46ce8b58e71f5f3d4730:eefdec8221 prefix at revision 1"
+    },
+    {
+      "id": "game-over-independent-pass",
+      "observedAt": "2026-12-21T08:03:53.228853Z",
+      "from": "Rohan Desai",
+      "to": "Headquarters",
+      "purpose": "Verify #24 after Victor approved the revised submission",
+      "result": "QA passed and #24 completed on the original ticket.",
+      "nextOwner": "Sprint team",
+      "source": "WorkStageExecutions 0b3dc43d-26f0-4abd-ae90-16d85dddae92"
+    },
+    {
+      "id": "quick-restart-independent-pass",
+      "observedAt": "2026-12-21T10:15:20.660347Z",
+      "from": "Rohan Desai",
+      "to": "Headquarters",
+      "purpose": "Verify quick restart after life loss",
+      "result": "QA passed #26. All 14 prerequisites of #27 were complete.",
+      "nextOwner": "Headquarters",
+      "source": "WorkStageExecutions e9cc81ac-ba53-4467-a9e3-449d333a8de4 and WorkItemDependencies for cb2d9e39-5aae-42e8-8a5a-c88440d0729a"
+    },
+    {
+      "id": "playthrough-prerequisite-hold",
+      "observedAt": "2026-12-21T10:15:21.172696Z",
+      "from": "Headquarters",
+      "to": "Gabriel Reyes",
+      "purpose": "Prepare the read-only source for Rohan's #27 report",
+      "result": "Repository inputs must belong to declared dependencies in the same approved Story. The specialist stage remained pending.",
+      "nextOwner": "Gabriel Reyes",
+      "source": "WorkOrchestrationEvents 4d8b2f82-a2f7-475c-86b1-5c4dacba18dd and 398e736b-6ca6-4290-b58d-e834cb250d3d"
+    },
+    {
+      "id": "playthrough-owner-reconciliation",
+      "observedAt": "2026-12-21T10:15:37.732920Z",
+      "from": "Gabriel Reyes",
+      "to": "Headquarters",
+      "purpose": "Review assignments and stopped work",
+      "result": "The recovery notification and personal task completed. #27 remained pending without a lease.",
+      "nextOwner": "Headquarters",
+      "source": "AgentWorkItems 2603fdc9-3e58-446c-ae0c-abfd43c78592 and CoreWorkTasks e2845e87-9232-4066-b907-777e1756f9f6"
+    },
+    {
+      "id": "playthrough-prerequisite-restored",
+      "observedAt": "2026-12-21T17:34:20.607029Z",
+      "from": "Headquarters",
+      "to": "Production Sprint 3",
+      "purpose": "Revalidate #27 after the Debug restart",
+      "result": "The original pending stage cleared its prerequisite hold.",
+      "nextOwner": "Headquarters",
+      "source": "WorkOrchestrationEvents 03787dc6-8404-4115-88c0-a9142ddda09c"
+    },
+    {
+      "id": "playthrough-dispatched",
+      "observedAt": "2026-12-21T17:34:21.365512Z",
+      "from": "Headquarters",
+      "to": "Rohan Desai",
+      "purpose": "Dispatch the original #27 assignment",
+      "result": "Attempt 1 entered Rohan's inbox while the previous runtime was shutting down.",
+      "nextOwner": "Rohan Desai",
+      "source": "WorkOrchestrationEvents 6f5e82c2-7066-4e7e-b18b-55093ea249b7 and WorkExecutionAttempts 66e8b185-d8b4-43f7-b120-329e808e4538"
+    },
+    {
+      "id": "playthrough-original-assignment-claimed",
+      "observedAt": "2026-12-21T17:38:38.774782Z",
+      "from": "Headquarters",
+      "to": "Rohan Desai",
+      "purpose": "Claim #27 after the runtime obtained Office capacity",
+      "result": "Rohan claimed attempt 1 on the original specialist stage. The ticket entered Running, the lease renewed and inference started.",
+      "nextOwner": "Rohan Desai",
+      "source": "AgentWorkItems 58848f57-ae4b-4499-8b6e-53e8faa91cad and AgentWorkAttempts e933a01c-566c-4425-aa75-73e1f526f8d5"
+    },
+    {
+      "id": "playthrough-owner-alerted",
+      "observedAt": "2026-12-21T17:41:49.131948Z",
+      "from": "Headquarters",
+      "to": "Gabriel Reyes",
+      "purpose": "Notify the board manager about the blocked playthrough",
+      "result": "The original specialist stage stopped after Rohan reported a fresh launch with no bricks.",
+      "nextOwner": "Gabriel Reyes",
+      "source": "WorkOrchestrationEvents b13f8159-d991-470e-9e06-e124edf577d4 and WorkItemComments 1a5369f8-baa5-4928-888c-9b158a0eb5cc"
+    },
+    {
+      "id": "playthrough-fresh-launch-failed",
+      "observedAt": "2026-12-21T17:41:49.358025Z",
+      "from": "Rohan Desai",
+      "to": "Headquarters",
+      "purpose": "Record independent QA on integrated commit 1f18d80c78db",
+      "result": "Headquarters accepted the blocked result for attempt 1. Eleven of 14 criteria passed. Level 1 was inactive and had zero destructible bricks on a fresh Chromium launch.",
+      "nextOwner": "Gabriel Reyes",
+      "source": "WorkExecutionAttempts 66e8b185-d8b4-43f7-b120-329e808e4538 and WorkOrchestrationEvents 9ffe6e4f-6555-4d0f-8166-8478037489cd"
+    },
+    {
+      "id": "playthrough-recovery-review-scheduled",
+      "observedAt": "2026-12-21T17:44:09.146478Z",
+      "from": "Gabriel Reyes",
+      "to": "Headquarters",
+      "purpose": "Reconcile the stopped assignment and schedule a further check",
+      "result": "Gabriel processed the recovery notification and scheduled review for 18:04:09 UTC. No new engineering ticket or retry was recorded.",
+      "nextOwner": "Gabriel Reyes",
+      "source": "AgentWorkItems 5f0b1097-2391-47f1-a34b-c586ccb680b8 and CoreWorkTasks 03dcd587-62d6-4715-974b-60fe80c677bd"
+    },
+    {
+      "id": "playthrough-linked-defect-filed",
+      "observedAt": "2026-12-21T18:13:01.582089Z",
+      "from": "Rohan Desai",
+      "to": "Headquarters",
+      "purpose": "File the accepted QA finding as a Bug in the same sprint",
+      "result": "Created #31 once from the original #27 attempt. A fresh #27 traversal waits on #31. The delivery scope advanced to revision 2.",
+      "nextOwner": "Adrian Silva",
+      "source": "WorkOrchestrationEvents 558be5b8-bcbe-4969-9339-bfa2cfb40faa and CoreWorkTasks 6b45d68c-4e4f-477c-b94d-88b701b1bc72"
+    },
+    {
+      "id": "playthrough-defect-engineering-dispatched",
+      "observedAt": "2026-12-21T18:13:05.732502Z",
+      "from": "Headquarters",
+      "to": "Adrian Silva",
+      "purpose": "Dispatch the corrective engineering work",
+      "result": "The existing engineering assignment received the three failed criteria and reproduction evidence on #31.",
+      "nextOwner": "Adrian Silva",
+      "source": "WorkOrchestrationEvents fd27dd59-9788-4aaf-be49-62d3b02d3cc8 and WorkExecutionAttempts 65c36a48-1277-41c2-bd85-af7b31ce8370"
+    },
+    {
+      "id": "playthrough-defect-engineering-claimed",
+      "observedAt": "2026-12-21T18:13:46.079663Z",
+      "from": "Headquarters",
+      "to": "Adrian Silva",
+      "purpose": "Verify the assigned engineer received the corrective Bug",
+      "result": "Adrian claimed attempt 1 on #31 and renewed the lease. Rohan's original playthrough waits for the repaired build.",
+      "nextOwner": "Adrian Silva",
+      "source": "AgentWorkItems c5632c1e-884d-4019-a330-5d5a0052c8a1 and AgentWorkAttempts 6baeaa9b-d1f4-4732-8536-7caf7ce8cd8c"
+    },
+    {
+      "id": "playthrough-defect-fix-published",
+      "observedAt": "2026-12-21T18:17:07.219640Z",
+      "from": "Adrian Silva",
+      "to": "Headquarters",
+      "purpose": "Submit the fresh-launch repair and regression",
+      "result": "Published 0dfedd24d092. Adrian reported 60 bricks and 57 destructible bricks. His regression failed before the repair and passed afterward.",
+      "nextOwner": "Victor Lin",
+      "source": "WorkExecutionAttempts 65c36a48-1277-41c2-bd85-af7b31ce8370 and SourceControlPublications 1d193da7-faf7-4821-93b5-9122b69cfe4e"
+    },
+    {
+      "id": "playthrough-defect-technical-approval",
+      "observedAt": "2026-12-21T18:33:03.940163Z",
+      "from": "Victor Lin",
+      "to": "Headquarters",
+      "purpose": "Review the repair independently",
+      "result": "Victor approved #31 in one attempt. The review covered the startup change and the new check against the submitted build.",
+      "nextOwner": "Headquarters",
+      "source": "WorkExecutionAttempts ec6a9104-1128-498c-bc2e-94545a540d2e and WorkItemComments 618a0e63-3372-4374-acc9-52507457a2c9"
+    },
+    {
+      "id": "playthrough-defect-integrated",
+      "observedAt": "2026-12-21T18:33:04.765571Z",
+      "from": "Headquarters",
+      "to": "Rohan Desai",
+      "purpose": "Integrate #31 into the Story",
+      "result": "Trusted integration completed at 692d1f2d0513f45d753c549180e35950c0cd01a6.",
+      "nextOwner": "Rohan Desai",
+      "source": "WorkTaskIntegrationReceipts 52cae3cf-e6e8-48ed-89bf-e3dab1cd0bc2"
+    },
+    {
+      "id": "playthrough-defect-qa-claimed",
+      "observedAt": "2026-12-21T18:33:06.924052Z",
+      "from": "Headquarters",
+      "to": "Rohan Desai",
+      "purpose": "Verify the repair on its integrated revision",
+      "result": "Rohan claimed quality on #31. The independent playthrough on #27 still awaited this result.",
+      "nextOwner": "Rohan Desai",
+      "source": "AgentWorkAttempts c3ea43f2-18fa-4f0e-af90-7b5210ebc832 and WorkExecutionAttempts 6be55b23-3a8a-4a4b-a0e9-f315cd66b0c4"
+    },
+    {
+      "id": "playthrough-defect-qa-passed",
+      "observedAt": "2026-12-21T18:35:23.504175Z",
+      "from": "Rohan Desai",
+      "to": "Headquarters",
+      "purpose": "Check the integrated correction against all three failed criteria",
+      "result": "Headquarters accepted Rohan's 3/3 pass on 692d1f2d0513 and completed #31.",
+      "nextOwner": "Headquarters",
+      "source": "WorkExecutionAttempts 6be55b23-3a8a-4a4b-a0e9-f315cd66b0c4 and WorkOrchestrationEvents 0d4c4c65-8591-4b71-8abd-2d374a5a62b8"
+    },
+    {
+      "id": "playthrough-retest-prerequisites-completed",
+      "observedAt": "2026-12-21T18:35:23.505308Z",
+      "from": "Headquarters",
+      "to": "Headquarters",
+      "purpose": "Release the original #27 for a full retest",
+      "result": "The dependency cleared. #27 became Ready, but its 288,621-byte assignment exceeded the general inbox threshold before an attempt could be saved.",
+      "nextOwner": "Headquarters",
+      "source": "WorkOrchestrationEvents 241b4bbc-e11b-4cdd-8137-b724b37e516f and WorkStageExecutions cb843151-b594-4a09-8a84-5d27268ac535, read-only dispatch reproduction"
+    },
+    {
+      "id": "playthrough-retest-dispatched",
+      "observedAt": "2026-12-21T18:46:43.047254Z",
+      "from": "Headquarters",
+      "to": "Rohan Desai",
+      "purpose": "Retry the full playthrough on the repaired build",
+      "result": "The original #27 retest stage dispatched after the owner restarted Debug with the typed assignment path.",
+      "nextOwner": "Rohan Desai",
+      "source": "WorkOrchestrationEvents f669c212-038d-49b1-9376-acde64757f66, WorkExecutionAttempts 9a79b074-4e9c-45c4-b892-ca7f0249d239 and AgentWorkItems 36237beb-e290-4e5d-8af2-0aaf154b8394"
+    },
+    {
+      "id": "playthrough-retest-claimed",
+      "observedAt": "2026-12-21T18:49:39.162207Z",
+      "from": "Headquarters",
+      "to": "Rohan Desai",
+      "purpose": "Run all 14 criteria on the original ticket",
+      "result": "Rohan claimed one new lease for #27 and confirmed it again at 18:49:43 UTC. The original failed attempt and single dependency on #31 were preserved.",
+      "nextOwner": "Rohan Desai",
+      "source": "AgentWorkAttempts e0b6b1ce-770a-409d-83c5-435206864602 and WorkExecutionAttempts 9a79b074-4e9c-45c4-b892-ca7f0249d239"
+    },
+    {
+      "id": "playthrough-retest-passed",
+      "observedAt": "2026-12-21T18:54:36.362438Z",
+      "from": "Rohan Desai",
+      "to": "Headquarters",
+      "purpose": "Retest all criteria after #31",
+      "result": "Rohan submitted a 14/14 pass on 692d1f2d0513. The fresh-load probe passed 12/12 checks and observed 60 bricks, 57 destructible. The report digest and tested commit matched the accepted result and integration receipt.",
+      "nextOwner": "Gabriel Reyes",
+      "source": "ArtifactRevisions 16f661c3-9963-4031-9fa4-d05e151aa279, WorkItemComments daee1682-a2f8-4b02-b886-12f57142c6b2 and WorkOrchestrationEvents e5b18d22-f09f-469e-9d30-2d1b8edacea3"
+    },
+    {
+      "id": "playthrough-review-claimed",
+      "observedAt": "2026-12-21T18:55:16.150467Z",
+      "from": "Headquarters",
+      "to": "Gabriel Reyes",
+      "purpose": "Independently review Rohan's submitted QA report",
+      "result": "Headquarters dispatched the quality stage of #27 at 18:54:36 UTC. Gabriel claimed the review on the same traversal.",
+      "nextOwner": "Gabriel Reyes",
+      "source": "WorkOrchestrationEvents 48190d10-190b-4c95-a06e-776ada68a66e, WorkExecutionAttempts 8482aeb6-c049-498a-8f4b-8b48a1a6bf7f and AgentWorkAttempts 385c72a1-8007-4b0a-a61a-8bc562f0cc8d"
+    },
+    {
+      "id": "core-loop-sprint-complete",
+      "observedAt": "2026-12-21T18:55:50.760078Z",
+      "from": "Headquarters",
+      "to": "Gabriel Reyes",
+      "purpose": "Close Production Sprint 3",
+      "result": "All scheduled work completed. Release acceptance on #30 remained separate from the sprint.",
+      "nextOwner": "Victor Lin",
+      "source": "WorkSprints a65c5896-8148-41a2-8b8a-fcebd81b8229 and WorkSprintExecutions d17fa3ba-773e-456d-8c71-146a4cf0b733"
+    },
+    {
+      "id": "playthrough-review-passed",
+      "observedAt": "2026-12-21T18:55:50.905874Z",
+      "from": "Gabriel Reyes",
+      "to": "Headquarters",
+      "purpose": "Decide the quality stage of #27",
+      "result": "Gabriel passed all 14 criteria. Headquarters completed #27. One Bug, one filing, one dependency and one retest assignment remained.",
+      "nextOwner": "Headquarters",
+      "source": "WorkOrchestrationEvents 6d8a400a-bb6a-4fcb-b6cc-354240e84d0f and WorkItemComments e3f6e4e2-b1ad-445b-aaba-cf70d24b0af5"
+    },
+    {
+      "id": "successor-sprint-four-drafted",
+      "observedAt": "2026-12-21T18:57:26.864596Z",
+      "from": "Gabriel Reyes",
+      "to": "Headquarters",
+      "purpose": "Prepare Production Sprint 4",
+      "result": "Gabriel created the provisional sprint. It remained Planned, with no tickets assigned or execution started at observation.",
+      "nextOwner": "Gabriel Reyes",
+      "source": "WorkSprintMutationReceipts 7ea76464-0972-4fa8-ab4a-59cb0c08fe18 and WorkSprints 23e005b8-be18-4165-9238-3f59fa000e54"
+    },
+    {
+      "id": "core-loop-build-ready",
+      "observedAt": "2026-12-21T19:18:00.916705Z",
+      "from": "Victor Lin",
+      "to": "Headquarters",
+      "purpose": "Verify the assembled release candidate for #30",
+      "result": "Static build and HTTP health passed for 1b0bbf8081f8 after the test workspace and transfer completed.",
+      "nextOwner": "Victor Lin",
+      "source": "WorkExecutionAttempts 1809dc30-2f1f-4669-90cc-6d9a4955364a"
+    },
+    {
+      "id": "core-loop-release-review-blocked",
+      "observedAt": "2026-12-21T19:18:08.848302Z",
+      "from": "Victor Lin",
+      "to": "Headquarters",
+      "purpose": "Inspect the complete release candidate",
+      "result": "The SDK rejected the source while reading it before any inference call. The sole attempt ended in DeadLetter. The release was blocked without a product finding.",
+      "nextOwner": "Victor Lin",
+      "source": "AgentWorkAttempts af6c7d4f-60d4-4a24-92de-e66ddf1786d7, AgentRuntimeInstances cccf84e6-e891-46fa-97e3-911cfa699262 and diagnostic 74574b17-8d34-44d2-b055-b0952008ae43"
+    },
+    {
+      "id": "successor-sprint-four-deferred",
+      "observedAt": "2026-12-21T19:29:53.219387Z",
+      "from": "Gabriel Reyes",
+      "to": "Headquarters",
+      "purpose": "Reconsider the next production work",
+      "result": "Gabriel deferred drafting further work pending resolution of the uncertainty. Sprint 4 has no scheduled items.",
+      "nextOwner": "Gabriel Reyes",
+      "source": "CoreWorkTasks ea738f80-803d-4f43-b4d4-8d6f4630897c and AgentWorkItems a1c64eed-c887-488e-bf92-35418f88f686"
     }
   ]
 }

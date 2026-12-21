@@ -235,6 +235,19 @@ public sealed partial class WorkOrchestrator(
             await InvalidateArchitectsAsync(
                 execution, "work.qa-rework-repeated", item.Id, cancellationToken);
         await WakeDecisionMakersAsync(execution, now, cancellationToken);
+
+        // Act only on committed outcomes. Re-reading the stopped cursor also handles
+        // a restart after the QA result committed but before the defect was filed.
+        if (execution.Items.Any(i => i.Status == WorkItemExecutionStatus.Blocked) &&
+            execution.Items.All(i => i.Status is WorkItemExecutionStatus.Completed or WorkItemExecutionStatus.Blocked
+                or WorkItemExecutionStatus.Failed or WorkItemExecutionStatus.Cancelled))
+        {
+            var service = new WorkOrchestrationService(db, timeProvider,
+                new Security.ScopedActionAuthorizationService(db), repositoryInputs);
+            foreach (var item in execution.Items.Where(i => i.Status == WorkItemExecutionStatus.Blocked).ToArray())
+                if (await service.RecoverQaDefectAsync(execution, item, inbox, cancellationToken) != null)
+                    break;
+        }
     }
 
     /// <summary>
@@ -979,7 +992,6 @@ public sealed partial class WorkOrchestrator(
         }
         if (stage.StageKey == "technical-review")
             assignment = assignment with { Evidence = [.. assignment.Evidence, .. await ReviewContextAsync(stage, checkPair, cancellationToken)] };
-        var capability = Shared.WorkManagementCapabilityNames.ExecutionRun;
         if (deliverySpecification?.DeliveryPlanId.HasValue == true)
         {
             var (deliveryPlan, _) = await WorkDeliveryTaskAuthorization.RequireAsync(db, item, cancellationToken);
@@ -990,6 +1002,7 @@ public sealed partial class WorkOrchestrator(
                 try
                 {
                     assignment = await WorkArtifactRepositoryInput.PinAsync(db, repositoryInputs, item, assignment, cancellationToken);
+                    await WorkOrchestrationService.RequireIntegratedRetestAsync(db, assignment, cancellationToken);
                 }
                 catch (Exception error) when (error is InvalidOperationException or UnauthorizedAccessException)
                 {
@@ -1092,13 +1105,7 @@ public sealed partial class WorkOrchestrator(
             if (history.Count > 0)
                 assignment = assignment with { Evidence = [.. assignment.Evidence, ProjectWorkflowHistory.Evidence(history)] };
         }
-        var payload = JsonSerializer.SerializeToElement(assignment, JsonOptions);
-        var work = await inbox.EnqueueAsync(
-            execution.OrganizationId.ToString(), installationId, AgentWorkKind.Capability,
-            capability, payload, attempt.IdempotencyKey,
-            assignment.Deadline, execution.Id.ToString("N"), stage.Id.ToString("N"),
-            "WorkStageExecution", stage.Id.ToString("D"), maximumAttempts: 1,
-            cancellationToken: cancellationToken);
+        var work = await inbox.EnqueueAssignmentAsync(assignment, attempt.IdempotencyKey, cancellationToken);
         attempt.AgentWorkItemId = work.Id;
         stage.Attempts.Add(attempt); db.Entry(attempt).State = EntityState.Added; stage.Status = WorkStageExecutionStatus.Dispatching;
         stage.UpdatedAt = now; stage.ItemExecution.Status = WorkItemExecutionStatus.Pending;

@@ -24,7 +24,7 @@ internal static class WorkArtifactRepositoryInput
         ?? throw new InvalidOperationException("The follow-up review is no longer waiting for this report.");
 
     private static async Task<Inputs> RequireAsync(
-        CSweetDbContext db, WorkTask item, CancellationToken ct)
+        CSweetDbContext db, WorkTask item, WorkExecutionAssignment assignment, CancellationToken ct)
     {
         var (plan, _) = await WorkDeliveryTaskAuthorization.RequireAsync(db, item, ct);
         var delivery = WorkDeliveryService.Decode<WorkItemDeliverySpecification>(item.DeliverySpecificationJson!);
@@ -32,14 +32,24 @@ internal static class WorkArtifactRepositoryInput
         var scopes = WorkDeliveryService.Decode<WorkDeliveryScopeSnapshot[]>(plan.ScopesJson);
         var story = scopes.SingleOrDefault(s => s.Scope == WorkExecutionScopes.Story && s.BoardId == item.BoardId && s.ItemId == item.ParentWorkTaskId);
         var branches = WorkDeliveryService.Decode<WorkDeliveryBranchBinding[]>(plan.BranchesJson);
-        if (delivery.DependencyItemIds.Any(id => story?.ChildIds.Contains(id) != true))
-            return await CorrectiveInputsAsync(db, item, delivery, plan, story, scopes, branches, ct);
         var selected = new Dictionary<Guid, WorkDeliveryBranchBinding>();
         var inputs = new List<object>();
         foreach (var id in delivery.DependencyItemIds.Distinct())
         {
-            if (story is null || !story.ChildIds.Contains(id)) throw new UnauthorizedAccessException("Repository inputs must belong to declared dependencies in the same approved Story.");
-            var dependency = await db.CoreWorkTasks.AsNoTracking().SingleAsync(x => x.Id == id && x.OrganizationId == item.OrganizationId, ct);
+            var dependency = await db.CoreWorkTasks.AsNoTracking().SingleOrDefaultAsync(x =>
+                x.Id == id && x.OrganizationId == item.OrganizationId && x.BoardId == item.BoardId, ct)
+                ?? throw new UnauthorizedAccessException("The declared dependency is outside the authorized board.");
+            if (story is null || !story.ChildIds.Contains(id))
+            {
+                // A replacement depends on its original within the same Story. Keep the entire
+                // correction subject to the linked release and promotion checks below.
+                if (story is null || !story.ChildIds.Contains(item.Id) || dependency.ParentWorkTaskId == item.ParentWorkTaskId)
+                    return await CorrectiveInputsAsync(db, item, delivery, plan, story, scopes, branches, ct);
+
+                var document = await RequireDocumentAsync(db, plan, item, dependency, assignment, ct);
+                inputs.Add(new { dependency.Id, dependency.PlanningRevision, dependency.AssignmentRevision, document });
+                continue;
+            }
             await WorkDeliveryTaskAuthorization.RequireAsync(db, dependency, ct);
             var spec = WorkDeliveryService.Decode<WorkItemDeliverySpecification>(dependency.DeliverySpecificationJson!);
             if (spec.DeliveryKind != "Code") continue;
@@ -53,6 +63,35 @@ internal static class WorkArtifactRepositoryInput
             selected[branch.RepositoryId] = branch;
         }
         return new(plan, selected.Values.OrderBy(b => b.RepositoryId).ToArray(), WorkDeliveryService.Digest(inputs));
+    }
+
+    // Another Story can supply an accepted document, never a branch. The producing plan
+    // may already be complete. Recheck the exact handed-off revision on later reads too.
+    private static async Task<string> RequireDocumentAsync(CSweetDbContext db, WorkDeliveryPlan plan,
+        WorkTask item, WorkTask dependency, WorkExecutionAssignment assignment, CancellationToken ct)
+    {
+        if (!dependency.IsExecutable || dependency.ParentWorkTaskId is null ||
+            dependency.DeliverySpecificationJson is not { } json ||
+            WorkDeliveryService.Decode<WorkItemDeliverySpecification>(json) is not
+                { DeliveryKind: "Artifact", DeliveryPlanId: Guid planId } spec ||
+            spec.RepositoryId != Guid.Empty || !string.IsNullOrEmpty(spec.BaseBranch) ||
+            !await db.WorkItemDependencies.AnyAsync(d => d.WorkItemId == item.Id && d.DependsOnWorkItemId == dependency.Id, ct))
+            throw new UnauthorizedAccessException("Only a declared document can supply evidence from another Story.");
+
+        var source = await db.WorkDeliveryPlans.AsNoTracking().SingleOrDefaultAsync(p => p.Id == planId &&
+            p.OrganizationId == plan.OrganizationId && p.WorkstreamId == plan.WorkstreamId &&
+            (p.Status == "Active" || p.Status == "Completed"), ct)
+            ?? throw new UnauthorizedAccessException("The document requires an active or completed delivery in this project.");
+        var scopes = await WorkDeliveryTaskAuthorization.RequirePinnedInputsAsync(db, source, dependency, ct);
+        if (!scopes.Any(s => s.Scope == WorkExecutionScopes.Story && s.ItemId == dependency.ParentWorkTaskId))
+            throw new UnauthorizedAccessException("The document is outside its approved Story.");
+
+        var board = await db.WorkBoards.AsNoTracking().SingleAsync(b => b.Id == item.BoardId &&
+            b.OrganizationId == plan.OrganizationId && b.WorkstreamId == plan.WorkstreamId, ct);
+        var evidence = await WorkOrchestrator.ReadDependencyEvidenceAsync(db, plan.OrganizationId, board, [dependency.Id], ct, includeCode: false);
+        if (evidence is not [{ Kind: "dependency-document.v1" } document] || !assignment.Evidence.Contains(document))
+            throw new UnauthorizedAccessException("The assignment requires the current independently accepted dependency document.");
+        return WorkDeliveryService.Digest(document);
     }
 
     // The retained document supplies history only. With code repairs, wait for the
@@ -173,7 +212,7 @@ internal static class WorkArtifactRepositoryInput
     internal static async Task<WorkExecutionAssignment> PinAsync(CSweetDbContext db, ITrustedSourceControlHostClient? host,
         WorkTask item, WorkExecutionAssignment assignment, CancellationToken ct)
     {
-        var (plan, branches, dependenciesDigest, sources, releaseId, targets) = await RequireAsync(db, item, ct);
+        var (plan, branches, dependenciesDigest, sources, releaseId, targets) = await RequireAsync(db, item, assignment, ct);
         if (branches.Length == 0) return assignment with { Candidate = null };
         if (host is null) throw new InvalidOperationException("The repository input snapshot service is unavailable.");
         var repositories = new List<WorkDeliveryRepositoryCandidate>();
@@ -219,7 +258,7 @@ internal static class WorkArtifactRepositoryInput
     internal static async Task<WorkDeliveryCandidate> AuthorizeAssignmentAsync(CSweetDbContext db, WorkTask item,
         WorkExecutionAssignment assignment, CancellationToken ct)
     {
-        var (plan, branches, dependenciesDigest, sources, releaseId, targets) = await RequireAsync(db, item, ct);
+        var (plan, branches, dependenciesDigest, sources, releaseId, targets) = await RequireAsync(db, item, assignment, ct);
         // A lease issued before merged inputs were introduced can finish reading
         // its original source only. Never reinterpret it as a new release snapshot.
         var sourceOnly = releaseId == null || targets == null && assignment.Candidate is { } saved &&

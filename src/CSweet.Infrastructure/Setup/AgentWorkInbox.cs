@@ -11,6 +11,7 @@ using CSweet.Contracts.Plugins;
 using CSweet.Infrastructure.Persistence;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
+using Shared = CSweet.WorkManagement.Contracts;
 
 namespace CSweet.Infrastructure.Setup;
 
@@ -90,11 +91,29 @@ public sealed partial class AgentWorkInbox(
         => EnqueueCoreAsync(organizationId, installationId, kind, name, payload, idempotencyKey, deadline,
             correlationId, causationId, sourceType, sourceId, maximumAttempts, cancellationToken, memoryRecallReceiptJson, null);
 
+    // Only the trusted schedulers construct these envelopes from authorized stages.
+    // Their evidence grows with the dependency graph. The public JSON entry point
+    // cannot opt out of its size check by imitating an execution capability or source.
+    internal Task<AgentWorkItem> EnqueueAssignmentAsync(Shared.WorkExecutionAssignment assignment,
+        string idempotencyKey, CancellationToken ct)
+    {
+        var task = assignment.Scope == Shared.WorkExecutionScopes.Task;
+        var correlation = task ? assignment.TaskSprintExecutionId :
+            assignment.DeliveryPlanId ?? throw new InvalidOperationException("A delivery assignment needs a plan.");
+        var installation = assignment.AgentInstallationId ??
+            throw new InvalidOperationException("An inbox assignment requires an assigned installation.");
+        return EnqueueCoreAsync(assignment.OrganizationId.ToString(), installation, AgentWorkKind.Capability,
+            Shared.WorkManagementCapabilityNames.ExecutionRun, JsonSerializer.SerializeToElement(assignment, JsonOptions),
+            idempotencyKey, assignment.Deadline, correlation.ToString("N"), assignment.StageExecutionId.ToString("N"),
+            task ? "WorkStageExecution" : "WorkDeliveryStage", assignment.StageExecutionId.ToString("D"),
+            1, ct, null, null, platformAssignment: true);
+    }
+
     private async Task<AgentWorkItem> EnqueueCoreAsync(
         string organizationId, Guid installationId, AgentWorkKind kind, string name, JsonElement payload,
         string idempotencyKey, DateTimeOffset deadline, string? correlationId, string? causationId,
         string? sourceType, string? sourceId, int maximumAttempts, CancellationToken cancellationToken,
-        string? memoryRecallReceiptJson, NativeWorkInputEvidence? nativeInputs)
+        string? memoryRecallReceiptJson, NativeWorkInputEvidence? nativeInputs, bool platformAssignment = false)
     {
         var bytes = JsonSerializer.SerializeToUtf8Bytes(payload);
         var payloadHash = Convert.ToHexString(SHA256.HashData(bytes));
@@ -111,7 +130,7 @@ public sealed partial class AgentWorkInbox(
         // Allow its larger reviewed planning handoff without widening unrelated events.
         var maximumPayloadBytes = sourceType == "agent-coordination" && name == CSweet.Agent.SDK.AgentCoordinationEvents.TurnRequested
             ? 4 * 1024 * 1024 : MaximumPayloadBytes;
-        if (bytes.Length > maximumPayloadBytes)
+        if (!platformAssignment && bytes.Length > maximumPayloadBytes)
             throw new InvalidOperationException($"Agent work payloads may not exceed {maximumPayloadBytes} bytes.");
         if (deadline <= timeProvider.GetUtcNow())
             throw new InvalidOperationException("Agent work must have a future deadline.");

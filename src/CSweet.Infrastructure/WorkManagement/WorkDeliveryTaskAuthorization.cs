@@ -32,13 +32,7 @@ public static class WorkDeliveryTaskAuthorization
             throw new InvalidOperationException("Bind this deliverable to its declared delivery plan.");
         var plan = await db.WorkDeliveryPlans.AsNoTracking().SingleOrDefaultAsync(x => x.Id == planId && x.OrganizationId == item.OrganizationId && x.Status == "Active", ct)
             ?? throw new InvalidOperationException("The task's delivery plan is not active.");
-        var scopes = JsonSerializer.Deserialize<WorkDeliveryScopeSnapshot[]>(plan.ScopesJson, json)!;
-        var inputs = scopes.Where(s => s.BoardId == item.BoardId && s.ChildIds.Contains(item.Id)).ToArray();
-        if (inputs.Length == 0 || inputs.Any(s => !s.ChildPlanningRevisions.TryGetValue(item.Id, out var revision) || revision != item.PlanningRevision))
-            throw new UnauthorizedAccessException("The task's planning is outside the declared evidence inputs.");
-        var assignments = await db.WorkItemStageAssignments.AsNoTracking().Where(x => x.WorkItemId == item.Id).ToListAsync(ct);
-        if (inputs.Any(s => !s.ChildDeliveryDigests.TryGetValue(item.Id, out var digest) || digest != WorkDeliveryService.TaskDeliveryDigest(item, assignments)))
-            throw new InvalidOperationException("Task delivery or staffing changed; pause and amend the plan before executing this task.");
+        var inputs = await RequirePinnedInputsAsync(db, plan, item, ct);
         if (delivery.DeliveryKind == "Artifact")
         {
             if (delivery.RepositoryId != Guid.Empty || !string.IsNullOrEmpty(delivery.BaseBranch))
@@ -50,5 +44,19 @@ public static class WorkDeliveryTaskAuthorization
         if (delivery.DeliveryKind != "Code" || branch is null || branch.SourceBranch != delivery.BaseBranch)
             throw new UnauthorizedAccessException("The task must implement against its explicitly authorized integration branch.");
         return (plan, branch);
+    }
+
+    // Validate a retained delivery without granting execution or repository access under its plan.
+    internal static async Task<WorkDeliveryScopeSnapshot[]> RequirePinnedInputsAsync(
+        CSweetDbContext db, WorkDeliveryPlan plan, WorkTask item, CancellationToken ct)
+    {
+        var inputs = WorkDeliveryService.Scopes(plan).Where(s => s.BoardId == item.BoardId && s.ChildIds.Contains(item.Id)).ToArray();
+        if (inputs.Length == 0 || inputs.Any(s => !s.ChildPlanningRevisions.TryGetValue(item.Id, out var revision) || revision != item.PlanningRevision))
+            throw new UnauthorizedAccessException("The task's planning is outside the declared evidence inputs.");
+        var assignments = await db.WorkItemStageAssignments.AsNoTracking().Where(x => x.WorkItemId == item.Id).ToListAsync(ct);
+        var current = WorkDeliveryService.TaskDeliveryDigest(item, assignments);
+        if (inputs.Any(s => !s.ChildDeliveryDigests.TryGetValue(item.Id, out var digest) || digest != current))
+            throw new InvalidOperationException("Task delivery or staffing changed; pause and amend the plan before executing this task.");
+        return inputs;
     }
 }

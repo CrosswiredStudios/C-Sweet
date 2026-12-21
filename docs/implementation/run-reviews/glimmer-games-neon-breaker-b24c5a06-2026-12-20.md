@@ -184,3 +184,97 @@ The installed 6.27.2 reviewer reached the previously blocked file on #24 revisio
 The section windows use the same method as #22. These are **different revisions**. The old 25-read figure covers the whole attempt, including one earlier lookup. The two new calls read the document at Git offsets 0 and 12000. Their arguments differed, so caching identical requests could not remove them. The 6.27.3 table change is local on `codex/victor-measurement-tables` at `c5fdf51`. It has not been published or installed.
 
 **Next observation.** Check Victor's decision on `287d3700` and the resulting handoff. The same ticket has one recovery event, one conflict route and one replacement review lease. No operator should replay the stale publication. Continue the run record with the company's independent actions.
+
+## December 21, 09:14 Pacific — #27 waiting before dispatch
+
+Victor approved #24 and Rohan passed it at 00:03. Rohan passed #26 at 02:15:20, completing the last of the 14 dependencies for #27, “Unaided first-time player playthrough”. All 13 code tasks in Story #13 had completed integration receipts matching their merge commits. The remaining input was the accepted mechanics specification #9 from Story #8. The brief explicitly calls for its scoring, speed and level values. Code tasks #15–26 also used #9 successfully.
+
+**Cause.** The board showed Ready. The assigned specialist stage stayed Pending with `prerequisite-unavailable`. After checking the evidence, `WorkOrchestrator.DispatchAsync` calls `WorkArtifactRepositoryInput.PinAsync` for report authors. Its `RequireAsync` checks Story membership before separating documents from code. A single dependency outside the Story sends the whole list to `CorrectiveInputsAsync`. The earlier plan completed normally and there is no assigned correction. Headquarters therefore refused the repository snapshot before creating an attempt. This applies to any report author with these inputs.
+
+**Recovery observed.** Headquarters notified Gabriel once. He processed the alert and completed his reconciliation task at 02:15:37. The Producer's `RetryCorrectableDeliveryFailuresAsync` and `EscalateDecisionBlockersAsync` look for blocked or failed work. The pending stage still had zero attempts after the Debug stack restarted. The installed packages were Rohan 5.12.2, Gabriel 6.36.0 and Victor 6.27.2.
+
+**Recovery still needed.** Keep #9 as independently validated document evidence through `ReadDependencyEvidenceAsync`. Restrict repository selection to authorized code from the approved Story and preserve separate checks for assigned corrections. Verify one `stage.prerequisite.restored` and one Rohan lease on the original stage when Headquarters rechecks it. Investigation was read-only. No retry, reassignment, plan edit or deployment was made.
+
+## December 21, 09:32 Pacific — #27 dispatch fix verified in isolation
+
+**Headquarters change.** `WorkArtifactRepositoryInput.RequireDocumentAsync` now checks the approved source Story, the declared edge and the exact reviewed revision separately from repository selection. A completed plan can supply evidence without regaining execution authority. Same-Story replacement reports still require an assigned correction. No agent package, assignment, database record or sprint was changed.
+
+**Verification.** `ArtifactRepositoryInputTests.Playthrough_report_keeps_prior_Story_evidence_and_leases_once_after_restart` reproduced the old refusal for fresh, retained and document-only work. After the fix all 12 deterministic AgentHarness cases passed. Fresh contexts rechecked the original pending stage and the assigned worker claimed attempt 1. Replaying the assignment on a new host produced no second lease. Eight invalid input cases stayed pending without repository inspection. The selected Headquarters suites passed 144 tests including those 12. Another 14 QA input and contract tests passed against the installed 5.12.2 source commit `1a4557af6ad2`. No model judgment changed or ran in this verification.
+
+**Retained data.** A read-only transaction ran the patched prerequisite, pin and reauthorization checks against the original #27. All 13 code records and the specification passed. The Git response was simulated using #26's recorded merge `1f18d80c78db`. No live lease was requested. After the owner rebuilds and restarts Debug, verify the original stage `1079aae3-b23f-4efd-9a94-622e8c0068a3` and Rohan's claim before marking live recovery complete.
+
+## December 21, 09:38 Pacific — Rohan claimed #27
+
+**Operator action.** The owner rebuilt and restarted Debug from Visual Studio. The API started at 09:34:07. No manual retry, reassignment or change to #9 was needed.
+
+**Autonomous recovery.** Headquarters recorded one `stage.prerequisite.restored` at 09:34:20 and one `attempt.dispatched` at 09:34:21. The prior idle runtime finished shutdown recovery at 09:36:11. After waiting for Office capacity, the new runtime started at 09:38:03. Rohan 5.12.2 claimed attempt 1 at 09:38:38, 4m 17s after dispatch. The original item and specialist stage both entered Running. The lease renewed and inference started on the same inbox item. This verifies pickup. The playthrough verdict remains with the company.
+
+Four scripted `Prism_Breaker_specialist_lease_includes_baseline_and_resumes_only_after_new_evidence` game workflow cases also passed with published dependencies in an isolated build.
+
+## December 21, 09:45 Pacific — #27 failed the first-time playthrough
+
+**Live QA.** Rohan finished attempt 1 at 09:41:49. Headquarters accepted the blocked result on the original stage. On integrated commit `1f18d80c78dbaf40d55420d6140ba5882dab5ffd`, the build, Chromium smoke check and all 217 checks across 16 scenarios passed. Rohan's separate fresh-load probe found zero bricks, zero destructible bricks and an inactive Level 1. The paddle moved and the ball launched, but a new player could never clear the level. This single defect failed three of 14 criteria. Rohan traced it to `src/main.js`. The scenarios initialize the brick field themselves while `start()` leaves it empty.
+
+**Autonomous response.** Headquarters notified Gabriel once. He processed `work.recovery.changed.v1` at 09:44:06 and scheduled his recovery task for 10:04:09. Producer 6.36.0 treats this result as a product finding outside its automatic retries. If the stage remains blocked, `UnhandledBlockerEscalation` can notify Marcus after the 20-minute grace period. At 09:45 there was one attempt, no new engineering ticket and no recorded management decision. #28–30 still waited for predecessors.
+
+**Open work.** #22 covers loading the first level. #23, #25 and #26 already depend on it and are completed. `WorkOrchestrationService.CreateLinkedDefectAsync` requires reconciliation of accepted downstream work before using #22 as the source of a linked Bug. Gabriel needs to arrange an authorized engineering correction that preserves the accepted work. Verify an integrated fix and a new run of #27 from a clean browser launch without scenario setup. This follow-up was read-only. No operator retry, game edit or board change was made.
+
+## December 21, 10:11 Pacific — automatic Bug filing verified in isolation
+
+**Cause and intervention.** Rohan already held the board create grant. His installed QA agent returned a structured failure, while the existing linked Bug action required an operator and the Producer's recovery path did not file it. Gabriel's scheduled review ran and left the original ticket blocked. Headquarters now consumes the assigned QA author's accepted verdict through `WorkOrchestrationService.RecoverQaDefectAsync`. It uses the exact integrated revision under test and its existing staffing. The finding concerns the integrated build. This does not attribute the defect to the last code change or reopen #22.
+
+**Verification.** All 13 `AgentHarness` cases in `QaDefectRecoveryTests.Failed_playthrough_files_one_sprint_bug_and_releases_only_the_integrated_retest` passed within 156 selected tests. Scripted agents replayed the failure on fresh hosts. One Bug and one engineering lease resulted. A simulated fix with a trusted receipt and passing quality stage yielded one retest lease on the original ticket. A missing receipt, missing quality pass or stale repository head prevented that lease. A repeated failure stopped for review. No new inference judgment was introduced.
+
+**Retained data.** The production filing path reached the save boundary in a read-only PostgreSQL session with the real QA 5.12.2 assignment. It selected Rohan as reporter, Adrian as author and the three failed checks from #27. An interceptor stopped the operation before writing. No operator ticket, stored state edit, agent payload replacement or game change was made. The live Bug, engineering correction and retest remain to be observed.
+
+## December 21, 10:14 Pacific — #31 filed and claimed
+
+**Operator action.** The owner rebuilt and restarted Debug from Visual Studio. The API started at 10:12:53.
+
+**Autonomous recovery.** At 10:13:01 Headquarters filed one Bug, #31, from Rohan's original accepted result on #27. Rohan is the recorded creator. Both items belong to Production Sprint 3. The Bug carries the tested commit, observed zero-brick failure, three failed criteria and interaction checks renumbered to cover all three. The delivery plan advanced to scope revision 2. The original #27 attempt remained intact. Its new traversal waits on exactly one dependency edge to #31.
+
+Adrian received one dispatch at 10:13:05, claimed the engineering lease at 10:13:46 and renewed it. Victor is assigned to technical review and Rohan to quality. The remaining live checks are the trusted integration receipt, the Bug's quality pass and one new lease for Rohan on the original #27 at the corrected commit.
+
+## December 21, 10:33 Pacific — review and integration of #31
+
+Adrian published `0dfedd24d092` at 10:17:07 with a fresh-launch regression. He observed a new game with 60 bricks, 57 destructible, and an active tracker. Victor approved it at 10:33:03. The trusted integration completed at 10:33:04 on `692d1f2d0513`. Rohan claimed quality on #31 at 10:33:06.
+
+**Review efficiency.** Victor 6.27.2 took 14m 52s from lease to verdict, in one attempt. His five previous approvals on this board at that version took 9m 12s to 34m 59s with a median of 18m 23s. The publication contained 3,961,240 characters including 5,324 in the `src/main.js` diff and 13 observation documents. Identical copies beyond the first of each of two large Chromium capture lines accounted for 3,536,845 characters (89.3%). Fetching the patch took about 56 seconds over 333 distinct initial Git requests.
+
+The review retained 180 section records with 48 distinct assessment bodies. All 75 provider calls had distinct prompt hashes. Counting only completed `agent-inference` rows for work item `fc417920-9cdc-4325-aba5-2696fcb606e8` gives 878,684 input tokens and 184,187 output tokens. The 75 corresponding queue records describe the same calls. After the last section, 32 calls used 526,002 input tokens across summarization and final review. SDK 5.69.1 `BranchDiffTechnicalReview.CompactEvidenceAsync` batches a note for each section even when the assessment body repeats. Grouping identical bodies while retaining all source paths, offsets, distinct claims, findings and questions is a candidate optimization. No review behavior changed during this observation.
+
+## December 21, 10:35 Pacific — Bug verification and retest dispatch
+
+**Autonomous outcome.** Rohan verified all three criteria for #31 at `692d1f2d0513`. Headquarters completed #31 and released #27 to Ready at 10:35:23. One dependency edge connected the two items. The retest remained pending without a lease.
+
+**Diagnosis and intervention.** A read-only dispatch of the retained #27 stage reproduced an exception in `AgentWorkInbox.EnqueueCoreAsync`. The full assignment contained 14 code validation reports and occupied 288,621 bytes. The general inbox cutoff of 262,144 bytes came from `fcaf2302e` on July 26. Dispatch failed before the attempt could be saved.
+
+The new internal `EnqueueAssignmentAsync` accepts complete, typed assignments from the sprint and delivery schedulers without a fixed byte cutoff. It retains authorization, payload protection, hashing, queue capacity checks and idempotency. A second read-only dispatch accepted all 288,621 bytes. No report was shortened or omitted. The ordinary JSON route still enforces its existing safeguards.
+
+**Verification.** All 429 selected tests passed. The 14 scripted `AgentHarness` cases in `Failed_playthrough_files_one_sprint_bug_and_releases_only_the_integrated_retest` included a 300,000-character observation, recovery over retained state, replay, obsolete and incomplete evidence, and a second failure. The large assignment reached the intended tester once with the full observation intact. Supplying the same JSON and stage name through the generic route did not bypass its check.
+
+## December 21, 10:49 Pacific — #27 resumed
+
+**Operator action.** The owner rebuilt and restarted Debug from Visual Studio. The API started at 10:46:35 with the new inbox implementation. There was no operator retry, ticket edit, queue edit or change to installed agent packages.
+
+**Autonomous recovery.** Headquarters dispatched the retained stage at 10:46:43. Rohan's runtime from before the restart finished cleanup at 10:48:20. The new runtime queued at 10:48:46, obtained capacity and started at 10:49:07. Rohan claimed #27 at 10:49:39, renewed the lease and began live inference. There was one new assignment, one lease, one Bug and one dependency edge. The original 11/14 report on `1f18d80c78db` remained available.
+
+## December 21, 10:55 Pacific — #27 completed
+
+**Live results.** Rohan submitted report `16f661c3-9963-4031-9fa4-d05e151aa279` at 10:54:35. All 14 criteria passed. The fresh-load probe passed 12/12 checks and found 60 bricks, 57 destructible. The 17 scenarios passed 223/223 checks. The recorded report digest matched the submitted revision, and the tested commit matched the trusted integration receipt for #31.
+
+Gabriel claimed the independent quality review at 10:55:16 and passed it at 10:55:50. Headquarters completed #27. The final read showed one Bug in the sprint, one filing event, one dependency on #31, one retest assignment and one claimed retest lease. Rohan and Gabriel made their judgments live.
+
+## December 21, 11:44 Pacific — Sprint 4 waits on release acceptance
+
+**Autonomous activity.** Sprint 3 closed at 10:55:50. Gabriel Reyes 6.36.0 created Sprint 4 at 10:57:26. It remained Planned with zero assigned tickets and no execution. Victor Lin 6.27.2 approved build readiness on #30 at 11:18:00 for release candidate `1b0bbf8081f8`. He claimed technical review at 11:18:07. The only attempt failed in 1.72 seconds, before any inference call. The release entered Blocked at 11:18:12 with no product finding. Gabriel's 11:29:53 planning update deferred speculative work. Release QA and manager acceptance are still outstanding.
+
+**Diagnosis.** The runtime recorded diagnostic `74574b17-8d34-44d2-b055-b0952008ae43`. SDK `DeliveryCandidateWorkspace.ReadSourceForReviewAsync` rejects more than 1,500,000 text characters or 5,000 files before `DeliveryScopeReview.ExecuteAsync` can invoke `AggregateSourceReview` to inspect parts. Re-reading the exact Git archive with GitHost's configuration yielded 3,199,834 characters across 36 files. The 13 observation reports contributed 2,923,726 characters. Rohan's attached report added 15,616, bringing the total to 3,215,450 characters. The release assignment reached Victor successfully.
+
+**Recovery and scope.** The shared SDK affects other reviewers using the same source review path. One release execution in this company was blocked with this error code. Stream the candidate into review batches while retaining complete coverage and the immutable evidence checks. Verify that a release larger than this candidate reaches a verdict before shipping the reviewer update. Gabriel or an authorized owner can request recovery of the existing release after the reviewer can process it. Restarting the same reviewer leaves the deterministic check intact. The investigation was read-only. No retry, approval or deployment was performed.
+
+## December 21, 12:13 Pacific — reviewer update prepared
+
+**Intervention.** With owner authorization, published [SDK 5.69.2](https://github.com/CrosswiredStudios/CSweet.Agent.Sdk/releases/tag/v5.69.2) and [Technical Director 6.27.4](https://github.com/CrosswiredStudios/CSweet.Agent.TechnicalDirector.VideoGame/releases/tag/v6.27.4). The release used the published 6.27.2 baseline in a separate checkout to preserve unrelated local 6.27.3 edits. The SDK selects batches before reading all source text and no longer rejects an inspection at 1,500,000 characters or 5,000 files. Headquarters can redispatch the same failed inspection when the active reviewer receives a new signed package. The old lease and all earlier reviews remain in the record.
+
+**Scripted verification.** `Large_release_reviews_every_observation_and_resumes_from_verified_batches` exercised the production callback twice with a fresh host and retained state. It inspected all 81 parts once, including the last observation, binary metadata and QA document. Seven cases in `Updated_reviewer_claims_one_fresh_release_lease_across_restart` covered deployment, duplicate pulses, a repeated failure, an unrelated failure, changed evidence, a paused plan and an inactive update. Six Producer `Accepted_increment_recovers_planning_and_starts_successor_once_across_restart_and_duplicate_wakes` cases passed. An isolated replay with Sprint 3 completed and Sprint 4 already planned passed all six variants. No ticket status was changed by the operator.

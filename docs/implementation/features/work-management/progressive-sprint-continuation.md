@@ -2,6 +2,14 @@
 
 `Production Sprint 1` task completion and aggregate delivery acceptance are separate milestones. The successor may start only after the current increment's independent reviews, manager acceptance and configured promotion gates complete.
 
+## Recovering a failed release inspection after an update
+
+The SDK's `DeliveryScopeReview.ExecuteAsync` selects batched inspection from the candidate manifest before materializing all source text. `AggregateSourceReview.Partition` reads files in order and preserves exact offsets, Unicode text, empty files and binary metadata. Candidate, reviewer, planning, file identity and covered parts determine which completed inspections can be reused. Archive integrity, path checks and the final review remain mandatory.
+
+`WorkDeliveryService.CanResumeUpdatedReviewerAsync` handles a stopped `source-review` with an invalid-operation failure and no verdict. The current installation must have a signed, built package imported and built after the failed lease. A staged update, a restart alone or a change to settings cannot reopen the review. The scheduler checks the original protected assignment, current scope, grants and exact candidate. Acceptance, open findings, promotions, an unrelated failure or three failed attempts for that step prevent automatic recovery.
+
+The regular delivery pulse preserves the failed attempt and creates a new traversal for the same reviewer. The transaction persists the work, ticket and notification before runtime activation. Later QA, acceptance and promotion steps still apply. When the increment completes, the Producer consumes the delivery change or discovers acceptance at its next review. It reuses any planned successor and checks estimates, capacity, readiness and preflight before starting it.
+
 ## Confirmed failure chain
 
 - Producer `ProgressivePlanning.AdvanceProgressivePlanningAsync` indexed every board title key. The manually retained release-QA Epic, Story and Task all had `[release-qa-follow-up]` titles without proposal provenance, causing `ArgumentException` and repeated-failure parking of the retained planning commitment.

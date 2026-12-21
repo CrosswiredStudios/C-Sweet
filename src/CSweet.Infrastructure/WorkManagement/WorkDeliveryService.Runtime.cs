@@ -30,11 +30,13 @@ public sealed partial class WorkDeliveryService
                 await ValidateBranchesAsync(plan.OrganizationId,Scopes(plan),Branches(plan),ct);
                 foreach (var execution in OrderedTicketExecutions(plan).Where(x =>
                     x.Status is not ("Completed" or "Cancelled" or "Superseded" or "Blocked" or "PartiallyPromoted") ||
-                    (x.Status == "Blocked" && x.BlockedReason == ReviewDeadlineExpired)))
+                    (x.Status == "Blocked" && (x.BlockedReason == ReviewDeadlineExpired || IsSourceProcessorFailure(x)))))
                 {
                     try
                     {
-                        if (execution.Status == "Blocked" && !await CanResumeUnclaimedOfficeReviewAsync(plan, execution, ct)) continue;
+                        if (execution.Status == "Blocked" && !(execution.BlockedReason == ReviewDeadlineExpired
+                            ? await CanResumeUnclaimedOfficeReviewAsync(plan, execution, ct)
+                            : await CanResumeUpdatedReviewerAsync(plan, execution, ct))) continue;
                         await ValidateExecutionInputsAsync(plan, ScopeFor(plan, execution), ct);
                         await ReconcileDeliveryAsync(plan, execution, runtimeHints, ct);
                     }
@@ -446,9 +448,7 @@ public sealed partial class WorkDeliveryService
         // Persist the canonical stage before admission checks read it. The outer
         // transaction commits the stage, inbox work and event outbox together.
         await SaveDeliveryAsync(ct);
-        var work = await inbox.EnqueueAsync(plan.OrganizationId.ToString(), installation, AgentWorkKind.Capability, WorkManagementCapabilityNames.ExecutionRun,
-            JsonSerializer.SerializeToElement(assignment, Json), attempt.IdempotencyKey, assignment.Deadline, plan.Id.ToString("N"), stage.Id.ToString("N"),
-            "WorkDeliveryStage", stage.Id.ToString("D"), 1, ct);
+        var work = await inbox.EnqueueAssignmentAsync(assignment, attempt.IdempotencyKey, ct);
         attempt.AgentWorkItemId = work.Id; stage.Attempts.Add(attempt); db.WorkExecutionAttempts.Add(attempt); stage.Status = WorkStageExecutionStatus.Dispatching;
         execution.Status = "Running"; execution.Revision++;
         runtimeHints.Add(installation);

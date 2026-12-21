@@ -30,6 +30,12 @@ public sealed class LinkedDeliveryDefectTests
         await using var f = new HierarchicalDeliveryServiceTests.Fixture(false,
             new DbContextOptionsBuilder<CSweetDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString())
                 .ConfigureWarnings(x => x.Ignore(InMemoryEventId.TransactionIgnoredWarning)).Options);
+        var qa = await SeedAsync(f, condition);
+        await VerifyOperatorAsync(f, qa, condition);
+    }
+
+    internal static async Task<WorkTask> SeedAsync(HierarchicalDeliveryServiceTests.Fixture f, string condition)
+    {
         await f.Seed(); await f.Activate(await f.Configure()); await f.CompleteTasks();
         var db = f.Db;
         f.Manager.ApplicationUserId = f.Manager.Id;
@@ -93,6 +99,13 @@ public sealed class LinkedDeliveryDefectTests
             case "planning": f.Task.PlanningRevision++; break;
         }
         await db.SaveChangesAsync();
+        return qa;
+    }
+
+    private static async Task VerifyOperatorAsync(HierarchicalDeliveryServiceTests.Fixture f, WorkTask qa, string condition)
+    {
+        var db = f.Db;
+        var plan = await db.WorkDeliveryPlans.SingleAsync();
         var originalRevision = f.Task.Revision; var originalAssignment = f.Task.AssignmentRevision;
         var originalScope = plan.ScopeRevision;
         var service = new WorkOrchestrationService(db, TimeProvider.System, new ScopedActionAuthorizationService(db), f.Client);
