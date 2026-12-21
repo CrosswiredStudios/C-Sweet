@@ -53,10 +53,21 @@ public static class RepositoryPipelineReview
             publication.Id, publication.CommitSha, WebPreviewBundle.MaximumTotalBytes, ct);
         var files = RepositoryBuild.Files(source.Archive);
         if (RepositoryBuild.Manifest(files) != source.Sha256) throw new InvalidDataException("Candidate source changed.");
+        return SourceContext(files, publication, source.Sha256);
+    }
+
+    internal static string SourceContext(IReadOnlyDictionary<string, WebPreviewFile> files,
+        CSweet.Domain.Setup.SourceControlPublication publication, string sha256)
+    {
         var changed = JsonSerializer.Deserialize<string[]>(publication.ChangedFilesJson)!.ToHashSet(StringComparer.Ordinal);
+        // Generated measurements also appear in the patch. Keep them from exhausting
+        // the excerpt before the reviewer can see dependencies and changed source.
+        var marker = System.Text.Encoding.UTF8.GetBytes(BrowserScenarios.RecordBegin);
         var budget = 64000;
         var documents = new List<object>();
-        foreach (var (path, file) in files.OrderBy(f => changed.Contains(f.Key)).ThenBy(f => f.Key, StringComparer.Ordinal))
+        foreach (var (path, file) in files.OrderBy(f => f.Key.EndsWith(".md", StringComparison.OrdinalIgnoreCase) &&
+                     f.Value.Content.AsSpan().IndexOf(marker) >= 0)
+                 .ThenBy(f => changed.Contains(f.Key)).ThenBy(f => f.Key, StringComparer.Ordinal))
         {
             if (documents.Count == 256) break;
             if (path.Split('/').Any(part => part.StartsWith('.')) || file.Content.Contains((byte)0)) continue;
@@ -65,7 +76,7 @@ public static class RepositoryPipelineReview
             documents.Add(new { path, changed = changed.Contains(path), text, truncated = length < file.Content.Length });
             budget -= length;
         }
-        return JsonSerializer.Serialize(new { publication.CommitSha, source.Sha256, fileCount = files.Count, documents });
+        return JsonSerializer.Serialize(new { publication.CommitSha, Sha256 = sha256, fileCount = files.Count, documents });
     }
 
     // Reopen the immutable publication on initial and final review, independently of the author's receipts.

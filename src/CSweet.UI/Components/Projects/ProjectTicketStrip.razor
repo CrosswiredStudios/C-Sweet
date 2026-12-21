@@ -4,20 +4,24 @@
 @inject IJSRuntime JS
 
 <div class="sprint" @ref="_element">
-    <div class="sprint-heading">
-        <a href="@Href" title="@Sprint.Goal">@Sprint.Name ↗</a>
-        <span>@L.Format("Portfolio.Done", new { done = Sprint.Tickets.Count(t => t.Status == "Completed"), total = Sprint.Tickets.Count })</span>
-    </div>
+    @if (ShowHeading)
+    {
+        <div class="sprint-heading">
+            <a href="@Href" title="@Sprint.Goal">@Sprint.Name ↗</a>
+            <span>@L.Format("Portfolio.Done", new { done = Sprint.Tickets.Count(t => t.Status == "Completed"), total = Sprint.Tickets.Count })</span>
+        </div>
+    }
     @if (Sprint.Tickets.Count > 0)
     {
         <div class="strip" role="group" aria-label="@Sprint.Name">
             @foreach (var ticket in Sprint.Tickets)
             {
                 var id = $"ticket-{ticket.Id:N}";
-                var label = L["Portfolio." + ticket.Status];
-                <div @key="ticket.Id" class="ticket" data-state="@ticket.Status">
+                var label = ColumnLabel(ticket);
+                var assignee = Assignee(ticket);
+                <div @key="ticket.Id" class="ticket" data-state="@ColorKey(ticket)">
                     <button type="button" popovertarget="@id" aria-haspopup="dialog"
-                            aria-label="@($"{ticket.Identifier} {ticket.Title} · {label}")"></button>
+                            aria-label="@($"{ticket.Identifier} {ticket.Title} · {label} · {assignee}")"></button>
                     <div class="popup" popover="auto" id="@id" role="dialog" aria-label="@ticket.Title">
                         <div class="ticket-heading">
                             <b>@ticket.Identifier</b><span>@label</span>
@@ -27,7 +31,7 @@
                         @if (!string.IsNullOrWhiteSpace(ticket.Description)) { <p>@ticket.Description</p> }
                         @if (!string.IsNullOrWhiteSpace(ticket.BlockReason)) { <p class="reason">@ticket.BlockReason</p> }
                         <div class="facts">
-                            <span>@(ticket.Assignee ?? L["ProjectReleases.Owner.Unassigned"])</span>
+                            <span>@assignee</span>
                             @if (ticket.Points.HasValue) { <span>@L.Format("Portfolio.Points", new { count = Time.FormatNumber(ticket.Points.Value, "0.##") })</span> }
                             @if (ticket.Usage is { } usage && usage.MissingTokens < usage.Calls)
                             {
@@ -40,9 +44,16 @@
             }
         </div>
         <div class="legend">
-            @foreach (var group in Sprint.Tickets.Where(t => t.Status != "Completed").GroupBy(t => t.Status))
+            @foreach (var group in Sprint.Tickets.Where(t => t.Status != "Completed")
+                .GroupBy(t => (t.Column?.Id, Color: ColorKey(t), Label: ColumnLabel(t))))
             {
-                <span data-state="@group.Key">@group.Count() @L["Portfolio." + group.Key]</span>
+                <span data-state="@group.Key.Color">
+                    @group.Count() @group.Key.Label
+                    @if (group.Key.Color is not ("ToDo" or "Ready" or "Backlog"))
+                    {
+                        <bdi> · @string.Join(", ", group.Select(Assignee).Distinct())</bdi>
+                    }
+                </span>
             }
         </div>
     }
@@ -51,8 +62,13 @@
 @code {
     [Parameter, EditorRequired] public ProjectSprint Sprint { get; set; } = default!;
     [Parameter, EditorRequired] public string WorkHref { get; set; } = "";
+    [Parameter] public bool ShowHeading { get; set; } = true;
     private string Href => $"{WorkHref}&board={Sprint.BoardId:D}&sprint={Sprint.Id:D}";
     private ElementReference _element;
+
+    private static string ColorKey(ProjectTicket ticket) => ticket.Column?.Category ?? ticket.Status;
+    private string ColumnLabel(ProjectTicket ticket) => ticket.Column?.Name ?? L["Portfolio." + ticket.Status];
+    private string Assignee(ProjectTicket ticket) => new ProjectPortfolioDisplay(L, Time).Assignee(ticket);
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {

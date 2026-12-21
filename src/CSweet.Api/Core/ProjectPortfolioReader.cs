@@ -97,12 +97,27 @@ internal static class ProjectPortfolioReader
         var scope = db.CoreWorkTasks.AsNoTracking().Where(t => t.OrganizationId == org && t.SprintId != null &&
             sprintIds.Contains(t.SprintId.Value) && t.BoardId == t.Sprint!.BoardId && t.IsExecutable &&
             t.ArchivedAt == null && t.Status != WorkTaskStatus.Cancelled);
-        var items = await scope.OrderBy(t => t.BoardRank).ThenBy(t => t.Id).Select(t => new {
-            t.Id, t.Identifier, t.Title, t.Status, t.BlockReason, t.SprintId, t.EstimatePoints,
-            Description = t.Description.Length > 240 ? t.Description.Substring(0, 240) + "…" : t.Description,
-            Assignee = db.CoreOrganizationUsers.Where(u => u.OrganizationId == org && u.Id == t.AssignedEmployeeId)
-                .Select(u => u.DisplayName).FirstOrDefault()
-        }).ToListAsync(token);
+        // Read placement and stage assignment together. A queued review can already occupy its
+        // review column while the underlying task is still Ready and assigned to the author.
+        var items = await (from t in scope
+            join c in db.WorkBoardColumns on new { t.BoardId, t.BoardColumnId }
+                equals new { BoardId = (Guid?)c.BoardId, BoardColumnId = (Guid?)c.Id } into columns
+            from column in columns.DefaultIfEmpty()
+            join s in WorkBoardCardOwner.CurrentStages(db, org) on new { t.BoardId, t.SprintId, t.Id }
+                equals new { BoardId = (Guid?)s.ItemExecution!.SprintExecution!.BoardId,
+                    SprintId = (Guid?)s.ItemExecution.SprintExecution.SprintId, Id = s.ItemExecution.WorkItemId } into stages
+            from stage in stages.DefaultIfEmpty()
+            orderby column == null ? int.MaxValue : column.Position, t.BoardRank, t.Id
+            select new
+            {
+                t.Id, t.Identifier, t.Title, t.Status, t.BlockReason, t.SprintId, t.EstimatePoints,
+                Description = t.Description.Length > 240 ? t.Description.Substring(0, 240) + "…" : t.Description,
+                Column = column == null ? null : new ProjectTicketColumn(column.Id, column.Name, column.Category.ToString()),
+                Owner = stage == null
+                    ? new WorkBoardCardOwner(t.AssignedEmployeeId, t.AssignedAgentInstallationId, t.AssignedWorkerId, null)
+                    : WorkBoardCardOwner.ForStage(stage.OrganizationUserId, stage.AgentInstallationId, stage.PrincipalKind)
+            }).ToListAsync(token);
+        var owners = await WorkBoardCardOwner.ResolveAsync(db, org, items.ToDictionary(t => t.Id, t => t.Owner), token);
 
         // Group in SQL. Each call contributes once to the project and at most once to a current sprint.
         // Plan/overhead calls outside the current ticket window stay in the project total.
@@ -140,8 +155,8 @@ internal static class ProjectPortfolioReader
         {
             var project = readable[sprint.BoardId];
             var tickets = bySprint[sprint.Id].Select(t => new ProjectTicket(t.Id, t.Identifier, t.Title,
-                t.Description, t.Status.ToString(), t.Assignee, t.EstimatePoints, t.BlockReason,
-                usage.GetValueOrDefault((project, t.Id)))).ToList();
+                t.Description, t.Status.ToString(), owners[t.Id].DisplayName, t.EstimatePoints, t.BlockReason,
+                usage.GetValueOrDefault((project, t.Id))) { Column = t.Column }).ToList();
             WorkSprintForecastResponse? forecast = null;
             if (sprint.Status == WorkSprintStatus.Active && tickets.Count != 0 && allowed(sprint.BoardId, WorkSprintActions.ReadReports))
             {

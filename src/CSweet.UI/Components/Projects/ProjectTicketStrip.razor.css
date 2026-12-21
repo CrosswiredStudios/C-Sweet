@@ -11,12 +11,14 @@ a:hover { text-decoration:underline; }
 .ticket > button::before { display:block; margin:0; width:100%; height:13px; border-radius:4px; }
 .ticket > button:is(:hover,:focus-visible)::before,.ticket:has(:popover-open) > button::before { outline:2px solid var(--activity-text); outline-offset:1px; }
 [data-state] { --state:#b2b2ca; }
-[data-state=Completed] { --state:#8962c5; }
-[data-state=Running] { --state:#489ce7; }
+[data-state=Completed],[data-state=Done] { --state:#8962c5; }
+[data-state=Running],[data-state=InProgress],[data-state=Testing] { --state:#489ce7; }
 [data-state=WaitingForApproval] { --state:#eca238; }
 [data-state=Blocked],[data-state=Failed] { --state:#df4d70; }
 [data-state=Assigned] { --state:#41a49f; }
 [data-state=Backlog] { --state:#8e91a1; }
+.legend span { min-width:0; }
+.legend bdi { color:var(--activity-text); font-weight:500; }
 .popup {
     position:fixed; inset:auto; margin:0; width:min(340px,calc(100vw - 24px)); max-height:min(460px,80dvh); overflow:auto;
     border:1px solid var(--mud-palette-divider); border-radius:15px; padding:14px 18px 18px;

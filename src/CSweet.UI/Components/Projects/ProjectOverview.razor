@@ -9,63 +9,298 @@
     </MudAlert>
     @if (import.AcceptedProfile is { } profile) { <article class="overview-panel"><h2>Accepted project profile</h2><p>@profile.Summary</p><p>@profile.Category · @profile.Technology</p><p>@profile.CurrentState</p></article> }
 }
-<div class="project-health-links" aria-label="@L["ProjectOverview.HealthAriaLabel"]">
-    @foreach (var metric in Metrics)
-    {
-        var href = metric.LabelKey == "ProjectOverview.Metric.BlockedWork"
-            ? ProjectPresentation.BlockedWorkHref(Link("work"), Project.Blocker, metric.Count) : Link(metric.Tab);
-        <a href="@href"><span>@L[metric.LabelKey]</span><strong>@metric.Count</strong><small>@L[metric.ActionKey] <span aria-hidden="true">↗</span></small></a>
-    }
-</div>
-<div class="project-overview-grid">
-    <div class="overview-primary">
-        @if (Project.Blocker is { } blocker)
-        {
-            <ProjectBlocker Ticket="blocker" WorkHref="@Link("work")" />
-        }
-        <article class="overview-panel brief-panel">
-            <div class="overview-heading"><h2>@L["ProjectOverview.Brief.Title"]</h2><span class="eyebrow">@L["ProjectOverview.Brief.Eyebrow"]</span></div>
-            <p class="brief-excerpt">@Brief</p>
-            <details class="full-brief"><summary>@L["Projects.ReadFullBrief"]</summary><p>@Brief</p></details>
-            <div class="brief-facts"><div><small>@L["Projects.CurrentPhase"]</small><strong>@ProjectPresentation.Metadata(Project.Project, "LifecycleStage", L["Projects.NotSet"])</strong></div><div><small>@L["Projects.TargetDateLabel"]</small><strong>@TargetDate</strong></div></div>
-            <details class="project-record"><summary>@L["ProjectOverview.About"]</summary><dl><dt>@L["ProjectOverview.Field.Profile"]</dt><dd>@ProjectPresentation.Profile(Project.Project.TypeKey, L)</dd><dt>@L["ProjectOverview.Field.Revision"]</dt><dd>@Project.Project.Revision</dd><dt>@L["ProjectOverview.Field.Updated"]</dt><dd>@Time.Format(Project.Project.OccurredAt, "MMM d, yyyy · h:mm tt")</dd>@if (!string.IsNullOrWhiteSpace(Project.Project.Sha256)) { <dt>@L["ProjectOverview.Field.RecordHash"]</dt><dd>@Project.Project.Sha256</dd> }</dl></details>
-        </article>
-        <article class="overview-panel">
-            <div class="overview-heading"><h2>@L["ProjectOverview.WorkPeople.Title"]</h2><a href="@Link("work")">@L["ProjectOverview.ViewWork"] ↗</a></div>
-            @foreach (var board in Project.Work.Where(x => x.ResourceType == "Board"))
-            { <a class="overview-row" href="@($"{Link("work")}&board={board.Id:D}")"><div><strong>@board.Title</strong><small>@L["ProjectOverview.ProjectBoard"] · @board.Status</small></div><span aria-hidden="true">↗</span></a> }
-            @foreach (var team in Project.Teams.Where(x => x.ResourceType == "Team"))
-            { <a class="overview-row" href="@Link("people")"><div><strong>@team.Title</strong><small>@L["ProjectOverview.Team"] · @team.Status</small></div><span aria-hidden="true">↗</span></a> }
-            @if (!Project.Work.Any(x => x.ResourceType == "Board") && !Project.Teams.Any(x => x.ResourceType == "Team"))
-            { <p class="muted">@L["ProjectOverview.NoBoardsOrTeams"]</p><a href="@($"{ProjectHref}/members")">@L["Projects.ManageMembers"] →</a> }
-        </article>
-    </div>
-    <div class="overview-secondary">
-        <article class="overview-panel readiness-panel">
-            <span class="eyebrow">@L["Projects.DeliveryReadiness"]</span>
-            <h2 class="readiness-title">@(Project.Health.ReleaseReady ? L["ProjectOverview.ReadyForRelease"] : L["Projects.NotReady"])</h2>
-            <p class="muted">@(Project.Health.ReleaseReady ? L["ProjectOverview.ReadyHint"] : L["ProjectOverview.NotReadyHint"])</p>
-            @if (Project.Health.FailedBuilds > 0) { <a class="overview-row" href="@Link("delivery")"><span>@L["ProjectOverview.FailedBuilds"]</span><strong>@Project.Health.FailedBuilds</strong></a> }
-            @if (Project.Health.BlockingValidations > 0) { <a class="overview-row" href="@Link("delivery")"><span>@L["ProjectOverview.BlockingValidations"]</span><strong>@Project.Health.BlockingValidations</strong></a> }
-            @if (Project.Health.DocumentsInReview > 0) { <a class="overview-row" href="@Link("documents")"><span>@L["ProjectOverview.DocumentsInReview"]</span><strong>@Project.Health.DocumentsInReview</strong></a> }
-            @if (!Project.Evidence.Any(x => x.ResourceType == "Build")) { <p class="readiness-note">@L["ProjectOverview.NoBuildRecorded"]</p> }
-            <a class="overview-action" href="@Link("delivery")">@L["ProjectOverview.InspectDelivery"] <span aria-hidden="true">→</span></a>
-        </article>
-        <article class="overview-panel">
-            <div class="overview-heading"><h2>@L["ProjectOverview.RecentActivity"]</h2><a href="@Link("audit")">@L["ProjectOverview.ViewAudit"] ↗</a></div>
-            @foreach (var entry in RecentActivity)
-            { <div class="activity-entry"><span class="activity-dot" aria-hidden="true"></span><div><strong>@(string.IsNullOrWhiteSpace(entry.Summary) ? entry.EventType : entry.Summary)</strong><small>@(entry.ActorDisplayName ?? entry.ActorKind) · @Time.Format(entry.OccurredAt, "MMM d · h:mm tt")</small></div></div> }
-            @if (!RecentActivity.Any()) { <p class="muted">@L["ProjectOverview.NoActivity"]</p> }
-        </article>
+<div class="overview">
+    <div class="columns">
+        <div class="work">
+            @if (Project.Blocker is { } blocker)
+            {
+                <ProjectBlocker Ticket="blocker" WorkHref="@Link("work")" />
+            }
+            @if (Portfolio?.SoftwareReview is { Pending: > 0 } review)
+            {
+                <a class="software" href="@($"{Link("delivery")}&review=software")">
+                    <MudIcon Icon="@Icons.Material.Outlined.Inventory2" />
+                    <span>@L.Format("Portfolio.Software", new { count = review.Pending })
+                        @if (review.Requester is { } requester) { <span> · @requester</span> }
+                        @if (review.ComputeBlocked) { <span> · @L["Portfolio.ComputeBlocked"]</span> }
+                    </span>
+                    <b>@L["Portfolio.Review"] →</b>
+                </a>
+            }
+            <article class="panel progress" aria-label="@L["ProjectOverview.CurrentWork"]">
+                @if (Portfolio is not null)
+                {
+                    <ProjectOverviewWork Portfolio="Portfolio" WorkHref="@Link("work")" BlockerId="Project.Blocker?.Id" LiveActivity="LiveActivity" />
+                }
+                else
+                {
+                    <header><h2>@L["ProjectOverview.CurrentWork"]</h2><a href="@Link("work")">@L["ProjectOverview.ViewWork"] →</a></header>
+                    <p class="muted">@L["WorkBoardWorkspace.SprintUnavailable"]</p>
+                }
+                <footer class="totals" aria-label="@L["ProjectOverview.HealthAriaLabel"]">
+                    <a href="@Link("work")" title="@L["ProjectOverview.Metric.ExploreBoard"]">
+                        @L["ProjectOverview.Metric.OpenWork"] <b>@Project.Health.OpenItems</b>
+                    </a>
+                    <a href="@ProjectPresentation.BlockedWorkHref(Link("work"), Project.Blocker, Project.Health.BlockedItems)"
+                       title="@L["ProjectOverview.Metric.InspectWork"]" data-tone="@(Project.Health.BlockedItems > 0 ? "blocked" : null)">
+                        @L["ProjectOverview.Metric.BlockedWork"] <b>@Project.Health.BlockedItems</b>
+                    </a>
+                </footer>
+            </article>
+            @if (Reviews.Count > 0 || Project.Health.OpenDecisions + Project.Health.PendingGates + Project.Health.DocumentsInReview > 0)
+            {
+                <article class="panel reviews">
+                    <header>
+                        <h2><MudIcon Icon="@Icons.Material.Outlined.FactCheck" />@L["ProjectOverview.Reviews"]</h2>
+                        <a href="@Link("decisions")">@L["ProjectOverview.Metric.ViewDecisions"] →</a>
+                    </header>
+                    <div class="totals">
+                        @if (Project.Health.OpenDecisions > 0)
+                        {
+                            <a href="@Link("decisions")" data-tone="decision">@L["ProjectOverview.Metric.OpenDecisions"] <b>@Project.Health.OpenDecisions</b></a>
+                        }
+                        @if (Project.Health.PendingGates > 0)
+                        {
+                            <a href="@Link("decisions")" data-tone="gate" title="@L["ProjectOverview.Metric.ReviewGates"]">@L["ProjectOverview.Metric.PendingGates"] <b>@Project.Health.PendingGates</b></a>
+                        }
+                        @if (Project.Health.DocumentsInReview > 0)
+                        {
+                            <a href="@Link("documents")" data-tone="docs">@L["ProjectOverview.DocumentsInReview"] <b>@Project.Health.DocumentsInReview</b></a>
+                        }
+                    </div>
+                    @foreach (var item in Reviews.Take(4)) { @ReviewRow(item) }
+                    @if (Reviews.Count > 4)
+                    {
+                        <details>
+                            <summary>@L["Common.ShowMore"] (+@(Reviews.Count - 4))</summary>
+                            @foreach (var item in Reviews.Skip(4)) { @ReviewRow(item) }
+                        </details>
+                    }
+                </article>
+            }
+            @if (Portfolio?.LatestLeadUpdate is { } update)
+            {
+                <article class="panel update">
+                    <header><h2><MudIcon Icon="@Icons.Material.Outlined.Campaign" />@L["ProjectOverview.LeadUpdate"]</h2></header>
+                    <p>@update.Data.Summary</p>
+                    <small>@update.ReporterName · @Time.Format(update.PublishedAt, "MMM d · h:mm tt")</small>
+                </article>
+            }
+        </div>
+        <div class="delivery">
+            <article class="panel">
+                <header>
+                    <h2><MudIcon Icon="@Icons.Material.Outlined.RocketLaunch" />@L["Projects.Tab.Delivery"]</h2>
+                    <span class="badge" data-ready="@Project.Health.ReleaseReady.ToString()"
+                          title="@L[Project.Health.ReleaseReady ? "ProjectOverview.ReadyHint" : "ProjectOverview.NotReadyHint"]">
+                        @(Project.Health.ReleaseReady ? L["ProjectOverview.ReadyForRelease"] : L["Projects.NotReady"])
+                    </span>
+                    @if (Project.HasPlayableBuild && Project.LatestBuild is not null)
+                    {
+                        <a href="@($"{ProjectHref}/play")" target="_blank" rel="noopener noreferrer">@L["ProjectResourceSection.Group.Builds"] ↗</a>
+                    }
+                </header>
+                @if (Project.LatestBuild is { } build)
+                {
+                    var launch = ProjectPortfolioDisplay.LaunchHref(build, ProjectHref);
+                    <a class="deliverable" href="@(launch ?? Link("delivery"))" target="@(launch is null ? null : "_blank")"
+                       rel="noopener noreferrer" title="@build.Revision">
+                        <span class="tile"><MudIcon Icon="@(launch is null ? Icons.Material.Outlined.Inventory2 : Icons.Material.Outlined.PlayCircle)" /></span>
+                        <span>
+                            <strong>@L.Format("Projects.LatestBuild", new { build = build.Revision[..Math.Min(8, build.Revision.Length)] }) ↗</strong>
+                            <small>@build.Kind · QA @build.QaStatus · @Time.Format(build.BuiltAt, "MMM d · h:mm tt")</small>
+                        </span>
+                    </a>
+                }
+                else if (Project.HasPlayableBuild)
+                {
+                    <a class="deliverable" href="@($"{ProjectHref}/play")" target="_blank" rel="noopener noreferrer">
+                        <MudIcon Icon="@Icons.Material.Outlined.PlayCircle" />@L["Projects.PlayLatestBuild"] ↗
+                    </a>
+                }
+                else if (Portfolio?.LatestDocumentId is Guid doc)
+                {
+                    <a class="deliverable" href="@($"/organizations/{OrganizationId:D}/documents?artifact={doc:D}")">
+                        <span class="tile"><MudIcon Icon="@Icons.Material.Outlined.Description" /></span>
+                        <span><small>@L["Portfolio.Latest"]</small><strong>@Portfolio.LatestDocumentTitle ↗</strong></span>
+                    </a>
+                }
+                else if (Project.Evidence.FirstOrDefault(x => x.ResourceType == "Build") is { } recorded)
+                {
+                    <a class="deliverable" href="@Link("delivery")">
+                        <MudIcon Icon="@Icons.Material.Outlined.Inventory2" />
+                        <span><strong>@L.Format("Projects.LatestBuild", new { build = recorded.Status })</strong><small>@recorded.Title</small></span>
+                    </a>
+                }
+                else { <p class="muted">@L["ProjectOverview.NoBuildRecorded"]</p> }
+                @if (Project.Health.FailedBuilds > 0)
+                {
+                    <a class="row" href="@Link("delivery")">@L["ProjectOverview.FailedBuilds"]<strong>@Project.Health.FailedBuilds</strong></a>
+                }
+                @if (Project.Health.BlockingValidations > 0)
+                {
+                    <a class="row" href="@Link("delivery")">@L["ProjectOverview.BlockingValidations"]<strong>@Project.Health.BlockingValidations</strong></a>
+                }
+                <a class="inspect" href="@Link("delivery")">@L["ProjectOverview.InspectDelivery"] <span aria-hidden="true">→</span></a>
+            </article>
+            @if (Portfolio?.Usage is { } usage)
+            {
+                <article class="panel usage">
+                    <header>
+                        <h2><MudIcon Icon="@Icons.Material.Outlined.Insights" />@L["ProjectOverview.Usage"]</h2>
+                        <a href="@Link("efficiency")">@L["Projects.Tab.Efficiency"] →</a>
+                    </header>
+                    <div class="figures">
+                        <div><small>@L["Portfolio.Spend"]</small><strong>@Display.Spend(usage)</strong></div>
+                        <div><small>@L["Portfolio.Tokens"]</small><strong>@Display.Tokens(usage)</strong></div>
+                    </div>
+                    @if (usage.Calls > 0) { <small>@Display.Breakdown(usage)</small> }
+                </article>
+            }
+            <article class="panel timeline">
+                <header>
+                    <h2><MudIcon Icon="@Icons.Material.Outlined.History" />@L["ProjectOverview.RecentActivity"]</h2>
+                    <a href="@Link("audit")">@L["ProjectOverview.ViewAudit"] →</a>
+                </header>
+                @foreach (var entry in RecentActivity)
+                {
+                    <div class="event">
+                        <strong>@ActivityText(entry)</strong>
+                        <small>@(entry.ActorDisplayName ?? entry.ActorKind) · @Time.Format(entry.OccurredAt, "MMM d · h:mm tt")</small>
+                    </div>
+                }
+                @if (RecentActivity.Count == 0) { <p class="muted">@L["ProjectOverview.NoActivity"]</p> }
+            </article>
+        </div>
+        <div class="context">
+            <article class="panel brief">
+                <header><h2><MudIcon Icon="@Icons.Material.Outlined.Description" />@L["ProjectOverview.Brief.Title"]</h2></header>
+                @if (Brief.Length > 360)
+                {
+                    <p class="excerpt">@Brief</p>
+                    <details class="full-brief">
+                        <summary><span>@L["Projects.ReadFullBrief"]</span><span>@L["Common.ShowLess"]</span></summary>
+                        <p>@Brief</p>
+                    </details>
+                }
+                else { <p>@Brief</p> }
+                <div class="date">
+                    <small>@L["Projects.TargetDateLabel"]</small>
+                    <strong>@TargetDate</strong>
+                </div>
+                <details class="record">
+                    <summary>@L["ProjectOverview.About"]</summary>
+                    <dl>
+                        <dt>@L["Projects.CurrentPhase"]</dt><dd>@ProjectPresentation.Metadata(Project.Project, "LifecycleStage", L["Projects.NotSet"])</dd>
+                        <dt>@L["ProjectOverview.Field.Profile"]</dt><dd>@ProjectPresentation.Profile(Project.Project.TypeKey, L)</dd>
+                        <dt>@L["ProjectOverview.Field.Revision"]</dt><dd>@Project.Project.Revision</dd>
+                        <dt>@L["ProjectOverview.Field.Updated"]</dt><dd>@Time.Format(Project.Project.OccurredAt, "MMM d, yyyy · h:mm tt")</dd>
+                        @if (!string.IsNullOrWhiteSpace(Project.Project.Sha256))
+                        {
+                            <dt>@L["ProjectOverview.Field.RecordHash"]</dt><dd>@Project.Project.Sha256</dd>
+                        }
+                    </dl>
+                </details>
+            </article>
+            <article class="panel people">
+                <header>
+                    <h2><MudIcon Icon="@Icons.Material.Outlined.Groups" />@L["ProjectOverview.WorkPeople.Title"]</h2>
+                    <a href="@($"{ProjectHref}/members")">@L["Projects.ManageMembers"] →</a>
+                </header>
+                @if (Portfolio is { Members.Count: > 0 })
+                {
+                    <div class="roster">
+                        @foreach (var member in Portfolio.Members.Take(4)) { @Person(member) }
+                    </div>
+                    @if (Portfolio.Members.Count > 4)
+                    {
+                        <details>
+                            <summary>@L["Common.ShowMore"] (+@(Portfolio.Members.Count - 4))</summary>
+                            <div class="roster">
+                                @foreach (var member in Portfolio.Members.Skip(4)) { @Person(member) }
+                            </div>
+                        </details>
+                    }
+                }
+                @foreach (var board in Project.Work.Where(x => x.ResourceType == "Board"))
+                {
+                    <a class="row" href="@($"{Link("work")}&board={board.Id:D}")">
+                        <span><strong>@board.Title</strong><small>@L["ProjectOverview.ProjectBoard"] · @board.Status</small></span>
+                        <MudIcon Icon="@Icons.Material.Outlined.ViewKanban" Size="Size.Small" />
+                    </a>
+                }
+                @foreach (var team in Project.Teams.Where(x => x.ResourceType == "Team"))
+                {
+                    <a class="row" href="@Link("people")">
+                        <span><strong>@team.Title</strong><small>@L["ProjectOverview.Team"] · @team.Status</small></span>
+                        <MudIcon Icon="@Icons.Material.Outlined.Groups" Size="Size.Small" />
+                    </a>
+                }
+                @if (!Project.Work.Any(x => x.ResourceType == "Board") && !Project.Teams.Any(x => x.ResourceType == "Team"))
+                {
+                    <p class="muted">@L["ProjectOverview.NoBoardsOrTeams"]</p>
+                }
+            </article>
+        </div>
     </div>
 </div>
 
 @code {
     [Parameter, EditorRequired] public ProjectInspectionResponse Project { get; set; } = default!;
     [Parameter, EditorRequired] public string ProjectHref { get; set; } = "";
+    [Parameter] public Guid OrganizationId { get; set; }
+    [Parameter] public ProjectPortfolioItem? Portfolio { get; set; }
+    [Parameter] public CurrentActivityItem? LiveActivity { get; set; }
+    private ProjectPortfolioDisplay Display => new(L, Time);
     private string Link(string tab) => $"{ProjectHref}?tab={tab}";
     private string Brief => ProjectPresentation.Metadata(Project.Project, "Outcome", L["ProjectOverview.NoBrief"]);
-    private string TargetDate => DateTimeOffset.TryParse(ProjectPresentation.Metadata(Project.Project, "TargetDate", ""), out var date) ? Time.Format(date, "MMM d, yyyy") : L["ProjectOverview.NoTargetDate"];
-    private IEnumerable<ProjectAuditEntry> RecentActivity => Project.Audit.Where(x => !ProjectPresentation.IsRoutineRead(x)).OrderByDescending(x => x.OccurredAt).Take(4);
-    private (string LabelKey, int Count, string Tab, string ActionKey)[] Metrics => [("ProjectOverview.Metric.OpenWork", Project.Health.OpenItems, "work", "ProjectOverview.Metric.ExploreBoard"), ("ProjectOverview.Metric.BlockedWork", Project.Health.BlockedItems, "work", "ProjectOverview.Metric.InspectWork"), ("ProjectOverview.Metric.PendingGates", Project.Health.PendingGates, "decisions", "ProjectOverview.Metric.ReviewGates"), ("ProjectOverview.Metric.OpenDecisions", Project.Health.OpenDecisions, "decisions", "ProjectOverview.Metric.ViewDecisions")];
+    private string TargetDate => DateTimeOffset.TryParse(ProjectPresentation.Metadata(Project.Project, "TargetDate", ""), out var date)
+        ? Time.Format(date, "MMM d, yyyy") : L["ProjectOverview.NoTargetDate"];
+    private IReadOnlyList<ProjectInspectionResource> Reviews = [];
+    private IReadOnlyList<ProjectAuditEntry> RecentActivity = [];
+
+    protected override void OnParametersSet()
+    {
+        RecentActivity = Project.Audit.Where(x => !ProjectPresentation.IsRoutineRead(x))
+            .OrderByDescending(x => x.OccurredAt).Take(4).ToList();
+        Reviews = Project.Governance.Where(x => x.ResourceType == "Decision" && x.Status == "Pending")
+            .Concat(Project.Governance.Where(x => x.ResourceType == "Gate" && x.Status is "ChangesRequired" or "Submitted"))
+            .Concat(Project.Documents.Where(x => x.ResourceType == "Document" && x.Status == "InReview").OrderByDescending(x => x.OccurredAt))
+            .Concat(Project.Governance.Where(x => x.ResourceType == "Gate" && x.Status == "Pending")).ToList();
+    }
+
+    private string ActivityText(ProjectAuditEntry entry) => entry.Summary == "Completed work.item.comment."
+        ? L["ProjectOverview.Comment"] : string.IsNullOrWhiteSpace(entry.Summary) ? entry.EventType : entry.Summary;
+
+    private RenderFragment Person(ProjectMember member) => @<a href="@($"/organizations/{OrganizationId:D}/employees/{member.Id:D}")">
+        <span class="avatar" aria-hidden="true">@ProjectPortfolioDisplay.Initials(member.Name)</span>
+        <span><strong>@member.Name</strong><small>@member.Role</small></span>
+    </a>;
+
+    private RenderFragment ReviewRow(ProjectInspectionResource item) => @<a class="row review"
+        href="@(item.ResourceType == "Document" ? item.DeepLink : $"{Link("decisions")}#resource-{item.Id:N}")">
+        <span class="tile"><MudIcon Icon="@(item.ResourceType switch
+            {
+                "Decision" => Icons.Material.Outlined.HowToVote, "Gate" => Icons.Material.Outlined.Flag,
+                _ => Icons.Material.Outlined.Description
+            })" Size="Size.Small" /></span>
+        <span>
+            <small>@L[item.ResourceType switch { "Decision" => "Attention.Decision", "Gate" => "ProjectOverview.Gate", _ => "Attention.Document" }]
+                · @L[item.Status switch
+                {
+                    "ChangesRequired" => "Documents.ChangesRequested", "Submitted" => "ProjectReleases.Readiness.AwaitingReview",
+                    "InReview" => "Documents.InReview", _ => "AgentQuestionCard.Pending"
+                }]
+                @if (DateTimeOffset.TryParse(ProjectPresentation.Metadata(item, "DueAt", ""), out var due))
+                { <span> · @L["ProjectResourceSection.Summary.Due"] @Time.Format(due, "MMM d")</span> }
+            </small>
+            <strong>@item.Title</strong>
+            @if (item.ResourceType == "Gate")
+            {
+                var note = ProjectPresentation.Metadata(item, item.Status == "ChangesRequired" ? "DecisionRationale" : "SubmissionSummary", "");
+                @if (!string.IsNullOrWhiteSpace(note)) { <small class="note">@note</small> }
+            }
+        </span>
+        <MudIcon Icon="@Icons.Material.Outlined.ChevronRight" Size="Size.Small" />
+    </a>;
 }

@@ -51,6 +51,23 @@ The model did what it was told. The contract was wrong.
 
 ## Review checklist for a prompt that requests JSON
 
+For reviews that call tools, validate the entire final assistant answer. The combined
+`ChatResponse.Text` can include progress messages from earlier Git calls. SDK 5.69.1
+`GitHistoryTools.ReviewClient` separates the answer at the tool boundary. An unfinished
+tool request, a truncated response or a final answer containing prose and JSON still
+fails validation. Preserve complete findings and questions on correction. Use the submitted
+browser measurements for observation claims and check source and provenance when resolving
+open questions. A history page offset and a file section offset address different text.
+
+After `TechnicalReviewJson.ReadAsync` exhausts corrections, a technical reviewer can return
+the `blocked` outcome with no evidence, a single diagnostic, the same diagnostic in
+`output.reviewProcessingError` and `output.reviewProcessingFailure` set to
+`invalid-review-response`. This category describes processing failures with no decision.
+`WorkOrchestrator.IsReviewResponseFailure` excludes mixed outcomes. Headquarters retries
+within the stage budget using normal dispatch. A reviewer upgrade can also recover the
+specific older untyped failure after `CanResumeReviewResponseAsync` checks the original
+assignment and publication. See the [Glimmer Games incident and test cases](run-reviews/glimmer-games-neon-breaker-b24c5a06-2026-12-20.md#why-24-and-the-revised-22-stopped).
+
 `BranchDiffTechnicalReview` asks for one disposition per proposed finding.
 `unresolved` means current evidence shows a violated obligation under supported
 conditions. A source trace can establish the defect before anyone encounters it.

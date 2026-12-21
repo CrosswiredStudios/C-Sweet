@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 208" preserveAspectRatio="xMidYMid meet">
+  <defs>
+    <pattern id="cs-grid" width="64" height="32" patternUnits="userSpaceOnUse"><path d="M0 16 32 0 64 16 32 32Z" fill="none" stroke="#ba9bfc" stroke-opacity=".18" stroke-width=".8"/></pattern>
+    <radialGradient id="cs-bloom"><stop stop-color="#a179fd" stop-opacity=".52"/><stop offset="1" stop-color="#b787ff" stop-opacity="0"/></radialGradient>
+    <linearGradient id="cs-face" x2="1" y2="0"><stop stop-color="#715596"/><stop offset=".46" stop-color="#443268"/><stop offset=".5" stop-color="#513584"/><stop offset=".51" stop-color="#2b214a"/><stop offset="1" stop-color="#423167"/></linearGradient>
+    <linearGradient id="cs-cap" x1="0" y1="0" x2=".83" y2=".9"><stop stop-color="#e0caff"/><stop offset=".54" stop-color="#ac86ee"/><stop offset="1" stop-color="#7950c1"/></linearGradient>
+    <linearGradient id="cs-light"><stop stop-color="#ac87ff"/><stop offset=".48" stop-color="#fadfff"/><stop offset="1" stop-color="#9163ff"/></linearGradient>
+    <linearGradient id="cs-fade" x2="0" y2="1"><stop stop-color="#fff" stop-opacity="0"/><stop offset=".55" stop-color="#fff"/><stop offset="1" stop-color="#fff" stop-opacity=".12"/></linearGradient>
+    <mask id="cs-ground"><rect width="320" height="208" fill="url(#cs-fade)"/></mask>
+    <path id="cs-top" d="M-67 5Q-77 0-67-5L-10-33Q0-38 10-33L67-5Q77 0 67 5L10 33Q0 38-10 33Z"/>
+    <path id="cs-stripe" d="M-68 8-8 37Q0 41 8 37L68 8"/>
+    <g id="cs-layer">
+      <path d="M-72 0v18q0 3 5 6l57 28q10 5 20 0l57-28q5-3 5-6V0" stroke="#cdaaff" stroke-opacity=".75" fill="url(#cs-face)"/>
+      <use href="#cs-top" fill="#64449d" stroke="#ceaaff"/>
+      <g transform="matrix(1 .5 0 1 -58 17)">
+        <rect width="23" height="3.5" rx="1.75" fill="#292341"/>
+        <rect width="15" height="3.5" rx="1.75" fill="#d7b6ff"/>
+        <circle cx="33" cy="2" r="2" fill="#9bffdb"/><circle cx="41" cy="2" r="2" fill="#cfabff"/>
+      </g>
+      <path d="M19 34v7m5-9.5v7M29 29v7m5-9.5v7M39 24v7m5-9.5v7M49 19v7m5-9.5v7" stroke-width="2" stroke-linecap="round" stroke="#a280da" opacity=".7"/>
+    </g>
+    <g id="cs-node"><ellipse rx="11" ry="6" fill="url(#cs-bloom)"/><ellipse rx="5" ry="2.6" fill="#7142b2" stroke="#d6b5ff" stroke-width="1.2"/><ellipse rx="2" ry="1" fill="#ffeaff"/></g>
+  </defs>
+  <rect width="320" height="208" fill="url(#cs-grid)" mask="url(#cs-ground)"/>
+  <ellipse cx="160" cy="118" rx="156" ry="91" fill="url(#cs-bloom)"/>
+  <g stroke="url(#cs-light)" stroke-width="1.4" fill="none" stroke-linejoin="round" opacity=".85">
+    <path d="M-12 98 29 118 76 95 118 116M-8 166 23 150 58 168 124 135M336 158 298 139 266 155 210 127M211 110 266 82 288 93 333 70M90 202 150 172 179 186 220 165 283 197"/>
+  </g>
+  <use href="#cs-node" x="29" y="118"/><use href="#cs-node" x="58" y="168"/><use href="#cs-node" x="298" y="139"/><use href="#cs-node" x="266" y="82"/><use href="#cs-node" x="220" y="165"/>
+  <g transform="translate(160 51)">
+    <use href="#cs-top" transform="translate(0 76) scale(1.18)" fill="#402665" opacity=".7" stroke="#af80ff"/>
+    <use href="#cs-layer" y="56"/>
+    <use href="#cs-stripe" y="47" fill="none" stroke="url(#cs-light)" stroke-width="3"/>
+    <use href="#cs-layer" y="28"/>
+    <use href="#cs-stripe" y="19" fill="none" stroke="url(#cs-light)" stroke-width="3"/>
+    <use href="#cs-layer"/>
+    <use href="#cs-top" fill="url(#cs-cap)" stroke="#efddff" stroke-width="1.4"/>
+    <g transform="matrix(1.08 .54 -1.08 .54 0 -18)" stroke="#f4e9ff" stroke-width="1.8" fill="#7146ab">
+      <rect width="32" height="32" rx="6"/><rect x="7" y="7" width="18" height="18" rx="3" fill="#e9d9ff"/>
+      <path d="M8 0v-5m8 5v-5m8 5v-5M8 32v5m8-5v5m8-5v5M0 8h-5m5 8h-5m5 8h-5M32 8h5m-5 8h5m-5 8h5" stroke-linecap="round"/>
+    </g>
+  </g>
+  <path fill="#e8dbff" d="m53 52 2 6 6 2-6 2-2 6-2-6-6-2 6-2Zm191-26 1 4 4 1-4 1-1 4-1-4-4-1 4-1Z"/>
+  <circle cx="79" cy="31" r="2" fill="#ad86db"/><circle cx="276" cy="54" r="2.5" fill="#ab82ee"/>
+</svg>

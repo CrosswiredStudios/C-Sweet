@@ -1,5 +1,9 @@
 # Work efficiency and business benchmarks
 
+The proposed [employee performance reviews](../agent-performance/02-headquarters-reviews.md)
+use existing work and review evidence. The accompanying [execution telemetry plan](../agent-performance/03-execution-telemetry.md)
+extends the accounting rules below with optional tool and compaction measurements.
+
 ## Entry points
 
 `WorkEfficiencyPanel` appears under Analytics → Work efficiency, a project's Efficiency

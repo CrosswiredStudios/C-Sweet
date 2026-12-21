@@ -6,6 +6,12 @@
 
 If Git finds a conflict, the scheduler cancels the pending review without issuing a verdict. It records the trusted conflict result and uses the same author recovery policy as an integration-time conflict. A single discussion entry identifies the assignment revision, task and Story commits, conflicting files and the ticket that advanced the Story when a matching receipt exists. `OrderReadyWork` favors repairs and their reviews when priority, worker load and dependency impact tie. Unrelated work remains eligible.
 
+## Comparing review revisions
+
+When dispatching a checked pair, `WorkOrchestrator.ReviewContextAsync` supplies earlier review outcomes. `ReviewChangesAsync` compares the current publication's stored patch with the last completed technical review for the same task and repository. The optional `Technical review changes` entry carries the publication, both pairs of commits, changed and missing Git headers and the count of identical entries. Missing, ambiguous or oversized comparisons fall back to ordinary review. An absent entry might already be in the Story or have been reverted.
+
+`RepositoryPipelineReview.SourceContext` places generated Markdown measurements after other source files in its bounded excerpt. The full patch is still available. Victor checks that comparison hints match the authorized publication and both current commits before using them to select source and revisit earlier findings. Changing the target invalidates file judgments. Each replacement still needs a fresh verdict and integration check.
+
 ## Understanding the original changes
 
 `InternalGitRepositoryStore.ConflictOriginsAsync` runs Git blame separately on both original commits. Only a unique, exact match of the conflict text in its parent qualifies. Paths and line ranges refer to those original inputs. The Story tip may be a merge commit several revisions after the actual edit. The last edit and its subject provide historical evidence and cannot establish intent on their own.

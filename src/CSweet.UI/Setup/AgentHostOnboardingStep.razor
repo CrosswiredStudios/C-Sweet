@@ -4,136 +4,140 @@
 @implements IAsyncDisposable
 @inject IAppLocalizer L
 
-<section class="host-onboarding" aria-labelledby="host-onboarding-title">
-    @if (RemoteOnly) { <h2 id="host-onboarding-title">Connect a device</h2> }
-    else {
-    <header class="host-onboarding-header">
-        <MudText Typo="Typo.overline">@ContextLabel</MudText>
-        <h1 id="host-onboarding-title">@L["AgentHostOnboardingStep.WhereShouldYourAgentsWork"]</h1>
-        <p>@L["AgentHostOnboardingStep.ChooseTheFirstMachineThat"]</p>
-    </header>
-    }
-
-    @if (_loading)
+<section class="host-onboarding @(RemoteOnly ? "remote-only" : "hosting-wizard")" aria-labelledby="host-onboarding-title">
+    @if (RemoteOnly)
     {
-        <div class="host-feedback checking" role="status" aria-live="polite">
-            <MudProgressCircular Indeterminate="true" Size="Size.Small" Color="Color.Primary" />
-            <span>@L["AgentHostOnboardingStep.CheckingForAnOffice"]</span>
-        </div>
+        <h2 id="host-onboarding-title">Connect a device</h2>
     }
-    else if (!string.IsNullOrWhiteSpace(_error))
+    else
     {
-        <div class="host-feedback error" role="alert">
-            <MudIcon Icon="@Icons.Material.Outlined.ErrorOutline" />
-            <div><strong>@L["AgentHostOnboardingStep.WeCouldnTCheckYour"]</strong><span>@_error</span></div>
-            <MudButton Variant="Variant.Text" Color="Color.Error" OnClick="RefreshAsync">@L["AgentHostOnboardingStep.TryAgain"]</MudButton>
-        </div>
-    }
-    else if (_status is not null)
-    {
-        @if (!RemoteOnly)
-        {
-        @if (_localSession is not null)
-        {
-            <div class="host-target-summary">
-                <MudIcon Icon="@Icons.Material.Outlined.Computer" />
-                <span>@L["AgentHostOnboardingStep.ThisMachineCSweetOffice"]</span>
-                @if (CanChangeLocalSetup)
-                {
-                    <MudButton Variant="Variant.Text" Color="Color.Primary" Class="host-target-change"
-                               aria-label="Change drive or capacity" Disabled="@(_busy || IsCompleting)"
-                               OnClick="ChangeLocalSetupAsync">Change</MudButton>
-                }
-            </div>
-        }
-        else
-        {
-        <div class="host-location-grid" role="group" aria-label="@L["AgentHostOnboardingStep.OfficeLocation"]">
-            <button type="button"
-                    class="host-location-card @TargetClass("local")"
-                    aria-pressed="@(_installationTarget == "local")"
-                    disabled="@_busy"
-                    @onclick='@(() => SelectInstallationTargetAsync("local"))'>
-                <span class="host-location-icon"><MudIcon Icon="@Icons.Material.Outlined.Computer" /></span>
-                <span class="host-location-copy">
-                    <strong>@L["AgentHostOnboardingStep.ThisMachine"]</strong>
-                    <small>@L["AgentHostOnboardingStep.InstallCSweetOfficeHere"]</small>
-                    @if (SelectedCapacity is { } machineCapacity)
+        <aside class="host-rail">
+            <h1 id="host-onboarding-title">@(_localSession is null ? L["AgentHostOnboardingStep.WhereShouldYourAgentsWork"] : "Set up C‑Sweet Office")</h1>
+            @if (_localSession is not null)
+            {
+                <p>@FormatGb(_localSession.AllocatableMemoryMb) GB RAM · @_localSession.AllocatableCpuCount cores · @FormatGb(_localSession.AllocatableDiskMb) GB disk</p>
+                <div class="host-target-summary">
+                    <MudIcon Icon="@Icons.Material.Outlined.Computer" />
+                    <span>@L["AgentHostOnboardingStep.ThisMachine"]</span>
+                    @if (CanChangeLocalSetup)
                     {
-                        <small class="host-machine-stats">
-                            @FormatGb(machineCapacity.TotalMemoryMb) GB memory · @machineCapacity.TotalCpuCount CPU cores · @FormatGb(machineCapacity.FreeDiskMb) GB free
-                        </small>
+                        <MudButton Variant="Variant.Text" Class="host-target-change"
+                                   aria-label="Change drive or capacity" Disabled="@(_busy || IsCompleting)"
+                                   OnClick="ChangeLocalSetupAsync">Change</MudButton>
                     }
-                </span>
-                <MudIcon Icon="@Icons.Material.Filled.CheckCircle" Class="host-location-check" />
-            </button>
-            <button type="button"
-                    class="host-location-card @TargetClass("remote")"
-                    aria-pressed="@(_installationTarget == "remote")"
-                    disabled="@(_busy || LocalSetupLocksLocation)"
-                    @onclick='@(() => SelectInstallationTargetAsync("remote"))'>
-                <span class="host-location-icon"><MudIcon Icon="@Icons.Material.Outlined.Devices" /></span>
-                <span class="host-location-copy">
-                    <strong>@L["AgentHostOnboardingStep.AnotherMachine"]</strong>
-                    <small>@L["AgentHostOnboardingStep.InstallCSweetOfficeOn"]</small>
-                </span>
-                <MudIcon Icon="@Icons.Material.Filled.CheckCircle" Class="host-location-check" />
-            </button>
-        </div>
+                </div>
+            }
+            else if (!_loading && _error is null && _status is not null)
+            {
+                <p>@L["AgentHostOnboardingStep.ChooseTheFirstMachineThat"]</p>
+                <div class="host-location-grid" role="group" aria-label="@L["AgentHostOnboardingStep.OfficeLocation"]">
+                    <button type="button" class="host-location-card @TargetClass("local")"
+                            aria-pressed="@(_installationTarget == "local" ? "true" : "false")"
+                            aria-description="@L["AgentHostOnboardingStep.InstallCSweetOfficeHere"]"
+                            disabled="@_busy" @onclick='() => SelectInstallationTargetAsync("local")'>
+                        <MudIcon Icon="@Icons.Material.Outlined.Computer" />
+                        <span>
+                            <strong>@L["AgentHostOnboardingStep.ThisMachine"]</strong>
+                            @if (SelectedCapacity is { } machine)
+                            {
+                                <small>@FormatGb(machine.TotalMemoryMb) GB RAM · @machine.TotalCpuCount cores</small>
+                            }
+                        </span>
+                        <MudIcon Icon="@TargetIcon("local")" Class="host-location-check" />
+                    </button>
+                    <button type="button" class="host-location-card @TargetClass("remote")"
+                            aria-pressed="@(_installationTarget == "remote" ? "true" : "false")"
+                            aria-description="@L["AgentHostOnboardingStep.InstallCSweetOfficeOn"]"
+                            disabled="@(_busy || LocalSetupLocksLocation)" @onclick='() => SelectInstallationTargetAsync("remote")'>
+                        <MudIcon Icon="@Icons.Material.Outlined.Devices" />
+                        <span>
+                            <strong>@L["AgentHostOnboardingStep.AnotherMachine"]</strong>
+                            <small>Windows, Linux or macOS</small>
+                        </span>
+                        <MudIcon Icon="@TargetIcon("remote")" Class="host-location-check" />
+                    </button>
+                </div>
+            }
+            <img alt="" class="host-art" src="_content/CSweet.UI/images/office-host.svg" />
+        </aside>
+    }
+
+    <div class="host-panel" aria-label="@ContextLabel">
+        @if (_loading)
+        {
+            <div class="host-feedback checking" role="status" aria-live="polite">
+                <MudProgressCircular Indeterminate="true" Size="Size.Small" Color="Color.Primary" />
+                <span>@L["AgentHostOnboardingStep.CheckingForAnOffice"]</span>
+            </div>
+        }
+        else if (!string.IsNullOrWhiteSpace(_error))
+        {
+            <div class="host-feedback error" role="alert">
+                <MudIcon Icon="@Icons.Material.Outlined.ErrorOutline" />
+                <div><strong>@L["AgentHostOnboardingStep.WeCouldnTCheckYour"]</strong><span>@_error</span></div>
+                <MudButton Variant="Variant.Text" Color="Color.Error" OnClick="RefreshAsync">@L["AgentHostOnboardingStep.TryAgain"]</MudButton>
+            </div>
+        }
+        else if (_status is not null)
+        {
+            @if (IsRemoteExperience)
+            {
+                @RemoteExperience()
+            }
+            else
+            {
+                @LocalExperience()
+            }
+
+            @if (!string.IsNullOrWhiteSpace(CompletionMessage))
+            {
+                <div class="host-feedback warning" role="alert">
+                    <MudIcon Icon="@Icons.Material.Outlined.Info" />
+                    <span>@CompletionMessage</span>
+                </div>
+            }
+            @if (!string.IsNullOrWhiteSpace(_actionMessage) && (IsRemoteExperience || !_actionSucceeded))
+            {
+                <div class="host-feedback @(_actionSucceeded ? "success" : "warning")" role="status" aria-live="polite">
+                    <MudIcon Icon="@(_actionSucceeded ? Icons.Material.Outlined.CheckCircle : Icons.Material.Outlined.Info)" />
+                    <span>@_actionMessage</span>
+                </div>
+            }
         }
 
-        }
-        @if (_installationTarget == "local")
+        @if (IsRemoteExperience)
         {
-            @if (ManualLocalSetup) { @RemoteExperience() }
-            else { @LocalExperience() }
+            <footer class="host-onboarding-actions">
+                <MudButton Variant="Variant.Text" StartIcon="@Icons.Material.Filled.ArrowBack" Disabled="@(_busy || IsCompleting)" OnClick="OnBack">@L["Common.Back"]</MudButton>
+                @if (CanShowInstructions && !ShowConnection)
+                {
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" EndIcon="@Icons.Material.Filled.ArrowForward"
+                               Disabled="@_busy" OnClick="() => _showConnection = true">Connection details</MudButton>
+                }
+                else
+                {
+                    <div>
+                        @if (!RemoteReady)
+                        {
+                            <span>@L["AgentHostOnboardingStep.ConnectOneHealthyOfficeTo"]</span>
+                        }
+                        <MudButton Variant="Variant.Filled" Color="Color.Primary" EndIcon="@Icons.Material.Filled.ArrowForward"
+                                   Disabled="@(_busy || IsCompleting || _loading || !RemoteReady)" OnClick="OnContinue">@L["Common.Continue"]</MudButton>
+                    </div>
+                }
+            </footer>
+        }
+        else if (_loading || !string.IsNullOrWhiteSpace(_error))
+        {
+            <footer class="host-onboarding-actions">
+                <MudButton Variant="Variant.Text" Disabled="@(_busy || IsCompleting)" OnClick="OnBack">@L["Common.Back"]</MudButton>
+            </footer>
         }
         else
         {
-            @RemoteExperience()
+            @LocalActions()
         }
-
-        @if (!string.IsNullOrWhiteSpace(CompletionMessage))
-        {
-            <div class="host-feedback warning" role="alert">
-                <MudIcon Icon="@Icons.Material.Outlined.Info" />
-                <span>@CompletionMessage</span>
-            </div>
-        }
-
-        @if (!string.IsNullOrWhiteSpace(_actionMessage) &&
-             (_installationTarget == "remote" || !_actionSucceeded))
-        {
-            <div class="host-feedback @(_actionSucceeded ? "success" : "warning")" role="status" aria-live="polite">
-                <MudIcon Icon="@(_actionSucceeded ? Icons.Material.Filled.CheckCircle : Icons.Material.Outlined.Info)" />
-                <span>@_actionMessage</span>
-            </div>
-        }
-    }
-
-    @if (_installationTarget == "remote" || ManualLocalSetup)
-    {
-        <footer class="host-onboarding-actions">
-            <MudButton Variant="Variant.Text" Disabled="@(_busy || IsCompleting)" OnClick="OnBack">@L["Common.Back"]</MudButton>
-            <div>
-                @if (!RemoteReady)
-                {
-                    <span>@L["AgentHostOnboardingStep.ConnectOneHealthyOfficeTo"]</span>
-                }
-                <MudButton Variant="Variant.Filled"
-                           Color="Color.Primary"
-                           EndIcon="@Icons.Material.Filled.ArrowForward"
-                           Disabled="@(_busy || IsCompleting || _loading || !RemoteReady)"
-                           OnClick="OnContinue">@L["Common.Continue"]</MudButton>
-            </div>
-        </footer>
-    }
-    else if (_loading || !string.IsNullOrWhiteSpace(_error))
-    {
-        <footer class="host-onboarding-actions">
-            <MudButton Variant="Variant.Text" Disabled="@(_busy || IsCompleting)" OnClick="OnBack">@L["Common.Back"]</MudButton>
-        </footer>
-    }
+    </div>
 </section>
 
 @code {
@@ -163,13 +167,6 @@
     private bool _capacityPresetInitialized;
     private string? _storageVolumeId;
     private bool _storageSelectionInitialized;
-    private int _customCpuCount;
-    private bool _customWorkspaceBudget;
-    private int _workspaceCpu = 2, _workspaceMemory = 2048, _workspaceDisk = 20480;
-    private OfficeWorkspaceBudget? RequestedWorkspaceBudget => _customWorkspaceBudget && OfficeWorkspaceBudget.Suggested(SelectedAllocation.CpuCount, SelectedAllocation.MemoryMb, SelectedAllocation.DiskMb) is not null ? new(_workspaceCpu, _workspaceMemory, _workspaceDisk) : null;
-    private int _customMemoryGb;
-    private int _customStorageGb;
-    private bool _customInitialized;
     private LocalOfficeSetupSessionResponse? _localSession;
     private DateTimeOffset? _localLaunchAttemptedAt;
     private int _localLaunchAttempts;
@@ -217,6 +214,8 @@
     private async Task SelectInstallationTargetAsync(string target)
     {
         if (target == "remote" && LocalSetupLocksLocation) return;
+        _panel = CapacityPanel.Overview;
+        _showConnection = null;
         _installationTarget = target;
         if (target == "local")
         {
@@ -249,7 +248,7 @@
 
     private async Task StartLocalInstallAsync()
     {
-        if (_busy || _localSession is not null || SelectedCapacity is null || !LocalAllocationIsValid) return;
+        if (_busy || _localSession is not null || ActivePanel != CapacityPanel.Overview || !LocalAllocationIsValid) return;
         BeginStatusMutation();
         _busy = true;
         _actionMessage = null;
@@ -396,6 +395,7 @@
     {
         if (session is null || session.Id == _dismissedLocalSessionId) return;
         _installationTarget = "local";
+        _panel = CapacityPanel.Overview;
         _localSession = session;
         _localApprovalRequested = session.AdministratorApprovalRequestedAt is not null ||
             session.State is "redeemed" or "connected" or "ready";
@@ -641,122 +641,202 @@
         }
     }
 
-    private RenderFragment LocalExperience() => @<section class="host-workspace local-wizard" aria-labelledby="local-host-title">
-        <header class="local-wizard-heading">
-            <div>
-                <span class="host-section-kicker">Local Office setup &nbsp;·&nbsp; @LocalStepNumber of 4</span>
-                <h2 id="local-host-title">@(_localSession is null ? LocalTitle : "Office installation")</h2>
-                @if (_localSession is null) { <p>@LocalSubtitle</p> }
-            </div>
-            <ol class="local-stage-track" aria-label="Local Office setup progress">
-                @foreach (var stage in LocalStages)
-                {
-                    <li class="@LocalStageClass(stage.Number)">
-                        <span>@stage.Number</span><small>@stage.Label</small>
-                    </li>
-                }
-            </ol>
-        </header>
-
+    private RenderFragment LocalExperience() => @<section class="host-workspace local-wizard" aria-label="Local Office setup">
+        @ProgressTrack("Local Office setup progress", LocalStages, LocalStepNumber)
         @if (_localSession is null)
         {
-            @if (_status?.LocalCapacity?.Volumes is { } volumes)
+            @CapacityView()
+        }
+        else
+        {
+            <div class="host-body session-body">
+                @InstallationView()
+            </div>
+        }
+    </section>;
+
+    private RenderFragment CapacityView() => @<div class="host-body" @onkeydown="HandlePanelKey">
+        @{
+            var capacity = SelectedCapacity;
+            var volumes = _status?.LocalCapacity?.Volumes;
+            var selectedVolume = volumes?.FirstOrDefault(v => v.Id == _storageVolumeId);
+        }
+        @if (ActivePanel == CapacityPanel.Paths && selectedVolume is not null)
+        {
+            <h2 @ref="_panelHeading" tabindex="-1">Installation paths</h2>
+            <p>Office services, VM images, workspaces and caches will use @selectedVolume.MountPath</p>
+            <dl class="limit-summary">
+                <dt>Services</dt><dd><code>@selectedVolume.InstallRoot</code></dd>
+                <dt>Office data</dt><dd><code>@selectedVolume.DataRoot</code></dd>
+            </dl>
+            <p>@L["Storage.OfficeSetupHint"] <a href="/settings/storage">@L["Settings.Section.Storage.Title"]</a></p>
+        }
+        else if (ActivePanel == CapacityPanel.Limits && capacity is not null)
+        {
+            <h2 @ref="_panelHeading" tabindex="-1">How limits work</h2>
+            <p>Office reserves resources for your computer first. The profile percentages apply to what remains, so even Performance leaves that reserve available.</p>
+            <dl class="limit-summary">
+                <dt>Detected</dt>
+                <dd>@FormatGb(capacity.TotalMemoryMb) GB RAM · @capacity.TotalCpuCount cores · @FormatGb(capacity.FreeDiskMb) GB free</dd>
+                <dt>Safe capacity</dt>
+                <dd>@FormatGb(capacity.SafeMemoryMb) GB RAM · @capacity.SafeCpuCount cores · @FormatGb(capacity.SafeDiskMb) GB disk</dd>
+                @foreach (var preset in capacity.Presets)
+                {
+                    <dt>@preset.DisplayName · @preset.PercentOfSafeCapacity%</dt>
+                    <dd>@FormatGb(preset.MemoryMb) GB RAM · @preset.CpuCount cores · @FormatGb(preset.DiskMb) GB disk</dd>
+                }
+            </dl>
+        }
+        else if (ActivePanel is CapacityPanel.Custom or CapacityPanel.Workspace && capacity is not null)
+        {
+            var workspace = ActivePanel == CapacityPanel.Workspace;
+            <h2 @ref="_panelHeading" tabindex="-1">@(workspace ? "Separate workspace VMs" : "Custom allocation")</h2>
+            @if (workspace && SuggestedWorkspaceBudget is { } suggested)
             {
-                <fieldset class="office-storage-choice">
-                    <legend>Office installation drive</legend>
-                    <p>Office services, VM images, workspaces, and caches will use this drive.</p>
-                    <label for="office-storage-volume">Drive</label>
-                    <select id="office-storage-volume" value="@_storageVolumeId" @onchange="SelectStorageVolume">
-                        <option value="">Choose a drive</option>
-                        @foreach (var volume in volumes)
-                        {
-                            <option value="@volume.Id" disabled="@(!volume.IsEligible)">
-                                @volume.MountPath @volume.Label &mdash; @FormatBytes(volume.FreeBytes) free of @FormatBytes(volume.TotalBytes) @(volume.IsSystemVolume ? "(System)" : "") @volume.UnavailableReason
-                            </option>
-                        }
-                    </select>
-                    <MudButton Variant="Variant.Text" Disabled="@_busy" OnClick="RefreshStorageAsync">Refresh drives</MudButton>
-                    @if (volumes.FirstOrDefault(v => v.Id == _storageVolumeId) is { } selectedVolume)
-                    {
-                        <small>Services: @selectedVolume.InstallRoot</small>
-                        <small>Office data: @selectedVolume.DataRoot</small>
-                        <small>@L["Storage.OfficeSetupHint"] <a href="/settings/storage">@L["Settings.Section.Storage.Title"]</a></small>
-                    }
-                </fieldset>
-            }
-            @if (SelectedCapacity is not { IsSupported: true } capacity)
-            {
-                <div class="host-inline-notice warning" role="alert">
-                    <MudIcon Icon="@Icons.Material.Outlined.Info" />
-                    <span>@(SelectedCapacity?.UnavailableReason ?? "Assisted local setup is unavailable on this machine.")</span>
-                </div>
+                <p>Workspace VMs share the Office allocation of @FormatGb(SelectedAllocation.MemoryMb) GB RAM, @SelectedAllocation.CpuCount cores and @FormatGb(SelectedAllocation.DiskMb) GB disk.</p>
+                <label class="manual-limits"><input type="checkbox" @bind="_manualDraft" /> Set workspace limits</label>
+                @if (!_manualDraft)
+                {
+                    <p>Automatic · @suggested.CpuCount cores · @suggested.MemoryMiB MiB RAM · @suggested.DiskMiB MiB disk</p>
+                }
             }
             else
             {
-                <div class="capacity-card-grid" role="radiogroup" aria-label="Office capacity profile">
-                    @foreach (var option in CapacityOptions)
+                <p>Choose how much of this machine Office can use. The ranges keep resources available for your computer.</p>
+            }
+            @if (!workspace || _manualDraft)
+            {
+                <div class="allocation-input-grid">
+                    @foreach (var limit in DraftLimits)
                     {
-                        <button type="button" role="radio" aria-checked="@(_capacityPreset == option.Key)"
-                                class="capacity-option @(_capacityPreset == option.Key ? "selected" : null)"
-                                @onclick="() => SelectCapacityPreset(option.Key)">
-                            @if (option.Key == RecommendedPresetKey) { <span class="capacity-recommended">Recommended</span> }
-                            <MudIcon Icon="@option.Icon" />
-                            <strong>@option.Name</strong>
-                            <small>@option.Description</small>
-                            @if (option.Key != "custom")
-                            {
-                                var preset = capacity.Presets.Single(x => x.Key == option.Key);
-                                <b>@preset.PercentOfSafeCapacity%</b>
-                                <span>@FormatGb(preset.MemoryMb) GB · @preset.CpuCount cores</span>
-                            }
-                            else
-                            {
-                                <b>Exact limits</b><span>Memory, CPU, and storage</span>
-                            }
-                        </button>
+                        <div class="allocation-editor">
+                            <label for="@limit.Id">@limit.Label</label>
+                            <div class="allocation-stepper">
+                                <button type="button" aria-label="Decrease @limit.Label" @onclick="() => limit.Adjust(-1)">−</button>
+                                <input id="@limit.Id" type="number" required min="@limit.Min" max="@limit.Max"
+                                       value="@limit.Value" @oninput="e => limit.Read(e.Value)" aria-describedby="@(limit.Id + "-range")" />
+                                <button type="button" aria-label="Increase @limit.Label" @onclick="() => limit.Adjust(1)">+</button>
+                            </div>
+                            <small id="@(limit.Id + "-range")">@limit.Min – @limit.Max</small>
+                        </div>
                     }
                 </div>
-
-                @if (_capacityPreset == "custom")
+                @if (!DraftIsValid)
                 {
-                    <fieldset class="custom-allocation">
-                        <legend>Custom allocation</legend>
-                        <div class="allocation-input-grid">
-                            @AllocationEditor("Memory", _customMemoryGb, "GB", "memory")
-                            @AllocationEditor("CPU", _customCpuCount, "cores", "cpu")
-                            @AllocationEditor("Storage", _customStorageGb, "GB", "storage")
-                        </div>
-                        <small class="@(LocalAllocationIsValid ? null : "invalid")">@CustomAllocationHint</small>
-                    </fieldset>
-                }
-                @if (OfficeWorkspaceBudget.Suggested(SelectedAllocation.CpuCount, SelectedAllocation.MemoryMb, SelectedAllocation.DiskMb) is { } suggested)
-                {
-                    <fieldset class="custom-allocation">
-                        <legend>Separate workspace VMs</legend>
-                        <label><input type="checkbox" @bind="_customWorkspaceBudget" /> Set workspace limits</label>
-                        @if (_customWorkspaceBudget)
-                        {
-                            <div class="allocation-input-grid">
-                                <label>CPU cores <input type="number" min="2" @bind="_workspaceCpu" /></label>
-                                <label>RAM (MiB) <input type="number" min="2048" @bind="_workspaceMemory" /></label>
-                                <label>Disk (MiB) <input type="number" min="20480" @bind="_workspaceDisk" /></label>
-                            </div>
-                        }
-                        else
-                        {
-                            <small>@suggested.CpuCount cores · @suggested.MemoryMiB MiB RAM · @suggested.DiskMiB MiB disk</small>
-                        }
-                    </fieldset>
+                    <p class="limit-error" role="alert">Enter whole numbers within the ranges shown.</p>
                 }
             }
         }
         else
         {
+            @if (volumes is not null)
+            {
+                <div class="office-storage-choice">
+                    <div class="field-heading">
+                        <label for="office-storage-volume">Installation drive</label>
+                        <div class="field-tools">
+                            <button type="button" disabled="@(_busy || selectedVolume is null)" @onclick="() => OpenPanel(CapacityPanel.Paths)">
+                                <MudIcon Icon="@Icons.Material.Outlined.FolderOpen" />View paths
+                            </button>
+                            <button type="button" disabled="@_busy" aria-label="Refresh drives" @onclick="RefreshStorageAsync">
+                                <MudIcon Icon="@Icons.Material.Outlined.Refresh" />Refresh
+                            </button>
+                        </div>
+                    </div>
+                    <div class="drive-picker">
+                        <MudIcon Icon="@Icons.Material.Outlined.Storage" />
+                        <select id="office-storage-volume" aria-label="Office installation drive" disabled="@_busy"
+                                value="@_storageVolumeId" @onchange="SelectStorageVolume">
+                            <option value="">Choose a drive</option>
+                            @foreach (var volume in volumes)
+                            {
+                                <option value="@volume.Id" disabled="@(!volume.IsEligible)">@volume.MountPath @volume.Label @(volume.IsSystemVolume ? "(System)" : "") · @FormatBytes(volume.FreeBytes) free of @FormatBytes(volume.TotalBytes) @volume.UnavailableReason</option>
+                            }
+                        </select>
+                    </div>
+                </div>
+            }
+            @if (capacity is not { IsSupported: true })
+            {
+                <div class="host-inline-notice warning" role="alert">
+                    <MudIcon Icon="@Icons.Material.Outlined.Info" />
+                    <span>@(capacity?.UnavailableReason ?? "Assisted local setup is unavailable on this machine.")</span>
+                </div>
+            }
+            else
+            {
+                var allocation = SelectedAllocation;
+                var current = capacity.Presets.FirstOrDefault(x => x.Key == _capacityPreset);
+                <div>
+                    <div class="field-heading">
+                        <h2 @ref="_panelHeading" tabindex="-1">Resource profile</h2>
+                        <div class="field-tools">
+                            <button type="button" @onclick="() => OpenPanel(CapacityPanel.Limits)"><MudIcon Icon="@Icons.Material.Outlined.Info" />How limits work</button>
+                        </div>
+                    </div>
+                    <div class="capacity-card-grid" role="group" aria-label="Office capacity profile">
+                        @foreach (var option in CapacityOptions)
+                        {
+                            var preset = capacity.Presets.FirstOrDefault(x => x.Key == option.Key);
+                            var selected = option.Key == _capacityPreset;
+                            <button type="button" aria-pressed="@(selected ? "true" : "false")" class="capacity-option"
+                                    disabled="@(_busy || (option.Key != "custom" && preset is null))"
+                                    @onclick="() => SelectCapacityPreset(option.Key)">
+                                @if (option.Key == RecommendedPresetKey) { <span class="capacity-recommended">Recommended</span> }
+                                <MudIcon Icon="@option.Icon" />
+                                <strong>@option.Name</strong>
+                                <small>@(option.Key == "custom" ? "Edit limits" : preset is null ? "Unavailable" : $"{preset.PercentOfSafeCapacity}%")</small>
+                                @if (selected) { <MudIcon Class="capacity-check" Icon="@Icons.Material.Filled.CheckCircle" /> }
+                            </button>
+                        }
+                    </div>
+                </div>
+                <div class="resource-preview" aria-live="polite" aria-atomic="true">
+                    @ResourceMeter("Memory", Icons.Material.Outlined.Memory, allocation.MemoryMb, capacity.SafeMemoryMb, $"{FormatGb(allocation.MemoryMb)} GB")
+                    @ResourceMeter("CPU", Icons.Material.Outlined.DeveloperBoard, allocation.CpuCount, capacity.SafeCpuCount, allocation.CpuCount == 1 ? "1 core" : $"{allocation.CpuCount} cores")
+                    @ResourceMeter("Storage", Icons.Material.Outlined.Storage, allocation.DiskMb, capacity.SafeDiskMb, $"{FormatGb(allocation.DiskMb)} GB")
+                    <small>
+                        @if (_capacityPreset == "custom")
+                        {
+                            <span>Custom limits · Select Custom to edit</span>
+                        }
+                        else if (current is not null)
+                        {
+                            @CapacityOptions.First(o => o.Key == current.Key).Description <span> · @current.PercentOfSafeCapacity% of safe capacity</span>
+                        }
+                    </small>
+                </div>
+                @if (SuggestedWorkspaceBudget is { } auto)
+                {
+                    var budget = RequestedWorkspaceBudget ?? auto;
+                    <button type="button" class="workspace-budget" disabled="@_busy" @onclick="() => OpenPanel(CapacityPanel.Workspace)">
+                        <MudIcon Icon="@Icons.Material.Outlined.ViewInAr" />
+                        <strong>Workspace VMs</strong>
+                        <span>@(RequestedWorkspaceBudget is null ? "Auto" : "Custom") · @budget.CpuCount cores · @BudgetGb(budget.MemoryMiB) GB RAM · @BudgetGb(budget.DiskMiB) GB disk</span>
+                        <MudIcon Icon="@Icons.Material.Filled.ChevronRight" />
+                    </button>
+                }
+                @if (!LocalAllocationIsValid)
+                {
+                    <p class="limit-error" role="alert">@(WorkspaceFits ? "Review the resource profile for this drive." : "Workspace limits exceed this profile. Edit Workspace VMs or use automatic limits.")</p>
+                }
+            }
+        }
+    </div>;
+
+    private RenderFragment ResourceMeter(string label, string icon, int value, int maximum, string display) => @<div class="resource-meter">
+        <span><MudIcon Icon="@icon" />@label</span><strong>@display</strong>
+        <meter aria-label="@label" min="0" max="@Math.Max(1, maximum)" value="@value" aria-valuetext="@display"></meter>
+    </div>;
+
+    private RenderFragment InstallationView() => @<div class="installation">
+        @if (_localSession is not null)
+        {
             @if (_localSession.InstallRoot is { } installRoot)
             {
                 <p class="office-storage-summary">Services: @installRoot<br />Office data: @_localSession.DataRoot</p>
             }
-            @if (_localSession.State == "created" && !_localApprovalRequested)
+            @if (AwaitingApproval)
             {
                 <div class="local-approval-explanation">
                     <span class="local-approval-icon"><MudIcon Icon="@Icons.Material.Outlined.AdminPanelSettings" /></span>
@@ -776,20 +856,6 @@
                     <div class="host-inline-notice warning">
                         <MudIcon Icon="@Icons.Material.Outlined.Info" />
                         <div><strong>The secure request cannot be reopened</strong><span>Start again to create a fresh administrator approval request.</span></div>
-                    </div>
-                    <div class="local-install-actions">
-                        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Outlined.Refresh"
-                                   OnClick="ResetLocalSetupAsync">Start again</MudButton>
-                    </div>
-                }
-                else
-                {
-                    <div class="local-install-actions">
-                        <MudButton Variant="Variant.Filled" Color="Color.Primary"
-                                   StartIcon="@Icons.Material.Outlined.AdminPanelSettings"
-                                   Disabled="@_busy" OnClick="RequestAdministratorApprovalAsync">
-                            @(_busy ? "Requesting approval…" : "Continue to Windows approval")
-                        </MudButton>
                     </div>
                 }
             }
@@ -884,30 +950,35 @@
                         <p>Error code: <code>@(_localSession.ErrorCode ?? _localSession.State)</code></p>
                         <p>Setup reference: <code>@_localSession.Id</code></p>
                     </details>
-                    <div class="local-install-actions">
-                        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Outlined.Refresh"
-                                   OnClick="ResetLocalSetupAsync">Start again</MudButton>
-                    </div>
-                }
-                else if (ShowLocalLaunchRetry)
-                {
-                    <div class="local-install-actions">
-                        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Outlined.AdminPanelSettings"
-                                   OnClick="RetryLocalSetupAsync">Try Windows setup again</MudButton>
-                    </div>
                 }
                 }
             }
         }
 
-        <footer class="local-wizard-actions">
-            @if (CanChangeLocalSetup)
+    </div>;
+
+    private RenderFragment LocalActions() => @<footer class="local-wizard-actions">
+        @if (_localSession is null && ActivePanel != CapacityPanel.Overview)
+        {
+            @if (ActivePanel is CapacityPanel.Custom or CapacityPanel.Workspace)
             {
-                <MudButton Variant="Variant.Text" Disabled="@(_busy || IsCompleting)" OnClick="ChangeLocalSetupAsync">Back</MudButton>
+                <MudButton Variant="Variant.Text" StartIcon="@Icons.Material.Filled.ArrowBack" OnClick="ClosePanel">Cancel</MudButton>
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@(!DraftIsValid)" OnClick="ApplyLimits">Apply limits</MudButton>
             }
             else
             {
-                <MudButton Variant="Variant.Text" Disabled="@(_busy || IsCompleting)" OnClick="OnBack">Back</MudButton>
+                <MudButton Variant="Variant.Text" StartIcon="@Icons.Material.Filled.ArrowBack" OnClick="ClosePanel">@L["Common.Back"]</MudButton>
+            }
+        }
+        else
+        {
+            @if (CanChangeLocalSetup)
+            {
+                <MudButton Variant="Variant.Text" StartIcon="@Icons.Material.Filled.ArrowBack" Disabled="@(_busy || IsCompleting)" OnClick="ChangeLocalSetupAsync">Back</MudButton>
+            }
+            else
+            {
+                <MudButton Variant="Variant.Text" StartIcon="@Icons.Material.Filled.ArrowBack" Disabled="@(_busy || IsCompleting)" OnClick="OnBack">Back</MudButton>
             }
             @if (LocalOfficeIsReady)
             {
@@ -928,185 +999,183 @@
                     @(_busy ? "Creating Office..." : "Create an Office")
                 </MudButton>
             }
-        </footer>
-    </section>;
-
-    private RenderFragment RemoteExperience() => @<section class="host-workspace" aria-labelledby="remote-host-title">
-        @if (RemoteReady)
-        {
-            <div class="host-ready-state" role="status" aria-live="polite">
-                <span class="host-ready-icon"><MudIcon Icon="@Icons.Material.Filled.Check" /></span>
-                <div><strong id="remote-host-title">Your C-Sweet Office is ready</strong><span>@TargetReadyMessage</span></div>
-            </div>
+            else if (_localSession.State is "failed" or "expired" or "revoked" ||
+                     (AwaitingApproval && _localSession.LaunchUri is null))
+            {
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Outlined.Refresh"
+                           Disabled="@_busy" OnClick="ResetLocalSetupAsync">Start again</MudButton>
+            }
+            else if (AwaitingApproval)
+            {
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Outlined.AdminPanelSettings"
+                           Disabled="@_busy" OnClick="RequestAdministratorApprovalAsync">
+                    @(_busy ? "Requesting approval…" : "Continue to Windows approval")
+                </MudButton>
+            }
+            else if (ShowLocalLaunchRetry)
+            {
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Outlined.AdminPanelSettings"
+                           Disabled="@_busy" OnClick="RetryLocalSetupAsync">Try Windows setup again</MudButton>
+            }
         }
-        else
-        {
-            <div class="remote-layout">
-                <div class="remote-instructions">
-                    <div class="host-progress-heading">
-                        <div>
-                            <span class="host-section-kicker">@TargetKicker</span>
-                            <h2 id="remote-host-title">Install a C-Sweet Office</h2>
-                            <p>The installer will detect fixed local drives on the Office computer and let you choose where to install its services and data.</p>
-                        </div>
-                    </div>
-                    @if (!ManualLocalSetup)
-                    {
-                    <div class="host-platform-picker" role="group" aria-label="C-Sweet Office operating system">
-                        @foreach (var platform in RemotePlatforms)
-                        {
-                            <button type="button" class="@(platform.Key == _remotePlatform ? "selected" : null)"
-                                    aria-pressed="@(platform.Key == _remotePlatform)" disabled="@_busy"
-                                    @onclick="() => _remotePlatform = platform.Key">
-                                <MudIcon Icon="@platform.Icon" /><span>@platform.Label</span>
-                            </button>
-                        }
-                    </div>
-                    }
+    </footer>;
 
-                    @if (_status?.Packages is { } packages && !string.IsNullOrWhiteSpace(packages.ControlPlaneUrl))
+    private RenderFragment RemoteExperience() => @<section class="host-workspace" aria-label="Office connection">
+        @ProgressTrack("C-Sweet Office connection progress", RemoteStages, RemoteStage)
+        <div class="host-body">
+            @if (RemoteReady)
+            {
+                <div class="host-ready-state" role="status" aria-live="polite">
+                    <span class="host-ready-icon"><MudIcon Icon="@Icons.Material.Filled.Check" /></span>
+                    <div><strong>Your C-Sweet Office is ready</strong><span>@TargetReadyMessage</span></div>
+                </div>
+            }
+            else
+            {
+                @if (_status?.Packages is { } packages && !string.IsNullOrWhiteSpace(packages.ControlPlaneUrl))
+                {
+                    @if (RemoteStage < 3)
                     {
-                        <ol class="remote-steps">
-                            <li>
-                                <span>1</span>
-                                    <div><strong>Install the signed package</strong><small>@PackageLocationInstruction</small></div>
+                        <div class="remote-instructions" hidden="@ShowConnection">
+                            <h2>Install a C-Sweet Office</h2>
+                            <p>Run the signed installer @TargetPrepositionalPhrase and choose a drive for Office services and data.</p>
+                            @if (!ManualLocalSetup)
+                            {
+                                <div class="host-platform-picker" role="group" aria-label="C-Sweet Office operating system">
+                                    @foreach (var platform in RemotePlatforms)
+                                    {
+                                        <button type="button" class="@(platform.Key == _remotePlatform ? "selected" : null)"
+                                                aria-pressed="@(platform.Key == _remotePlatform ? "true" : "false")" disabled="@_busy"
+                                                @onclick="() => _remotePlatform = platform.Key">
+                                            <MudIcon Icon="@platform.Icon" /><span>@platform.Label</span>
+                                        </button>
+                                    }
+                                </div>
+                            }
+                            <div class="package">
+                                <strong>Office for @Title(TargetPlatform)</strong>
                                 @if (SelectedPackageUrl(packages) is { Length: > 0 } packageUrl)
                                 {
                                     <MudButton Href="@packageUrl" Target="_blank" Variant="Variant.Outlined" StartIcon="@Icons.Material.Outlined.Download">Download</MudButton>
                                 }
                                 else
                                 {
-                                    <small class="remote-unavailable">No direct installer is configured. <a href="https://c-sweet.com/download#office" target="_blank" rel="noopener">Check Office downloads</a>.</small>
+                                    <span>No direct installer is configured. <a href="https://c-sweet.com/download#office" target="_blank" rel="noopener">Check Office downloads</a>.</span>
                                 }
-                            </li>
-                            <li>
-                                <span>2</span>
-                                <div><strong>Open C-Sweet Office on the computer</strong><small>Choose “I have a connection code” and paste this gateway address.</small></div>
-                                <div class="host-copy-field">
-                                    <code>@packages.ControlPlaneUrl</code>
-                                    <MudButton Variant="Variant.Text" OnClick='() => CopyAsync(packages.ControlPlaneUrl!, "Gateway address copied.")'>Copy address</MudButton>
+                            </div>
+                            <p>Already installed? Open Office and choose “I have a connection code.”</p>
+                        </div>
+                        <div class="remote-instructions" hidden="@(!ShowConnection)">
+                            <div class="field-heading">
+                                <h2>Connect the machine</h2>
+                                <MudButton Variant="Variant.Text" Color="Color.Primary" OnClick="() => _showConnection = false">View installer</MudButton>
+                            </div>
+                            <p>Open C-Sweet Office @TargetPrepositionalPhrase, choose “I have a connection code” and enter this gateway address and code.</p>
+                            <div class="host-copy-field">
+                                <code>@packages.ControlPlaneUrl</code>
+                                <MudButton Variant="Variant.Text" OnClick='() => CopyAsync(packages.ControlPlaneUrl!, "Gateway address copied.")'>Copy address</MudButton>
+                            </div>
+                            @if (ActiveRemoteEnrollment is { Status: "claimed" })
+                            {
+                                <div class="host-inline-notice success" role="status">Connection code accepted. Waiting for the machine’s identity.</div>
+                            }
+                            else if (_issuedEnrollment?.EnrollmentToken is { Length: > 0 } token)
+                            {
+                                <div class="host-secret-field">
+                                    <code>@MaskedToken(token)</code>
+                                    <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="() => CopyTokenAsync(token)">Copy code</MudButton>
+                                    <MudButton Variant="Variant.Text" Disabled="@_busy" OnClick="ReplaceRemoteEnrollmentAsync">Generate a different code</MudButton>
                                 </div>
+                                <small>@ConnectionCodeHint</small>
+                            }
+                            else if (ActiveRemoteEnrollment is { Status: "available" })
+                            {
+                                <div class="host-inline-notice warning">
+                                    <div><strong>The active code cannot be shown</strong><span>Connection codes are shown only once. A new code will invalidate the previous one.</span></div>
+                                    <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@_busy" OnClick="ReplaceRemoteEnrollmentAsync">Generate a new code</MudButton>
+                                </div>
+                            }
+                            else if (RemoteOnly && !_automaticEnrollmentInFlight)
+                            {
+                                <div class="host-inline-notice warning">
+                                    <span>This connection request is no longer active.</span>
+                                    <MudButton OnClick="RetryRemoteAsync" Disabled="@_busy">Start a new request</MudButton>
+                                </div>
+                            }
+                            else
+                            {
+                                <div class="host-inline-notice checking" role="status">Creating a secure connection code…</div>
+                            }
+                            <details>
+                                <summary>Connection details and setup command for headless computers</summary>
                                 @if (!string.IsNullOrWhiteSpace(packages.ControlPlaneCertificateSha256))
                                 {
-                                    <small>Certificate fingerprint</small><code>@packages.ControlPlaneCertificateSha256</code>
+                                    <strong>Certificate fingerprint</strong><code>@packages.ControlPlaneCertificateSha256</code>
                                 }
-                                <details><summary>Setup command for headless computers</summary>
-                                    <div class="host-copy-field"><code>@InstallCommand(packages.ControlPlaneUrl!)</code>
-                                    <MudButton Variant="Variant.Text" OnClick="() => CopyCommandAsync(packages.ControlPlaneUrl!)">Copy command</MudButton></div>
-                                </details>
-                            </li>
-                            <li>
-                                <span>3</span>
-                                <div><strong>Enter the connection code</strong><small>@ConnectionCodeHint</small></div>
-                                @if (PendingNodes.Count > 0 || ActiveRemoteEnrollment is { Status: "claimed" })
-                                {
-                                    <div class="host-inline-notice success">
-                                        <MudIcon Icon="@Icons.Material.Filled.CheckCircle" />
-                                        <div><strong>Connection code accepted</strong><span>The Office is connected. Review its identity below and approve it to continue.</span></div>
-                                    </div>
-                                }
-                                else if (_issuedEnrollment?.EnrollmentToken is { Length: > 0 } token)
-                                {
-                                    <div class="host-secret-field">
-                                        <code>@MaskedToken(token)</code>
-                                        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="() => CopyTokenAsync(token)">Copy code</MudButton>
-                                        <MudButton Variant="Variant.Text" Disabled="@_busy" OnClick="ReplaceRemoteEnrollmentAsync">Generate a different code</MudButton>
-                                    </div>
-                                }
-                                else if (ActiveRemoteEnrollment is { Status: "available" })
-                                {
-                                    <div class="host-inline-notice warning">
-                                        <MudIcon Icon="@Icons.Material.Outlined.Lock" />
-                                        <div><strong>The active code cannot be shown</strong><span>Connection codes are shown only once. Generate a new code to continue; the previous code will stop working.</span></div>
-                                        <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@_busy" OnClick="ReplaceRemoteEnrollmentAsync">Generate a new code</MudButton>
-                                    </div>
-                                }
-                                else if (RemoteNodes.Any(node => node.Status == "ready"))
-                                {
-                                    <div class="host-inline-notice checking">
-                                        <MudProgressCircular Indeterminate="true" Size="Size.Small" />
-                                        <div><strong>Office approved</strong><span>Waiting for its authenticated health check. This page updates automatically.</span></div>
-                                    </div>
-                                }
-                                else
-                                {
-                                    <div class="host-inline-notice checking">
-                                        <MudProgressCircular Indeterminate="true" Size="Size.Small" />
-                                        @if (RemoteOnly && !_automaticEnrollmentInFlight)
-                                        {
-                                            <span>This connection request is no longer active.</span>
-                                            <MudButton OnClick="RetryRemoteAsync" Disabled="@_busy">Start a new request</MudButton>
-                                        }
-                                        else { <span>Creating a secure connection code…</span> }
-                                    </div>
-                                }
-                            </li>
-                        </ol>
-                        <details class="remote-details">
-                            <summary>Connection details</summary>
-                            <span>Execution Gateway</span>
-                            <code>@packages.ControlPlaneUrl</code>
-                        </details>
+                                <div class="host-copy-field">
+                                    <code>@InstallCommand(packages.ControlPlaneUrl!)</code>
+                                    <MudButton Variant="Variant.Text" OnClick="() => CopyCommandAsync(packages.ControlPlaneUrl!)">Copy command</MudButton>
+                                </div>
+                            </details>
+                            <small role="status">@RemoteWaitingMessage</small>
+                        </div>
+                    }
+                    else if (RemoteStage == 4)
+                    {
+                        <div class="host-inline-notice checking" role="status">
+                            <MudProgressCircular Indeterminate="true" Size="Size.Small" />
+                            <div><strong>Office approved</strong><span>Waiting for its authenticated health check. This page updates automatically.</span></div>
+                        </div>
                     }
                     else
                     {
-                        <div class="host-inline-notice error">
-                            <MudIcon Icon="@Icons.Material.Outlined.ErrorOutline" />
-                            <div><strong>Office setup is unavailable</strong><span>An administrator must configure the Execution Gateway before a machine can connect.</span></div>
-                        </div>
+                        <h2>Is this your machine?</h2>
+                        <p>Connection code accepted. Review the machine’s identity before approving it.</p>
                     }
-                </div>
+                }
+                else
+                {
+                    <div class="host-inline-notice error" role="alert">
+                        <MudIcon Icon="@Icons.Material.Outlined.ErrorOutline" />
+                        <div><strong>Office setup is unavailable</strong><span>An administrator must configure the Execution Gateway before a machine can connect.</span></div>
+                    </div>
+                }
 
-                <aside class="remote-status" aria-label="C-Sweet Office connection progress">
-                    <span class="host-section-kicker">Connection progress</span>
-                    <ol class="remote-progress-list">
-                        <li class="@RemoteStageClass(1)"><span><MudIcon Icon="@RemoteStageIcon(1)" /></span><div><strong>Instructions ready</strong><small>@ProgressInstallInstruction</small></div></li>
-                        <li class="@RemoteStageClass(2)"><span><MudIcon Icon="@RemoteStageIcon(2)" /></span><div><strong>Host connected</strong><small>Waiting for its secure hello.</small></div></li>
-                        <li class="@RemoteStageClass(3)"><span><MudIcon Icon="@RemoteStageIcon(3)" /></span><div><strong>Host approved</strong><small>Confirm the machine belongs to you.</small></div></li>
-                        <li class="@RemoteStageClass(4)"><span><MudIcon Icon="@RemoteStageIcon(4)" /></span><div><strong>Health check</strong><small>Verify secure runtime and capacity.</small></div></li>
-                    </ol>
-                    @if (PendingNodes.Count == 0 && RemoteStage < 3)
-                    {
-                        <div class="remote-waiting" role="status" aria-live="polite">
-                            <MudProgressCircular Indeterminate="true" Size="Size.Small" Color="Color.Primary" />
-                            <span>@RemoteWaitingMessage</span>
+                @foreach (var node in PendingNodes)
+                {
+                    <article class="host-approval-card">
+                        <span class="host-approval-icon"><MudIcon Icon="@Icons.Material.Outlined.Laptop" /></span>
+                        <div class="host-approval-copy">
+                            <span class="host-section-kicker">Approval required</span>
+                            <h3>@node.MachineName</h3>
+                            <p>@DisplayPlatform(node) · C-Sweet Office @node.NodeVersion</p>
+                            @if (node.Providers.Any(provider => !provider.IsAvailable))
+                            {
+                                <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-2">
+                                    This host has unavailable isolation controls. It cannot receive agent work until its certified provider is healthy.
+                                </MudAlert>
+                            }
+                            <details>
+                                <summary>Identity details</summary>
+                                <span>Certificate fingerprint</span>
+                                <code>@node.CertificateThumbprint</code>
+                            </details>
                         </div>
-                    }
-                </aside>
-            </div>
-
-            @foreach (var node in PendingNodes)
-            {
-                <article class="host-approval-card">
-                    <span class="host-approval-icon"><MudIcon Icon="@Icons.Material.Outlined.Laptop" /></span>
-                    <div class="host-approval-copy">
-                        <span class="host-section-kicker">Approval required</span>
-                        <h3>@node.MachineName</h3>
-                        <p>@DisplayPlatform(node) · C-Sweet Office @node.NodeVersion</p>
-                        @if (node.Providers.Any(provider => !provider.IsAvailable))
-                        {
-                            <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-2">
-                                This host has unavailable isolation controls. It cannot receive agent work until its certified provider is healthy.
-                            </MudAlert>
-                        }
-                        <details>
-                            <summary>Identity details</summary>
-                            <span>Certificate fingerprint</span>
-                            <code>@node.CertificateThumbprint</code>
-                        </details>
-                    </div>
-                    <div class="host-approval-actions">
-                        <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@_busy" OnClick="() => ApproveRemoteAsync(node.Id)">Approve host</MudButton>
-                        <MudButton Variant="Variant.Text" Color="Color.Error" Disabled="@_busy" OnClick="() => RejectRemoteAsync(node.Id)">Not my host</MudButton>
-                    </div>
-                </article>
+                        <div class="host-approval-actions">
+                            <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@_busy" OnClick="() => ApproveRemoteAsync(node.Id)">Approve host</MudButton>
+                            <MudButton Variant="Variant.Text" Color="Color.Error" Disabled="@_busy" OnClick="() => RejectRemoteAsync(node.Id)">Not my host</MudButton>
+                        </div>
+                    </article>
+                }
             }
-        }
+        </div>
     </section>;
 
     private async Task AcceptStatusAsync(ExecutionCapacityOnboardingResponse status)
     {
         _status = status;
+        if (_panel != ActivePanel) _panel = CapacityPanel.Overview;
+        UpdateDraftRanges();
         if (RemoteOnly && _trackedEnrollment is null && status.ActiveEnrollment is { } active)
             await TrackEnrollmentAsync(active.Id);
         if (!_storageSelectionInitialized)
@@ -1232,13 +1301,6 @@
                 _ => 2
             };
 
-    private string LocalTitle => _localSession is null
-        ? "How much of this machine should Office use?"
-        : LocalProgressTitle;
-
-    private string LocalSubtitle => _localSession is null
-        ? "We detected this computer and calculated safe limits automatically."
-        : LocalProgressMessage;
 
     private LocalExecutionNodeProvisioningProgressResponse? ActiveLocalProvisioning =>
         _status?.LocalProvisioning is { State: "running" or "restart-required" or "failed" } progress
@@ -1290,15 +1352,24 @@
     private bool AwaitingBootstrapAfterApproval => _localSession?.State == "created" &&
         _localApprovalRequested && ActiveLocalProvisioning is null && !LocalSetupStartStalled;
 
+    private bool AwaitingApproval => _localSession?.State == "created" && !_localApprovalRequested;
     private bool ShowLocalLaunchRetry => LocalSetupStartStalled;
 
     private bool RemovalRetryRequired => _localSession?.ErrorCode == "office_removal_failed";
 
     private bool LocalSetupLocksLocation => _localSession is not null;
 
-    private string LocalStageClass(int stage) => LocalStepNumber > stage
-        ? "complete"
-        : LocalStepNumber == stage ? "current" : string.Empty;
+    private RenderFragment ProgressTrack(string label, OfficeStage[] stages, int current) =>
+        @<ol class="host-stages" aria-label="@label">
+            @foreach (var stage in stages)
+            {
+                <li class="@(stage.Number < current ? "complete" : stage.Number == current ? "current" : null)"
+                    aria-current="@(stage.Number == current ? "step" : null)">
+                    <MudIcon Icon="@(stage.Number < current ? Icons.Material.Filled.Check : stage.Icon)" />
+                    @stage.Label
+                </li>
+            }
+        </ol>;
 
     private LocalOfficeCapacityResponse? SelectedCapacity
     {
@@ -1316,8 +1387,7 @@
     private void SelectStorageVolume(ChangeEventArgs args)
     {
         _storageVolumeId = args.Value?.ToString();
-        _customInitialized = false;
-        if (_capacityPreset == "custom") { _capacityPreset = "balanced"; SelectCapacityPreset("custom"); }
+        _customAllocation = _capacityPreset == "custom" ? PresetAllocation("balanced") : null;
     }
 
     private async Task RefreshStorageAsync()
@@ -1330,121 +1400,177 @@
 
     private static string FormatBytes(long bytes) => $"{bytes / (1024d * 1024 * 1024):0.#} GB";
 
-    private void SelectCapacityPreset(string key)
+    private enum CapacityPanel { Overview, Paths, Limits, Custom, Workspace }
+    private CapacityPanel _panel;
+    private ElementReference _panelHeading;
+    private bool _focusHeading;
+    private bool _manualDraft;
+    private Allocation? _customAllocation;
+    private OfficeWorkspaceBudget? _workspaceBudget;
+
+    private readonly LimitField _memory = new("office-memory");
+    private readonly LimitField _cpu = new("office-cpu");
+    private readonly LimitField _disk = new("office-disk");
+    private LimitField[] DraftLimits => [_memory, _cpu, _disk];
+
+    private sealed class LimitField(string id)
     {
-        if (key == "custom" && !_customInitialized)
-        {
-            var source = SelectedAllocation;
-            _customCpuCount = source.CpuCount;
-            _customMemoryGb = Math.Max(1, source.MemoryMb / 1024);
-            _customStorageGb = Math.Max(1, source.DiskMb / 1024);
-            _customInitialized = true;
-        }
-        _capacityPreset = key;
+        public string Id => id;
+        public string Label { get; private set; } = "";
+        public int Min { get; private set; }
+        public int Max { get; private set; }
+        public int? Value { get; set; }
+        public bool IsValid => Value >= Min && Value <= Max;
+
+        public void SetRange(string label, int min, int max) => (Label, Min, Max) = (label, min, max);
+        public void Read(object? value) => Value = int.TryParse(value?.ToString(), out var n) ? n : null;
+        public void Adjust(int delta) => Value = (int)Math.Clamp((long)(Value ?? Min) + delta, Min, Max);
     }
 
-    private Allocation SelectedAllocation
+    private Allocation SelectedAllocation =>
+        _capacityPreset == "custom" ? _customAllocation ?? default : PresetAllocation(_capacityPreset);
+
+    private Allocation PresetAllocation(string key)
     {
-        get
-        {
-            if (_capacityPreset == "custom")
-                return new(_customCpuCount, _customMemoryGb * 1024, _customStorageGb * 1024);
-            var preset = SelectedCapacity?.Presets.FirstOrDefault(x => x.Key == _capacityPreset);
-            return preset is null ? new(0, 0, 0) : new(preset.CpuCount, preset.MemoryMb, preset.DiskMb);
-        }
+        var preset = SelectedCapacity?.Presets.FirstOrDefault(x => x.Key == key);
+        return preset is null ? default : new(preset.CpuCount, preset.MemoryMb, preset.DiskMb);
     }
+
+    private OfficeWorkspaceBudget? SuggestedWorkspaceBudget => OfficeWorkspaceBudget.Suggested(
+        SelectedAllocation.CpuCount, SelectedAllocation.MemoryMb, SelectedAllocation.DiskMb);
+    private OfficeWorkspaceBudget? RequestedWorkspaceBudget => SuggestedWorkspaceBudget is null ? null : _workspaceBudget;
+    private bool WorkspaceFits => RequestedWorkspaceBudget?.Fits(
+        SelectedAllocation.CpuCount - 1, SelectedAllocation.MemoryMb - 128, SelectedAllocation.DiskMb - 64) ?? true;
 
     private bool LocalAllocationIsValid
     {
         get
         {
-            var capacity = SelectedCapacity;
             var value = SelectedAllocation;
-            return (RequestedWorkspaceBudget?.Fits(value.CpuCount - 1, value.MemoryMb - 128, value.DiskMb - 64) ?? true) &&
-                capacity is { IsSupported: true } &&
+            return WorkspaceFits && SelectedCapacity is { IsSupported: true } capacity &&
                 value.CpuCount >= capacity.MinimumCpuCount && value.CpuCount <= capacity.SafeCpuCount &&
                 value.MemoryMb >= capacity.MinimumMemoryMb && value.MemoryMb <= capacity.SafeMemoryMb &&
                 value.DiskMb >= capacity.MinimumDiskMb && value.DiskMb <= capacity.SafeDiskMb;
         }
     }
 
-    private string CustomAllocationHint => LocalAllocationIsValid
-        ? "Within the safe limits for this computer."
-        : "Choose values within this computer's safe limits.";
-
-    private RenderFragment AllocationEditor(string label, int value, string suffix, string key) => @<label class="allocation-editor">
-        <span>@label</span>
-        <span class="allocation-stepper">
-            <button type="button" aria-label="Decrease @label" @onclick="() => AdjustCustom(key, -1)">−</button>
-            <input type="number" value="@value" min="1" aria-label="@label allocation"
-                   @onchange="eventArgs => SetCustomValue(key, eventArgs.Value?.ToString())" />
-            <small>@suffix</small>
-            <button type="button" aria-label="Increase @label" @onclick="() => AdjustCustom(key, 1)">+</button>
-        </span>
-    </label>;
-
-    private void AdjustCustom(string key, int delta)
+    private CapacityPanel ActivePanel => _panel switch
     {
-        if (SelectedCapacity is not { } capacity) return;
-        switch (key)
+        CapacityPanel.Paths => _status?.LocalCapacity?.Volumes?.Any(v => v.Id == _storageVolumeId) == true
+            ? CapacityPanel.Paths : CapacityPanel.Overview,
+        CapacityPanel.Workspace when SuggestedWorkspaceBudget is null => CapacityPanel.Overview,
+        _ when SelectedCapacity is { IsSupported: true } => _panel,
+        _ => CapacityPanel.Overview
+    };
+
+    private void SelectCapacityPreset(string key)
+    {
+        if (key == "custom") OpenPanel(CapacityPanel.Custom);
+        else _capacityPreset = key;
+    }
+
+    private void OpenPanel(CapacityPanel panel)
+    {
+        _panel = panel;
+        _focusHeading = true;
+        if (panel == CapacityPanel.Custom)
         {
-            case "cpu": _customCpuCount = Math.Clamp(_customCpuCount + delta,
-                capacity.MinimumCpuCount, capacity.SafeCpuCount); break;
-            case "memory": _customMemoryGb = Math.Clamp(_customMemoryGb + delta,
-                Math.Max(1, capacity.MinimumMemoryMb / 1024), Math.Max(1, capacity.SafeMemoryMb / 1024)); break;
-            case "storage": _customStorageGb = Math.Clamp(_customStorageGb + delta,
-                Math.Max(1, capacity.MinimumDiskMb / 1024), Math.Max(1, capacity.SafeDiskMb / 1024)); break;
+            var initial = _customAllocation ?? SelectedAllocation;
+            _memory.Value = FormatGb(initial.MemoryMb);
+            _cpu.Value = initial.CpuCount;
+            _disk.Value = FormatGb(initial.DiskMb);
+        }
+        else if (panel == CapacityPanel.Workspace && (_workspaceBudget ?? SuggestedWorkspaceBudget) is { } budget)
+        {
+            _manualDraft = _workspaceBudget is not null;
+            _memory.Value = budget.MemoryMiB;
+            _cpu.Value = budget.CpuCount;
+            _disk.Value = budget.DiskMiB;
+        }
+        UpdateDraftRanges();
+    }
+
+    private void UpdateDraftRanges()
+    {
+        if (_panel == CapacityPanel.Custom && SelectedCapacity is { } capacity)
+        {
+            _memory.SetRange("Memory (GB)", FormatGb(capacity.MinimumMemoryMb), FormatGb(capacity.SafeMemoryMb));
+            _cpu.SetRange("CPU cores", capacity.MinimumCpuCount, capacity.SafeCpuCount);
+            _disk.SetRange("Storage (GB)", FormatGb(capacity.MinimumDiskMb), FormatGb(capacity.SafeDiskMb));
+        }
+        else if (_panel == CapacityPanel.Workspace)
+        {
+            var value = SelectedAllocation;
+            _memory.SetRange("RAM (MiB)", 2048, value.MemoryMb - 128);
+            _cpu.SetRange("CPU cores", 2, value.CpuCount - 1);
+            _disk.SetRange("Disk (MiB)", 20480, value.DiskMb - 64);
         }
     }
 
-    private void SetCustomValue(string key, string? text)
+    private bool DraftIsValid => ActivePanel switch
     {
-        if (!int.TryParse(text, out var value)) return;
-        switch (key)
+        CapacityPanel.Workspace when !_manualDraft => true,
+        CapacityPanel.Workspace or CapacityPanel.Custom => DraftLimits.All(limit => limit.IsValid),
+        _ => false
+    };
+
+    private void ApplyLimits()
+    {
+        UpdateDraftRanges();
+        if (!DraftIsValid) return;
+        if (_panel == CapacityPanel.Custom)
         {
-            case "cpu": _customCpuCount = value; break;
-            case "memory": _customMemoryGb = value; break;
-            case "storage": _customStorageGb = value; break;
+            _customAllocation = new(_cpu.Value!.Value, _memory.Value!.Value * 1024, _disk.Value!.Value * 1024);
+            _capacityPreset = "custom";
         }
+        else
+        {
+            _workspaceBudget = _manualDraft ? new(_cpu.Value!.Value, _memory.Value!.Value, _disk.Value!.Value) : null;
+        }
+        ClosePanel();
     }
+
+    private void ClosePanel() => OpenPanel(CapacityPanel.Overview);
+    private void HandlePanelKey(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape" && _panel != CapacityPanel.Overview) ClosePanel();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!_focusHeading) return;
+        _focusHeading = false;
+        if (_panelHeading.Context is not null) await _panelHeading.FocusAsync();
+    }
+
+    private static string BudgetGb(int mib) => $"{mib / 1024d:0.##}";
 
     private static int FormatGb(int megabytes) => Math.Max(0, megabytes / 1024);
 
+    private bool? _showConnection;
+    private bool ShowConnection => _showConnection ?? (ActiveRemoteEnrollment is { Status: "claimed" } ||
+        (ActiveRemoteEnrollment is { Status: "available" } && _issuedEnrollment is null));
+    private bool CanShowInstructions => RemoteStage < 3 && !string.IsNullOrWhiteSpace(_status?.Packages?.ControlPlaneUrl);
     private int RemoteStage => RemoteReady ? 5
-        : RemoteNodes.Any(node => node.Status == "ready") ? 4
         : PendingNodes.Count > 0 ? 3
-        : ActiveRemoteEnrollment?.Status == "claimed" ? 2
-        : ActiveRemoteEnrollment is not null || _issuedEnrollment is not null ? 1
-        : 0;
+        : RemoteNodes.Any(node => node.Status == "ready") ? 4
+        : ShowConnection ? 2 : 1;
 
     private string ConnectionCodeHint => _issuedEnrollment is { } enrollment
         ? $"Shown only once and {ExpiryDescription(enrollment.ExpiresAt)}. It can be used only once."
         : "Shown only once, expires after 15 minutes, and can be used only once.";
 
-    private string RemoteWaitingMessage =>
-        _issuedEnrollment?.EnrollmentToken is { Length: > 0 }
-            ? $"Run the installer {TargetPrepositionalPhrase} with the code shown here. This page updates automatically when the Office connects."
-            : ActiveRemoteEnrollment is { Status: "available" }
-                ? "The active code is hidden after a reload. Generate a new code above to continue setup."
-                : $"Waiting for {TargetNounPhrase}. This page updates automatically when it connects.";
+    private string RemoteWaitingMessage => $"Waiting for {TargetNounPhrase}. This page updates automatically when it connects.";
 
-    private string TargetKicker => _installationTarget == "local" ? "This machine" : "Another machine";
     private string TargetNounPhrase => _installationTarget == "local" ? "this machine" : "the other machine";
     private string TargetPrepositionalPhrase => _installationTarget == "local" ? "on this machine" : "on the other machine";
-    private string PackageLocationInstruction => _installationTarget == "local"
-        ? "Open it on this machine."
-        : "Open it on the other machine you want to use.";
-    private string ProgressInstallInstruction => _installationTarget == "local"
-        ? "Install on this machine."
-        : "Install on the other machine.";
+
     private string TargetReadyMessage => _installationTarget == "local"
         ? "This machine is connected and healthy."
         : "The other machine is connected and healthy.";
 
-    private string RemoteStageClass(int stage) => RemoteStage > stage ? "complete" : RemoteStage == stage ? "current" : string.Empty;
-    private string RemoteStageIcon(int stage) => RemoteStage > stage
-        ? Icons.Material.Filled.Check
-        : RemoteStage == stage ? Icons.Material.Filled.MoreHoriz : Icons.Material.Outlined.RadioButtonUnchecked;
+    private bool IsRemoteExperience => _installationTarget == "remote" || ManualLocalSetup;
+    private string TargetIcon(string target) => _installationTarget == target ? Icons.Material.Filled.CheckCircle : Icons.Material.Outlined.RadioButtonUnchecked;
     private string TargetClass(string target) => _installationTarget == target ? "selected" : string.Empty;
     private static bool IsRunning(LocalExecutionNodeProvisioningProgressResponse progress) => progress.State == "running";
     private static bool IsFailed(LocalExecutionNodeProvisioningProgressResponse progress) => progress.State == "failed";
@@ -1492,9 +1618,20 @@
         new("macos", "macOS", Icons.Material.Filled.LaptopMac)
     ];
 
-    private static readonly LocalStage[] LocalStages =
+    private static readonly OfficeStage[] RemoteStages =
     [
-        new(1, "Capacity"), new(2, "Install"), new(3, "Connect"), new(4, "Ready")
+        new(1, "Install", Icons.Material.Outlined.Download),
+        new(2, "Connect", Icons.Material.Outlined.Link),
+        new(3, "Approve", Icons.Material.Outlined.VerifiedUser),
+        new(4, "Health check", Icons.Material.Outlined.CheckCircle)
+    ];
+
+    private static readonly OfficeStage[] LocalStages =
+    [
+        new(1, "Capacity", Icons.Material.Outlined.BarChart),
+        new(2, "Install", Icons.Material.Outlined.Download),
+        new(3, "Connect", Icons.Material.Outlined.Link),
+        new(4, "Ready", Icons.Material.Outlined.CheckCircle)
     ];
 
     private static readonly CapacityOption[] CapacityOptions =
@@ -1548,7 +1685,7 @@
     }
 
     private sealed record RemotePlatform(string Key, string Label, string Icon);
-    private sealed record LocalStage(int Number, string Label);
+    private sealed record OfficeStage(int Number, string Label, string Icon);
     private sealed record CapacityOption(string Key, string Name, string Description, string Icon);
     private readonly record struct Allocation(int CpuCount, int MemoryMb, int DiskMb);
 }

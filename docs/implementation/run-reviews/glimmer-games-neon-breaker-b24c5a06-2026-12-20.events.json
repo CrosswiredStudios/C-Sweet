@@ -1,0 +1,746 @@
+{
+  "organization": "b24c5a06-645e-40cb-8efb-4125a8551c0f",
+  "project": "7b067edd-57df-498a-9d43-6a23d415e363",
+  "events": [
+    {
+      "id": "sprint",
+      "observedAt": "2026-12-21T00:21:36.811337Z",
+      "from": "Gabriel Reyes",
+      "to": "Headquarters",
+      "purpose": "Start Production Sprint 1",
+      "result": "Activated the plan with #9 as the only executable item.",
+      "nextOwner": "Hana Mori",
+      "source": "WorkSprintExecutions 5a268e33-993f-42bc-a1a9-00545a381038"
+    },
+    {
+      "id": "first-lease",
+      "observedAt": "2026-12-21T00:21:37.659628Z",
+      "from": "Headquarters",
+      "to": "Hana Mori",
+      "purpose": "Execute the initial mechanics and level specification",
+      "result": "Hana claimed attempt 1 on the original specialist stage.",
+      "nextOwner": "Hana Mori",
+      "source": "WorkExecutionAttempts e4bf960e-b212-41e9-9ba3-838fdda68730"
+    },
+    {
+      "id": "denied",
+      "observedAt": "2026-12-21T00:21:38.343643Z",
+      "from": "Hana Mori",
+      "to": "Artifact broker",
+      "purpose": "Read the first approved package member",
+      "result": "Denied artifact.read on document 823087d1-88e9-475f-842b-665038060670 before inference.",
+      "nextOwner": "Gabriel Reyes",
+      "source": "AuditEvents 06e1129c-6a74-44cc-8b9a-518f12155d7b"
+    },
+    {
+      "id": "blocked",
+      "observedAt": "2026-12-21T00:21:38.714481Z",
+      "from": "Hana Mori",
+      "to": "Headquarters",
+      "purpose": "Return the execution outcome",
+      "result": "The transport completed. The stage blocked with a generic document denial and empty output.",
+      "nextOwner": "Gabriel Reyes",
+      "source": "WorkStageExecutions 777cbb26-8557-4667-ab94-1b4e3ff7c66d"
+    },
+    {
+      "id": "investigate",
+      "observedAt": "2026-12-21T00:23:00.059342Z",
+      "from": "Marcus Vale",
+      "to": "Gabriel Reyes",
+      "purpose": "Decide how to handle access",
+      "result": "Investigate before any retry.",
+      "nextOwner": "Gabriel Reyes",
+      "source": "WorkstreamDecisions 859d6bd2-98b5-4166-bdc5-0d3d1bfd1036"
+    },
+    {
+      "id": "followup",
+      "observedAt": "2026-12-21T00:24:31.678263Z",
+      "from": "Gabriel Reyes",
+      "to": "Gabriel Reyes",
+      "purpose": "Record the decision follow-up",
+      "result": "The personal action retained its decision context but lacked a supported execution correlation.",
+      "nextOwner": "Gabriel Reyes",
+      "source": "CoreWorkTasks dbd1aac8-d8a8-4a93-8913-f7f388835a2c"
+    },
+    {
+      "id": "followup-blocked",
+      "observedAt": "2026-12-21T00:25:03.506748Z",
+      "from": "Gabriel Reyes",
+      "to": "Marcus Vale",
+      "purpose": "Execute the access investigation",
+      "result": "No supported authoritative correlation. No access change.",
+      "nextOwner": "Marcus Vale",
+      "source": "CoreWorkTasks dbd1aac8-d8a8-4a93-8913-f7f388835a2c revision 3"
+    },
+    {
+      "id": "escalate",
+      "observedAt": "2026-12-21T00:25:19.913990Z",
+      "from": "Marcus Vale",
+      "to": "Gabriel Reyes",
+      "purpose": "Address package access",
+      "result": "Escalate the access issue without a blind retry.",
+      "nextOwner": "Gabriel Reyes",
+      "source": "WorkstreamDecisions 7effe01c-498a-4467-be9b-551dc8cd9b21"
+    },
+    {
+      "id": "review-blocked",
+      "observedAt": "2026-12-21T00:25:52.700481Z",
+      "from": "Marcus Vale",
+      "to": "Headquarters",
+      "purpose": "Assess the failed personal action",
+      "result": "The review stopped because the failed operation was unknown.",
+      "nextOwner": "Marcus Vale",
+      "source": "CoreWorkTasks bd7f7e99-593e-4406-9ecb-ef13599f8484"
+    },
+    {
+      "id": "deployment",
+      "observedAt": "2026-12-21T00:49:28Z",
+      "from": "Operator",
+      "to": "Headquarters",
+      "purpose": "Load the source access fix in Debug",
+      "result": "Owner relaunched from Visual Studio. AgentHost and API started. No company work was changed by the operator.",
+      "nextOwner": "Headquarters",
+      "source": "Local process start times for CSweet.AgentHost and CSweet.Api"
+    },
+    {
+      "id": "recovery",
+      "observedAt": "2026-12-21T00:49:36.625892Z",
+      "from": "Headquarters",
+      "to": "Hana Mori",
+      "purpose": "Correlate the verified denial against the dispatched input",
+      "result": "One automatic recovery on the original stage and one explanatory comment.",
+      "nextOwner": "Hana Mori",
+      "source": "WorkOrchestrationEvents 9c968069-d062-4059-a0a6-b620cbd00641 and WorkItemComments 82ac2e09-d84e-4513-bae2-d65173860eed"
+    },
+    {
+      "id": "second-lease",
+      "observedAt": "2026-12-21T00:50:54.565147Z",
+      "from": "Headquarters",
+      "to": "Hana Mori",
+      "purpose": "Resume #9",
+      "result": "Hana leased attempt 2 on the same stage and traversal.",
+      "nextOwner": "Hana Mori",
+      "source": "WorkExecutionAttempts d6fc2a23-26ba-43fb-971f-a6724d716afe and AgentWorkItems 73faf1cf-b56e-4b14-a77c-86fa3e6db404"
+    },
+    {
+      "id": "brief",
+      "observedAt": "2026-12-21T00:50:55.571992Z",
+      "from": "Artifact broker",
+      "to": "Hana Mori",
+      "purpose": "Read the approved production brief",
+      "result": "Read revision 049f7392-2f3b-446a-b122-9113be3392e7.",
+      "nextOwner": "Hana Mori",
+      "source": "AuditEvents e750d475-7afb-4fbf-9bd6-c2f687110ef4"
+    },
+    {
+      "id": "sources",
+      "observedAt": "2026-12-21T00:50:55.707364Z",
+      "from": "Artifact broker",
+      "to": "Hana Mori",
+      "purpose": "Read the approved production sources",
+      "result": "Read revision deab494d-ad0d-4095-b1cb-dbf454fdd6f2.",
+      "nextOwner": "Hana Mori",
+      "source": "AuditEvents 0cacf91d-6cde-4552-a5d2-baf8a03b2c96"
+    },
+    {
+      "id": "first-submission",
+      "observedAt": "2026-12-21T00:52:22.576363Z",
+      "from": "Hana Mori",
+      "to": "Headquarters",
+      "purpose": "Submit the specification after live inference",
+      "result": "The platform accepted revision bd94f1fb-dedf-433b-bab0-77b69986b4a6 as the result of attempt 2.",
+      "nextOwner": "Gabriel Reyes",
+      "source": "AuditEvents a5ce5ed4-0373-454c-9940-ebb8a247f9bf and 4dcaf91a-9720-4504-a94c-a8bf59f45d6d, WorkExecutionAttempts d6fc2a23-26ba-43fb-971f-a6724d716afe"
+    },
+    {
+      "id": "quality-lease",
+      "observedAt": "2026-12-21T00:52:28.957563Z",
+      "from": "Headquarters",
+      "to": "Gabriel Reyes",
+      "purpose": "Review the submitted revision",
+      "result": "Gabriel leased quality on traversal 0.",
+      "nextOwner": "Gabriel Reyes",
+      "source": "WorkExecutionAttempts 18f0df4a-3f54-45a4-ad1a-e50436dcb2a4"
+    },
+    {
+      "id": "supersede",
+      "observedAt": "2026-12-21T00:52:31.316774Z",
+      "from": "Headquarters",
+      "to": "Gabriel Reyes",
+      "purpose": "Reconcile the obsolete investigation",
+      "result": "Cancelled as superseded only after a verified read and completed author result.",
+      "nextOwner": "Marcus Vale",
+      "source": "WorkItemActivities e419b424-ff24-4c03-b2c8-c5c8d92d15a3"
+    },
+    {
+      "id": "return-one",
+      "observedAt": "2026-12-21T00:52:57.891846Z",
+      "from": "Gabriel Reyes",
+      "to": "Hana Mori",
+      "purpose": "Review the first submission",
+      "result": "Requested changes for inconsistent row counts, totals and completion threshold.",
+      "nextOwner": "Hana Mori",
+      "source": "WorkExecutionAttempts 18f0df4a-3f54-45a4-ad1a-e50436dcb2a4"
+    },
+    {
+      "id": "rework-one",
+      "observedAt": "2026-12-21T00:52:58.309207Z",
+      "from": "Headquarters",
+      "to": "Hana Mori",
+      "purpose": "Apply review feedback",
+      "result": "Hana claimed a new traversal and read both source revisions again.",
+      "nextOwner": "Hana Mori",
+      "source": "WorkExecutionAttempts 873eeb7c-664c-47a1-bcda-b368f941b79e"
+    },
+    {
+      "id": "wake",
+      "observedAt": "2026-12-21T00:53:01.383403Z",
+      "from": "Headquarters",
+      "to": "Marcus Vale",
+      "purpose": "Recheck the existing manager review",
+      "result": "One dependency wake for revision 4 of the investigation.",
+      "nextOwner": "Marcus Vale",
+      "source": "AgentPlatformEventOutbox 49697357-9cf5-4ce5-b0c8-24967323c834"
+    },
+    {
+      "id": "closed",
+      "observedAt": "2026-12-21T00:53:28.397159Z",
+      "from": "Marcus Vale",
+      "to": "Headquarters",
+      "purpose": "Reassess the original escalation",
+      "result": "Marcus completed the review because the source had left Blocked.",
+      "nextOwner": "Gabriel Reyes",
+      "source": "CoreWorkTasks bd7f7e99-593e-4406-9ecb-ef13599f8484 and AgentWorkItems dbb4513a-e73d-41bf-a045-5b4c2cde0c1d"
+    },
+    {
+      "id": "second-submission",
+      "observedAt": "2026-12-21T00:53:52.069959Z",
+      "from": "Hana Mori",
+      "to": "Gabriel Reyes",
+      "purpose": "Submit the first revision",
+      "result": "Submitted 5abb9d9d-0d11-4eb7-be4f-0918d9a7ff0c.",
+      "nextOwner": "Gabriel Reyes",
+      "source": "WorkExecutionAttempts 873eeb7c-664c-47a1-bcda-b368f941b79e"
+    },
+    {
+      "id": "return-two",
+      "observedAt": "2026-12-21T00:54:28.256958Z",
+      "from": "Gabriel Reyes",
+      "to": "Hana Mori",
+      "purpose": "Review the second submission",
+      "result": "Requested changes for a remaining inconsistency in row zero.",
+      "nextOwner": "Hana Mori",
+      "source": "WorkExecutionAttempts 77666144-b20e-4e3d-9371-c0893e82dd19"
+    },
+    {
+      "id": "rework-two",
+      "observedAt": "2026-12-21T00:54:28.582551Z",
+      "from": "Headquarters",
+      "to": "Hana Mori",
+      "purpose": "Apply the second review",
+      "result": "Hana claimed traversal 2. Both approved reads succeeded again.",
+      "nextOwner": "Hana Mori",
+      "source": "WorkExecutionAttempts ccdf5da2-7b04-4336-a994-82da70b223a6"
+    },
+    {
+      "id": "third-submission",
+      "observedAt": "2026-12-21T00:55:21.757009Z",
+      "from": "Hana Mori",
+      "to": "Gabriel Reyes",
+      "purpose": "Submit the second revision",
+      "result": "Submitted 23e013c9-ab4f-4079-a9e2-1ae58f93fd8f.",
+      "nextOwner": "Gabriel Reyes",
+      "source": "WorkExecutionAttempts ccdf5da2-7b04-4336-a994-82da70b223a6"
+    },
+    {
+      "id": "quality-passed",
+      "observedAt": "2026-12-21T00:56:02.053947Z",
+      "from": "Gabriel Reyes",
+      "to": "Headquarters",
+      "purpose": "Review the final specification",
+      "result": "Quality passed on traversal 2 and #9 moved to Done.",
+      "nextOwner": "Gabriel Reyes",
+      "source": "WorkExecutionAttempts 445fac34-04ab-4a95-8d49-8d819511425d and CoreWorkTasks cf3cee7a-82f7-4b63-9478-9a893647a195"
+    },
+    {
+      "id": "source-prepared",
+      "observedAt": "2026-12-21T00:56:02.284582Z",
+      "from": "Headquarters",
+      "to": "Gabriel Reyes",
+      "purpose": "Prepare increment sources",
+      "result": "Completed #10.",
+      "nextOwner": "Gabriel Reyes",
+      "source": "CoreWorkTasks 54c0c708-1a07-4f77-9781-be5b75e627be"
+    },
+    {
+      "id": "evidence-prepared",
+      "observedAt": "2026-12-21T00:56:02.346068Z",
+      "from": "Headquarters",
+      "to": "Gabriel Reyes",
+      "purpose": "Prepare increment evidence",
+      "result": "Completed #11.",
+      "nextOwner": "Gabriel Reyes",
+      "source": "CoreWorkTasks 14a97759-d300-4d39-b407-1b1591d1c63f"
+    },
+    {
+      "id": "acceptance-start",
+      "observedAt": "2026-12-21T00:56:02.619675Z",
+      "from": "Headquarters",
+      "to": "Gabriel Reyes",
+      "purpose": "Start increment acceptance",
+      "result": "Ticket #12 entered QA.",
+      "nextOwner": "Gabriel Reyes",
+      "source": "CoreWorkTasks 90d0cc24-eaaf-454a-bb29-b670012c594c"
+    },
+    {
+      "id": "acceptance-manager-ready",
+      "observedAt": "2026-12-21T00:57:18.040686Z",
+      "from": "Headquarters",
+      "to": "Gabriel Reyes",
+      "purpose": "Advance #12 from quality",
+      "result": "Manager review became ready.",
+      "nextOwner": "Gabriel Reyes",
+      "source": "WorkItemActivities fb374e66-36bd-405c-b74f-ae180f65af5c"
+    },
+    {
+      "id": "acceptance-manager-start",
+      "observedAt": "2026-12-21T00:58:01.856135Z",
+      "from": "Headquarters",
+      "to": "Gabriel Reyes",
+      "purpose": "Review the increment",
+      "result": "Manager review started.",
+      "nextOwner": "Gabriel Reyes",
+      "source": "WorkItemActivities 1002f8a9-9721-46b8-a4a3-e0e14c7f774e"
+    },
+    {
+      "id": "acceptance-complete",
+      "observedAt": "2026-12-21T00:58:43.467281Z",
+      "from": "Gabriel Reyes",
+      "to": "Headquarters",
+      "purpose": "Complete increment review",
+      "result": "Manager review completed and #12 reached Done.",
+      "nextOwner": "Headquarters",
+      "source": "WorkItemActivities fd91da1d-293e-4fec-a527-27699bdb417d"
+    },
+    {
+      "id": "sprint-complete",
+      "observedAt": "2026-12-21T00:58:48.533279Z",
+      "from": "Headquarters",
+      "to": "Gabriel Reyes",
+      "purpose": "Close Production Sprint 1",
+      "result": "Sprint execution completed. No blocked tasks remained at 16:59:29 Pacific.",
+      "nextOwner": "Gabriel Reyes",
+      "source": "WorkSprintExecutions 5a268e33-993f-42bc-a1a9-00545a381038"
+    },
+    {
+      "id": "loss-first-review",
+      "observedAt": "2026-12-21T02:31:51.772534Z",
+      "from": "Victor Lin",
+      "to": "Headquarters",
+      "purpose": "Review #20 life loss",
+      "result": "Approved 0cd1411e2993. Score and combo calculation were assigned to other tickets.",
+      "nextOwner": "Headquarters",
+      "source": "WorkExecutionAttempts c1b0aa09-43c8-47d8-8420-7c3f00017ded"
+    },
+    {
+      "id": "loss-qa",
+      "observedAt": "2026-12-21T02:34:36.168296Z",
+      "from": "Rohan Desai",
+      "to": "Adrian Silva",
+      "purpose": "Verify #20 on a66869655000",
+      "result": "Three criteria passed. Criterion 0 required scoring, combos and row feedback absent from the integrated build.",
+      "nextOwner": "Adrian Silva",
+      "source": "WorkExecutionAttempts f137b1d8-2468-4c1b-a7c0-9e0848137bb5"
+    },
+    {
+      "id": "loss-collision-finding",
+      "observedAt": "2026-12-21T02:56:58.194045Z",
+      "from": "Victor Lin",
+      "to": "Adrian Silva",
+      "purpose": "Review #20 with brick and scoring changes",
+      "result": "Rejected ed313d90fd39 for two collision passes in stepBall. Requested an adjacent-brick check.",
+      "nextOwner": "Adrian Silva",
+      "source": "WorkExecutionAttempts 3ceb97fd-5b97-461a-9dcc-5eccec0211c4"
+    },
+    {
+      "id": "loss-collision-review",
+      "observedAt": "2026-12-21T03:19:06.681888Z",
+      "from": "Victor Lin",
+      "to": "Headquarters",
+      "purpose": "Check the collision fix on #20",
+      "result": "Approved 91a5c43af8d5 after the repair passed six checks and restoring the duplicate loop failed the control.",
+      "nextOwner": "Headquarters",
+      "source": "WorkExecutionAttempts e850686f-49a5-4543-94bc-970517106fee"
+    },
+    {
+      "id": "loss-integration-conflict",
+      "observedAt": "2026-12-21T03:19:07.653413Z",
+      "from": "Headquarters",
+      "to": "Adrian Silva",
+      "purpose": "Integrate #20 with the Story after #18",
+      "result": "Eight files conflicted against 1124985ff233. The workflow returned the task to its author.",
+      "nextOwner": "Adrian Silva",
+      "source": "WorkExecutionAttempts d0a0d827-1658-404f-8fcc-08453cb31d17"
+    },
+    {
+      "id": "wide-first-publication",
+      "observedAt": "2026-12-21T03:23:52.575118Z",
+      "from": "Adrian Silva",
+      "to": "Victor Lin",
+      "purpose": "Submit #21 Wide Paddle",
+      "result": "Published fc2d233d149e while #19 was under review. Technical review entered the queue.",
+      "nextOwner": "Victor Lin",
+      "source": "WorkExecutionAttempts 75603362-3903-44f3-9f90-35da66ed4bf8"
+    },
+    {
+      "id": "scoring-review",
+      "observedAt": "2026-12-21T03:43:00.818553Z",
+      "from": "Victor Lin",
+      "to": "Headquarters",
+      "purpose": "Review #19 scoring",
+      "result": "Approved 59416b0e152d after 23m 51s. Review of #21 began six seconds later.",
+      "nextOwner": "Headquarters",
+      "source": "WorkExecutionAttempts e05c480c-e246-4746-8371-3da29fab8c63"
+    },
+    {
+      "id": "loss-replacement",
+      "observedAt": "2026-12-21T03:47:28.449574Z",
+      "from": "Adrian Silva",
+      "to": "Victor Lin",
+      "purpose": "Resolve #20 conflicts",
+      "result": "Published 932b9f50ea3a for a fresh technical review.",
+      "nextOwner": "Victor Lin",
+      "source": "WorkExecutionAttempts 3871b648-bf8c-4a9d-bdd1-1a8d23b0311f"
+    },
+    {
+      "id": "wide-first-review",
+      "observedAt": "2026-12-21T03:52:01.573463Z",
+      "from": "Victor Lin",
+      "to": "Headquarters",
+      "purpose": "Review #21 Wide Paddle",
+      "result": "Approved fc2d233d149e with 16 passing feature checks. Suggested an isolated reset while active.",
+      "nextOwner": "Headquarters",
+      "source": "WorkExecutionAttempts d07f84ac-cb4b-4129-a3c6-3d346df57c15"
+    },
+    {
+      "id": "wide-integration-conflict",
+      "observedAt": "2026-12-21T03:52:02.344328Z",
+      "from": "Headquarters",
+      "to": "Adrian Silva",
+      "purpose": "Integrate #21 with the Story after #19",
+      "result": "Seven files conflicted against f24eb956d558. The workflow returned the task to its author.",
+      "nextOwner": "Adrian Silva",
+      "source": "WorkExecutionAttempts fd89c974-0fee-4a7e-89e5-969a7e0bb2e7"
+    },
+    {
+      "id": "loss-review-start",
+      "observedAt": "2026-12-21T03:52:05.924555Z",
+      "from": "Headquarters",
+      "to": "Victor Lin",
+      "purpose": "Review replacement #20",
+      "result": "Victor started the fourth review of #20.",
+      "nextOwner": "Victor Lin",
+      "source": "WorkExecutionAttempts cd9f8b46-1258-4dd4-a9c3-6b2651ceac2a"
+    },
+    {
+      "id": "wide-replacement",
+      "observedAt": "2026-12-21T03:57:46.203818Z",
+      "from": "Adrian Silva",
+      "to": "Victor Lin",
+      "purpose": "Resolve #21 conflicts",
+      "result": "Published 964fc24a5748 with 18 passing Wide Paddle checks including reset while active. Technical review queued.",
+      "nextOwner": "Victor Lin",
+      "source": "WorkExecutionAttempts 7981834f-3e8f-4117-801c-cd7080117090"
+    },
+    {
+      "id": "loss-fourth-verdict",
+      "observedAt": "2026-12-21T04:11:18.326768Z",
+      "from": "Victor Lin",
+      "to": "Headquarters",
+      "purpose": "Review #20 after conflict resolution",
+      "result": "Approved 932b9f50ea3a in 19m 12s. The integration attempt then conflicted.",
+      "nextOwner": "Adrian Silva",
+      "source": "WorkExecutionAttempts cd9f8b46-1258-4dd4-a9c3-6b2651ceac2a and 0d2a1857-991e-4471-90a0-07cd9a3abf97"
+    },
+    {
+      "id": "wide-review-interruption",
+      "observedAt": "2026-12-21T04:17:11.078171Z",
+      "from": "Headquarters",
+      "to": "Victor Lin",
+      "purpose": "Resume the review of #21",
+      "result": "An infrastructure failure ended the first attempt after six provider calls. The same review resumed.",
+      "nextOwner": "Victor Lin",
+      "source": "WorkExecutionAttempts f6c3f0c3-9c33-4351-956c-d1ca60add31c"
+    },
+    {
+      "id": "wide-integration",
+      "observedAt": "2026-12-21T04:39:06.226557Z",
+      "from": "Victor Lin",
+      "to": "Headquarters",
+      "purpose": "Integrate #21 after review",
+      "result": "Approved 964fc24a5748. The integration advanced the Story to efb92cef0fc5.",
+      "nextOwner": "Rohan Desai",
+      "source": "WorkExecutionAttempts c999ecdf-1a8a-4121-9e3e-9c7a71d2c7a2 and 2ffeadaa-1dd7-42ed-bfc2-59e335f6f94c"
+    },
+    {
+      "id": "loss-conflict-before-dispatch",
+      "observedAt": "2026-12-21T04:39:08.506224Z",
+      "from": "Headquarters",
+      "to": "Adrian Silva",
+      "purpose": "Recheck queued #20 against the Story after #21",
+      "result": "The updated merge check found a conflict on 8fc58983d5e8. Cancelled the queued technical review before any attempt and returned the original ticket to its author.",
+      "nextOwner": "Adrian Silva",
+      "source": "WorkOrchestrationEvents a1f3b55e-705b-4379-a6fa-7eedf76837ac and WorkStageExecutions 3a7fd3f6-8c47-4479-a2fe-c969457998a6"
+    },
+    {
+      "id": "wide-pass",
+      "observedAt": "2026-12-21T04:46:03.547169Z",
+      "from": "Rohan Desai",
+      "to": "Headquarters",
+      "purpose": "Independently verify #21",
+      "result": "QA passed and the item completed.",
+      "nextOwner": "Headquarters",
+      "source": "WorkExecutionAttempts d297228d-be6b-4b3c-a3c0-262c433a4fe2"
+    },
+    {
+      "id": "loss-sixth-submission",
+      "observedAt": "2026-12-21T04:48:42.786969Z",
+      "from": "Adrian Silva",
+      "to": "Victor Lin",
+      "purpose": "Review replacement #20 on the updated Story",
+      "result": "Published e97b95ee050d. Git checked it against efb92cef0fc5. Victor 6.26.0 began a new review.",
+      "nextOwner": "Victor Lin",
+      "source": "WorkExecutionAttempts e562e47e-2c6d-408e-9ebb-976cc042cae1 and 5d632f3d-424a-4ad9-886b-e1ae410a0a99"
+    },
+    {
+      "id": "loss-sixth-verdict",
+      "observedAt": "2026-12-21T05:18:53.245953Z",
+      "from": "Victor Lin",
+      "to": "Headquarters",
+      "purpose": "Decide #20 on the checked replacement",
+      "result": "Victor 6.26.0 approved e97b95ee050d after 83 saved file sections and 93 provider attempts in 30m 10s.",
+      "nextOwner": "Headquarters",
+      "source": "WorkExecutionAttempts 5d632f3d-424a-4ad9-886b-e1ae410a0a99"
+    },
+    {
+      "id": "loss-sixth-integrated",
+      "observedAt": "2026-12-21T05:18:53.919818Z",
+      "from": "Headquarters",
+      "to": "Rohan Desai",
+      "purpose": "Integrate the replacement and run QA on #20",
+      "result": "Merged e97b95ee050d onto efb92cef0fc5 as d1cb36817c3f. Independent QA began at 05:18:55 UTC.",
+      "nextOwner": "Rohan Desai",
+      "source": "WorkTaskIntegrationReceipts a61275e0-a11c-4ece-ae9f-831426a80739 and WorkExecutionAttempts 62d6934f-7be2-46a4-857f-d826b88a18ea"
+    },
+    {
+      "id": "loss-final-pass",
+      "observedAt": "2026-12-21T05:21:26.134251Z",
+      "from": "Rohan Desai",
+      "to": "Headquarters",
+      "purpose": "Verify integrated #20 independently",
+      "result": "Passed all four criteria on d1cb36817c3f. Both #20 and #21 completed.",
+      "nextOwner": "Gabriel Reyes",
+      "source": "WorkExecutionAttempts 62d6934f-7be2-46a4-857f-d826b88a18ea"
+    },
+    {
+      "id": "level-first-review",
+      "observedAt": "2026-12-21T05:36:48.271116Z",
+      "from": "Adrian Silva",
+      "to": "Victor Lin",
+      "purpose": "Review #22 against the integrated Sprint 2 revision",
+      "result": "Victor 6.27.1 began reviewing 5c225975eb33 against d1cb36817c3f after the merge check.",
+      "nextOwner": "Victor Lin",
+      "source": "WorkExecutionAttempts 3effb16a-6a7f-4ce1-b21d-e1be9fd15086 and f5e7ba2b-b1b2-4360-9642-a60a9d1b662c"
+    },
+    {
+      "id": "level-review-first-interruption",
+      "observedAt": "2026-12-21T05:43:56.654849Z",
+      "from": "Headquarters",
+      "to": "Victor Lin",
+      "purpose": "Recover the interrupted #22 review",
+      "result": "The lease expired after six provider attempts. Victor resumed the same stage at 05:44:31 UTC.",
+      "nextOwner": "Victor Lin",
+      "source": "WorkExecutionAttempts f5e7ba2b-b1b2-4360-9642-a60a9d1b662c and a56ee7b4-c60e-4210-b536-8f85fe8688f7"
+    },
+    {
+      "id": "level-review-second-interruption",
+      "observedAt": "2026-12-21T06:09:53.362736Z",
+      "from": "Headquarters",
+      "to": "Victor Lin",
+      "purpose": "Preserve #22 review work across the Debug restart",
+      "result": "The second lease expired after 87 provider attempts. All 91 file sections had receipts for the original submission.",
+      "nextOwner": "Victor Lin",
+      "source": "WorkExecutionAttempts a56ee7b4-c60e-4210-b536-8f85fe8688f7 and WorkStageExecutions 48474329-4828-44f0-b8db-0b9e9ade7186"
+    },
+    {
+      "id": "game-over-review-blocked",
+      "observedAt": "2026-12-21T06:16:27.656204Z",
+      "from": "Victor Lin",
+      "to": "Gabriel Reyes",
+      "purpose": "Report a technical review processing failure on #24",
+      "result": "Victor reviewed 8fd9a48b0967 for 6m 32s. The SDK combined tool narration with valid JSON for observation-game-over.md on the initial call and three corrections. Headquarters recorded a block and alerted the owner. No verdict was accepted.",
+      "nextOwner": "Gabriel Reyes",
+      "source": "WorkExecutionAttempts a8c1a6e2-92bf-4ccc-b5c4-35e25d16b5a3 and WorkOrchestrationEvents c1c40b99-d409-4f8d-829e-140c2906c00b"
+    },
+    {
+      "id": "level-review-resumed",
+      "observedAt": "2026-12-21T06:19:22.353710Z",
+      "from": "Victor Lin",
+      "to": "Headquarters",
+      "purpose": "Finish #22 on the original candidate",
+      "result": "The third attempt reused 91 of 91 file sections and rejected 5c225975eb33. One verdict after 112 provider attempts across all three leases.",
+      "nextOwner": "Adrian Silva",
+      "source": "WorkExecutionAttempts 2871ef21-7613-4bc5-9e1e-ede35a3251cb and WorkOrchestrationEvents 002e0d6b-7b01-4e8b-bf6b-15ffc75ea4e0"
+    },
+    {
+      "id": "level-first-repair-claimed",
+      "observedAt": "2026-12-21T06:21:21.374819Z",
+      "from": "Headquarters",
+      "to": "Adrian Silva",
+      "purpose": "Correct the level-clear behavior on #22",
+      "result": "Adrian took the implementation lease on assignment revision 2 of the same ticket.",
+      "nextOwner": "Adrian Silva",
+      "source": "WorkExecutionAttempts 82cdbfd6-e2e6-4ebf-b0b6-209b2d43f460"
+    },
+    {
+      "id": "level-repair-published",
+      "observedAt": "2026-12-21T06:40:04.049153Z",
+      "from": "Adrian Silva",
+      "to": "Headquarters",
+      "purpose": "Return the first correction on #22",
+      "result": "Adrian published 4753eb36602d. He reported changes to event delivery, final-break state and paddle input with regenerated browser evidence.",
+      "nextOwner": "Victor Lin",
+      "source": "SourceControlPublications 77a87687-46a9-4d32-8231-78e10a5674b4 and WorkExecutionAttempts 82cdbfd6-e2e6-4ebf-b0b6-209b2d43f460"
+    },
+    {
+      "id": "level-repair-review-blocked",
+      "observedAt": "2026-12-21T06:57:53.324630Z",
+      "from": "Victor Lin",
+      "to": "Headquarters",
+      "purpose": "Review the revised level-clear submission on #22",
+      "result": "The first review attempt for revision 2 stopped without a verdict after 103 provider calls and 104 Git reads. At offset 240000 the last answer requested more Git operations in plain text.",
+      "nextOwner": "Review infrastructure owner",
+      "source": "WorkExecutionAttempts 9e22905f-0435-4e23-b088-fa37eae1659b and AgentRunLogs ed6e5ab4-2ee8-4c6c-9b18-af8c1062f8a6"
+    },
+    {
+      "id": "review-executor-update",
+      "observedAt": "2026-12-21T07:20:04.507087Z",
+      "from": "Operator",
+      "to": "Headquarters",
+      "purpose": "Install the authorized technical reviewer release through Installed Agents",
+      "result": "Intervention. The installed Linux bundle for Victor 6.27.2 matched the verified GitHub release. No agent verdict, ticket, saved section or assignment was changed manually.",
+      "nextOwner": "Headquarters",
+      "source": "AgentInstallations 1baf9e94-f261-46c7-811f-d5a8a367b4d0 and release commit b871ef3cb487deba76b87b992e5067558c4d6a35"
+    },
+    {
+      "id": "review-response-recovery",
+      "observedAt": "2026-12-21T07:20:47.557542Z",
+      "from": "Headquarters",
+      "to": "Victor Lin",
+      "purpose": "Recover #24 and #22 after the reviewer update",
+      "result": "Autonomous. Both original stages resumed once, retaining assignment revisions 1 and 2 respectively. Headquarters dispatched #22 first.",
+      "nextOwner": "Victor Lin",
+      "source": "WorkOrchestrationEvents 9b9d14f4-4aec-42ae-b14c-03d895829186 and 971ad6ea-77ae-4490-87a6-62eff3b50685"
+    },
+    {
+      "id": "level-repair-review-reclaimed",
+      "observedAt": "2026-12-21T07:22:15.995438Z",
+      "from": "Headquarters",
+      "to": "Victor Lin",
+      "purpose": "Resume the first revision of #22 on 6.27.2",
+      "result": "Victor claimed the second attempt on the same review stage. The installation applied configuration revision 4.",
+      "nextOwner": "Victor Lin",
+      "source": "AgentWorkItems 79797a6d-89bb-4c18-826a-200e66474614 and WorkExecutionAttempts b424a1e2-0774-4a8b-848a-7f4f08369915"
+    },
+    {
+      "id": "level-repair-technical-pass",
+      "observedAt": "2026-12-21T07:31:28.101179Z",
+      "from": "Victor Lin",
+      "to": "Headquarters",
+      "purpose": "Decide the revised #22 publication after recovery",
+      "result": "Victor approved 4753eb36602d after checking the repaired event path, final tracker state and paddle guard. He reused 66 of 93 sections. One accepted verdict.",
+      "nextOwner": "Headquarters",
+      "source": "WorkExecutionAttempts b424a1e2-0774-4a8b-848a-7f4f08369915 and WorkOrchestrationEvents 99925698-b4e2-47cd-8f9f-796af887deae"
+    },
+    {
+      "id": "level-repair-integrated",
+      "observedAt": "2026-12-21T07:31:29.354435Z",
+      "from": "Headquarters",
+      "to": "Rohan Desai",
+      "purpose": "Integrate #22 for exact-revision QA",
+      "result": "One completed integration of 4753eb36602d onto d1cb36817c3f produced d496cbb4be23.",
+      "nextOwner": "Rohan Desai",
+      "source": "WorkTaskIntegrationReceipts 6974bbec-f52a-4e4e-9b55-c73f2d198b0d"
+    },
+    {
+      "id": "game-over-recovered-then-conflict",
+      "observedAt": "2026-12-21T07:31:32.214Z",
+      "from": "Headquarters",
+      "to": "Adrian Silva",
+      "purpose": "Recheck #24 against the updated Story before dispatch",
+      "result": "Git identified conflicts between 8fd9a48b and d496cbb4 in seven observation documents, scripts/verify.mjs and src/main.js. The original ticket returned to its author on revision 2. No verdict on the stale candidate.",
+      "nextOwner": "Adrian Silva",
+      "source": "WorkOrchestrationEvents 7028b5bf-519e-4ae3-8d38-b6eb4f7d89e9 and WorkStageExecutions 0181773c-7cbd-48fe-8a94-c69af8d7a1e7"
+    },
+    {
+      "id": "level-qa-after-recovery",
+      "observedAt": "2026-12-21T07:32:27.166463Z",
+      "from": "Headquarters",
+      "to": "Rohan Desai",
+      "purpose": "Verify the integrated #22 candidate",
+      "result": "QA claimed its lease on the original ticket.",
+      "nextOwner": "Rohan Desai",
+      "source": "WorkExecutionAttempts 1230cfb6-b8d1-41bd-92b0-2fed754958ad"
+    },
+    {
+      "id": "game-over-conflict-lease",
+      "observedAt": "2026-12-21T07:33:17.314659Z",
+      "from": "Headquarters",
+      "to": "Adrian Silva",
+      "purpose": "Reconcile #24 with the integrated #22 changes",
+      "result": "Adrian took the conflict-repair lease on the same task. The required next step is a verified fresh publication.",
+      "nextOwner": "Adrian Silva",
+      "source": "WorkExecutionAttempts 218e2cb4-6048-4ba0-ab0b-ef31cb5843e0 and AgentWorkItems 93180243-1ccb-4242-932b-b30db72e8aab"
+    },
+    {
+      "id": "level-independent-pass",
+      "observedAt": "2026-12-21T07:36:48.291295Z",
+      "from": "Rohan Desai",
+      "to": "Headquarters",
+      "purpose": "Verify #22 on the integrated revision",
+      "result": "QA passed 1 of 1 criteria on d496cbb4be23. Headquarters marked #22 completed.",
+      "nextOwner": "Headquarters",
+      "source": "WorkExecutionAttempts 1230cfb6-b8d1-41bd-92b0-2fed754958ad"
+    },
+    {
+      "id": "game-over-republished-after-conflict",
+      "observedAt": "2026-12-21T07:39:01.441187Z",
+      "from": "Adrian Silva",
+      "to": "Headquarters",
+      "purpose": "Resubmit #24 with the updated level-clear behavior",
+      "result": "Adrian published 287d3700a86e and reported preserving both the level and game-over changes.",
+      "nextOwner": "Victor Lin",
+      "source": "SourceControlPublications 87331e47-9b7a-437e-a0c6-ad625e1add2f and WorkExecutionAttempts 218e2cb4-6048-4ba0-ab0b-ef31cb5843e0"
+    },
+    {
+      "id": "game-over-resubmission-review-claimed",
+      "observedAt": "2026-12-21T07:40:17.395793Z",
+      "from": "Headquarters",
+      "to": "Victor Lin",
+      "purpose": "Review #24 revision 2 on the same ticket",
+      "result": "Victor took the independent review lease for the fresh publication against the updated Story.",
+      "nextOwner": "Victor Lin",
+      "source": "WorkExecutionAttempts fcf0a416-d728-412b-99de-576ab621e9e4 and AgentWorkItems ab26b056-d89f-45aa-aa34-13abe59e8736"
+    },
+    {
+      "id": "game-over-previously-blocked-section-accepted",
+      "observedAt": "2026-12-21T07:47:26.363994Z",
+      "from": "Victor Lin",
+      "to": "Headquarters",
+      "purpose": "Record the game-over document assessment on revision 2",
+      "result": "Victor saved offset 0 once in 29.45 seconds with three provider calls and two different Git reads. The next section was accepted at 07:47:39 UTC. The review continued without a verdict at this checkpoint.",
+      "nextOwner": "Victor Lin",
+      "source": "WorkExecutionAttempts fcf0a416-d728-412b-99de-576ab621e9e4 and PluginOperationalStates task-file:716fb3b2f49a46ce8b58e71f5f3d4730:eefdec8221 prefix at revision 1"
+    }
+  ]
+}

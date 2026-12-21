@@ -58,6 +58,10 @@ From the Director checkout, run `dotnet test -c Release --filter FullyQualifiedN
 
 ## Test Victor’s technical review
 
+`Glimmer_observations_review_one_capture_and_every_interpretation` checks six and seven copies of one large capture under different Markdown names. It measures provider calls, checks every document's claims, preserves a failing measurement and replays each result on a fresh host. `Repeat_review_prioritizes_only_the_current_comparison_and_detects_regression` exercises valid, stale and malformed comparisons and reintroduces the defect. With the model variables below, `Live_review_rejects_a_defect_and_accepts_the_correction_with_repeated_records` runs the production prompts on a synthetic audio defect and repair.
+
+In the game workflow suite, `Parallel_publications_check_the_current_Story_before_review_and_return_only_the_conflicting_author` exercises publication, queuing, rechecking and author recovery. Its late-conflict case passes the replacement assignment to Victor and checks that a large record leaves room for the corrected source.
+
 From the Technical Director checkout, run the real `work.execution.run` capability with a simulated repository, operating-state store, and inference provider.
 
 ```powershell
@@ -114,7 +118,16 @@ SDK `5.42.0` introduced the shared dispatcher, standalone host and revision-awar
 
 The Director pilot measured 3.18 seconds at p95 across 20 warm edits, within the 15-second target. Shared operating state reduced scenario setup from 69 to 52 lines, leaving 22 lines above budget. The original author was familiar with the harness. Independent onboarding, automatic discovery by Codex and Claude Code, and the required CI check are still open. [Pilot measurements](https://github.com/CrosswiredStudios/CSweet.Agent.Director.VideoGame/blob/a566461bde2c0e34eb058d11e3814b999c42856e/docs/pitch-review-harness-pilot.md)
 
-SDK `5.47.0` (2026-11-28, not yet published) adds the evaluation layer. `AgentTestRuntime.Calls` journals every attempted call, including rejections. `AgentEvaluation` checks expected platform calls with Microsoft Agent Framework's `LocalEvaluator`, and `CriterionEvaluator` judges plain-language criteria with a separately configured judge and verified quotes. `TestModelEndpoint` configures the model under test and the judge by environment, and `EvaluationTrials` separates behavioral failures from provider and judge errors. See the SDK's `docs/testing-and-release.md` and [the framework adoption notes](agent-framework-1.28-adoption.md). No scenario uses the judge yet.
+SDK `5.47.0` introduced the evaluation layer. `AgentTestRuntime.Calls` journals attempted
+capability calls, including rejections. `AgentEvaluation` checks expected platform calls with
+Microsoft Agent Framework's `LocalEvaluator`. `CriterionEvaluator` judges plain-language
+criteria with verified quotes. `TestModelEndpoint` configures the agent model and judge
+independently. `EvaluationTrials` reports behavior, provider and judge outcomes. See the SDK's
+`docs/testing-and-release.md` and [the framework adoption notes](agent-framework-1.28-adoption.md).
+
+The [evaluation rollout plan](agent-performance/01-testing-harness.md) proposes the first
+workflow comparisons, calibration cases and release reports. It also explains how to keep
+failed assertions distinct from provider errors and verify accepted effects after redelivery.
 
 ## First release
 

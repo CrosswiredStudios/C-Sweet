@@ -11,7 +11,7 @@
 
 <PageTitle>@L["Setup.PageTitle"]</PageTitle>
 
-<div class="setup-shell setup-assistant">
+<div class="setup-shell setup-assistant @(IsHosting ? "hosting-step" : null)">
     @if (_isLoading)
     {
         <MudPaper Elevation="1" Class="setup-card setup-loading-card" aria-live="polite">
@@ -58,20 +58,23 @@
                 </ol>
             </nav>
         <MudPaper Elevation="0" Class="setup-card">
-            <aside class="setup-story" aria-label="@L["Setup.SetupAssistant"]">
-                <span class="setup-story-eyebrow">@L["Setup.ALittleSetupALot"]</span>
-                <h2>@StoryTitle</h2>
-                <p>@StoryDescription</p>
-                <div class="setup-story-art" aria-hidden="true">
-                    <div class="setup-art-window back"></div>
-                    <div class="setup-art-window front">
-                        <span class="setup-art-dots">•••</span>
-                        <MudIcon Icon="@StoryIcon" />
-                        <div class="setup-art-line"></div><div class="setup-art-line short"></div>
+            @if (!IsHosting)
+            {
+                <aside class="setup-story" aria-label="@L["Setup.SetupAssistant"]">
+                    <span class="setup-story-eyebrow">@L["Setup.ALittleSetupALot"]</span>
+                    <h2>@StoryTitle</h2>
+                    <p>@StoryDescription</p>
+                    <div class="setup-story-art" aria-hidden="true">
+                        <div class="setup-art-window back"></div>
+                        <div class="setup-art-window front">
+                            <span class="setup-art-dots">•••</span>
+                            <MudIcon Icon="@StoryIcon" />
+                            <div class="setup-art-line"></div><div class="setup-art-line short"></div>
+                        </div>
                     </div>
-                </div>
-                <div class="setup-story-note"><MudIcon Icon="@Icons.Material.Outlined.VerifiedUser" /><span>@L["Setup.YouChooseWhereYourAgents"]</span></div>
-            </aside>
+                    <div class="setup-story-note"><MudIcon Icon="@Icons.Material.Outlined.VerifiedUser" /><span>@L["Setup.YouChooseWhereYourAgents"]</span></div>
+                </aside>
+            }
             <div class="setup-stage" @key="_activeStepKey" aria-busy="@_isBusy">
                 @if (_status?.IsFirstRunComplete == true)
                 {
@@ -92,9 +95,10 @@
 </div>
 
 @code {
+    private bool IsHosting => _activeStepKey == "agent-execution" && _status?.IsFirstRunComplete != true;
+
     private string StoryTitle => _activeStepKey switch
     {
-        "agent-execution" => "A place for your team to work.",
         "llm-provider" => "The thinking behind your team.",
         "personal-assistant" => "An assistant, made yours.",
         "genai-provider" => "Make room for imagination.",
@@ -102,7 +106,6 @@
     };
     private string StoryDescription => _activeStepKey switch
     {
-        "agent-execution" => "Connect an Office here or on another machine. We'll guide you through installation and check that it's ready.",
         "llm-provider" => "Use your own hardware, a hosted service, or both. Start with one connection and add more as you grow.",
         "personal-assistant" => "Give your assistant a name and choose how it thinks. You can change these settings anytime.",
         "genai-provider" => "Give your agents tools to create images and video. You can always add these later.",
@@ -110,7 +113,6 @@
     };
     private string StoryIcon => _activeStepKey switch
     {
-        "agent-execution" => Icons.Material.Outlined.Computer,
         "llm-provider" => Icons.Material.Outlined.Hub,
         "personal-assistant" => Icons.Material.Outlined.AutoAwesome,
         "genai-provider" => Icons.Material.Outlined.PermMedia,

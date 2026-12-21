@@ -4,11 +4,40 @@ using CSweet.Domain.WorkManagement;
 using CSweet.Infrastructure.Persistence;
 using CSweet.Infrastructure.WorkManagement;
 using Microsoft.EntityFrameworkCore;
+using W = CSweet.WorkManagement.Contracts;
 
 namespace CSweet.UnitTests;
 
 public sealed class ExecutorUpdateRecoveryTests
 {
+    [Theory]
+    [InlineData("invalid", true)]
+    [InlineData("decision", false)]
+    [InlineData("evidence", false)]
+    [InlineData("approval", false)]
+    [InlineData("rejection", false)]
+    [InlineData("verification", false)]
+    [InlineData("other-error", false)]
+    [InlineData("extra-diagnostic", false)]
+    public void Response_recovery_requires_an_isolated_processing_failure(string scenario, bool expected)
+    {
+        var message = scenario == "decision" ? W.WorkExecutionDiagnostics.DecisionRequired : "Invalid response.";
+        var fields = new Dictionary<string, object>
+        {
+            ["reviewProcessingError"] = message,
+            ["reviewProcessingFailure"] = scenario == "other-error" ? "permission-denied" : "invalid-review-response"
+        };
+        if (scenario == "approval") fields["approved"] = true;
+        if (scenario == "verification") fields["verificationRequest"] = new { criterionNumber = 1 };
+        var outcome = new W.WorkExecutionOutcomeV1(Guid.NewGuid(), Guid.NewGuid(),
+            W.WorkExecutionDispositions.Blocked, scenario == "rejection" ? "rejected" : "blocked", message,
+            System.Text.Json.JsonSerializer.SerializeToElement(fields),
+            scenario == "evidence" ? [new("commit", "Candidate", new string('a', 40))] : [],
+            scenario == "extra-diagnostic" ? [message, "Open defect"] : [message]);
+        Assert.Equal(expected, WorkOrchestrator.IsReviewResponseFailure(outcome));
+        Assert.False(WorkOrchestrator.IsReviewResponseFailure(outcome, legacy: true));
+    }
+
     [Theory]
     [InlineData("com.csweet.video-game-technical-director", "6.15.42", "6.15.43", true)]
     [InlineData("com.csweet.video-game-technical-director", "6.15.42", "6.15.43-rc.1", false)]

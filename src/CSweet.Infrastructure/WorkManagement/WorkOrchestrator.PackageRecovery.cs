@@ -75,9 +75,11 @@ public sealed partial class WorkOrchestrator
             if (last?.AgentWorkItemId is not { } workId || last.CompletedAt is null) continue;
             var fixture = LegacyQaImageFailure(stage, last);
             var review = IsLegacyReviewCompaction(stage);
+            var response = stage.StageKey == "technical-review" &&
+                IsReviewResponseFailure(WorkOrchestrationService.ReadCompletedOutcome(stage), legacy: true);
             var rejected = stage is { Traversal: 0, StageType: WorkOrchestrationStageType.AgentExecution,
                 LastError: "agent-failure:v1;code=agent.rejected;retryable=false" } && last.ResultJson is null;
-            if (!review && !rejected && fixture is null && !IsPackageRecoverable(stage)) continue;
+            if (!review && !response && !rejected && fixture is null && !IsPackageRecoverable(stage)) continue;
             var installation = await db.AgentInstallations.Include(i => i.PackageVersion).SingleOrDefaultAsync(i =>
                 i.Id == stage.AgentInstallationId && i.BusinessId == execution.OrganizationId.ToString() && i.IsEnabled &&
                 i.RevisionStatus == PluginRevisionStatus.Active && i.SetupState == PluginSetupState.Ready &&
@@ -111,6 +113,7 @@ public sealed partial class WorkOrchestrator
                 priorVersion = versions[0];
             }
             if (string.IsNullOrWhiteSpace(priorVersion) || BuiltInProfiles.ReleaseRepair.Compare(package.Version, priorVersion) is not > 0) continue;
+            if (response && !await CanResumeReviewResponseAsync(execution, policy, stage, last, token)) continue;
             if (rejected && await ReadRetainedFailureAsync(execution, stage, last, token) is not
                 { FailureCode: "agent.rejected", Error: "Assignment revision, traversal, and attempt must be positive." }) continue;
             var repairs = BuiltInProfiles.Repairs;

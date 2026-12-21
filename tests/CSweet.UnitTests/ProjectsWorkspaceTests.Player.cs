@@ -12,16 +12,18 @@ public sealed partial class ProjectsWorkspaceTests
 {
     [Theory]
     [InlineData("overview", true, true)]
-    [InlineData("work", true, true)]
+    [InlineData("work", true, false)]
     [InlineData("overview", false, false)]
     [InlineData("work", false, false)]
     [InlineData("documents", true, false)]
     [InlineData("delivery", true, false)]
-    public async Task Play_is_limited_to_runnable_projects_and_the_two_requested_tabs(string tab, bool playable, bool shown)
+    public async Task Play_fallback_is_only_offered_in_overview_delivery_for_runnable_projects(string tab, bool playable, bool shown)
     {
         var api = new Api { HasPlayableBuild = playable };
         var html = await Render(api, new() { ["OrganizationId"] = api.OrganizationId, ["WorkstreamId"] = api.ProjectId, ["Tab"] = tab });
         Assert.Equal(shown, html.Contains("Play Latest Build"));
+        Assert.DoesNotContain("/play", html.Split("</header>")[0]);
+        if (shown) Assert.Contains($"class=\"deliverable\" href=\"/organizations/{api.OrganizationId}/projects/{api.ProjectId}/play\"", html);
         Assert.Equal(shown, html.Contains($"/organizations/{api.OrganizationId}/projects/{api.ProjectId}/play"));
         Assert.DoesNotContain(api.Paths, path => path.Contains("/demos"));
     }

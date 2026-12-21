@@ -1,15 +1,123 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Reflection;
+using System.Text.Json;
 using CSweet.Contracts.Core;
+using CSweet.Contracts.Realtime;
 using CSweet.Contracts.WorkManagement;
 using CSweet.UI.Components;
 using CSweet.UI.Components.Projects;
 using CSweet.UI.Pages;
+using CSweet.UI.Services;
 
 namespace CSweet.UnitTests;
 
 public sealed partial class ProjectsWorkspaceTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PortfolioCoalescesBoardChangesButImmediatelyRefreshesOnReconnect(bool reconnect)
+    {
+        var org = Guid.NewGuid();
+        var ticket = new ProjectTicket(Guid.NewGuid(), "NB-22", "Check the level", "", "Ready", "Adrian", 3, null, null)
+            { Column = new(Guid.NewGuid(), "Ready", "ToDo") };
+        var sprint = new ProjectSprint(Guid.NewGuid(), Guid.NewGuid(), "Sprint 3", "Active", "", [ticket], null, null);
+        var project = new ProjectPortfolioItem(Guid.NewGuid(), "Prototype", "", "Active", "Production", null, null,
+            null, null, null, null, 1, DateTimeOffset.UtcNow, 0, 1, 1, 0, 0, null);
+        HttpResponseMessage Snapshot(ProjectTicket current) => new(HttpStatusCode.OK)
+        {
+            Content = JsonContent.Create(new ProjectPortfolioResponse(DateTimeOffset.UtcNow, 1, 1,
+                [project with { Sprints = [sprint with { Tickets = [current] }] }]))
+        };
+        var reviewer = ticket with { Column = new(Guid.NewGuid(), "Technical Review", "InProgress"), Assignee = "Victor" };
+        var api = new RefreshApi(Snapshot(ticket));
+        var html = await Render<Projects>(api, new() { ["OrganizationId"] = org }, async (realtime, read) =>
+        {
+            void Publish(Guid organization) => typeof(AppRealtimeState).GetMethod("Receive", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .Invoke(realtime, [new AppRealtimeEventEnvelope(Guid.NewGuid(), 1, AppRealtimeEvents.WorkBoardChanged,
+                    organization, "board", DateTimeOffset.UtcNow, JsonSerializer.SerializeToElement(new { boardId = sprint.BoardId }))]);
+            Assert.Contains("1 Ready", read());
+            Publish(Guid.NewGuid());
+            Assert.Equal(1, api.Reads);
+            Publish(org);
+            Publish(org);
+            Publish(org);
+            Assert.Equal(2, api.Reads);
+            if (reconnect)
+            {
+                var connected = (Action)typeof(AppRealtimeState).GetField("Reconnected", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .GetValue(realtime)!;
+                connected();
+                Assert.Equal(3, api.Reads);
+            }
+            else api.InFlight.SetResult(Snapshot(reviewer));
+            await api.FollowUpStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            if (reconnect) api.InFlight.SetResult(Snapshot(reviewer));
+            else Assert.Contains("Victor (Queued)", read());
+            api.FollowUp.SetResult(Snapshot(reviewer with { Status = "Running" }));
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            while (read().Contains("1 Ready") || read().Contains("Victor (Queued)")) await Task.Delay(10, timeout.Token);
+        });
+        Assert.Equal(3, api.Reads);
+        Assert.Contains("1 Technical Review", html);
+        Assert.Contains("Victor", html);
+        Assert.DoesNotContain("Adrian", html);
+    }
+
+    private sealed class RefreshApi(HttpResponseMessage initial) : HttpMessageHandler
+    {
+        public int Reads { get; private set; }
+        public TaskCompletionSource<HttpResponseMessage> InFlight { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource<HttpResponseMessage> FollowUp { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource FollowUpStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Reads++;
+            if (Reads == 1) return Task.FromResult(initial);
+            if (Reads == 2) return InFlight.Task;
+            FollowUpStarted.TrySetResult();
+            return FollowUp.Task;
+        }
+    }
+
+    [Theory]
+    [InlineData("Ready")]
+    [InlineData("Running")]
+    public async Task SprintStripShowsBothBlueColumnsAndTheirOwnersThroughoutReviewPickup(string reviewStatus)
+    {
+        var api = new Api();
+        var ready = new ProjectTicketColumn(Guid.NewGuid(), "Ready", "ToDo");
+        var development = new ProjectTicketColumn(Guid.NewGuid(), "In Progress", "InProgress");
+        var review = new ProjectTicketColumn(Guid.NewGuid(), "Technical Review", "InProgress");
+        ProjectTicket Ticket(int number, ProjectTicketColumn column, string status, string? owner) =>
+            new(Guid.NewGuid(), $"NB-{number}", $"Ticket {number}", "", status, owner, 3, null, null) { Column = column };
+        var sprint = new ProjectSprint(Guid.NewGuid(), Guid.NewGuid(), "Sprint 3", "Active", "",
+            [.. Enumerable.Range(1, 4).Select(i => Ticket(i, ready, "Ready", null)),
+             Ticket(24, development, "Running", "Adrian Silva"), Ticket(22, review, reviewStatus, "Victor Lin")], null, null);
+        var project = new ProjectPortfolioItem(api.ProjectId, "Neon Breaker", "", "Active", "Concept", null, null,
+            api.ManagerId, null, null, null, 1, DateTimeOffset.UtcNow, 1, 1, 6, 1, 0, null)
+        {
+            AccountableManagerName = "Gabriel Reyes", Sprints = [sprint]
+        };
+        var rendered = await Render<ProjectPortfolioCard>(api, new() { ["OrganizationId"] = api.OrganizationId, ["Project"] = project });
+        if (Environment.GetEnvironmentVariable("CSWEET_DETAIL_PREVIEWS") is string path)
+            await File.WriteAllTextAsync(Path.Combine(path, $"sprint-{reviewStatus}.html"), rendered);
+        var html = WebUtility.HtmlDecode(rendered);
+        Assert.Contains("0 of 6 done", html);
+        Assert.Equal(4, html.Split("class=\"ticket\" data-state=\"ToDo\"").Length - 1);
+        Assert.Equal(2, html.Split("class=\"ticket\" data-state=\"InProgress\"").Length - 1);
+        Assert.Contains("NB-1 Ticket 1 · Ready · Unassigned", html);
+        Assert.Contains("NB-24 Ticket 24 · In Progress · Adrian Silva", html);
+        Assert.Contains("NB-22 Ticket 22 · Technical Review · Victor Lin", html);
+        var legend = html.Split("class=\"legend\"")[1];
+        Assert.Contains("4 Ready", legend);
+        Assert.Matches("1 In Progress[^<]*<bdi[^>]*> · Adrian Silva", legend);
+        Assert.Matches("1 Technical Review[^<]*<bdi[^>]*> · Victor Lin", legend);
+        Assert.Equal(reviewStatus == "Ready", legend.Contains("Victor Lin (Queued)"));
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

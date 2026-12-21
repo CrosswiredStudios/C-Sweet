@@ -22,6 +22,111 @@ namespace CSweet.UnitTests;
 public sealed class OnboardingWorkspaceRenderingTests
 {
     [Theory]
+    [InlineData("aurora")]
+    [InlineData("gold")]
+    public async Task HostingShowsOneMachinePickerAndTheRecommendedDriveAllocation(string theme)
+    {
+        var api = new SetupApi("agent-execution");
+        var html = await Render(api, theme, officeScenario: "multi-drive");
+        Assert.DoesNotContain("class=\"setup-story\"", html);
+        Assert.Contains("class=\"host-rail\"", html);
+        Assert.Equal(4, System.Text.RegularExpressions.Regex.Matches(html, "class=\"capacity-option\"").Count);
+        Assert.Equal(3, System.Text.RegularExpressions.Regex.Matches(html, "<meter ").Count);
+        Assert.Contains("35 GB", html);
+        Assert.Contains("12 cores", html);
+        Assert.Contains("74 GB", html);
+        Assert.Contains("View paths", html);
+        Assert.DoesNotContain(@"C:\Program Files", html);
+        Assert.Contains("Workspace VMs", html);
+        Assert.DoesNotContain("Set workspace limits", html);
+        Assert.Contains("Create an Office", html);
+        Assert.Null(api.OfficeRequest);
+        if (Environment.GetEnvironmentVariable("CSWEET_SETUP_PREVIEWS") is string path)
+            await File.WriteAllTextAsync(Path.Combine(path, $"setup-capacity-{theme}.html"), html);
+    }
+
+    [Theory]
+    [InlineData("Paths", @"D:\CSweet\Office\data")]
+    [InlineData("Limits", "Safe capacity")]
+    [InlineData("Workspace", "Set workspace limits")]
+    [InlineData("Custom", "Custom allocation")]
+    public async Task HostingDetailReplacesOverviewWithoutCreatingASession(string panel, string text)
+    {
+        var api = new SetupApi("agent-execution");
+        var html = await Render(api, "aurora", officeScenario: "storage", officeAction: office =>
+        {
+            OpenCapacityPanel(office, panel);
+            return Task.CompletedTask;
+        });
+        Assert.Contains(text, WebUtility.HtmlDecode(html));
+        Assert.DoesNotContain("capacity-card-grid", html);
+        Assert.DoesNotContain("Create an Office", html);
+        Assert.Contains("local-wizard-actions", html);
+        Assert.Null(api.OfficeRequest);
+        if (Environment.GetEnvironmentVariable("CSWEET_SETUP_PREVIEWS") is string path)
+            await File.WriteAllTextAsync(Path.Combine(path, $"setup-detail-{panel}.html"), html);
+    }
+
+    [Fact]
+    public async Task HostingSubmitsOnlyAppliedLimitsAndRechecksWorkspaceAfterAProfileChange()
+    {
+        var api = new SetupApi("agent-execution");
+        var html = await Render(api, "aurora", officeScenario: "multi-drive", officeAction: async office =>
+        {
+            var type = office.GetType();
+            const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            object? Call(string method, params object[] args) => type.GetMethod(method, flags)!.Invoke(office, args);
+            void Edit(string name, string value)
+            {
+                var input = type.GetField(name, flags)!.GetValue(office)!;
+                input.GetType().GetMethod("Read")!.Invoke(input, [value]);
+            }
+            Call("SelectStorageVolume", new ChangeEventArgs { Value = "data" });
+            Call("SelectCapacityPreset", "balanced");
+            Call("SelectCapacityPreset", "custom");
+            Edit("_cpu", "25");
+            Call("ApplyLimits");
+            Assert.False((bool)type.GetProperty("DraftIsValid", flags)!.GetValue(office)!);
+            Call("ClosePanel");
+            Assert.Equal("balanced", type.GetField("_capacityPreset", flags)!.GetValue(office));
+
+            OpenCapacityPanel(office, "Workspace");
+            type.GetField("_manualDraft", flags)!.SetValue(office, true);
+            Edit("_cpu", "15");
+            Edit("_memory", "6144");
+            Edit("_disk", "40960");
+            Call("ApplyLimits");
+            Call("SelectCapacityPreset", "small");
+            await (Task)Call("StartLocalInstallAsync")!;
+            Assert.Null(api.OfficeRequest);
+
+            Call("SelectCapacityPreset", "custom");
+            Edit("_cpu", "16");
+            Edit("_memory", "32");
+            Edit("_disk", "120");
+            Call("ApplyLimits");
+            Call("SelectCapacityPreset", "custom");
+            Edit("_disk", "80");
+            Call("ClosePanel");
+            var status = (ExecutionCapacityOnboardingResponse)type.GetField("_status", flags)!.GetValue(office)!;
+            api.CreateResult = new(true, null, "Office created", new LocalOfficeSetupSessionResponse(
+                Guid.NewGuid(), "created", "install", "Installing Office", "Waiting for approval.", 0,
+                DateTimeOffset.UtcNow.AddMinutes(10), 16, 32768, 122880, 8, null, "csweet-office://test"), status);
+            await (Task)Call("StartLocalInstallAsync")!;
+        });
+        Assert.Contains("Continue to Windows approval", html);
+        Assert.Equal(new CreateLocalOfficeSetupSessionRequest("custom", 16, 32768, 122880,
+            StorageVolumeId: "data", WorkspaceBudget: new(15, 6144, 40960)), api.OfficeRequest);
+        Assert.Single(api.Paths, p => p.EndsWith("/local-sessions"));
+    }
+
+    private static void OpenCapacityPanel(AgentHostOnboardingStep office, string panel)
+    {
+        var open = office.GetType().GetMethod("OpenPanel", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        open.Invoke(office, [Enum.Parse(open.GetParameters()[0].ParameterType, panel)]);
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task ChangeFromSummaryReopensOriginalViewOnlyAfterServerCancellation(bool accepted)
@@ -292,7 +397,7 @@ public sealed class OnboardingWorkspaceRenderingTests
                 ParameterView.FromDictionary(new Dictionary<string, object?> { [nameof(SetupLayout.Body)] = body }));
             if (officeScenario is not null)
             {
-                SeedOffice(activator.Office!, officeScenario);
+                await SeedOfficeAsync(activator.Office!, officeScenario);
                 if (officeAction is not null) await officeAction(activator.Office!);
                 typeof(ComponentBase).GetMethod("StateHasChanged", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(activator.Office, null);
                 await Task.Yield();
@@ -368,11 +473,25 @@ public sealed class OnboardingWorkspaceRenderingTests
         }
     }
 
-    private static void SeedOffice(AgentHostOnboardingStep office, string scenario)
+    private static async Task SeedOfficeAsync(AgentHostOnboardingStep office, string scenario)
     {
         var flags = BindingFlags.Instance | BindingFlags.NonPublic;
         void Set(string name, object? value) => office.GetType().GetField(name, flags)!.SetValue(office, value);
         var status = (ExecutionCapacityOnboardingResponse)office.GetType().GetField("_status", flags)!.GetValue(office)!;
+        if (scenario == "multi-drive")
+        {
+            var limits = CSweet.Application.Setup.LocalOfficeCapacityCalculator.Calculate(32, 95L << 30, 169L << 30, true);
+            var data = CSweet.Application.Setup.LocalOfficeCapacityCalculator.Calculate(32, 95L << 30, 516L << 30, true);
+            var systemDrive = new LocalOfficeVolumeResponse("system", @"C:\", "", "NTFS", 1862L << 30, 169L << 30,
+                true, true, null, @"C:\Program Files\CSweet\Office", @"C:\ProgramData\CSweet\Office", limits);
+            var dataDrive = new LocalOfficeVolumeResponse("data", @"D:\", "Data", "NTFS", 932L << 30, 516L << 30,
+                false, true, null, @"D:\CSweet\Office\program", @"D:\CSweet\Office\data", data);
+            Set("_storageSelectionInitialized", false);
+            Set("_capacityPresetInitialized", false);
+            var detected = status with { LocalCapacity = limits with { Volumes = [systemDrive, dataDrive], SelectedVolumeId = "system" } };
+            await (Task)office.GetType().GetMethod("AcceptStatusAsync", flags)!.Invoke(office, [detected])!;
+            return;
+        }
         if (scenario is "storage" or "storage-full")
         {
             var limits = CSweet.Application.Setup.LocalOfficeCapacityCalculator.Calculate(8, 16L << 30, 500L << 30, true);
@@ -450,6 +569,8 @@ public sealed class OnboardingWorkspaceRenderingTests
     {
         public List<string> Paths { get; } = [];
         public LocalOfficeSetupActionResponse? CancelResult { get; set; }
+        public CreateLocalOfficeSetupSessionRequest? OfficeRequest { get; private set; }
+        public LocalOfficeSetupActionResponse? CreateResult { get; set; }
         public bool FailFinish { get; init; }
         public string ConnectionMode { get; init; } = "Official";
         public long ConnectionRevision { get; init; } = 3;
@@ -464,9 +585,12 @@ public sealed class OnboardingWorkspaceRenderingTests
         {
             var path = request.RequestUri!.AbsolutePath;
             Paths.Add(path);
+            if (path == "/api/setup/execution-capacity/local-sessions" && request.Method == HttpMethod.Post)
+                OfficeRequest = await request.Content!.ReadFromJsonAsync<CreateLocalOfficeSetupSessionRequest>(cancellationToken);
             if (path == "/api/plugins/connection-service/selection" && request.Method == HttpMethod.Put)
                 SavedChoice = await request.Content!.ReadFromJsonAsync<SaveConnectionServiceChoice>(cancellationToken);
             object? body = path switch {
+                "/api/setup/execution-capacity/local-sessions" => CreateResult,
                 _ when path.EndsWith("/cancel") => CancelResult,
                 "/api/llm-provider-profiles" when currentStep == "personal-assistant" => new[] { new CSweet.Contracts.Llm.LlmProviderProfileResponse(Guid.Parse("00000000-0000-0000-0000-000000000001"), "Local vLLM", CSweet.Domain.Setup.LlmProviderType.Vllm, "http://localhost:8000", null, "qwen3.8-27b", null, 256000, 128000, true, true, true, false, true, null, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow) },
                 "/api/personal-assistant/settings" => new CSweet.Contracts.PersonalAssistant.PersonalAssistantSettings(null, null, null, 0, false, null, [], new Dictionary<string, System.Text.Json.JsonElement>()),

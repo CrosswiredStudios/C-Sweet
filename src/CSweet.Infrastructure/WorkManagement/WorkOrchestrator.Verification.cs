@@ -333,7 +333,8 @@ public sealed partial class WorkOrchestrator
         return null;
     }
 
-    private async Task<IEnumerable<W.WorkExecutionEvidence>> ReviewContextAsync(WorkStageExecution stage, CancellationToken ct)
+    private async Task<IEnumerable<W.WorkExecutionEvidence>> ReviewContextAsync(WorkStageExecution stage,
+        TaskIntegrationWorkActionExecutor.CheckedPair? pair, CancellationToken ct)
     {
         var item = stage.ItemExecution!;
         var evidence = new List<W.WorkExecutionEvidence>();
@@ -346,6 +347,11 @@ public sealed partial class WorkOrchestrator
                 commit = result.Evidence?.FirstOrDefault(e => e.Kind == "commit")?.Value,
                 excerpt = details[..Math.Min(details.Length, 12000)], truncated = details.Length > 12000 }, JsonOptions);
             evidence.Add(new(V.HistoryKind, "Historical review only", history, "application/json"));
+            if (earlier.StageKey == "technical-review" && pair is not null)
+            {
+                if (await ReviewChangesAsync(stage, pair, result, ct) is { } changes) evidence.Add(changes);
+                pair = null; // Compare only with the last completed review, never an older convenient match.
+            }
         }
         if (item.Stages.SingleOrDefault(s => s.Traversal == stage.Traversal && s.StageKey == V.Stage) is { } check &&
             WorkOrchestrationService.ReadCompletedOutcome(check) is { OutcomeCode: V.Measured } measured &&

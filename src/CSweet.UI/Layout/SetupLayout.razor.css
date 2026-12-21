@@ -8,6 +8,13 @@
 .setup-layout-account ::deep .mud-typography { color:#c2b8d2; }
 .setup-layout-account ::deep .setup-sign-out { color:#faf7ff; border-radius:12px; }
 .setup-layout-content { padding:clamp(20px,4vw,56px) clamp(12px,3vw,48px) 48px; }
+.setup-layout-shell:has(.hosting-step) .setup-layout-header { min-height:56px; padding-block:6px; }
+.setup-layout-shell:has(.hosting-step) .setup-layout-brand img { width:32px; height:32px; }
+.setup-layout-content:has(.hosting-step) { padding-block:0 14px; }
+@media (max-height:740px), (max-width:760px) {
+ .setup-layout-shell:has(.hosting-step) .setup-layout-header { min-height:46px; padding-block:3px; }
+ .setup-layout-content:has(.hosting-step) { padding:0 10px 8px; }
+}
 .setup-appearance[data-appearance=gold] .setup-layout-header { background:#080807; border-bottom:1px solid #393326; }
 .setup-appearance[data-appearance=gold] .setup-layout-brand-context,
 .setup-appearance[data-appearance=gold] .setup-layout-account ::deep .mud-typography { color:#b3aea4; }

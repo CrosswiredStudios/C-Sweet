@@ -17,6 +17,65 @@ namespace CSweet.UnitTests;
 public sealed class ProjectPortfolioReaderTests
 {
     [Fact]
+    public async Task SprintTicketsFollowBoardColumnsAndCurrentReviewerBeforeAndAfterPickup()
+    {
+        await using var db = new CSweetDbContext(new DbContextOptionsBuilder<CSweetDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
+        var org = Guid.NewGuid();
+        var project = Guid.NewGuid();
+        var author = new OrganizationUser { Id = Guid.NewGuid(), OrganizationId = org, DisplayName = "Author" };
+        var reviewer = new OrganizationUser { Id = Guid.NewGuid(), OrganizationId = org, DisplayName = "Reviewer",
+            EmployeeType = EmployeeType.Agent, AgentInstallationId = Guid.NewGuid() };
+        var board = new WorkBoard { Id = Guid.NewGuid(), OrganizationId = org, WorkstreamId = project };
+        var sprint = new WorkSprint { Id = Guid.NewGuid(), BoardId = board.Id, OrganizationId = org, Status = WorkSprintStatus.Active };
+        var ready = new WorkBoardColumn { Id = Guid.NewGuid(), BoardId = board.Id, Name = "Ready" };
+        var review = new WorkBoardColumn { Id = Guid.NewGuid(), BoardId = board.Id, Name = "Technical Review",
+            Category = WorkBoardColumnCategory.InProgress, Position = 1 };
+        var task = new WorkTask { Id = Guid.NewGuid(), OrganizationId = org, BoardId = board.Id, SprintId = sprint.Id,
+            BoardColumnId = review.Id, Status = WorkTaskStatus.Ready, AssignedEmployeeId = author.Id };
+        var other = new WorkTask { Id = Guid.NewGuid(), OrganizationId = org, BoardId = board.Id, SprintId = sprint.Id,
+            BoardColumnId = ready.Id, BoardRank = 10, Status = WorkTaskStatus.Ready, AssignedEmployeeId = author.Id };
+        var execution = new WorkSprintExecution { Id = Guid.NewGuid(), OrganizationId = org, BoardId = board.Id,
+            SprintId = sprint.Id, Status = WorkSprintExecutionStatus.Active };
+        var item = new WorkItemExecution { Id = Guid.NewGuid(), SprintExecutionId = execution.Id, WorkItemId = task.Id,
+            CurrentStageKey = "review", Traversal = 1 };
+        var stage = new WorkStageExecution { Id = Guid.NewGuid(), ItemExecutionId = item.Id, StageKey = item.CurrentStageKey,
+            Traversal = 1, Status = WorkStageExecutionStatus.Dispatching, PrincipalKind = WorkOrchestrationPrincipalKind.AgentInstallation,
+            AgentInstallationId = reviewer.AgentInstallationId };
+        db.AddRange(author, reviewer, board, sprint, ready, review, task, other, execution, item, stage,
+            new WorkStageExecution { Id = Guid.NewGuid(), ItemExecutionId = item.Id, StageKey = item.CurrentStageKey,
+                Traversal = 0, OrganizationUserId = author.Id, Status = WorkStageExecutionStatus.Completed });
+        foreach (var action in new[] { WorkBoardActions.Read, WorkItemActions.Read, WorkSprintActions.Read })
+            db.ScopedActionGrants.Add(new ScopedActionGrant { Id = Guid.NewGuid(), OrganizationId = org,
+                SubjectKind = GrantSubjectKind.OrganizationUser, SubjectId = author.Id, ScopeKind = GrantScopeKind.Board,
+                ScopeId = board.Id, Action = action });
+        await db.SaveChangesAsync();
+
+        var summary = new ProjectPortfolioItem(project, "A", "", "Approved", "active", null, null, author.Id, null,
+            null, null, 0, DateTimeOffset.UtcNow, 0, 1, 2, 0, 0, null);
+        async Task<IReadOnlyList<ProjectTicket>> Read() => Assert.Single(Assert.Single(
+            await ProjectPortfolioReader.PopulateAsync(db, author, [summary], default)).Sprints).Tickets;
+        var queued = await Read();
+        Assert.Equal([other.Id, task.Id], queued.Select(t => t.Id));
+        Assert.Equal("Author", queued[0].Assignee);
+        Assert.Equal("Ready", queued[1].Status);
+        Assert.Equal(new ProjectTicketColumn(review.Id, "Technical Review", "InProgress"), queued[1].Column);
+        Assert.Equal("Reviewer", queued[1].Assignee);
+
+        stage.Status = WorkStageExecutionStatus.Running;
+        task.Status = WorkTaskStatus.Running;
+        await db.SaveChangesAsync();
+        var running = (await Read())[1];
+        Assert.Equal(queued[1] with { Status = "Running" }, running);
+
+        // A handoff without a resolved member must not attribute the stage to the original author.
+        stage.AgentInstallationId = null;
+        stage.PrincipalKind = WorkOrchestrationPrincipalKind.Unassigned;
+        await db.SaveChangesAsync();
+        Assert.Null((await Read())[1].Assignee);
+    }
+
+    [Fact]
     public async Task BetweenSprintsIncludesVisibleWorkflowTicketsButNeverTreatsPlannedScopeAsExecution()
     {
         await using var db = new CSweetDbContext(new DbContextOptionsBuilder<CSweetDbContext>()

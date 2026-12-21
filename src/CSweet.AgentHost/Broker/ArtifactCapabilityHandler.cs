@@ -57,7 +57,7 @@ public sealed partial class ArtifactCapabilityHandler(
             {
                 ArtifactPlatformCapabilities.Create => await CreateAsync(organizationId, employee, actor,
                     Read<CreateArtifactDocumentRequest>(request), token),
-                ArtifactPlatformCapabilities.Read => await ReadAsync(organizationId, actor,
+                ArtifactPlatformCapabilities.Read => await ReadAsync(organizationId, actor, session.RuntimeInstanceId,
                     Read<AgentArtifactReadRequest>(request), token),
                 ArtifactPlatformCapabilities.Revise => await ReviseAsync(organizationId, actor,
                     Read<AgentArtifactRevisionRequest>(request), token),
@@ -189,16 +189,21 @@ public sealed partial class ArtifactCapabilityHandler(
         return (workstreamId, teamId);
     }
 
-    private async Task<object> ReadAsync(Guid organizationId, ArtifactAgentActor actor, AgentArtifactReadRequest request, CancellationToken token)
+    private async Task<object> ReadAsync(Guid organizationId, ArtifactAgentActor actor, string runtimeId, AgentArtifactReadRequest request, CancellationToken token)
     {
         if (request.ArtifactId.HasValue)
         {
             Guid? reviewRevisionId = null;
             if (!await HasFileGrantAsync(organizationId, request.ArtifactId.Value, actor, ArtifactActions.Read, token))
             {
-                reviewRevisionId = await AssignedReviewRevisionAsync(organizationId, request.ArtifactId.Value, actor, token);
+                reviewRevisionId = await AssignedReviewRevisionAsync(organizationId, request.ArtifactId.Value, actor, token,
+                    Guid.TryParse(runtimeId, out var runtime) ? runtime : null);
                 if (!reviewRevisionId.HasValue)
-                    await RequireFileGrantAsync(organizationId, request.ArtifactId.Value, actor, ArtifactActions.Read, token);
+                {
+                    // Echo only caller-supplied identity. A package denial must not reveal its members.
+                    await DeniedAsync(organizationId, request.ArtifactId.Value, actor, ArtifactActions.Read, token);
+                    throw new UnauthorizedAccessException($"Denied {ArtifactActions.Read} on document {request.ArtifactId.Value:D}. Check this installation's document access and current assignment.");
+                }
             }
             var readable = await db.ArtifactRevisions.AsNoTracking().Where(x =>
                     x.OrganizationId == organizationId && x.ArtifactId == request.ArtifactId.Value &&
@@ -206,7 +211,7 @@ public sealed partial class ArtifactCapabilityHandler(
                 .SingleAsync(token);
             await AuditAsync("artifact.read", "Completed", organizationId, request.ArtifactId, actor,
                 new { revisionId = readable.Id, readable.ContentSha256,
-                    accessSource = reviewRevisionId.HasValue ? "assigned-delivery-review" : "document-grant",
+                    accessSource = reviewRevisionId.HasValue ? "assigned-delivery-input" : "document-grant",
                     contentBytes = Encoding.UTF8.GetByteCount(readable.Content) }, token);
             return await AgentDetailAsync(organizationId, request.ArtifactId.Value, token, reviewRevisionId);
         }

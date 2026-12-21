@@ -32,10 +32,11 @@ public sealed partial class ProjectsWorkspaceTests
         services.AddSingleton(new HttpClient(api) { BaseAddress = new("http://localhost/") });
         services.AddScoped<AppRealtimeState>();
         await using var provider = services.BuildServiceProvider();
-        await using var renderer = new DeliveryRenderer(provider, provider.GetRequiredService<ILoggerFactory>());
+        await using var renderer = new ProjectRenderer(provider, provider.GetRequiredService<ILoggerFactory>());
         await renderer.Dispatcher.InvokeAsync(async () =>
         {
-            await renderer.Mount(api);
+            await renderer.Mount<ProjectReleases>(new()
+                { ["OrganizationId"] = api.Org, ["ProjectId"] = api.Project, ["ProjectIconId"] = api.IconId });
             var overview = renderer.Html();
             Assert.Contains("Release overview", overview);
             Assert.Contains("Build inspector", overview);
@@ -191,14 +192,13 @@ public sealed partial class ProjectsWorkspaceTests
     }
 
 #pragma warning disable BL0006 // Exercise real Blazor callbacks with the rendered component tree.
-    private sealed class DeliveryRenderer(IServiceProvider services, ILoggerFactory logs) : StaticHtmlRenderer(services, logs)
+    private sealed class ProjectRenderer(IServiceProvider services, ILoggerFactory logs) : StaticHtmlRenderer(services, logs)
     {
         private int _root;
-        public Task Mount(DeliveryHandler api)
+        public Task Mount<T>(Dictionary<string, object?> parameters) where T : IComponent
         {
-            _root = AssignRootComponentId(InstantiateComponent(typeof(ProjectReleases)));
-            return RenderRootComponentAsync(_root, ParameterView.FromDictionary(new Dictionary<string, object?>
-                { ["OrganizationId"] = api.Org, ["ProjectId"] = api.Project, ["ProjectIconId"] = api.IconId }));
+            _root = AssignRootComponentId(InstantiateComponent(typeof(T)));
+            return RenderRootComponentAsync(_root, ParameterView.FromDictionary(parameters));
         }
 
         public string Html()
@@ -208,7 +208,9 @@ public sealed partial class ProjectsWorkspaceTests
             return output.ToString();
         }
 
-        public Task Click(string name, string value)
+        public Task Click(string name, string value) => Send("button", name, value, "onclick", new MouseEventArgs());
+
+        public Task Send(string element, string name, string value, string eventName, EventArgs args)
         {
             ulong? Find(int component)
             {
@@ -217,16 +219,16 @@ public sealed partial class ProjectsWorkspaceTests
                 {
                     var frame = frames.Array[i];
                     if (frame.FrameType == RenderTreeFrameType.Component && Find(frame.ComponentId) is ulong id) return id;
-                    if (frame.FrameType != RenderTreeFrameType.Element || frame.ElementName != "button") continue;
+                    if (frame.FrameType != RenderTreeFrameType.Element || frame.ElementName != element) continue;
                     var attrs = frames.Array.Skip(i + 1).TakeWhile(f => f.FrameType == RenderTreeFrameType.Attribute).ToArray();
                     if (attrs.Any(f => f.AttributeName == name && f.AttributeValue?.ToString() == value))
-                        return attrs.Single(f => f.AttributeName == "onclick").AttributeEventHandlerId;
+                        return attrs.Single(f => f.AttributeName == eventName).AttributeEventHandlerId;
                 }
                 return null;
             }
             var handler = Find(_root);
-            Assert.True(handler.HasValue, $"No button with {name}={value}");
-            return DispatchEventAsync(handler.Value, null, new MouseEventArgs());
+            Assert.True(handler.HasValue, $"No {element} with {name}={value}");
+            return DispatchEventAsync(handler.Value, null, args);
         }
     }
 #pragma warning restore BL0006

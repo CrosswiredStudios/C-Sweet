@@ -19,6 +19,21 @@ public sealed class WorkRecoveryService(CSweetDbContext db, IPersonalTodoService
         var view = directory.Boards.SingleOrDefault(b => b.Items.Any(w => w.Id == request.ItemId))
             ?? throw new UnauthorizedAccessException("Recovery requires current access to the assigned work.");
         var item = view.Items.Single(w => w.Id == request.ItemId);
+        if (item is { Status: Wire.PersonalTodoStatuses.Blocked, CorrelationId: null, WorkContext.DecisionId: not null })
+        {
+            var task = await db.CoreWorkTasks.AsNoTracking().SingleOrDefaultAsync(t =>
+                t.OrganizationId == org && t.Id == item.Id && t.Revision == item.Revision, ct);
+            if (task != null && await DocumentReadInvestigation.FindAsync(db, task, actor.OrganizationUserId, ct) is { } source)
+                return new(item.Id, item.OwnerOrganizationUserId, task.AssignedAgentInstallationId, item.WorkContext.BoardId,
+                    "artifact_access_denied", CSweet.Agent.SDK.PlatformCapabilities.ArtifactRead, "Denied",
+                    MutationContent.Digest(source),
+                    $"The assigned worker {source.Worker:D} was denied artifact.read on document {source.Document:D}" +
+                    (source.Revision.HasValue ? $", revision {source.Revision:D}. " : ". ") +
+                    (source.Recovery == null ? "Check the worker's current assignment and approved input before retrying." :
+                        source.VerifiedRead.HasValue ? "The worker read that revision and completed the stage." :
+                        "The original stage has a recovery record. Verify its next result before taking further action.") +
+                    " Requeuing this investigation cannot grant document access.");
+        }
         return (await AssessVisibleItemAsync(org, item, ct)).Facts;
     }
 

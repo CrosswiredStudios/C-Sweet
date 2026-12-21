@@ -32,6 +32,7 @@ internal sealed class FreshTeamSprintPlatform(bool useSoftwareDeveloper = false,
             .ConfigureWarnings(w => w.Ignore(InMemoryEventId.TransactionIgnoredWarning)).Options);
     private readonly Dictionary<Guid, AgentCoordinationParticipant> people = [];
     private readonly McpAgentSessionServiceTests.MutableTimeProvider clock = new(DateTimeOffset.UtcNow);
+    public void AdvanceToReviewRetry(DateTimeOffset retryAt) => clock.Advance(retryAt - clock.GetUtcNow() + TimeSpan.FromSeconds(1));
     private McpAgentSession session = null!;
     private readonly EphemeralDataProtectionProvider protection = new();
     private WorkManagementCapabilityHandler work = null!;

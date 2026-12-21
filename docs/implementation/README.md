@@ -8,7 +8,7 @@
 > for the current architecture. Docker is still required for trusted development infrastructure;
 > it is no longer an untrusted-agent isolation mechanism.
 
-Last updated: 2026-12-19
+Last updated: 2026-12-20
 
 ## Purpose
 
@@ -43,12 +43,24 @@ how a fresh team proves it can start a sprint and claim its first implementation
 [Managed Headquarters hosting](../features/hosted-platform/README.md) covers the Market
 purchase flow, Linux deployment, owner sign-in and Office linking.
 
+[Get Started on shared Headquarters](features/shared-headquarters-and-business-portability.md)
+reviews the launch blockers for hosting unrelated businesses on a first-party Free Enterprise.
+It covers Market registration, business permissions, agent memory, shared Office pools and isolation tests.
+The [Business Migration Service](features/business-migration-service.md) draft covers moving one
+business to managed or personal Headquarters and recovering interrupted moves.
+Start with the [shared Headquarters engineering plans](shared-headquarters/README.md) for the
+design review, proposed entities, transaction boundaries, rollout order and verification cases.
+
 [Unattended machine operations](unattended-machine-operations/README.md) covers Windows
 Office compute setup and the remaining acceptance checks for private and hosted deployments.
 
 [Standalone agent testing framework](agent-testing-framework.md) plans the shared SDK dispatcher,
 incident and new-flow scenarios, and the Codex and Claude Code development workflow from a local
 `dotnet test` run through pull-request and release verification.
+
+[Agent evaluation and execution improvements](agent-performance/README.md) starts with
+repeatable harness comparisons and advisory employee reviews in Headquarters. It then covers
+execution costs, context compaction and bounded concurrent reads. This is a proposed plan.
 
 [Agent interoperability](agent-interoperability.md) covers explicit handoffs, independent
 participants, draft correction, and checks for assumptions about another agent's wording.

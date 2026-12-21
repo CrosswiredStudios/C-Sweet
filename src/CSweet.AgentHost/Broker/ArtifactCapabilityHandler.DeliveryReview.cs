@@ -14,7 +14,7 @@ public sealed partial class ArtifactCapabilityHandler
     // A current manager-review assignment authorizes its exact delivered input, not document browsing.
     // Recheck persisted assignment/provenance on every read; cancellation or reassignment ends access.
     internal async Task<Guid?> AssignedReviewRevisionAsync(
-        Guid organizationId, Guid artifactId, ArtifactAgentActor actor, CancellationToken token)
+        Guid organizationId, Guid artifactId, ArtifactAgentActor actor, CancellationToken token, Guid? runtimeId = null)
     {
         if (!await db.CoreOrganizationUsers.AsNoTracking().AnyAsync(x => x.Id == actor.OrganizationUserId &&
             x.OrganizationId == organizationId && x.AgentInstallationId == actor.InstallationId &&
@@ -23,7 +23,7 @@ public sealed partial class ArtifactCapabilityHandler
             x.Id == artifactId && x.OrganizationId == organizationId && x.ArchivedAt == null, token);
         if (artifact is null) return null;
         var prerequisite = await CSweet.Infrastructure.WorkManagement.WorkOrchestrator.AssignedPrerequisiteAsync(
-            db, organizationId, actor.OrganizationUserId, actor.InstallationId, artifactId, clock.GetUtcNow(), token);
+            db, organizationId, actor.OrganizationUserId, actor.InstallationId, artifactId, clock.GetUtcNow(), token, runtimeId);
         if (prerequisite.HasValue) return prerequisite;
         if (artifact.OriginWorkItemId is not { } workItemId) return null;
         var item = await db.CoreWorkTasks.AsNoTracking().SingleOrDefaultAsync(x =>

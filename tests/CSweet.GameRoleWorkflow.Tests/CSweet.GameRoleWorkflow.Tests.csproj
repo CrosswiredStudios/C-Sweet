@@ -33,6 +33,7 @@
     <PackageReference Include="xunit.runner.visualstudio" />
     <Using Include="Xunit" />
     <ProjectReference Include="../CSweet.UnitTests/CSweet.UnitTests.csproj" />
+    <ProjectReference Include="$(CSweetSourceRepositoriesRoot)/CSweet.Agent.GameDesigner/src/CSweet.Agent.GameDesigner/CSweet.Agent.GameDesigner.csproj" Aliases="Designer" />
     <ProjectReference Include="$(CSweetSourceRepositoriesRoot)/CSweet.Agent.QA.VideoGame/src/CSweet.Agent.QA.VideoGame/CSweet.Agent.QA.VideoGame.csproj" Aliases="Quality" />
     <ProjectReference Include="$(CSweetSourceRepositoriesRoot)/CSweet.Agent.Engineer.VideoGame/src/CSweet.Agent.Engineer.VideoGame/CSweet.Agent.Engineer.VideoGame.csproj" Aliases="Engineer" />
     <ProjectReference Include="$(CSweetSourceRepositoriesRoot)/CSweet.Agent.SoftwareDeveloper/src/CSweet.Agents.SoftwareDeveloper/CSweet.Agents.SoftwareDeveloper.csproj" Aliases="Developer" />

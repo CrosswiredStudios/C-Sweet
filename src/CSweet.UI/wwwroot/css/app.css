@@ -2713,15 +2713,13 @@ body:has(.business-workspace) .mud-dialog :is(button,select):focus-visible { out
 .aurora-page.onboarding-workspace .mud-typography-overline { color:var(--activity-accent); font-size:.65rem; letter-spacing:.13em; }
 .aurora-page.onboarding-workspace :is(h1,h2,h3,p,small,code,pre) { overflow-wrap:anywhere; }
 .aurora-page.onboarding-workspace :is(button,a,select,summary):focus-visible { outline:3px solid var(--activity-accent); outline-offset:3px; }
-.aurora-page.onboarding-workspace :is(.provider-choice,.provider-install-choice,.custom-provider-choice,.provider-list-item,.host-location-card,.capacity-option,.host-progress-card,.host-install-prompt,.host-approval-card) { border-radius:16px; }
+.aurora-page.onboarding-workspace :is(.provider-choice,.provider-install-choice,.custom-provider-choice,.provider-list-item) { border-radius:16px; }
 .aurora-page.onboarding-workspace .setup-promise-number { background:var(--activity-tint); color:var(--activity-accent); }
 .aurora-page.onboarding-workspace .provider-roster { min-width:0; }
-.aurora-page.onboarding-workspace .host-location-card.selected { border-color:var(--activity-accent); box-shadow:0 0 0 1px var(--activity-accent); }
-.aurora-page.onboarding-workspace :is(.host-location-icon,.host-install-mark,.host-approval-icon) { background:var(--activity-tint); color:var(--activity-accent); }
 .aurora-page.onboarding-workspace .mud-button-root:disabled { color:var(--activity-muted)!important; opacity:.6; }
 .aurora-page.onboarding-workspace .mud-button-filled:disabled { background:var(--activity-tint)!important; }
 @media(max-width:1200px) and (min-width:1051px), (max-width:760px) {
- .aurora-page.onboarding-workspace :is(.setup-welcome,.provider-workspace,.host-location-grid) { grid-template-columns:minmax(0,1fr); }
+ .aurora-page.onboarding-workspace :is(.setup-welcome,.provider-workspace) { grid-template-columns:minmax(0,1fr); }
  .aurora-page.onboarding-workspace .provider-roster { padding-right:0; border-right:0; }
 }
 @media(max-width:600px) { .aurora-page.onboarding-workspace :is(.provider-step-header,.provider-step-actions,.provider-step-actions > div) { flex-wrap:wrap; gap:16px; } .aurora-page.onboarding-workspace .provider-count { flex-basis:auto; justify-items:start; } }
@@ -2730,12 +2728,12 @@ body:has(.business-workspace) .mud-dialog :is(button,select):focus-visible { out
 .mud-dialog.hire-profile-dialog { border:1px solid var(--activity-border); border-radius:24px; overflow:hidden; width:min(620px,calc(100vw - 32px)); box-shadow:0 24px 90px #160e3438; }
 .mud-dialog.hire-profile-dialog .mud-dialog-content { padding:0; overflow:hidden; }
 @media(max-width:600px) { .mud-dialog.hire-profile-dialog { margin:12px; width:calc(100vw - 24px); max-height:calc(100dvh - 24px); } }
-/* Setup Assistant owns spacing once, including nested Office recovery views. */
+/* Office has its own two-panel layout. */
 .aurora-page.onboarding-workspace .setup-assistant { --setup-inset:32px; }
-.aurora-page.onboarding-workspace .setup-assistant :is(.setup-welcome,.host-onboarding,.provider-step) { padding:var(--setup-inset); gap:24px; }
-.aurora-page.onboarding-workspace .setup-assistant :is(.host-onboarding-header,.provider-step-header) { margin:0 0 4px; }
-.aurora-page.onboarding-workspace .setup-assistant :is(.host-onboarding-header h1,.provider-step-header h1) { font-size:1.85rem; line-height:1.15; margin:8px 0 12px; }
-.aurora-page.onboarding-workspace .setup-assistant :is(.provider-step-header p,.host-onboarding-header p) { font-size:.9rem; }
+.aurora-page.onboarding-workspace .setup-assistant :is(.setup-welcome,.provider-step) { padding:var(--setup-inset); gap:24px; }
+.aurora-page.onboarding-workspace .setup-assistant .provider-step-header { margin:0 0 4px; }
+.aurora-page.onboarding-workspace .setup-assistant .provider-step-header h1 { font-size:1.85rem; line-height:1.15; margin:8px 0 12px; }
+.aurora-page.onboarding-workspace .setup-assistant .provider-step-header p { font-size:.9rem; }
 .aurora-page.onboarding-workspace .setup-assistant .provider-step { display:flex; flex-direction:column; min-height:100%; }
 .aurora-page.onboarding-workspace .setup-assistant .provider-workspace { grid-template-columns:minmax(0,1fr); gap:24px; }
 .aurora-page.onboarding-workspace .setup-assistant .provider-roster { padding:0 0 20px; border:0; border-bottom:1px solid var(--activity-border); }
@@ -2743,36 +2741,13 @@ body:has(.business-workspace) .mud-dialog :is(button,select):focus-visible { out
 .aurora-page.onboarding-workspace .setup-assistant .provider-count { display:none; }
 .aurora-page.onboarding-workspace .setup-assistant .provider-section-kicker { display:none; }
 .aurora-page.onboarding-workspace .setup-assistant .provider-section-heading { flex-wrap:wrap; gap:8px; }
-.aurora-page.onboarding-workspace .setup-assistant .host-workspace { padding:0; border:0; background:transparent; min-width:0; }
-.aurora-page.onboarding-workspace .setup-assistant .host-target-summary { display:flex; align-items:center; gap:12px; padding:14px 16px; border-radius:12px; background:var(--activity-tint); color:var(--activity-accent); font-size:.85rem; }
-.aurora-page.onboarding-workspace .setup-assistant :is(.local-approval-explanation p,.local-approval-explanation li,.local-approval-explanation small,.remote-steps small,.host-approval-card p) { font-size:.85rem; line-height:1.6; }
-.aurora-page.onboarding-workspace .setup-assistant .local-wizard-heading { grid-template-columns:minmax(0,1fr); gap:20px; }
-.aurora-page.onboarding-workspace .setup-assistant .local-stage-track { max-width:440px; width:100%; }
-.aurora-page.onboarding-workspace .setup-assistant .host-location-grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
-.aurora-page.onboarding-workspace .setup-assistant .host-location-card { grid-template-columns:minmax(0,1fr) auto; gap:8px; padding:16px; align-content:start; }
-.aurora-page.onboarding-workspace .setup-assistant .host-location-icon { grid-column:1; width:36px; height:36px; }
-.aurora-page.onboarding-workspace .setup-assistant .host-location-copy { grid-row:2; grid-column:1 / -1; }
-.aurora-page.onboarding-workspace .setup-assistant .host-location-check { grid-row:1; grid-column:2; }
-.aurora-page.onboarding-workspace .setup-assistant .host-location-card:not(.selected) .host-location-check { visibility:hidden; }
-.aurora-page.onboarding-workspace .setup-assistant .host-location-card.selected .host-location-check { color:var(--activity-accent); }
-.aurora-page.onboarding-workspace .setup-assistant .capacity-card-grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px 12px; padding-top:8px; }
-.aurora-page.onboarding-workspace .setup-assistant .capacity-option { min-height:142px; gap:3px; padding:16px 12px; }
-.aurora-page.onboarding-workspace .setup-assistant .capacity-option .mud-icon-root { font-size:24px; }
-.aurora-page.onboarding-workspace .setup-assistant .allocation-input-grid { grid-template-columns:minmax(0,1fr); }
-.aurora-page.onboarding-workspace .setup-assistant .allocation-stepper { grid-template-columns:44px minmax(0,1fr) auto 44px; min-height:44px; }
-.aurora-page.onboarding-workspace .setup-assistant .remote-layout { grid-template-columns:minmax(0,1fr); gap:24px; }
-.aurora-page.onboarding-workspace .setup-assistant .remote-status { padding:20px 0 0; border-left:0; border-top:1px solid var(--activity-border); }
-.aurora-page.onboarding-workspace .setup-assistant .host-approval-card { grid-template-columns:auto minmax(0,1fr); }
-.aurora-page.onboarding-workspace .setup-assistant .host-approval-actions { grid-column:1 / -1; flex-wrap:wrap; }
-.aurora-page.onboarding-workspace .setup-assistant :is(.host-onboarding-actions,.local-wizard-actions,.provider-step-actions,.setup-welcome-actions) { margin:8px calc(-1 * var(--setup-inset)) calc(-1 * var(--setup-inset)); padding:20px var(--setup-inset); border-top:1px solid var(--activity-border); gap:12px; flex-wrap:wrap; }
+.aurora-page.onboarding-workspace .setup-assistant :is(.provider-step-actions,.setup-welcome-actions) { margin:8px calc(-1 * var(--setup-inset)) calc(-1 * var(--setup-inset)); padding:20px var(--setup-inset); border-top:1px solid var(--activity-border); gap:12px; flex-wrap:wrap; }
 .aurora-page.onboarding-workspace .setup-assistant :is(.provider-step-actions,.setup-welcome-actions) { margin-top:auto; }
-.aurora-page.onboarding-workspace .setup-assistant .host-feedback { flex-wrap:wrap; }
-.aurora-page.onboarding-workspace .setup-assistant .local-install-actions { flex-wrap:wrap; justify-content:flex-start; }
-.aurora-page.onboarding-workspace .setup-assistant :is(.host-secret-field,.local-progress-meta) { flex-wrap:wrap; gap:8px; }
 .aurora-page.onboarding-workspace .setup-assistant :is(.mud-button-root,.provider-edit-button,.provider-delete-button,.host-platform-picker button) { min-height:44px; }
 .aurora-page.onboarding-workspace .setup-assistant :is(.provider-edit-button,.provider-delete-button) { min-width:44px; }
-.aurora-page.onboarding-workspace .setup-assistant .local-session-progress { min-height:100px; }
 .setup-appearance[data-appearance=gold] .setup-story { background:radial-gradient(ellipse at 10% 65%,#a0803830,transparent 70%),#0b0a08; border-right:1px solid var(--activity-border); color:#fff; }
+.setup-appearance[data-appearance=gold] .host-rail { --highlight:#efd397; --secondary:#c8b890; background:radial-gradient(ellipse at 90% 90%,#a0803830,transparent 70%),#0b0a08; }
+.setup-appearance[data-appearance=gold] .host-art { filter:grayscale(1) sepia(.85); }
 .setup-appearance[data-appearance=gold] :is(.setup-story-eyebrow,.setup-story p,.setup-story-note) { color:#c8b890; }
 .setup-appearance[data-appearance=gold] .setup-art-window { border-color:#d8b97655; background:linear-gradient(145deg,#d8b97625,#d8b97605); }
 .setup-appearance[data-appearance=gold] :is(.setup-art-window svg,.setup-art-dots) { color:#d8b976; }
@@ -2780,14 +2755,10 @@ body:has(.business-workspace) .mud-dialog :is(button,select):focus-visible { out
 @media(max-width:600px) {
  .aurora-page.onboarding-workspace .setup-assistant { --setup-inset:22px; }
  .aurora-page.onboarding-workspace .setup-assistant .setup-welcome h1 { font-size:2rem; }
- .aurora-page.onboarding-workspace .setup-assistant :is(.host-onboarding-header h1,.provider-step-header h1) { font-size:1.65rem; }
- .aurora-page.onboarding-workspace .setup-assistant :is(.host-location-grid,.provider-choice-grid,.provider-install-grid) { grid-template-columns:minmax(0,1fr); }
- .aurora-page.onboarding-workspace .setup-assistant .host-location-card { grid-template-columns:36px minmax(0,1fr) auto; align-items:center; }
- .aurora-page.onboarding-workspace .setup-assistant .host-location-copy { grid-column:2; grid-row:1; }
- .aurora-page.onboarding-workspace .setup-assistant .host-location-check { grid-column:3; }
- .aurora-page.onboarding-workspace .setup-assistant .local-approval-explanation { padding:16px; gap:12px; grid-template-columns:minmax(0,1fr); }
- .aurora-page.onboarding-workspace .setup-assistant :is(.local-wizard-actions,.setup-welcome-actions,.provider-step-actions,.host-onboarding-actions) { align-items:stretch; flex-direction:column; }
- .aurora-page.onboarding-workspace .setup-assistant footer .mud-button-root { width:100%; }
+ .aurora-page.onboarding-workspace .setup-assistant .provider-step-header h1 { font-size:1.65rem; }
+ .aurora-page.onboarding-workspace .setup-assistant :is(.provider-choice-grid,.provider-install-grid) { grid-template-columns:minmax(0,1fr); }
+ .aurora-page.onboarding-workspace .setup-assistant :is(.setup-welcome-actions,.provider-step-actions) { align-items:stretch; flex-direction:column; }
+ .aurora-page.onboarding-workspace .setup-assistant:not(.hosting-step) footer .mud-button-root { width:100%; }
  .aurora-page.onboarding-workspace .setup-assistant .provider-mode-switch button { flex-direction:column; gap:6px; text-align:center; padding:10px 4px; }
  .aurora-page.onboarding-workspace .setup-assistant .provider-mode-switch small { display:none; }
  .aurora-page.onboarding-workspace .setup-assistant input { font-size:16px; }

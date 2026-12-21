@@ -93,7 +93,7 @@
   "AgentExecutionSetupStep.ExecutionReadinessChecks": "Execution readiness checks",
   "AgentExecutionSetupStep.CSweetCouldNotInspect": "C-Sweet could not inspect Office readiness.",
   "AgentHostOnboardingStep.WhereShouldYourAgentsWork": "Where should your agents work?",
-  "AgentHostOnboardingStep.ChooseTheFirstMachineThat": "Choose the first machine that will securely build and run your agents.",
+  "AgentHostOnboardingStep.ChooseTheFirstMachineThat": "Choose a machine to run C-Sweet Office. You can add more later.",
   "AgentHostOnboardingStep.CheckingForAnOffice": "Checking for an Office...",
   "AgentHostOnboardingStep.WeCouldnTCheckYour": "We couldn't check your Offices.",
   "AgentHostOnboardingStep.TryAgain": "Try again",

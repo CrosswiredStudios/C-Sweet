@@ -407,6 +407,17 @@ public sealed partial class WorkOrchestrator(
         stage.LastOutcomeCode = outcome!.OutcomeCode; stage.LastSummary = outcome.Summary; stage.UpdatedAt = now;
         stage.LastError = outcome.Disposition is Shared.WorkExecutionDispositions.Blocked or Shared.WorkExecutionDispositions.Failed
             ? outcome.Summary : null;
+        // A failed structured response contains no product judgment. Resume through normal
+        // dispatch with a fresh model exchange and the reviewer's accepted section receipts.
+        if (stage.StageKey == "technical-review" && IsReviewResponseFailure(outcome) &&
+            RetryAttemptCount(stage) < policy.Stages.Single(s => s.Key == stage.StageKey).MaximumAttempts)
+        {
+            ScheduleRetryOrFail(execution, policy, stage, "The review response was invalid. Retry the unfinished review.", now);
+            stage.LastOutcomeCode = "review-response-invalid";
+            AddEvent(execution, stage.ItemExecutionId, stage.Id, attempt.Id, "review.response.retry-scheduled",
+                new { stage.RetryAt, attempt.Attempt });
+            return;
+        }
         if (IsBusyQaInspection(stage, outcome) &&
             RetryAttemptCount(stage) < policy.Stages.Single(s => s.Key == PolicyKey(stage)).MaximumAttempts)
         {
@@ -967,7 +978,7 @@ public sealed partial class WorkOrchestrator(
                 Instructions = "Measure the requested criterion independently on the exact pre-integration source. Return evidence only." };
         }
         if (stage.StageKey == "technical-review")
-            assignment = assignment with { Evidence = [.. assignment.Evidence, .. await ReviewContextAsync(stage, cancellationToken)] };
+            assignment = assignment with { Evidence = [.. assignment.Evidence, .. await ReviewContextAsync(stage, checkPair, cancellationToken)] };
         var capability = Shared.WorkManagementCapabilityNames.ExecutionRun;
         if (deliverySpecification?.DeliveryPlanId.HasValue == true)
         {

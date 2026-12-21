@@ -31,6 +31,29 @@
 .setup-stage ::deep .setup-step-error { margin:24px 32px 0; }
 .setup-progress-note { display:flex; align-items:center; justify-content:center; gap:8px; margin:20px 0 0; color:var(--activity-muted); font-size:.75rem; line-height:1.6; }
 .setup-progress-note ::deep svg { flex-shrink:0; font-size:16px; }
+.hosting-step { max-width:1000px; padding:0; }
+.hosting-step ::deep .setup-card { grid-template-columns:minmax(0,1fr); background:var(--activity-raised); border-radius:22px; }
+.hosting-step .setup-stage { border-radius:inherit; }
+.hosting-step .setup-progress { max-width:860px; margin:0 auto; padding:12px 0; }
+.hosting-step .setup-progress button { flex-direction:row; gap:8px; padding:4px; min-height:44px; }
+.hosting-step .setup-progress li.active button { background:transparent; border-color:transparent; }
+.hosting-step .setup-progress-node { width:25px; height:25px; flex-basis:25px; }
+.hosting-step .setup-progress li.active .setup-progress-node { box-shadow:0 0 0 4px color-mix(in srgb,var(--activity-accent) 12%,transparent); }
+.hosting-step .setup-progress-note { margin:14px 0 0; }
+@media (max-width:760px) {
+ .hosting-step .setup-progress ol { display:flex; justify-content:center; }
+ .hosting-step .setup-progress li:not(.active) .setup-progress-label { display:none; }
+ .hosting-step .setup-progress-label { font-size:.8rem; }
+ .hosting-step .setup-progress button { min-width:40px; gap:5px; }
+ .hosting-step .setup-progress { padding:4px 0; }
+}
+@media (max-width:375px) {
+ .hosting-step .setup-progress-label { display:none; }
+}
+@media (max-height:740px) {
+ .hosting-step .setup-progress { padding:2px 0; }
+ .hosting-step .setup-progress-note { display:none; }
+}
 .setup-shell ::deep .setup-loading-card,.setup-shell ::deep .setup-error-card { display:flex; min-height:24rem; align-items:center; justify-content:center; flex-direction:column; gap:20px; padding:32px; }
 @media(max-width:800px) {
  .setup-shell ::deep .setup-card { grid-template-columns:minmax(0,1fr); }
