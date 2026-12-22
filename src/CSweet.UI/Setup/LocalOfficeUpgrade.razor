@@ -5,148 +5,162 @@
 @implements IAsyncDisposable
 @inject IAppLocalizer L
 
-@if (ShowSummary)
-{
-    <MudPaper Elevation="0" Outlined="true" Class="pa-6">
-        <MudText Typo="Typo.h5">@SummaryTitle</MudText>
-        <MudText Class="mt-2">@SummaryDescription</MudText>
-        <MudButton Class="mt-4" Variant="Variant.Filled" Color="Color.Primary" OnClick="OpenAsync">@(OperationInProgress ? "View progress" : "Open Office care")</MudButton>
-    </MudPaper>
-}
-<MudDialog @bind-Visible="_open" Options="_dialogOptions">
-<TitleContent><MudText Typo="Typo.h6">@L["LocalOfficeUpgrade.OfficeCare"]</MudText><MudText Typo="Typo.body2">@Office.Name · @Office.MachineName</MudText></TitleContent>
-<DialogContent>
-<div class="office-repair-guide" aria-live="polite" aria-busy="@OperationInProgress">
-@if (ActionMessage is not null)
-{ <MudAlert Class="mb-3" Severity="@(ActionSucceeded ? Severity.Success : Severity.Warning)">@ActionMessage</MudAlert> }
-@if (Office.Status is "revoked" or "pendingapproval")
-{
-    <MudText>@(Office.Status == "revoked" ? "This Office no longer has access. Use Add Office to connect it again." : "Approve this Office on its overview before continuing.")</MudText>
-}
-else if (Office.OperatingSystem != "windows")
-{
-    <MudText Typo="Typo.h5">Set up this Office on @Office.MachineName</MudText>
-    <MudText Class="mt-2">@L["LocalOfficeUpgrade.UseTheOfficeInstallerOn"]</MudText>
-    @RecoveryDownload
-}
-else if (_confirmRemoval)
-{
-    <MudText Typo="Typo.h5">@L["LocalOfficeUpgrade.ReinstallThisOffice"]</MudText>
-    <MudText Class="mt-2">We'll replace the Office installation on @Office.MachineName and guide you through reconnecting it. Work must finish first.</MudText>
-    <MudButton Class="mt-4" Variant="Variant.Filled" Color="Color.Primary" Disabled="@(_busy || Disabled)" OnClick="ReinstallAsync">@L["LocalOfficeUpgrade.ReinstallOffice"]</MudButton>
-    <MudButton Class="mt-4" Disabled="@_busy" OnClick="() => _confirmRemoval = false">@L["LocalOfficeUpgrade.GoBack"]</MudButton>
-    @if (_error is not null) { <MudAlert Severity="Severity.Warning" Class="mt-3">@_error</MudAlert> }
-}
-else
-{
-    <MudText Typo="Typo.h5">@Title</MudText>
-    <MudText Class="mt-2">@Description</MudText>
-    <div class="repair-stages" aria-label="@L["LocalOfficeUpgrade.RepairProgress"]">
-        @foreach (var step in new[] { "Prepare", _operation == "upgrade" ? "Update" : "Repair", "Reconnect" })
-        {
-            <span class="@(step == Stage ? "current" : "")">@step</span>
-        }
-    </div>
-    @if (_initializing)
-    {
-        <MudProgressLinear Indeterminate="true" Class="my-3" />
-        <MudText>@L["LocalOfficeUpgrade.CheckingForWorkAlreadyIn"]</MudText>
-    }
-    else if (_operation == "upgrade" && CanBeginNew && Office.Status != "draining")
-    {
-        <MudText Class="mt-3">@L["LocalOfficeUpgrade.PauseNewWorkBeforeInstalling"]</MudText>
-        <MudButton Class="mt-3" Variant="Variant.Filled" Color="Color.Primary" Disabled="@(Disabled || _busy || !OfficePresentation.IsConnected(Office, DateTimeOffset.UtcNow))" OnClick="OnPause">@L["LocalOfficeUpgrade.PauseNewWork"]</MudButton>
-    }
-    else if (_operation == "upgrade" && CanBeginNew && ActiveWork != 0)
-    {
-        <MudProgressLinear Indeterminate="true" Class="my-3" />
-        <MudText>@(ActiveWork is null ? "Checking whether current work has finished…" : $"Waiting for {ActiveWork} job(s) to finish…")</MudText>
-    }
-    else if (_session is null || _session.State is "failed" or "expired" or "revoked" or "recoveryrequired")
-    {
-        @if (_session?.State is "failed" or "recoveryrequired")
-        {
-            <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@CannotStart" OnClick="() => _confirmRemoval = true">@L["LocalOfficeUpgrade.ReviewReinstall"]</MudButton>
-        }
-        <MudButton Variant="@(_session is null ? Variant.Filled : Variant.Text)" Color="Color.Primary" Disabled="@CannotStart" OnClick="StartAsync" StartIcon="@Icons.Material.Outlined.SystemUpdateAlt">@(_busy ? "Starting…" : _operation == "upgrade" ? "Install update" : _session is null ? "Repair connection" : "Try repair again")</MudButton>
-        @if (_session is null && _operation == "repair" && OfficePresentation.IsConnected(Office, DateTimeOffset.UtcNow))
-        {
-            <MudButton Disabled="@CannotStart" OnClick="RequestUpdateAsync">@L["LocalOfficeUpgrade.UpdateOffice"]</MudButton>
-        }
-        <MudText Typo="Typo.caption" Class="mt-2 d-block">Your Office settings and identity will be kept. Work must finish before @(_operation == "upgrade" ? "the update" : "repair") can continue.</MudText>
-        @if (_session?.ErrorCode == "recovery_app_update_required")
-        {
-            <MudAlert Severity="Severity.Info" Class="mt-3">Get the current recovery app on @Office.MachineName, then try repair again.</MudAlert>
-            @RecoveryDownload
-        }
-    }
-    else if (_session.State == "created")
-    {
-        @if (_session.AdministratorApprovalRequestedAt is not null)
-        {
-            <MudProgressLinear Class="my-3" Indeterminate="true" />
-            @if (_session.LaunchMethod == "agent")
+<MudDialog @bind-Visible="_open" Options="_dialogOptions" Style="width:min(600px, calc(100% - 24px)); margin:12px;">
+    <TitleContent>
+        <div class="care-header">
+            <MudIcon Icon="@Icons.Material.Outlined.HelpOutline" Color="Color.Primary" />
+            <span>Connection help <small> / @Office.Name</small></span>
+            <MudIconButton Icon="@Icons.Material.Outlined.Close" aria-label="Close connection help" OnClick="Close" />
+        </div>
+    </TitleContent>
+    <DialogContent>
+        <div class="office-repair-guide">
+            @if (ShowStages)
             {
-                <MudText>Waiting for the Office maintenance service on @Office.MachineName to connect. You can leave this page.</MudText>
+                <ol class="repair-stages" aria-label="@L["LocalOfficeUpgrade.RepairProgress"]">
+                    @for (var i = 0; i < Stages.Length; i++)
+                    {
+                        var step = i + 1;
+                        <li class="@(step < Step ? "complete" : step == Step ? "current" : "")"
+                            aria-current="@(step == Step ? "step" : null)">
+                            <span><MudIcon Size="Size.Small" Icon="@(step < Step ? Icons.Material.Outlined.Check : Stages[i].Icon)" /></span>
+                            @Stages[i].Name
+                        </li>
+                    }
+                </ol>
+            }
+            <div role="status" aria-live="polite">
+                <h2>@Heading</h2>
+                <p>@Guidance</p>
+            </div>
+            @if (_initializing || _refreshRequested || _busy || Waiting)
+            {
+                <MudProgressLinear Indeterminate="true" Class="my-3" aria-label="@Heading" />
+            }
+            @if (_confirmRemoval)
+            {
+                <MudAlert Severity="Severity.Warning" Class="mt-3">Reinstalling can remove local data and Office virtual machines, and replace this Office’s identity. Back up important files first. You may need to enroll this computer again.</MudAlert>
+            }
+            else if (_review)
+            {
+                <div class="care-impact"><MudIcon Icon="@Icons.Material.Outlined.PauseCircle" /><div><strong>Pause new jobs</strong><p>Resume work once the connection is verified.</p></div></div>
+                <div class="care-impact"><MudIcon Icon="@Icons.Material.Outlined.VerifiedUser" /><div><strong>Keep settings and identity</strong><p>The Office stays registered with this server.</p></div></div>
+                <div class="care-impact"><MudIcon Icon="@Icons.Material.Outlined.Computer" /><div><strong>Keep the computer on</strong><p>Approve the Windows prompt if one appears.</p></div></div>
+            }
+            else if (Checking && !Restricted && !_initializing)
+            {
+                <OfficeConnectionChecks Office="Office" ShowJobs="true" ActiveWork="ActiveWork" />
+                @if (!Windows && !Connected)
+                {
+                    @RecoveryDownload
+                }
+                else if (_session?.ErrorCode == "recovery_app_update_required")
+                {
+                    <MudAlert Severity="Severity.Info">Get the current recovery app on @Office.MachineName before retrying.</MudAlert>
+                    @RecoveryDownload
+                }
+            }
+            else if (NeedsHelper)
+            {
+                <div class="care-links">
+                    @RecoveryDownload
+                    <MudButton StartIcon="@Icons.Material.Outlined.ContentCopy" OnClick="CopyPageAsync">@L["LocalOfficeUpgrade.CopyThisPageSLink"]</MudButton>
+                </div>
+            }
+            @if ((_review || _confirmRemoval || NeedsLaunch) && Blocker is { } reason)
+            {
+                <MudAlert Severity="Severity.Warning" Dense="true">@reason</MudAlert>
+            }
+            @if (_error is not null)
+            {
+                <MudAlert Severity="Severity.Warning" Class="mt-3" role="alert">@_error</MudAlert>
+            }
+            @if (_resumeRequested && ActionMessage is not null)
+            {
+                <MudAlert Severity="@(ActionSucceeded ? Severity.Success : Severity.Warning)" Class="mt-3">@ActionMessage</MudAlert>
+            }
+            @if (!Restricted && !_initializing && !_review && !_confirmRemoval)
+            {
+                <details class="care-details">
+                    <summary><MudIcon Icon="@Icons.Material.Outlined.Terminal" Size="Size.Small" />Technical details<MudIcon Icon="@Icons.Material.Outlined.ExpandMore" /></summary>
+                    <p>@Office.MachineName · @Office.OperatingSystem @Office.Architecture · Office @Office.NodeVersion</p>
+                    @if (_session is not null) { <p>@_session.PhaseDisplayName · @_session.Message</p> }
+                    @if (_diagnostic is not null) { <p>@_diagnostic</p> }
+                    <div class="care-links">
+                        <MudButton OnClick="CopyDetailsAsync" StartIcon="@Icons.Material.Outlined.ContentCopy" Size="Size.Small">@L["LocalOfficeUpgrade.CopyDiagnosticSummary"]</MudButton>
+                        @if (Windows && !NeedsHelper && _session?.ErrorCode != "recovery_app_update_required") { @RecoveryDownload }
+                    </div>
+                </details>
+            }
+            @if (_notice is not null) { <p role="status">@_notice</p> }
+        </div>
+    </DialogContent>
+    <DialogActions>
+        <div class="care-footer">
+            @if (_initializing || Restricted)
+            {
+                <MudButton OnClick="Close">@L["Common.Close"]</MudButton>
+            }
+            else if (_confirmRemoval)
+            {
+                <MudButton Disabled="@_busy" OnClick="Back">@L["LocalOfficeUpgrade.GoBack"]</MudButton>
+                <MudButton Variant="Variant.Filled" Color="Color.Error" Disabled="@(!CanReinstall)" OnClick="ReinstallAsync">Confirm reinstall</MudButton>
+            }
+            else if (_review)
+            {
+                <MudButton Disabled="@_busy" OnClick="Back">@L["LocalOfficeUpgrade.GoBack"]</MudButton>
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@(!CanRepair)" StartIcon="@Icons.Material.Outlined.Build" OnClick="StartAsync">@(_busy ? "Starting…" : "Start repair")</MudButton>
+            }
+            else if (NeedsLaunch)
+            {
+                <MudButton OnClick="Close">@L["Common.Close"]</MudButton>
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@(_busy || Blocker is not null)" OnClick="LaunchAsync">@(NeedsHelper ? L["LocalOfficeUpgrade.OpenRecoveryApp"] : $"Continue on {Office.MachineName}")</MudButton>
+            }
+            else if (Waiting)
+            {
+                @if (NeedsHelper)
+                {
+                    <MudButton Disabled="@(_busy || Disabled)" OnClick="OpenHelperAsync">Reopen recovery app</MudButton>
+                }
+                <MudButton StartIcon="@Icons.Material.Outlined.CloseFullscreen" OnClick="Close">Run in background</MudButton>
+            }
+            else if (ReplacementId is Guid replacement)
+            {
+                <MudButton Href="@($"/settings/offices/{replacement}")" Variant="Variant.Filled" Color="Color.Primary">@L["LocalOfficeUpgrade.OpenYourReinstalledOffice"]</MudButton>
+            }
+            else if (Succeeded || (Connected && !Failed))
+            {
+                @if (Office.Status == "draining" && Connected)
+                {
+                    <MudButton OnClick="Close">Keep paused</MudButton>
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Outlined.PlayArrow" Disabled="@Disabled" OnClick="ResumeAsync">@L["LocalOfficeUpgrade.ResumeWork"]</MudButton>
+                }
+                else
+                {
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="Close">Done</MudButton>
+                }
             }
             else
             {
-                <MudText>Waiting for @Office.MachineName. Allow the Windows prompt if one appears.</MudText>
-                <MudButton Class="mt-3" Disabled="@(_busy || Disabled)" OnClick="OpenHelperAsync">@L["LocalOfficeUpgrade.NeedHelpOpeningTheRecovery"]</MudButton>
+                @if (ActiveWork > 0)
+                {
+                    <MudButton OnClick="ViewActivityAsync" StartIcon="@Icons.Material.Outlined.Timeline">View activity</MudButton>
+                }
+                @if (CanReinstall)
+                {
+                    <MudButton Color="Color.Error" OnClick="ReviewReinstall">@L["LocalOfficeUpgrade.ReviewReinstall"]</MudButton>
+                }
+                @if (!CanReinstall || !CanRepair)
+                {
+                    <MudButton Disabled="@(_refreshRequested || _busy)" Variant="@(CanRepair ? Variant.Text : Variant.Filled)" Color="Color.Primary" StartIcon="@Icons.Material.Outlined.Refresh" OnClick="CheckAgainAsync">Check again</MudButton>
+                }
+                @if (CanRepair)
+                {
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" EndIcon="@Icons.Material.Outlined.ArrowForward" OnClick="ReviewRepair">@(Failed ? "Retry repair" : "Review repair")</MudButton>
+                }
             }
-        }
-        else if (_session.LaunchMethod == "agent")
-        {
-            <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@(_busy || Disabled)" OnClick="LaunchAsync">Continue on @Office.MachineName</MudButton>
-        }
-        else if (_session.LaunchMethod == "server")
-        {
-            <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@(_busy || Disabled)" OnClick="LaunchAsync">@L["Common.Continue"]</MudButton>
-            <MudText Typo="Typo.caption" Class="mt-2 d-block">Windows will ask you to allow the @(_operation == "upgrade" ? "update" : "repair") on @Office.MachineName.</MudText>
-        }
-        else
-        {
-            <MudAlert Severity="Severity.Info" Dense="true" Class="mb-3">@L["LocalOfficeUpgrade.OpenThisPageOn"] <strong>@Office.MachineName</strong>@L["LocalOfficeUpgrade.ThenSelectOpenRecoveryApp"]</MudAlert>
-            <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@(_busy || Disabled)" OnClick="LaunchAsync">@L["LocalOfficeUpgrade.OpenRecoveryApp"]</MudButton>
-            @RecoveryDownload
-            <MudButton OnClick="CopyPageAsync">@L["LocalOfficeUpgrade.CopyThisPageSLink"]</MudButton>
-        }
-    }
-    else if (_session.State == "ready")
-    {
-        <MudAlert Severity="Severity.Success" Dense="true">@L["LocalOfficeUpgrade.ThisOfficeIsConnectedAgain"]</MudAlert>
-        @if (_session.ConnectedOfficeId is { } replacement && replacement != Office.Id)
-        {
-            <MudButton Href="@($"/settings/offices/{replacement}")" Color="Color.Primary">@L["LocalOfficeUpgrade.OpenYourReinstalledOffice"]</MudButton>
-        }
-        else if (Office.Status == "draining")
-        {
-            <MudButton Class="mt-3" Variant="Variant.Filled" Color="Color.Primary" Disabled="@(_busy || Disabled)" OnClick="OnResume">@L["LocalOfficeUpgrade.ResumeWork"]</MudButton>
-        }
-        @if (_session.ConnectedOfficeId is null || _session.ConnectedOfficeId == Office.Id)
-        { <MudButton Class="mt-3" Disabled="@(_busy || Disabled)" OnClick="RequestUpdateAsync">@L["LocalOfficeUpgrade.UpdateOffice"]</MudButton> }
-    }
-    else
-    {
-        <MudProgressLinear Class="my-3" Indeterminate="true" />
-        <MudText Typo="Typo.caption">@L["LocalOfficeUpgrade.YouCanLeaveThisPage"]</MudText>
-    }
-    @if (_error is not null) { <MudAlert Severity="Severity.Warning" Class="mt-3">@_error</MudAlert> }
-    <MudExpansionPanels Class="mt-4" Elevation="0"><MudExpansionPanel Text="@L["LocalOfficeUpgrade.TechnicalDetailsAndHelp"]">
-        <MudText Typo="Typo.body2">Computer: @Office.MachineName</MudText>
-        <MudText Typo="Typo.body2">Installed version: @Office.NodeVersion</MudText>
-        @if (_session is not null) { <MudText Typo="Typo.body2">@_session.PhaseDisplayName: @_session.Message</MudText> }
-        @if (_diagnostic is not null) { <MudText Typo="Typo.body2">@_diagnostic</MudText> }
-        <MudButton OnClick="CopyDetailsAsync" Size="Size.Small">@L["LocalOfficeUpgrade.CopyDiagnosticSummary"]</MudButton>
-        @RecoveryDownload
-    </MudExpansionPanel></MudExpansionPanels>
-}
-</div>
-</DialogContent>
-<DialogActions>
-    @if (OperationInProgress) { <MudText Typo="Typo.caption">@L["LocalOfficeUpgrade.YouCanCloseThisDialog"]</MudText> }
-    <MudButton OnClick="() => _open = false">@L["Common.Close"]</MudButton>
-</DialogActions>
+        </div>
+    </DialogActions>
 </MudDialog>
 
 @code {
@@ -155,157 +169,286 @@ else
     [Parameter] public string? PackageUrl { get; set; }
     [Parameter] public EventCallback OnChanged { get; set; }
     [Parameter] public EventCallback OnResume { get; set; }
-    [Parameter] public EventCallback OnPause { get; set; }
-    [Parameter] public EventCallback OnUpdateRequested { get; set; }
-    private Task RequestUpdateAsync() => OnUpdateRequested.InvokeAsync();
+    [Parameter] public EventCallback OnActivity { get; set; }
     [Parameter] public EventCallback<bool> InProgressChanged { get; set; }
-    [Parameter] public bool ShowSummary { get; set; } = true;
     [Parameter] public int? ActiveWork { get; set; }
     [Parameter] public EventCallback<LocalOfficeSetupSessionResponse> OnSessionChanged { get; set; }
     [Parameter] public string? ActionMessage { get; set; }
     [Parameter] public bool ActionSucceeded { get; set; }
-    private bool _open, _ignoreCompleted, _initializing = true;
-    private string _operation = "repair";
+
     private static readonly DialogOptions _dialogOptions = new() { MaxWidth = MaxWidth.Small, FullWidth = true, CloseOnEscapeKey = true, BackdropClick = false };
-    private bool OperationInProgress => _busy || OfficeCareState.IsInProgress(_session?.State);
-    private bool CanBeginNew => _session is null || _session.State is "failed" or "expired" or "revoked" or "recoveryrequired";
-    private void BeginUpdate() { _session = null; _ignoreCompleted = true; _operation = "upgrade"; _error = null; }
-    private string SummaryTitle => OperationInProgress ? "Office maintenance is in progress" : Office.Status == "pendingapproval" ? "Waiting for approval" : Office.Status == "revoked" ? "Access removed" : OfficePresentation.IsConnected(Office, DateTimeOffset.UtcNow) ? "Your Office is connected" : "Your Office needs attention";
-    private string SummaryDescription => OperationInProgress ? "Open Office care to check progress or complete the next step." : "Manage this Office's connection and software in one guided dialog.";
-    public Task OpenUpdateAsync() { if (!OperationInProgress) BeginUpdate(); return OpenAsync(); }
-    public Task OpenAsync() { _open = true; StateHasChanged(); return Task.CompletedTask; }
-    private LocalOfficeSetupSessionResponse? _session;
+    private static readonly (string Name, string Icon)[] Stages =
+    [
+        ("Check", Icons.Material.Outlined.Search), ("Review", Icons.Material.Outlined.FactCheck),
+        ("Repair", Icons.Material.Outlined.Build), ("Verify", Icons.Material.Outlined.Wifi)
+    ];
     private readonly CancellationTokenSource _lifetime = new();
     private Task? _poll;
     private IJSObjectReference? _module;
-    private bool _busy, _confirmRemoval;
-    private string? _error, _diagnostic;
-    private bool CannotStart => _initializing || OperationInProgress || Disabled || Office.Status is "revoked" or "pendingapproval";
+    private LocalOfficeSetupSessionResponse? _session;
+    private bool _open, _busy, _review, _confirmRemoval, _resumeRequested, _refreshRequested;
+    private bool _initializing = true, _statusUnknown;
+    private string? _error, _diagnostic, _notice;
+    private int _revision;
+
+    private bool Windows => string.Equals(Office.OperatingSystem, "windows", StringComparison.OrdinalIgnoreCase);
+    private bool Connected => OfficePresentation.IsConnected(Office, DateTimeOffset.UtcNow);
+    private bool Succeeded => _session?.State == "ready";
+    private bool Failed => _session?.State is "failed" or "recoveryrequired";
+    private Guid? ReplacementId => Succeeded && _session?.ConnectedOfficeId is Guid id && id != Office.Id ? id : null;
+    // Removal revokes the old node before its authorized replacement finishes enrolling.
+    private bool InstallingReplacement => Office.Status == "revoked" && InFlight &&
+        _session?.RecoveryAction is "removed" or "none";
+    private bool Restricted => (Office.Status is "revoked" or "pendingapproval") && ReplacementId is null && !InstallingReplacement;
+    private bool InFlight => OfficeCareState.IsInProgress(_session?.State);
+    private bool OperationInProgress => _busy || InFlight;
+    private bool NeedsLaunch => _session is { State: "created", AdministratorApprovalRequestedAt: null };
+    private bool NeedsHelper => _session is { State: "created", LaunchMethod: "protocol" };
+    private bool Waiting => InFlight && !NeedsLaunch;
+    private bool Checking => !InFlight && !Succeeded && !_review && !_confirmRemoval;
+    private bool ShowStages => Windows && !Restricted && !_confirmRemoval && (!Failed || _review);
+    private int Step => Succeeded ? 5 : _session?.State == "connected" ? 4 : InFlight ? 3 : _review ? 2 : 1;
+    private string? Blocker => Disabled || _statusUnknown ? "Refresh Office status before continuing."
+        : !Windows || (!InstallingReplacement && Office.Status is not ("ready" or "offline" or "draining")) ? "This Office is unavailable for repair."
+        : ActiveWork is null ? "We couldn’t verify the job count. Check again before continuing."
+        : ActiveWork != 0 ? "Wait for all assigned jobs to finish before continuing." : null;
+    private bool CanBegin => !_initializing && !_refreshRequested && !OperationInProgress && !Succeeded && Blocker is null;
+    private bool CanRepair => CanBegin && (!Connected || Failed) && _session?.State != "recoveryrequired";
+    private bool CanReinstall => CanBegin && Failed;
+    private string Heading => _initializing ? "Checking Office status…"
+        : Restricted ? Office.Status == "revoked" ? "Access removed" : "Approval required"
+        : _confirmRemoval ? "Reinstall Office?"
+        : _review ? "Repair the connection?"
+        : _session?.State switch
+        {
+            "created" when _session.RecoveryAction == "removed" => "Install Office again",
+            "created" when _session.RecoveryAction == "remove" => "Ready to reinstall",
+            "created" when NeedsLaunch => "Continue on the Office computer",
+            "created" => "Waiting for the Office computer",
+            "removalinprogress" => "Removing the old installation",
+            "redeemed" when _session.RecoveryAction == "upgrade" => "Updating Office",
+            "redeemed" when InstallingReplacement => "Installing Office",
+            "redeemed" => "Repairing the connection",
+            "connected" => "Verifying the connection",
+            "ready" => "Office reconnected",
+            "failed" or "recoveryrequired" => "Repair needs attention",
+            _ when Connected => "Connection looks good",
+            _ when Windows && ActiveWork > 0 => "Wait for active jobs",
+            _ when Windows && ActiveWork is null => "Job status unavailable",
+            _ when Office.CertificateExpiresAt <= DateTimeOffset.UtcNow => "Certificate expired",
+            _ => "Office is offline"
+        };
+    private string Guidance => _initializing ? L["LocalOfficeUpgrade.CheckingForWorkAlreadyIn"]
+        : Restricted ? Office.Status == "revoked" ? "Use Add Office to connect this computer again." : "Approve this Office on its overview first."
+        : _confirmRemoval ? $"Replace the installation on {Office.MachineName}."
+        : _review ? $"Repair Office on {Office.MachineName}."
+        : _session?.State switch
+        {
+            "created" when NeedsHelper => $"Open this page on {Office.MachineName} and allow the recovery app to run.",
+            "created" when _session.LaunchMethod == "agent" => $"Keep {Office.MachineName} online so its maintenance service can connect.",
+            "created" => $"Approve the Windows prompt on {Office.MachineName} if it appears.",
+            "removalinprogress" or "redeemed" => $"Keep {Office.MachineName} on and connected. You can close this dialog.",
+            "connected" => "Waiting for Office to check in with the server.",
+            "ready" when ReplacementId is not null => "Open the new Office to manage this computer.",
+            "ready" when !Connected => "Repair finished. Waiting for the latest Office status.",
+            "ready" when Office.Status == "draining" => "The connection is verified. New jobs are still paused.",
+            "ready" => "The server verified the connection.",
+            "failed" or "recoveryrequired" when Blocker is not null => Blocker,
+            "recoveryrequired" => "Review the recovery details before replacing this installation.",
+            "failed" => "Check the network on the Office computer before trying again.",
+            _ when Connected => Office.Status == "draining" ? "New jobs are paused." : "This Office is checking in normally.",
+            _ when !Windows => $"Use the signed installer on {Office.MachineName}, then check again.",
+            _ when Blocker is not null => Blocker,
+            _ when _session?.State is "expired" or "revoked" => "The previous request ended. Review the connection before retrying.",
+            _ => $"Check that {Office.MachineName} is on and connected to the internet."
+        };
+
     private RenderFragment RecoveryDownload => @<text>@if (PackageUrl is not null)
-        { <MudButton Href="@PackageUrl" Target="_blank" rel="noopener noreferrer">Get recovery app</MudButton> }
-        else { <MudText Typo="Typo.caption" Class="d-block mt-2">A recovery download is not available from this server yet.</MudText> }</text>;
-    private string Stage => _session?.State is "connected" or "ready" ? "Reconnect" : _session?.State == "redeemed" ? _operation == "upgrade" ? "Update" : "Repair" : "Prepare";
-    private string Title => _session?.State switch
+        { <MudButton Href="@PackageUrl" Target="_blank" rel="noopener noreferrer" StartIcon="@Icons.Material.Outlined.Download">@(Windows ? "Get recovery app" : "Get Office installer")</MudButton> }
+        else { <p>No installer is available from this server.</p> }</text>;
+
+    public async Task OpenAsync()
     {
-        null => _operation == "upgrade" ? "Update this Office" : "Let's get this Office ready",
-        "created" when _session.RecoveryAction == "removed" => "Install your Office again",
-        "created" when _session.RecoveryAction == "remove" => "Ready to reinstall",
-        "created" => "Ready to check this computer",
-        "removalinprogress" => "Removing the old installation",
-        "redeemed" => _operation == "upgrade" ? "Updating your Office" : "Repairing your Office",
-        "connected" => "Checking the connection",
-        "ready" => "Your Office is connected",
-        _ => _operation == "upgrade" ? "Update needs attention" : "Repair needs attention"
-    };
-    private string Description => _session?.State switch
+        if (Succeeded && ReplacementId is null && !Connected) _session = null;
+        _open = true;
+        _resumeRequested = false;
+        Back();
+        StateHasChanged();
+        if (!_initializing && !_busy)
+        {
+            await RefreshAsync();
+            StateHasChanged();
+        }
+    }
+
+    protected override void OnParametersSet()
     {
-        "created" when _session.RecoveryAction == "removed" => "Get the recovery app on this computer, then open it to finish setting up your Office.",
-        "created" when _session.RecoveryAction == "remove" => "Continue on the Office computer to remove its old installation. We will guide you through setting it up again.",
-        "created" => "The recovery app will check that it is safe to repair this Office.",
-        "removalinprogress" => "Keep the computer on while the old installation is removed.",
-        "redeemed" => "Keep the computer on. We'll take care of the services and connection.",
-        "connected" => "The repair has finished. We're waiting for this Office to reconnect.",
-        "ready" => "The connection has been verified. You can start work again when you're ready.",
-        _ when _operation == "upgrade" => "We'll finish current work, install the available software, and check the connection.",
-        _ => "We'll check the computer, repair its connection, and confirm it is working."
-    };
+        if (_review && !_busy && Connected && !Failed) Back();
+    }
+
+    private void Close() => _open = false;
+    private void Back() { _review = _confirmRemoval = false; _notice = null; }
+    private void ReviewRepair() { if (CanRepair) _review = true; }
+    private void ReviewReinstall() { if (CanReinstall) _confirmRemoval = true; }
+    private async Task ViewActivityAsync() { Close(); await OnActivity.InvokeAsync(); }
+    private async Task ResumeAsync()
+    {
+        if (Disabled || Office.Status != "draining" || !Connected || OperationInProgress) return;
+        _resumeRequested = true;
+        await OnResume.InvokeAsync();
+    }
+
     protected override async Task OnInitializedAsync()
     {
-        try { Accept(await SetupApi.GetActiveLocalOfficeSetupSessionAsync(_lifetime.Token)); }
-        catch (Exception ex) when (ex is HttpRequestException or ApiClientException or TaskCanceledException)
-        { Fail("We couldn't check for a repair in progress. Try again.", ex.Message); }
-        finally { _initializing = false; }
-        await InProgressChanged.InvokeAsync(OperationInProgress);
-        if (_session is not null) await OnSessionChanged.InvokeAsync(_session);
+        await RefreshAsync();
+        _initializing = false;
         _poll = PollAsync();
     }
+
     private void Accept(LocalOfficeSetupActionResponse result)
     {
         if (!result.Succeeded)
         {
-            Fail(result.ErrorCode == "local_setup_in_progress" ? "Another Office setup is still running. Let it finish, then retry this repair."
-                : "The repair could not continue. Review the repair details or try again.", result.Message);
+            Fail(result.ErrorCode == "local_setup_in_progress" ? "Another Office setup is still running. Let it finish, then retry."
+                : "The request could not continue. Check the technical details and try again.", result.Message);
             return;
         }
-        // Polling an unrelated onboarding session must not erase this repair's error.
-        if (result.Session is { } session && session.UpgradeOfficeId == Office.Id)
+        if (result.Session is not { AutomaticUpdate: false } session || session.UpgradeOfficeId != Office.Id)
         {
-            if (session.AutomaticUpdate) return;
-            if (_ignoreCompleted && session.State == "ready") return;
-            // Only hide the previous completion while choosing a new update. Once
-            // its session is accepted, its eventual completion must reach the UI.
-            _ignoreCompleted = false;
-            _error = null;
-            // Retain completion even if the separately refreshed fleet snapshot
-            // still has an old heartbeat; do not offer installation again.
-            _session = session;
-            if (session.RecoveryAction == "upgrade") _operation = "upgrade";
-            _diagnostic = session.ErrorMessage;
-            if (session.State == "failed") _error = session.RecoveryAction is "repair" or "upgrade"
-                ? _operation == "upgrade" ? "We couldn't finish the update. Review the details below and try again." : "We couldn't finish the repair. Try again or review reinstall."
-                : "Setup needs attention. Review the details before continuing.";
+            if (result.ErrorCode == "local_setup_in_progress")
+                Fail("Another Office operation is already running. Finish it before retrying.", result.Message);
+            return;
         }
+        // The active endpoint can return a historical completion. Only show success for
+        // a session we followed, or a replacement whose new Office link we need to keep.
+        if (_session?.Id != session.Id && session.State == "ready" && (session.ConnectedOfficeId is null || session.ConnectedOfficeId == Office.Id)) return;
+        if (_session?.Id != session.Id || _session.State != session.State)
+        {
+            Back();
+            _error = null;
+        }
+        _session = session;
+        if (_error is null) _diagnostic = session.ErrorMessage;
     }
+
     private void Fail(string message, string diagnostic) { _error = message; _diagnostic = diagnostic; }
+
+    private async Task NotifyAsync()
+    {
+        await InProgressChanged.InvokeAsync(OperationInProgress);
+        if (_session is not null) await OnSessionChanged.InvokeAsync(_session);
+    }
+
     private async Task StartAsync()
     {
-        if (CannotStart) return;
-        _busy = true; _error = null;
-        await InProgressChanged.InvokeAsync(true);
-        try
+        if (!_review || !CanRepair) return;
+        await RunAsync(async () =>
         {
-            Accept(await SetupApi.CreateLocalOfficeSetupSessionAsync(new("custom", Office.AllocatableCpuCount,
-                Office.AllocatableMemoryMb, Office.AllocatableDiskMb, Office.Id, Repair: _operation != "upgrade"), _lifetime.Token));
-            await OnChanged.InvokeAsync();
-        }
-        catch (Exception ex) when (ex is HttpRequestException or ApiClientException or TaskCanceledException)
-        { Fail("We couldn't start the repair. Check that this Office has finished its work, then try again.", ex.Message); }
-        finally { _busy = false; await InProgressChanged.InvokeAsync(OperationInProgress); }
+            var result = await SetupApi.CreateLocalOfficeSetupSessionAsync(new("custom", Office.AllocatableCpuCount,
+                Office.AllocatableMemoryMb, Office.AllocatableDiskMb, Office.Id, Repair: true), _lifetime.Token);
+            Accept(result);
+            // This click authorizes only a newly requested, non-destructive service repair.
+            // A recovered handoff or Windows prompt still gets its own Continue action.
+            if (result is { Succeeded: true, ErrorCode: null, Session: { State: "created", RecoveryAction: "repair",
+                    LaunchMethod: "agent", AdministratorApprovalRequestedAt: null } created } && _session?.Id == created.Id)
+                await LaunchSessionAsync();
+        });
     }
+
     private async Task ReinstallAsync()
     {
-        if (_busy || Disabled || !_confirmRemoval || _session is null) return;
-        _busy = true;
-        try { Accept(await SetupApi.SelectLocalOfficeRecoveryAsync(_session.Id, "remove", _lifetime.Token)); }
-        catch (Exception ex) when (ex is HttpRequestException or ApiClientException or TaskCanceledException)
-        { Fail("We couldn't prepare the reinstall. Try again.", ex.Message); }
-        finally { _busy = false; _confirmRemoval = false; await InProgressChanged.InvokeAsync(OperationInProgress); }
+        if (!_confirmRemoval || !CanReinstall || _session is null) return;
+        await RunAsync(async () => Accept(await SetupApi.SelectLocalOfficeRecoveryAsync(_session.Id, "remove", _lifetime.Token)));
     }
-    private async Task LaunchAsync()
+
+    private async Task RunAsync(Func<Task> action)
     {
-        if (_busy || Disabled || _session is null || _session.AdministratorApprovalRequestedAt is not null) return;
         _busy = true;
-        try
-        {
-            if (_session.LaunchUri is null || _session.AdministratorApprovalRequestedAt is not null)
-                Accept(await SetupApi.RefreshLocalOfficeSetupSessionHandoffAsync(_session.Id, _lifetime.Token));
-            if (_error is not null || _session.LaunchUri is null) return;
-            Accept(await SetupApi.LaunchLocalOfficeSetupSessionAsync(_session.Id, new(_session.LaunchUri), _lifetime.Token));
-            if (_error is null && _session.LaunchMethod == "protocol" && _session.LaunchUri is not null)
-                await (await ModuleAsync()).InvokeVoidAsync("launchExternalUri", _session.LaunchUri);
-        }
+        _revision++;
+        _error = null;
+        await InProgressChanged.InvokeAsync(true);
+        try { await action(); }
         catch (Exception ex) when (ex is HttpRequestException or ApiClientException or TaskCanceledException or JSException)
-        { Fail("The Office maintenance request could not continue. Check its status and retry.", ex.Message); }
-        finally { _busy = false; await InProgressChanged.InvokeAsync(OperationInProgress); }
+        { Fail("We couldn’t complete the request. Check the Office status before retrying.", ex.Message); }
+        finally
+        {
+            _busy = false;
+            Back();
+            await NotifyAsync();
+            await OnChanged.InvokeAsync();
+        }
     }
+
+    private Task LaunchAsync() => _busy || !NeedsLaunch || Blocker is not null ? Task.CompletedTask : RunAsync(LaunchSessionAsync);
+
+    private async Task LaunchSessionAsync()
+    {
+        if (_session is not { State: "created", AdministratorApprovalRequestedAt: null } session) return;
+        if (session.LaunchUri is null)
+            Accept(await SetupApi.RefreshLocalOfficeSetupSessionHandoffAsync(session.Id, _lifetime.Token));
+        if (_error is not null || _session.LaunchUri is null || !NeedsLaunch || Blocker is not null) return;
+        Accept(await SetupApi.LaunchLocalOfficeSetupSessionAsync(session.Id, new(_session.LaunchUri), _lifetime.Token));
+        if (_error is null && NeedsHelper && _session.LaunchUri is not null)
+            await (await ModuleAsync()).InvokeVoidAsync("launchExternalUri", _session.LaunchUri);
+    }
+
     private async Task OpenHelperAsync()
     {
-        if (_busy || Disabled || _session?.LaunchMethod != "protocol") return;
-        _busy = true;
-        try
+        if (_busy || Disabled || !NeedsHelper || _session is null) return;
+        await RunAsync(async () =>
         {
             Accept(await SetupApi.RefreshLocalOfficeSetupSessionHandoffAsync(_session.Id, _lifetime.Token));
-            if (_error is null && _session.LaunchMethod == "protocol" && _session.LaunchUri is not null)
+            if (_error is null && NeedsHelper && _session.LaunchUri is not null)
                 await (await ModuleAsync()).InvokeVoidAsync("launchExternalUri", _session.LaunchUri);
-        }
-        catch (Exception ex) when (ex is HttpRequestException or ApiClientException or JSException or TaskCanceledException)
-        { Fail("Open this page on the Office computer and try again.", ex.Message); }
-        finally { _busy = false; }
+        });
     }
+
     private async Task<IJSObjectReference> ModuleAsync() => _module ??= await JS.InvokeAsync<IJSObjectReference>("import", "./_content/CSweet.UI/js/auth-security.js");
-    private async Task CopyPageAsync() => await (await ModuleAsync()).InvokeVoidAsync("copyText", Navigation.Uri);
-    private async Task CopyDetailsAsync() => await (await ModuleAsync()).InvokeVoidAsync("copyText",
+    private Task CopyPageAsync() => CopyAsync(Navigation.ToAbsoluteUri($"/settings/offices/{Office.Id}#upgrade").AbsoluteUri);
+    private Task CopyDetailsAsync() => CopyAsync(
         $"Office: {Office.Name}\nComputer: {Office.MachineName}\nVersion: {Office.NodeVersion}\nStatus: {Office.Status}\nRepair: {_session?.State}\nDetails: {_diagnostic ?? _session?.Message}");
+    private async Task CopyAsync(string value)
+    {
+        try { await (await ModuleAsync()).InvokeVoidAsync("copyText", value); _notice = "Copied."; }
+        catch (JSException) { _notice = "Couldn’t copy to the clipboard."; }
+    }
+
+    private async Task CheckAgainAsync()
+    {
+        if (_refreshRequested || _busy) return;
+        _refreshRequested = true;
+        _notice = null;
+        try
+        {
+            await RefreshAsync();
+            await OnChanged.InvokeAsync();
+            if (!_statusUnknown) _notice = $"Checked at {DateTime.Now:t}";
+        }
+        finally { _refreshRequested = false; }
+    }
+
+    private async Task RefreshAsync()
+    {
+        var revision = ++_revision;
+        try
+        {
+            var result = InFlight && _session is not null
+                ? await SetupApi.GetLocalOfficeSetupSessionAsync(_session.Id, _lifetime.Token)
+                : await SetupApi.GetActiveLocalOfficeSetupSessionAsync(_lifetime.Token);
+            if (revision != _revision || _lifetime.IsCancellationRequested) return;
+            if (_statusUnknown && result.Succeeded) _error = _diagnostic = null;
+            _statusUnknown = !result.Succeeded;
+            Accept(result);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or ApiClientException or TaskCanceledException)
+        {
+            if (revision != _revision || _lifetime.IsCancellationRequested) return;
+            _statusUnknown = true;
+            Fail("Couldn’t check the repair status. We’ll keep checking.", ex.Message);
+        }
+        await NotifyAsync();
+    }
+
     private async Task PollAsync()
     {
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(5));
@@ -314,17 +457,10 @@ else
             while (await timer.WaitForNextTickAsync(_lifetime.Token))
                 await InvokeAsync(async () =>
                 {
-                    if (_busy) return;
-                    try
-                    {
-                        Accept(_session is null ? await SetupApi.GetActiveLocalOfficeSetupSessionAsync(_lifetime.Token)
-                            : await SetupApi.GetLocalOfficeSetupSessionAsync(_session.Id, _lifetime.Token));
-                    }
-                    catch (Exception ex) when (ex is HttpRequestException or ApiClientException or TaskCanceledException)
-                    { Fail("Connection interrupted. We'll keep checking the repair status.", ex.Message); }
-                    await OnChanged.InvokeAsync();
-                    await InProgressChanged.InvokeAsync(OperationInProgress);
-                    if (_session is not null) await OnSessionChanged.InvokeAsync(_session);
+                    if (_busy || _refreshRequested || (!_open && !InFlight && !_statusUnknown)) return;
+                    var wasRunning = InFlight;
+                    await RefreshAsync();
+                    if (wasRunning && !InFlight) await OnChanged.InvokeAsync();
                     StateHasChanged();
                 });
         }

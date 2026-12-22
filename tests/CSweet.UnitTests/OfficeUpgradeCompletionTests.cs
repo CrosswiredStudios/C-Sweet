@@ -12,7 +12,6 @@ public sealed class OfficeUpgradeCompletionTests
     public void NewUpdateAcceptsCompletionAfterReconnect(bool freshHeartbeat)
     {
         var component = CreateComponent(freshHeartbeat);
-        Invoke(component, "BeginUpdate");
         var session = Session(component.Office.Id, "created");
         Accept(component, session);
         Accept(component, session with { State = "redeemed" });
@@ -27,10 +26,9 @@ public sealed class OfficeUpgradeCompletionTests
     }
 
     [Fact]
-    public void OpeningUpdateIgnoresPreviousCompletionUntilNewSessionIsAccepted()
+    public void ConnectionCheckIgnoresPreviousCompletionUntilNewSessionIsAccepted()
     {
         var component = CreateComponent(freshHeartbeat: false);
-        Invoke(component, "BeginUpdate");
 
         Accept(component, Session(component.Office.Id, "ready"));
         Assert.Null(CurrentSession(component));
@@ -47,7 +45,6 @@ public sealed class OfficeUpgradeCompletionTests
     public void AnotherOfficesProgressDoesNotEnableOldCompletion()
     {
         var component = CreateComponent(freshHeartbeat: false);
-        Invoke(component, "BeginUpdate");
         Accept(component, Session(Guid.NewGuid(), "created"));
         Accept(component, Session(component.Office.Id, "ready"));
 

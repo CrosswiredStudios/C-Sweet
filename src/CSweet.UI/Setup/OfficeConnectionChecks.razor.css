@@ -1,0 +1,15 @@
+.connection-checks { container-type:inline-size; }
+.check-row, .check-status { display:flex; align-items:center; gap:.75rem; }
+.check-row { padding:.95rem 0; font-size:.9rem; overflow-wrap:anywhere; }
+.check-row + .check-row { border-top:1px solid var(--mud-palette-lines-default); }
+.check-row small { display:block; font-size:.8rem; color:var(--mud-palette-text-secondary); }
+.passed { --tone:color-mix(in srgb,var(--mud-palette-success) 55%,var(--mud-palette-text-primary)); }
+.attention { --tone:color-mix(in srgb,var(--mud-palette-warning) 48%,var(--mud-palette-text-primary)); }
+.check-icon, .check-status { color:var(--tone); background:color-mix(in srgb,currentColor 10%,var(--mud-palette-surface)); }
+.check-icon { display:grid; place-items:center; flex:none; width:2.25rem; height:2.25rem; border-radius:11px; }
+.check-status { margin-left:auto; border-radius:2rem; font-size:.78rem; padding:.3rem .65rem; font-weight:650; gap:.3rem; white-space:nowrap; }
+.check-status ::deep .mud-icon-root { font-size:1rem; }
+@container(max-width:315px) {
+    .check-icon { display:none; }
+    .check-row { gap:.35rem; }
+}

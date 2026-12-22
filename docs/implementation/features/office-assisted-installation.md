@@ -295,12 +295,27 @@ retain the explicit reconnect/remove recovery flow.
 
 The focused `OfficeUpdateDialog` and durable coordinator replace the manual pause/install/resume sequence for updates. See [automatic Office updates](office-automatic-updates.md) for preparation receipts, confirmed teardown, reconnection/version checks, interrupted-job recovery, deployment requirements, and the code map. Connection repair retains its independent recovery flow.
 
+## Office details and connection help
+
+`ExecutionFleet` keeps device identity, connection help and work controls above the Overview,
+Activity and Settings tabs. The fleet help action links to `/settings/offices/{id}#upgrade` for
+compatibility. `OfficeConnectionChecks` shows the heartbeat and certificate independently.
+The resource strip shows configured limits. Activity supplies the count of active assignments.
+
+`LocalOfficeUpgrade` guides Windows repairs through Check, Review, Repair and Verify.
+An unknown or nonzero job count blocks starting repair and reinstall. The server checks again
+in `ExecutionFleetService.CanRepairOfficeAsync`. Confirming repair starts a new maintenance
+service request. Reopening an existing request only reads progress until the user takes action.
+The user can close the dialog while it runs and resume work after a verified connection.
+Reinstallation requires separate confirmation. Other operating systems use the signed installer
+on the destination computer. See `OfficeConnectionDialogTests` for the interaction coverage.
+
 ## Update dialog completion (2026-09-28, historical manual flow)
 
-`LocalOfficeUpgrade.BeginUpdate` suppresses a previous completed session while the user prepares
-a new update. `LocalOfficeUpgrade.Accept` clears that suppression when it accepts the new session,
-then retains its `ready` response so the dialog displays success and **Resume work**. Keeping the
-suppression set discarded every subsequent completion and left the dialog at **Checking the connection**
+`LocalOfficeUpgrade.Accept` now matches completion to the tracked session ID. It retains that
+session's `ready` response so the dialog displays success and can offer **Resume work**.
+The historical manual update flow used a suppression flag. Leaving it set discarded
+every subsequent completion and left the dialog at **Checking the connection**
 even after `ExecutionFleetService.GetLocalSetupSessionAsync` persisted `Ready`.
 
 For an already stuck browser, reload the page and use **Allow new work** after confirming the Office's

@@ -1,0 +1,33 @@
+@using CSweet.Contracts.Setup
+
+@{
+    var now = DateTimeOffset.UtcNow;
+    var recent = OfficePresentation.HasRecentHeartbeat(Office, now);
+    var valid = Office.CertificateExpiresAt > now;
+}
+<div class="connection-checks">
+    @Check(Icons.Material.Outlined.Wifi, "Heartbeat",
+        Office.LastHeartbeatAt is { } seen ? $"Last seen {seen.ToLocalTime():g}" : "No heartbeat reported",
+        recent, recent ? "Received" : "Missing")
+    @Check(Icons.Material.Outlined.VerifiedUser, "Certificate",
+        Office.CertificateExpiresAt is { } expiry ? $"{(valid ? "Expires" : "Expired")} {expiry.ToLocalTime():g}" : null,
+        valid, valid ? "Valid" : Office.CertificateExpiresAt is null ? "Unknown" : "Expired")
+    @if (ShowJobs)
+    {
+        @Check(Icons.Material.Outlined.Layers, "Active jobs", null, ActiveWork == 0,
+            ActiveWork switch { null => "Unknown", 0 => "None", _ => $"{ActiveWork} active" })
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public ExecutionNodeSummaryResponse Office { get; set; } = default!;
+    [Parameter] public bool ShowJobs { get; set; }
+    [Parameter] public int? ActiveWork { get; set; }
+
+    private RenderFragment Check(string icon, string label, string? detail, bool ok, string status) =>
+        @<div class="check-row @(ok ? "passed" : "attention")">
+            <span class="check-icon"><MudIcon Icon="@icon" Size="Size.Small" /></span>
+            <div><strong>@label</strong>@if (detail is not null) { <small>@detail</small> }</div>
+            <span class="check-status"><MudIcon Icon="@(ok ? Icons.Material.Outlined.Check : Icons.Material.Outlined.ErrorOutline)" />@status</span>
+        </div>;
+}

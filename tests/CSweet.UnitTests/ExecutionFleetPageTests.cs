@@ -5,19 +5,6 @@ namespace CSweet.UnitTests;
 public sealed class ExecutionFleetPageTests
 {
     [Fact]
-    public void OfflineOffice_ExplainsReconnectInsteadOfOfferingResume()
-    {
-        var source = File.ReadAllText(Path.Combine(
-            FindRepositoryRoot(), "src", "CSweet.UI", "Pages", "ExecutionFleet.razor"));
-
-        Assert.Contains("Status(node) == \"Offline\"", source, StringComparison.Ordinal);
-        LocalizedSource.AssertContains("Open Office care to get it working again", source);
-        Assert.Contains("<MudProgressLinear Indeterminate=\"true\"", source, StringComparison.Ordinal);
-        Assert.Contains("else if (node.Status == \"draining\")", source, StringComparison.Ordinal);
-        Assert.DoesNotContain("node.Status == \"draining\" || node.Status == \"offline\"", source, StringComparison.Ordinal);
-    }
-
-    [Fact]
     public void NodeAction_DisplaysTheServerMutationMessage()
     {
         var source = File.ReadAllText(Path.Combine(

@@ -54,7 +54,7 @@ public sealed class SettingsWorkspaceRenderingTests
     }
 
     [Theory]
-    [InlineData(0, "Software &amp; connection")]
+    [InlineData(0, "Technical details")]
     [InlineData(1, "Recent work")]
     [InlineData(2, "Office settings")]
     public async Task OfficeDetailTabsRetainTheirManagementSections(int tab, string expected)
@@ -63,6 +63,22 @@ public sealed class SettingsWorkspaceRenderingTests
         Assert.Contains(expected, html);
         if (Environment.GetEnvironmentVariable("CSWEET_SETTINGS_PREVIEWS") is string path)
             await File.WriteAllTextAsync(Path.Combine(path, $"settings-office-{tab}.html"), html);
+    }
+
+    [Fact]
+    public async Task OfflineOfficeShowsConnectionHelpAndNoResumeUntilConnected()
+    {
+        var api = new SettingsApi("review", paused: true) { Offline = true };
+        var html = await RenderAsync(typeof(ExecutionFleet), api, officeTab: 0, openMethod: "OpenCareAsync");
+        Assert.Contains("office-limits", html);
+        Assert.Contains("CPU limit", html);
+        Assert.Contains("Connection help", html);
+        Assert.Contains("Office is offline", html);
+        Assert.Contains("Review repair", html);
+        Assert.DoesNotContain("Resume work", html);
+        Assert.DoesNotContain(api.Methods, x => x != HttpMethod.Get);
+        if (Environment.GetEnvironmentVariable("CSWEET_SETTINGS_PREVIEWS") is string path)
+            await File.WriteAllTextAsync(Path.Combine(path, "office-connection.html"), html);
     }
 
     [Theory]
@@ -286,6 +302,7 @@ public sealed class SettingsWorkspaceRenderingTests
 
     private sealed class SettingsApi(string? updateScenario = null, bool paused = false) : HttpMessageHandler
     {
+        public bool Offline { get; init; }
         public static readonly Guid OfficeId = Guid.Parse("10000000-0000-0000-0000-000000000001");
         public List<HttpMethod> Methods { get; } = [];
         public string ProviderProfiles { get; init; } = "[]";
@@ -341,7 +358,7 @@ public sealed class SettingsWorkspaceRenderingTests
             if (updateScenario is not null && path == "/api/execution-fleet") json = $$"""
                 {"pools":[{"id":"00000000-0000-0000-0000-000000000000","name":"Default","isEnabled":true,"requiredLabels":{},"allowedBusinessIds":[]}],
                  "standardWorkspacesAvailableByOffice":{"{{OfficeId}}":4},"activeAssignmentsByOffice":{"{{OfficeId}}":1},
-                 "nodes":[{"id":"{{OfficeId}}","name":"Studio Office","machineName":"studio-desktop","operatingSystem":"windows","architecture":"x64","nodeVersion":"{{(updateScenario == "ready" ? "0.20.7" : "0.20.6")}}","status":"{{(paused ? "draining" : "ready")}}","workPauseReason":{{(paused ? "\"user\"" : "null")}},"certificateExpiresAt":"{{DateTimeOffset.UtcNow.AddDays(1):O}}","lastHeartbeatAt":"{{DateTimeOffset.UtcNow:O}}","providers":[],"labels":{},"allocatableCpuCount":8,"allocatableMemoryMb":16000,"maximumConcurrentWorkloads":4}],"recentAssignments":[],"installationOverrides":[]}
+                 "nodes":[{"id":"{{OfficeId}}","name":"Studio Office","machineName":"studio-desktop","operatingSystem":"windows","architecture":"x64","nodeVersion":"{{(updateScenario == "ready" ? "0.20.7" : "0.20.6")}}","status":"{{(paused ? "draining" : "ready")}}","workPauseReason":{{(paused ? "\"user\"" : "null")}},"certificateExpiresAt":"{{DateTimeOffset.UtcNow.AddDays(1):O}}","lastHeartbeatAt":"{{DateTimeOffset.UtcNow.AddMinutes(Offline ? -15 : 0):O}}","providers":[],"labels":{},"allocatableCpuCount":8,"allocatableMemoryMb":16000,"maximumConcurrentWorkloads":4}],"recentAssignments":[],"installationOverrides":[]}
                 """;
             if (updateScenario is not null && path == "/api/execution-fleet/updates") json = $$"""
                 {"latestVersion":"0.20.7","warning":"Published development bundle","checkedAt":"{{DateTimeOffset.UtcNow:O}}","packages":[{"officeId":"{{OfficeId}}","version":"0.20.7","source":"github"}]}

@@ -1,4 +1,30 @@
-.office-repair-guide { max-width: 760px; padding: .5rem 0; }
-.repair-stages { display: flex; gap: .65rem; margin: 1.5rem 0; flex-wrap: wrap; }
-.repair-stages span { padding: .45rem 1rem; border-radius: 2rem; background: var(--mud-palette-background-gray); color: var(--mud-palette-text-secondary); font-size: .85rem; }
-.repair-stages .current { background: var(--mud-palette-primary); color: var(--mud-palette-primary-text); font-weight: 600; }
+.office-repair-guide { font-size:.9rem; color:var(--mud-palette-text-primary); overflow-wrap:anywhere; }
+.care-header, .care-footer, .care-links, .care-impact, .care-details summary { display:flex; align-items:center; gap:.65rem; }
+.care-header { font-size:1rem; font-weight:650; padding-bottom:.55rem; border-bottom:1px solid var(--mud-palette-lines-default); overflow-wrap:anywhere; }
+.care-header small, p { color:var(--mud-palette-text-secondary); font-weight:400; }
+.care-header ::deep .mud-icon-button, .care-details summary ::deep .mud-icon-root:last-child { margin-left:auto; }
+.care-footer, .care-links { flex-wrap:wrap; }
+.care-footer { width:100%; justify-content:flex-end; border-top:1px solid var(--mud-palette-lines-default); padding:.85rem .75rem .4rem; }
+h2 { font-size:1.3rem; font-weight:700; line-height:1.3; letter-spacing:-.025em; margin:0; }
+p { margin:.3rem 0 .65rem; font-size:.875rem; }
+.repair-stages { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); padding:0; margin:.5rem 0 1.5rem; list-style:none; }
+.repair-stages li { position:relative; display:flex; flex-direction:column; align-items:center; gap:.5rem; font-size:.8rem; color:var(--mud-palette-text-secondary); }
+.repair-stages li:not(:last-child)::after { content:""; position:absolute; top:17px; left:calc(50% + 22px); right:calc(-50% + 22px); height:2px; background:var(--mud-palette-lines-default); }
+.repair-stages li.complete::after { background:var(--mud-palette-success); }
+.repair-stages span, .care-impact ::deep .mud-icon-root { display:grid; place-items:center; width:36px; height:36px; border-radius:50%; background:color-mix(in srgb,currentColor 10%,var(--mud-palette-surface)); }
+.repair-stages .current { color:var(--mud-palette-primary); font-weight:700; }
+.repair-stages .current span { background:var(--mud-palette-primary); color:var(--mud-palette-primary-text); box-shadow:0 0 0 4px color-mix(in srgb,var(--mud-palette-primary) 12%,transparent); }
+.repair-stages .complete span { color:var(--mud-palette-success); }
+.care-impact { padding:1rem 0; }
+.care-impact + .care-impact { border-top:1px solid var(--mud-palette-lines-default); }
+.care-impact ::deep .mud-icon-root { padding:8px; border-radius:10px; color:var(--mud-palette-primary); }
+.care-impact p { margin:.15rem 0 0; font-size:.82rem; }
+.care-details { margin-top:.75rem; }
+.care-details summary { padding:.6rem 0; cursor:pointer; color:var(--mud-palette-text-secondary); font-size:.825rem; font-weight:600; }
+.care-details summary::-webkit-details-marker { display:none; }
+.care-details[open] summary ::deep .mud-icon-root:last-child { transform:rotate(180deg); }
+@media(max-width:500px) {
+    .care-footer { padding-inline:.25rem; gap:.35rem; }
+    .care-footer ::deep .mud-button-root { flex:1 1 auto; min-height:44px; }
+    .repair-stages li { font-size:.73rem; }
+}
