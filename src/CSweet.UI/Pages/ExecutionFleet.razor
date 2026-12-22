@@ -15,8 +15,8 @@
 
 @if (_fleet?.Nodes.FirstOrDefault(x => x.Id == _updateOfficeId) is { } updateOffice)
 {
-    <OfficeUpdateDialog @key="updateOffice.Id" Office="updateOffice" TargetVersion="@UpdateTarget(updateOffice)"
-        UseLocalSource="@CanBuildLocally(updateOffice)" ActiveWork="@ActiveWork(updateOffice.Id)"
+    <OfficeUpdateDialog @key="(updateOffice.Id, _reviewId)" Office="updateOffice" TargetVersion="@UpdateTarget(updateOffice)"
+        ReleaseWarning="@_updates?.Warning" UseLocalSource="@CanBuildLocally(updateOffice)" ActiveWork="@ActiveWork(updateOffice.Id)"
         @bind-Visible="_showUpdate" SessionChanged="UpdateSessionChanged" OnChanged="LoadAsync" OnRepair="OpenRepairAsync" />
 }
 
@@ -25,20 +25,25 @@
         <div>
             <MudText Typo="Typo.overline" Color="Color.Primary">@L["ExecutionFleet.ServerSettings"]</MudText>
             <MudText Typo="Typo.h3">@(SelectedOffice?.Name ?? "Offices")</MudText>
-            <MudText Color="Color.Secondary">@(OfficeId is null ? "Manage every Office connected to this server, wherever it runs." : "Manage this computer and the work it runs.")</MudText>
         </div>
-        <div class="office-actions">
+        <div class="office-actions fleet-header-actions">
             @if (OfficeId is not null)
             {
-                <MudButton Href="/settings/offices" Variant="Variant.Outlined">@L["ExecutionFleet.AllOffices"]</MudButton>
+                <MudButton StartIcon="@Icons.Material.Outlined.ArrowBack" Href="/settings/offices" Variant="Variant.Outlined">@L["ExecutionFleet.AllOffices"]</MudButton>
                 @if (_careInProgress) { <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="OpenCareAsync">@L["ExecutionFleet.ViewProgress"]</MudButton> }
             }
-            else
+            <MudIconButton Icon="@Icons.Material.Outlined.Refresh" aria-label="@L["Common.Refresh"]" title="@L["Common.Refresh"]"
+                           Disabled="@(_busy || _refreshing)" OnClick="LoadAsync" />
+            <MudButton StartIcon="@Icons.Material.Outlined.CloudDownload" Variant="Variant.Outlined" aria-label="Check for updates"
+                       Disabled="@(_checkingUpdates || _loading)" OnClick="CheckUpdatesAsync">
+                <span class="release-label">@(_checkingUpdates ? "Checking…" : "Check for updates")</span>
+                <span class="release-label-short">@(_checkingUpdates ? "Checking…" : "Updates")</span>
+            </MudButton>
+            @if (OfficeId is null)
             {
-                <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="() => _showSetup = !_showSetup">@(_showSetup ? "Close setup" : "Add Office")</MudButton>
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@(SetupEnrollmentId.HasValue ? Icons.Material.Outlined.PlayArrow : Icons.Material.Outlined.Add)"
+                           OnClick="OpenSetup">@(_showSetup || SetupEnrollmentId is null ? "Add Office" : "Resume setup")</MudButton>
             }
-            <MudButton Variant="Variant.Outlined" Disabled="@(_checkingUpdates || _loading)" OnClick="CheckUpdatesAsync">@(_checkingUpdates ? "Checking for updates…" : "Check for updates")</MudButton>
-            <MudButton Variant="Variant.Outlined" Disabled="@(_busy || _refreshing)" OnClick="LoadAsync">@L["Common.Refresh"]</MudButton>
         </div>
     </MudPaper>
 
@@ -50,11 +55,7 @@
     {
         <MudAlert Severity="Severity.Warning" role="status">@_updateError</MudAlert>
     }
-    @if (_updates is not null)
-    {
-        <MudText Typo="Typo.caption" role="status">@(_updates.Source == "local-setup" ? "Local setup version" : "Latest published release"): @_updates.LatestVersion · Checked @Heartbeat(_updates.CheckedAt). Versions below are last reported by each Office.</MudText>
-    }
-    @if (_updates?.Warning is { } updateWarning)
+    @if (OfficeId is not null && _updates?.Warning is { } updateWarning)
     {
         <MudAlert Severity="Severity.Info">@updateWarning</MudAlert>
     }
@@ -68,17 +69,22 @@
     }
     else if (_fleet is not null && OfficeId is null)
     {
-        <div class="office-directory-summary">@_fleet.Nodes.Count Office@(_fleet.Nodes.Count == 1 ? "" : "s") · @_fleet.Nodes.Count(HasUpdate) update@(_fleet.Nodes.Count(HasUpdate) == 1 ? "" : "s") available</div>
-        <div class="office-directory-summary">
-            @_fleet.StandardWorkspacesAvailableByOffice.Values.Sum() standard Linux workspaces available across assigned businesses
-            <span> · 2 vCPU · 2 GiB RAM · 20 GiB disk each</span>
+        var workspaceCount = _fleet.StandardWorkspacesAvailableByOffice.Values.Sum();
+        var updateCount = _fleet.Nodes.Count(n => HasUpdate(n) && !OfficeUpdateRunning(n.Id));
+        <div class="fleet-summary">
+            <span><MudIcon Icon="@Icons.Material.Outlined.Computer" /><strong>@_fleet.Nodes.Count</strong> @(_fleet.Nodes.Count == 1 ? "Office" : "Offices")</span>
+            <span><MudIcon Icon="@Icons.Material.Outlined.Widgets" /><strong>@workspaceCount</strong> @(workspaceCount == 1 ? "workspace free" : "workspaces free")</span>
+            @if (_updates is not null && updateCount > 0)
+            {
+                <span><MudIcon Icon="@Icons.Material.Outlined.SystemUpdateAlt" /><strong>@updateCount</strong> @(updateCount == 1 ? "update" : "updates")</span>
+            }
+            @if (_checkingUpdates)
+            {
+                <MudProgressCircular Size="Size.Small" Indeterminate="true" aria-label="Checking releases" />
+            }
         </div>
-        @if (_showSetup)
-        {
-            <MudPaper Elevation="1" Class="surface-panel command-section-wide">
-                <AgentExecutionSetupStep ShowNavigation="false" OnStatusChanged="_ => LoadAsync()" />
-            </MudPaper>
-        }
+        <AgentExecutionSetupStep @bind-Visible="_showSetup" TargetEnrollmentId="SetupEnrollmentId"
+                                 EnrollmentChanged="RememberSetup" FleetChanged="LoadAsync" Completed="ShowAddedOfficeAsync" />
         <section class="office-directory">
             @if (_fleet.Nodes.Count > 4 || _search.Length > 0 || _statusFilter != "all")
             {
@@ -103,40 +109,123 @@
             }
             else
             {
-                <div class="office-directory-grid">
-                            @foreach (var node in VisibleOffices)
-                            {
-                                <article class="office-directory-card" @key="node.Id">
-                                    <div class="office-card-heading"><div class="office-card-icon"><MudIcon Icon="@Icons.Material.Outlined.Computer" /></div><div class="office-card-name"><a class="office-name" href="@OfficeUrl(node.Id)">@node.Name</a><span class="office-meta">@node.MachineName · @node.OperatingSystem · @PoolName(node.ExecutionPoolId)</span></div><MudChip T="string" Size="Size.Small" Color="@(OfficeUpdateRunning(node.Id) ? Color.Primary : StatusColor(node))">@(OfficeUpdateRunning(node.Id) ? "Updating" : Status(node))</MudChip></div>
-                                    <div class="office-card-facts"><span>Office <strong>@(string.IsNullOrWhiteSpace(node.NodeVersion) ? "Unknown" : node.NodeVersion)</strong></span><span><strong>@ActiveWorkLabel(node.Id)</strong> running jobs</span><span>Last seen @Heartbeat(node.LastHeartbeatAt)</span></div>
-                                    @if (node.Status == "draining" && !OfficeUpdateRunning(node.Id))
+                <div class="fleet-surface">
+                    <table class="fleet-list">
+                        <caption class="office-sr-only">Offices on this server</caption>
+                        <thead>
+                            <tr>
+                                <th scope="col">Office</th>
+                                <th scope="col">@L["ExecutionFleet.Status"]</th>
+                                <th scope="col">Version</th>
+                                <th scope="col">Jobs</th>
+                                <th scope="col">Update</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                        @foreach (var node in VisibleOffices)
+                        {
+                            var running = OfficeUpdateRunning(node.Id);
+                            var session = _updateSession?.UpgradeOfficeId == node.Id ? _updateSession : null;
+                            var status = running ? "Updating" : Status(node);
+                            <tr @key="node.Id" class="@(node.Id == _addedOffice ? "fleet-added" : null)">
+                                <th scope="row">
+                                    <a class="office-name fleet-device" href="@OfficeUrl(node.Id)">
+                                        <span class="fleet-icon"><MudIcon Icon="@Icons.Material.Outlined.Computer" /></span>
+                                        <span>@node.Name
+                                            @if (node.Id == _addedOffice) { <span class="fleet-new">Just added</span> }
+                                            <small>
+                                                @if (!string.Equals(node.Name, node.MachineName, StringComparison.OrdinalIgnoreCase))
+                                                {
+                                                    @node.MachineName <text> · </text>
+                                                }
+                                                @(node.OperatingSystem switch { "windows" => "Windows", "linux" => "Linux", _ => node.OperatingSystem }) · @PoolName(node.ExecutionPoolId)
+                                            </small>
+                                        </span>
+                                    </a>
+                                </th>
+                                <td class="fleet-health">
+                                    <span class="fleet-badge @StatusClass(status)" title="Last seen @Heartbeat(node.LastHeartbeatAt)">
+                                        <MudIcon Icon="@StatusIcon(status)" />@status
+                                    </span>
+                                    @if (status == "Offline")
                                     {
-                                        <div class="office-card-pause"><div><strong>Work is paused</strong><p>This Office is not accepting new work. Resume work to let agents and builds run again.</p></div><MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Outlined.PlayArrow" Disabled="@(!CanAct(node))" OnClick='@(() => NodeActionAsync(node.Id, "resume"))'>Resume work</MudButton></div>
+                                        <small>Last seen @Heartbeat(node.LastHeartbeatAt)</small>
                                     }
-                                    @if (_updateSession?.UpgradeOfficeId == node.Id && (_updateSession.AutomaticUpdate && (OfficeUpdateRunning(node.Id) || _updateSession.State == "failed" || _updateSession.State == "ready" && !HasUpdate(node))))
+                                    @if (node.Status == "draining" && !running)
                                     {
-                                        <div class="office-card-update"><div><strong>@_updateSession.PhaseDisplayName</strong><p>@_updateSession.Message</p></div><MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="() => OpenOfficeUpdateAsync(node)">@(OfficeUpdateRunning(node.Id) ? "View progress" : "View result")</MudButton></div>
+                                        <span class="office-sr-only">Work is paused</span>
+                                        <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Outlined.PlayArrow"
+                                                   Disabled="@(!CanAct(node))" OnClick='@(() => NodeActionAsync(node.Id, "resume"))'>Resume work</MudButton>
                                     }
-                                    else if (HasUpdate(node))
-                                    {
-                                        <div class="office-card-update"><div><strong>Office @UpdateTarget(node) is available</strong><p>Update this Office and get back to work automatically.</p></div><MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@ActionsDisabled" OnClick="() => OpenOfficeUpdateAsync(node)">Review update</MudButton></div>
-                                    }
-                                    <div class="office-card-actions"><MudButton Href="@OfficeUrl(node.Id)" Size="Size.Small">Office details</MudButton>
-                                    @if (node.Status != "revoked" && node.Status != "pendingapproval")
-                                    {
-                                        <MudButton Href="@(OfficeUrl(node.Id) + "#upgrade")" Size="Size.Small">Connection help</MudButton>
-                                    }
+                                </td>
+                                <td class="fleet-version"><span class="fleet-label">Version </span>@(string.IsNullOrWhiteSpace(node.NodeVersion) ? "Unknown" : node.NodeVersion)</td>
+                                <td class="fleet-jobs"><span class="fleet-label">Jobs </span>@ActiveWorkLabel(node.Id)</td>
+                                <td class="fleet-update">
+                                    <div class="fleet-tools">
+                                        @if (running || session?.State == "failed")
+                                        {
+                                            <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary"
+                                                       StartIcon="@(running ? Icons.Material.Outlined.Sync : Icons.Material.Outlined.ErrorOutline)"
+                                                       OnClick="() => OpenOfficeUpdateAsync(node)">@(running ? "View progress" : "View issue")</MudButton>
+                                        }
+                                        else if (HasUpdate(node))
+                                        {
+                                            <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Outlined.SystemUpdateAlt"
+                                                       Disabled="@ActionsDisabled" OnClick="() => OpenOfficeUpdateAsync(node)">Review update</MudButton>
+                                        }
+                                        else if (session?.State == "ready")
+                                        {
+                                            <MudButton Size="Size.Small" Color="Color.Primary" StartIcon="@Icons.Material.Outlined.CheckCircle"
+                                                       OnClick="() => OpenOfficeUpdateAsync(node)">View result</MudButton>
+                                        }
+                                        else if (node.Status is not ("revoked" or "pendingapproval"))
+                                        {
+                                            <span class="fleet-release">@ReleaseStatus(node)</span>
+                                        }
+                                        @if (node.Status is not ("revoked" or "pendingapproval") && !running)
+                                        {
+                                            <MudIconButton Href="@(OfficeUrl(node.Id) + "#upgrade")" Size="Size.Small" Icon="@Icons.Material.Outlined.HelpOutline"
+                                                           aria-label="@($"Connection help for {node.Name}")" title="Connection help" />
+                                        }
                                     </div>
-                                </article>
-                            }
+                                    @if (running && session is not null)
+                                    {
+                                        <small role="status">@(OfficeUpdatePresentation.Step(session) is not null ? OfficeUpdatePresentation.StepLabel(session) + " · " : "")@session.PhaseDisplayName</small>
+                                    }
+                                    else if (session?.UpdateJobs?.Any(job => job.State == "Needs attention") == true)
+                                    {
+                                        <small>Job recovery needs attention</small>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                        </tbody>
+                    </table>
                 </div>
             }
-            <div class="office-directory-footer">Server-wide list · Office status updates automatically · Last checked @Heartbeat(_lastUpdated)</div>
+            <div class="fleet-footer">
+                @if (_updates is not null)
+                {
+                    <details>
+                        <summary><MudIcon Icon="@Icons.Material.Outlined.LocalOffer" Size="Size.Small" />
+                            @(_updates.Source == "local-setup" ? "Local setup" : "Release") @_updates.LatestVersion
+                            @if (_updates.Warning is not null) { <MudIcon Icon="@Icons.Material.Outlined.Info" Size="Size.Small" aria-label="Release notice" /> }
+                        </summary>
+                        <p>Checked @Heartbeat(_updates.CheckedAt) · Versions are last reported by each Office.</p>
+                        @if (_updates.Warning is not null) { <p>@_updates.Warning</p> }
+                    </details>
+                }
+                @if (_loadError is null)
+                {
+                    <span><MudIcon Icon="@Icons.Material.Outlined.Sync" Size="Size.Small" /> Auto-refresh · @_lastUpdated?.ToLocalTime().ToString("t")</span>
+                }
+            </div>
         </section>
         <MudExpansionPanels>
             <MudExpansionPanel Text="@L["ExecutionFleet.AdvancedWorkloadPoolsAndRouting"]">
         <MudPaper Elevation="1" Class="surface-panel command-section-wide">
             <MudText Typo="Typo.h5">@L["ExecutionFleet.Pools"]</MudText>
+            <MudText Typo="Typo.body2">Each standard Linux workspace uses 2 vCPU, 2 GiB RAM and 20 GiB disk across assigned businesses.</MudText>
             <MudText Color="Color.Secondary">@L["ExecutionFleet.PoolsDefineWorkloadLimitsRequired"]</MudText>
             <MudGrid Class="mt-2">
                 <MudItem xs="12" md="3"><MudTextField Label="@L["ExecutionFleet.NewPoolName"]" @bind-Value="_newPoolName" /></MudItem>
@@ -270,6 +359,11 @@
             {
                 <MudText Class="mt-2">@_updateSession!.PhaseDisplayName</MudText><MudText Typo="Typo.body2">@_updateSession!.Message</MudText><MudButton Class="mt-3" Color="Color.Primary" Variant="Variant.Filled" OnClick="OpenUpdateAsync">View update progress</MudButton>
             }
+            else if (_updateSession?.UpgradeOfficeId == node.Id && _updateSession.State == "failed" && !_careInProgress)
+            {
+                <MudButton Class="mt-2" Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Outlined.ErrorOutline"
+                           OnClick="OpenUpdateAsync">View update issue</MudButton>
+            }
             else if (HasUpdate(node) && !_careInProgress)
             {
                 <MudAlert Severity="Severity.Info" Class="mt-2">@(CanBuildLocally(node) ? "Unattended updates require a published Office package for this platform." : $"Office {OfficeUpdatePresentation.TargetVersion(node, _updates!)} is available.")</MudAlert>
@@ -386,11 +480,33 @@
 
 @code {
     [Parameter] public Guid? OfficeId { get; set; }
+    [SupplyParameterFromQuery(Name = "enrollment")] public Guid? SetupEnrollmentId { get; set; }
     private readonly CancellationTokenSource _lifetime = new();
     private Task? _pollTask;
     private Guid? _loadedOfficeId;
     private bool _refreshing;
     private bool _showSetup;
+    private Guid? _addedOffice;
+
+    private void OpenSetup()
+    {
+        _addedOffice = null;
+        _showSetup = true;
+    }
+
+    private void RememberSetup(Guid? id)
+    {
+        if (id != SetupEnrollmentId)
+            Navigation.NavigateTo(Navigation.GetUriWithQueryParameter("enrollment", id), replace: true);
+    }
+
+    private async Task ShowAddedOfficeAsync(Guid id)
+    {
+        _addedOffice = id;
+        _search = "";
+        _statusFilter = "all";
+        await LoadAsync();
+    }
     private bool _confirmRevocation;
     private LocalOfficeUpgrade? _officeCare;
     private LocalOfficeSetupSessionResponse? _careSession;
@@ -401,11 +517,22 @@
     private string _officeName = "";
     private Guid _officePool;
     private Guid? _updateOfficeId;
+    private int _reviewId;
     private bool _showUpdate;
     private LocalOfficeSetupSessionResponse? _updateSession;
-    private string? UpdateTarget(ExecutionNodeSummaryResponse office) => _updates is null ? _updateSession?.TargetVersion : OfficeUpdatePresentation.TargetVersion(office, _updates);
+    private string? UpdateTarget(ExecutionNodeSummaryResponse office) => _updates is not null
+        ? OfficeUpdatePresentation.TargetVersion(office, _updates)
+        : _updateSession?.UpgradeOfficeId == office.Id ? _updateSession.TargetVersion : null;
     private bool OfficeUpdateRunning(Guid officeId) => _updateSession?.UpgradeOfficeId == officeId && OfficeCareState.IsInProgress(_updateSession.State);
-    private Task OpenOfficeUpdateAsync(ExecutionNodeSummaryResponse office) { _updateOfficeId = office.Id; _showUpdate = true; return Task.CompletedTask; }
+    private Task OpenOfficeUpdateAsync(ExecutionNodeSummaryResponse office)
+    {
+        // A previous result may still be mounted after closing the inline dialog.
+        // Start each review from a fresh status read, but keep a running operation attached.
+        if (!OfficeUpdateRunning(office.Id)) _reviewId++;
+        _updateOfficeId = office.Id;
+        _showUpdate = true;
+        return Task.CompletedTask;
+    }
     private Task OpenUpdateAsync() => SelectedOffice is { } office ? OpenOfficeUpdateAsync(office) : Task.CompletedTask;
     private Task OpenCareAsync() => SelectedOffice is { } office && OfficeUpdateRunning(office.Id) ? OpenOfficeUpdateAsync(office) : OpenRepairAsync();
     private Task OpenRepairAsync()
@@ -435,6 +562,22 @@
     private bool ActionsDisabled => _busy || _lastUpdated is null || _loadError is not null || _lastUpdated < DateTimeOffset.UtcNow.AddSeconds(-30);
     private string Status(ExecutionNodeSummaryResponse node) => OfficePresentation.Status(node, DateTimeOffset.UtcNow);
     private Color StatusColor(ExecutionNodeSummaryResponse node) => Status(node) == "Ready" ? Color.Success : Status(node) == "Revoked" ? Color.Error : Color.Warning;
+    private static string StatusClass(string status) => status switch
+    {
+        "Ready" => "healthy", "Updating" => "updating", "Revoked" or "Offline" => "disconnected", _ => "attention"
+    };
+    private static string StatusIcon(string status) => status switch
+    {
+        "Ready" => Icons.Material.Outlined.CheckCircle,
+        "Updating" => Icons.Material.Outlined.Sync,
+        "Paused" => Icons.Material.Outlined.PauseCircle,
+        "Offline" => Icons.Material.Outlined.CloudOff,
+        "Revoked" => Icons.Material.Outlined.Block,
+        _ => Icons.Material.Outlined.ErrorOutline
+    };
+    private string ReleaseStatus(ExecutionNodeSummaryResponse node) =>
+        _checkingUpdates ? "Checking…" : _updates is null ? "Unavailable" :
+        OfficeUpdatePresentation.Status(node, _updates);
     private bool CanAct(ExecutionNodeSummaryResponse node) => !ActionsDisabled && OfficePresentation.IsConnected(node, DateTimeOffset.UtcNow);
     private int? ActiveWork(Guid id) => id == OfficeId
         ? _activityError is null ? _activity?.ActiveAssignmentCount : null
@@ -564,7 +707,7 @@
                 if (operation?.AutomaticUpdate == true)
                 {
                     _updateSession = operation;
-                    _updateOfficeId ??= operation.UpgradeOfficeId;
+                    if (!_showUpdate && OfficeCareState.IsInProgress(operation.State)) _updateOfficeId = operation.UpgradeOfficeId;
                 }
             }
             catch (Exception ex) when (ex is HttpRequestException or ApiClientException) { /* Keep the last confirmed update status. */ }

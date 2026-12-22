@@ -8,7 +8,7 @@
 
 <MudDialog Visible="Visible" VisibleChanged="VisibleChanged" Options="DialogOptions" Class="office-update-dialog">
     <TitleContent>
-        <div class="update-dialog-identity"><span>@Office.Name · Office update</span><MudIconButton Icon="@Icons.Material.Outlined.Close" aria-label="Close update progress" OnClick="CloseAsync" /></div>
+        <div class="update-dialog-identity"><span><MudIcon Icon="@Icons.Material.Outlined.Computer" Size="Size.Small" /> @Office.Name · Office update</span><MudIconButton Icon="@Icons.Material.Outlined.Close" aria-label="Close update progress" OnClick="CloseAsync" /></div>
     </TitleContent>
     <DialogContent>
         <div class="update-dialog-content">
@@ -19,13 +19,27 @@
         }
         else if (_session is null)
         {
-            <div class="update-eyebrow">Office software</div>
-            <h2>Update this Office</h2><p class="update-secondary">One update. We’ll take care of each step.</p>
-            <div class="update-versions"><span>@Office.NodeVersion</span><MudIcon Icon="@Icons.Material.Outlined.ArrowForward" Size="Size.Small" /><strong>@TargetVersion</strong><span class="update-source">@(UseLocalSource ? "Development source" : "Published release")</span></div>
-            <div class="update-impact"><MudIcon Icon="@Icons.Material.Outlined.Inventory2" /><div><strong>Prepare the update first</strong><p>We’ll download and verify the package before interrupting work.</p></div></div>
-            <div class="update-impact"><MudIcon Icon="@Icons.Material.Outlined.PauseCircle" /><div><strong>@(ActiveWork is 0 ? "No jobs need to stop" : ActiveWork is { } count ? $"Stop {count} running job{(count == 1 ? "" : "s")}" : "Stop running jobs")</strong><p>New work will pause. Running jobs will receive stop requests. Interrupted work restarts from its last saved progress.</p></div></div>
-            <div class="update-impact"><MudIcon Icon="@Icons.Material.Outlined.Sync" /><div><strong>Install, reconnect, and @(PreviouslyPaused ? "keep work paused" : "resume work")</strong><p>Your Office identity and settings stay in place. @(PreviouslyPaused ? "This Office is already paused, so it will stay paused." : "Work resumes after the selected version and connection are verified.")</p></div></div>
-            <div class="update-notice"><MudIcon Icon="@Icons.Material.Outlined.Info" Size="Size.Small" /><div><strong>Keep @Office.MachineName on</strong><p>The installed Office maintenance service performs the update. You can leave this page once it starts.</p></div></div>
+            <h2>Update to @TargetVersion?</h2>
+            <p class="update-secondary">Installed version @Office.NodeVersion · @(UseLocalSource ? "Development source" : "Published release")</p>
+            <div class="update-impact">
+                <MudIcon Icon="@Icons.Material.Outlined.VerifiedUser" />
+                <div><strong>Verify before stopping work</strong><p>@(ReleaseWarning ?? "Office downloads and verifies the package first.")</p></div>
+            </div>
+            <div class="update-impact">
+                <MudIcon Icon="@Icons.Material.Outlined.PauseCircle" />
+                <div>
+                    <strong>@(ActiveWork switch { 0 => "No running jobs", 1 => "1 running job will stop", int n => $"{n} running jobs will stop", _ => "Running jobs will stop" })</strong>
+                    <p>@(ActiveWork == 0 ? "New work pauses during installation." : "Eligible jobs restart from their last saved progress.")</p>
+                </div>
+            </div>
+            <div class="update-impact">
+                <MudIcon Icon="@Icons.Material.Outlined.Sync" />
+                <div>
+                    <strong>@(PreviouslyPaused ? "Keep work paused" : "Resume automatically")</strong>
+                    <p>@(PreviouslyPaused ? "Office will reconnect and keep your pause setting." : "Work resumes after Office verifies the new version and connection.")</p>
+                </div>
+            </div>
+            <div class="update-notice"><MudIcon Icon="@Icons.Material.Outlined.PowerSettingsNew" Size="Size.Small" />Keep @Office.MachineName on and connected.</div>
             @if (!CanStart)
             {
                 <MudAlert Severity="Severity.Warning" Dense="true">@UnavailableReason</MudAlert>
@@ -33,64 +47,129 @@
         }
         else
         {
-            @if (_session.State == "ready") { <div class="update-success-mark"><MudIcon Icon="@Icons.Material.Outlined.Check" /></div> }
-            <div class="update-eyebrow">@(_session.State == "failed" ? "Needs attention" : _session.State == "ready" ? "Update complete" : "Office software")</div>
-            <h2>@(_session.State == "ready" ? "Office updated" : _session.PhaseKey == "cancelled" ? "Update cancelled" : "Updating your Office")</h2>
-            <p class="update-secondary">@Office.MachineName · @Office.NodeVersion → @_session.TargetVersion</p>
-            <ol class="update-timeline" aria-label="Update stages">
-                @for (var i = 0; i < Phases.Length; i++)
+            @if (OfficeUpdatePresentation.Step(_session) is int step)
+            {
+                <div class="update-step-heading">
+                    <strong>@OfficeUpdatePresentation.StepLabel(_session)</strong>
+                    <span>Office @_session.TargetVersion</span>
+                </div>
+                <ol class="update-timeline" aria-label="Update stages">
+                    @for (var i = 0; i < Phases.Length; i++)
+                    {
+                        var number = i + 1;
+                        var phase = Phases[i];
+                        var keepPaused = number == Phases.Length && !_session.ResumeAfterUpdate;
+                        <li class="@(number < step ? "complete" : number == step ? "current" : "")"
+                            aria-current="@(number == step ? "step" : null)">
+                            <span>
+                                @if (number == step)
+                                {
+                                    <MudProgressCircular Color="Color.Inherit" Indeterminate="true" Size="Size.Small" aria-label="In progress" />
+                                }
+                                else if (number < step)
+                                {
+                                    <MudIcon Icon="@Icons.Material.Outlined.Check" Size="Size.Small" />
+                                    <span class="update-sr-only">Completed</span>
+                                }
+                                else
+                                {
+                                    <MudIcon Icon="@(keepPaused ? Icons.Material.Outlined.Pause : phase.Icon)" Size="Size.Small" />
+                                }
+                            </span>
+                            @(keepPaused ? "Paused" : phase.Name)
+                        </li>
+                    }
+                </ol>
+            }
+            <div class="@(InProgress ? "update-current" : "update-result")" role="status" aria-live="polite">
+                @if (!InProgress)
                 {
-                    var index = i;
-                    <li class="@(index < PhaseIndex ? "complete" : index == PhaseIndex ? "current" : "")" aria-current="@(index == PhaseIndex ? "step" : null)"><span>@if (index < PhaseIndex) { <MudIcon Icon="@Icons.Material.Outlined.Check" Size="Size.Small" /> } else { @(index + 1) }</span>@(index == 4 && !_session.ResumeAfterUpdate ? "Keep paused" : Phases[index])</li>
+                    <span class="result-icon @(_session.State == "ready" ? "success" : _session.State == "failed" ? "failed" : "")">
+                        <MudIcon Icon="@(_session.State == "ready" ? Icons.Material.Outlined.Check : _session.PhaseKey == "cancelled" ? Icons.Material.Outlined.Undo : Icons.Material.Outlined.ErrorOutline)" />
+                    </span>
                 }
-            </ol>
-            <div class="update-current" role="status" aria-live="polite"><h3>@_session.PhaseDisplayName</h3><p>@_session.Message</p></div>
+                else if (_session.PhaseKey == "cancelling")
+                {
+                    <MudProgressCircular Indeterminate="true" Size="Size.Small" aria-label="Cancelling" />
+                }
+                <h2>@_session.PhaseDisplayName</h2>
+                <p>@(_session.PhaseKey == "stopping" ? "New work is paused. Installation starts once every job stops." : _session.Message)</p>
+                @if (_session.State == "ready") { <strong>Office @_session.TargetVersion</strong> }
+            </div>
             @if (_session.PhaseKey is "stopping" or "cancelling" && _session.UpdateJobs is { Count: > 0 } jobs)
             {
-                <div class="update-job-count"><span>Running jobs</span><span>@jobs.Count(x => x.State != "Stopping") of @jobs.Count stopped</span></div>
+                var stopped = jobs.Count(x => x.State != "Stopping");
+                <div class="update-job-count" role="status"><span>Running jobs</span><strong>@stopped of @jobs.Count stopped</strong></div>
+                <MudProgressLinear Color="Color.Primary" Rounded="true" Value="@(100d * stopped / jobs.Count)" aria-label="Jobs stopped" />
                 <ul class="update-jobs">@foreach (var job in jobs) { <li @key="job.AssignmentId"><div><strong>@job.Name</strong><small>@WorkKind(job.Kind)</small></div><span class="@(job.State == "Stopping" ? "update-job-stopping" : "update-job-stopped")"><MudIcon Icon="@(job.State == "Stopping" ? Icons.Material.Outlined.Pause : Icons.Material.Outlined.Check)" Size="Size.Small" />@job.State</span></li> }</ul>
-                @if (_session.StopStartedAt is { } stop && DateTimeOffset.UtcNow - stop > TimeSpan.FromMinutes(2))
+                @if (_session.CanCancelUpdate && _session.StopStartedAt is { } stop && DateTimeOffset.UtcNow - stop > TimeSpan.FromMinutes(2))
                 {
-                    <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-4">A job is taking longer to stop. Installation has not started. We’ll continue automatically after every job confirms teardown, or you can cancel this update.</MudAlert>
+                    <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-4">A job is taking longer to stop. You can wait or cancel before installation.</MudAlert>
                 }
             }
             @if (_session.PhaseKey == "reconnecting" && Office.LastHeartbeatAt < DateTimeOffset.UtcNow.AddSeconds(-30))
             {
                 <div class="update-notice"><MudIcon Icon="@Icons.Material.Outlined.Info" Size="Size.Small" /><div><strong>We’re still checking the connection</strong><p>Work stays paused until the new version and healthy capacity are confirmed. Keep the Office computer on and connected.</p></div></div>
             }
-            @if (_session.State == "failed")
+            @if (_session.State == "failed" && _session.ErrorMessage is { Length: > 0 } error && error != _session.Message)
             {
-                <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-4">@(_session.ErrorMessage ?? "The update needs attention. Review the details before retrying.")</MudAlert>
+                <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-4">@error</MudAlert>
             }
             @if (_session.UpdateJobs?.Any(x => x.State == "Needs attention") == true)
             {
                 <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-4">Some interrupted jobs could not restart. Check their configuration in Installed agents.</MudAlert>
                 <ul class="update-jobs">@foreach (var job in _session.UpdateJobs.Where(x => x.State == "Needs attention")) { <li><strong>@job.Name</strong><span>Needs attention</span></li> }</ul>
             }
-            <details class="update-details"><summary>Update details &amp; help</summary><div><p>Computer: @Office.MachineName</p><p>Target version: @_session.TargetVersion</p><p>Last confirmed step: @_session.PhaseDisplayName</p><p>@_session.ErrorCode</p><MudButton Size="Size.Small" OnClick="CopyDetailsAsync">Copy diagnostic summary</MudButton>@if (_session.State == "failed") { <MudButton Size="Size.Small" OnClick="OnRepair">Connection help &amp; recovery</MudButton> }</div></details>
+            <details class="update-details">
+                <summary>Update details</summary>
+                <div>
+                    <p>Computer · @Office.MachineName</p>
+                    <p>Target version · @_session.TargetVersion</p>
+                    @if (_session.ErrorCode is not null) { <p>@_session.ErrorCode</p> }
+                    <MudButton Size="Size.Small" StartIcon="@Icons.Material.Outlined.ContentCopy" OnClick="CopyDetailsAsync">Copy diagnostic summary</MudButton>
+                </div>
+            </details>
         }
         @if (_error is not null) { <MudAlert Severity="Severity.Warning" Dense="true" role="alert" Class="mt-3">@_error</MudAlert> }
         </div>
     </DialogContent>
     <DialogActions>
-        <div class="update-dialog-footer"><span>@(_session is null ? PreviouslyPaused ? "Already paused · will stay paused" : "Temporary interruption" : InProgress ? "You can leave this page. Progress is saved." : "Your Office settings and identity are kept.")</span><div>
-        @if (_session is null)
-        {
-            <MudButton OnClick="CloseAsync">Not now</MudButton><MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@(_busy || _initializing || !CanStart)" OnClick="StartAsync">@(_busy ? "Starting…" : "Start update")</MudButton>
-        }
-        else
-        {
-            @if (_session.CanCancelUpdate) { <MudButton Disabled="@_busy" OnClick="CancelAsync">Cancel update</MudButton> }
-            @if (_session.State == "failed" && OfficePresentation.IsConnected(Office, DateTimeOffset.UtcNow)) { <MudButton Disabled="@_busy" OnClick="ReviewRetry">Review retry</MudButton> }
-            <MudButton Variant="@(InProgress ? Variant.Text : Variant.Filled)" Color="Color.Primary" OnClick="CloseAsync">@(InProgress ? "Run in background" : "Done")</MudButton>
-        }
-        </div></div>
+        <div class="update-dialog-footer">
+            @if (_session is null)
+            {
+                <MudButton OnClick="CloseAsync">Not now</MudButton>
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Outlined.CloudDownload"
+                           Disabled="@(_busy || _initializing || !_statusConfirmed || !CanStart)" OnClick="StartAsync">@(_busy ? "Starting…" : "Start update")</MudButton>
+            }
+            else
+            {
+                @if (_session.CanCancelUpdate)
+                {
+                    <MudButton Disabled="@_busy" OnClick="CancelAsync">@(_busy ? "Cancelling…" : "Cancel update")</MudButton>
+                }
+                @if (_session.State == "failed")
+                {
+                    <MudButton OnClick="CloseAsync">Close</MudButton>
+                    <MudButton StartIcon="@Icons.Material.Outlined.Build" Variant="@(CanStart ? Variant.Text : Variant.Filled)" Color="Color.Primary" OnClick="OnRepair">Connection help</MudButton>
+                    @if (CanStart)
+                    {
+                        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Outlined.Refresh" OnClick="ReviewRetry">Review retry</MudButton>
+                    }
+                }
+                else
+                {
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@(InProgress ? Icons.Material.Outlined.Minimize : Icons.Material.Outlined.Check)"
+                               OnClick="CloseAsync">@(InProgress ? "Run in background" : "Done")</MudButton>
+                }
+            }
+        </div>
     </DialogActions>
 </MudDialog>
 
 @code {
     [Parameter, EditorRequired] public ExecutionNodeSummaryResponse Office { get; set; } = default!;
     [Parameter] public string? TargetVersion { get; set; }
+    [Parameter] public string? ReleaseWarning { get; set; }
     [Parameter] public bool UseLocalSource { get; set; }
     [Parameter] public int? ActiveWork { get; set; }
     [Parameter] public bool Visible { get; set; }
@@ -99,17 +178,24 @@
     [Parameter] public EventCallback OnChanged { get; set; }
     [Parameter] public EventCallback OnRepair { get; set; }
     private static readonly DialogOptions DialogOptions = new() { MaxWidth = MaxWidth.Small, FullWidth = true, BackdropClick = false, CloseOnEscapeKey = true };
-    private static readonly string[] Phases = ["Prepare", "Stop jobs", "Install", "Reconnect", "Resume"];
+    private static readonly (string Name, string Icon)[] Phases =
+    [
+        ("Prepare", Icons.Material.Outlined.Inventory2),
+        ("Stop jobs", Icons.Material.Outlined.Pause),
+        ("Install", Icons.Material.Outlined.SystemUpdateAlt),
+        ("Reconnect", Icons.Material.Outlined.Wifi),
+        ("Resume", Icons.Material.Outlined.PlayArrow)
+    ];
     private readonly CancellationTokenSource _lifetime = new();
     private LocalOfficeSetupSessionResponse? _session;
     private Task? _recovery;
-    private bool _initializing = true, _busy, _refreshing;
+    private bool _initializing = true, _busy, _refreshing, _statusConfirmed;
     private string? _error;
     private Guid? _reviewedRetrySession;
     private bool? _retryResumeAfterUpdate;
     private bool PreviouslyPaused => _retryResumeAfterUpdate.HasValue ? !_retryResumeAfterUpdate.Value :
         Office.Status == "draining" && Office.WorkPauseReason != "maintenance";
-    private bool InProgress => _busy || OfficeCareState.IsInProgress(_session?.State);
+    private bool InProgress => OfficeCareState.IsInProgress(_session?.State);
     private bool CanStart => Office.OperatingSystem == "windows" && Office.Status is "ready" or "draining" &&
         OfficePresentation.IsConnected(Office, DateTimeOffset.UtcNow) && OfficeUpdatePresentation.NeedsUpdate(Office.NodeVersion, TargetVersion ?? "") &&
         !UseLocalSource && Version.TryParse(Office.NodeVersion, out var installed) && installed >= new Version(0, 16, 0);
@@ -119,8 +205,6 @@
         : string.IsNullOrWhiteSpace(TargetVersion) ? "Check for an available update first."
         : !OfficeUpdatePresentation.NeedsUpdate(Office.NodeVersion, TargetVersion) ? "This Office already reports the selected version. Use connection help to verify recovery if an earlier update failed."
         : "Unattended updates require an Office 0.16.0 or later installation with a trusted update publisher.";
-    private int PhaseIndex => _session?.State == "ready" ? 5 : _session?.PhaseKey switch
-        { "stopping" or "cancelling" => 1, "installing" => 2, "reconnecting" => 3, "resuming" => 4, _ => 0 };
     private static string WorkKind(string kind) => kind == "Runtime" ? "Agent runtime" : kind == "Builder" ? "Agent build" : "Build job";
 
     protected override async Task OnInitializedAsync()
@@ -140,13 +224,14 @@
     private void Reconnected() => _ = InvokeAsync(RefreshAsync);
     private async Task RefreshAsync()
     {
-        if (_refreshing || _busy || _lifetime.IsCancellationRequested) return;
+        if (_refreshing || _busy || _lifetime.IsCancellationRequested || (!Visible && !_initializing && !InProgress)) return;
         _refreshing = true;
         try
         {
             var result = _session is null ? await SetupApi.GetActiveLocalOfficeSetupSessionAsync(_lifetime.Token)
                 : await SetupApi.GetLocalOfficeSetupSessionAsync(_session.Id, _lifetime.Token);
-            if (!result.Succeeded) { _error = result.Message; return; }
+            if (!result.Succeeded) { _statusConfirmed = false; _error = result.Message; return; }
+            _statusConfirmed = true;
             if (result.Session is { AutomaticUpdate: true } session && session.UpgradeOfficeId == Office.Id &&
                 session.Id != _reviewedRetrySession &&
                 !(session.State == "ready" && session.TargetVersion != TargetVersion && OfficeUpdatePresentation.NeedsUpdate(Office.NodeVersion, TargetVersion ?? "")))
@@ -154,12 +239,12 @@
             _error = null;
         }
         catch (Exception ex) when (ex is HttpRequestException or ApiClientException or TaskCanceledException)
-        { if (!_lifetime.IsCancellationRequested) _error = "Connection interrupted. We’ll check the saved update status again automatically."; }
+        { _statusConfirmed = false; if (!_lifetime.IsCancellationRequested) _error = "Connection interrupted. We’ll check the saved update status again automatically."; }
         finally { _refreshing = false; StateHasChanged(); }
     }
     private async Task StartAsync()
     {
-        if (_busy || !CanStart) return;
+        if (_busy || !_statusConfirmed || !CanStart) return;
         _busy = true; _error = null;
         try
         {
@@ -171,7 +256,7 @@
             else _error = result.Message;
         }
         catch (Exception ex) when (ex is HttpRequestException or ApiClientException or TaskCanceledException)
-        { _error = "We couldn’t confirm the update request. We’ll check for an existing operation before you retry."; }
+        { _statusConfirmed = false; _error = "We couldn’t confirm the update request. We’ll check for an existing operation before you retry."; }
         finally { _busy = false; }
     }
     private async Task CancelAsync()

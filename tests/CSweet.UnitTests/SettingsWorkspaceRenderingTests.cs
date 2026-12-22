@@ -120,8 +120,29 @@ public sealed class SettingsWorkspaceRenderingTests
         Assert.Contains("Black &amp; Gold", html);
     }
 
+    [Fact]
+    public async Task AddOfficeOpensTheDevicePickerOverTheExistingFleetWithoutIssuingACode()
+    {
+        var api = new SettingsApi();
+        var html = await RenderAsync(typeof(ExecutionFleet), api, openMethod: "OpenSetup");
+        Assert.Contains("fleet-list", html);
+        Assert.Contains("Studio Office", html);
+        Assert.Contains("Where will Office run?", html);
+        Assert.Contains("This computer", html);
+        Assert.Contains("Another computer", html);
+        Assert.DoesNotContain("Office added", html);
+        Assert.DoesNotContain(api.Methods, method => method != HttpMethod.Get);
+        if (Environment.GetEnvironmentVariable("CSWEET_SETTINGS_PREVIEWS") is string path)
+            await File.WriteAllTextAsync(Path.Combine(path, "add-fleet.html"), html);
+    }
+
     [Theory]
     [InlineData("review", "Start update")]
+    [InlineData("previous-release", "Start update")]
+    [InlineData("preparing", "Step 1 of 5")]
+    [InlineData("resuming", "Step 5 of 5")]
+    [InlineData("cancelling", "Cancelling the update")]
+    [InlineData("cancelled", "Update cancelled")]
     [InlineData("stopping", "Stopping 3 jobs")]
     [InlineData("installing", "Installing the update")]
     [InlineData("reconnecting", "Reconnecting your Office")]
@@ -133,11 +154,72 @@ public sealed class SettingsWorkspaceRenderingTests
         var html = await RenderAsync(typeof(ExecutionFleet), api, officeTab: 0, openMethod: "OpenUpdateAsync");
         Assert.Contains("mud-dialog", html);
         Assert.Contains(expected, WebUtility.HtmlDecode(html));
+        var dialog = WebUtility.HtmlDecode(html[html.IndexOf("update-dialog-identity", StringComparison.Ordinal)..]);
+        var expectedStep = scenario switch { "preparing" => 1, "stopping" => 2, "installing" => 3, "reconnecting" => 4, "resuming" => 5, _ => 0 };
+        if (expectedStep > 0)
+        {
+            Assert.Contains($"Step {expectedStep} of 5", dialog);
+            Assert.Contains("aria-current=\"step\"", dialog);
+            Assert.Equal(expectedStep - 1, dialog.Split("class=\"complete\"").Length - 1);
+        }
+        else Assert.DoesNotContain("update-timeline", dialog);
+        Assert.Equal(scenario is "preparing" or "stopping", dialog.Contains("Cancel update"));
+        if (scenario == "stopping") Assert.Contains("2 of 3 stopped", dialog);
+        if (scenario is "review" or "previous-release")
+        {
+            Assert.Contains("Update to 0.20.7?", dialog);
+            Assert.Contains("No running jobs", dialog);
+            Assert.Contains("Published development bundle", dialog);
+            Assert.Contains("Resume automatically", dialog);
+        }
+        if (scenario == "failed")
+        {
+            Assert.Contains("Review retry", dialog);
+            Assert.Contains("Connection help", dialog);
+        }
         Assert.DoesNotContain("Install update</", html);
         Assert.DoesNotContain("Resume work</", html);
         Assert.DoesNotContain(api.Methods, x => x != HttpMethod.Get);
         if (Environment.GetEnvironmentVariable("CSWEET_SETTINGS_PREVIEWS") is string path)
             await File.WriteAllTextAsync(Path.Combine(path, $"office-update-{scenario}.html"), html);
+    }
+
+    [Theory]
+    [InlineData("review", "Review update")]
+    [InlineData("installing", "Step 3 of 5")]
+    [InlineData("failed", "View issue")]
+    [InlineData("ready", "View result")]
+    public async Task FleetListShowsTheRelevantUpdateAction(string scenario, string expected)
+    {
+        var api = new SettingsApi(scenario);
+        var html = await RenderAsync(typeof(ExecutionFleet), api);
+        Assert.Contains("fleet-list", html);
+        Assert.Contains("4</strong> workspaces free", html);
+        Assert.Contains("Default", html);
+        Assert.Contains("studio-desktop", html);
+        Assert.Contains(expected, WebUtility.HtmlDecode(html));
+        Assert.Contains("Published development bundle", html[html.IndexOf("fleet-footer", StringComparison.Ordinal)..]);
+        if (scenario == "installing")
+        {
+            Assert.Contains("View progress", html);
+            Assert.DoesNotContain("Review update", html);
+        }
+        Assert.DoesNotContain(api.Methods, method => method != HttpMethod.Get);
+        if (Environment.GetEnvironmentVariable("CSWEET_SETTINGS_PREVIEWS") is string path)
+            await File.WriteAllTextAsync(Path.Combine(path, $"office-list-{scenario}.html"), html);
+    }
+
+    [Theory]
+    [InlineData("review", "Keep work paused")]
+    [InlineData("resuming", "Keeping work paused")]
+    public async Task UpdatePreservesExplicitPauseInReviewAndProgress(string scenario, string expected)
+    {
+        var api = new SettingsApi(scenario, paused: true);
+        var html = await RenderAsync(typeof(ExecutionFleet), api, officeTab: 0, openMethod: "OpenUpdateAsync");
+        var dialog = html[html.IndexOf("update-dialog-identity", StringComparison.Ordinal)..];
+        Assert.Contains(expected, dialog);
+        Assert.DoesNotContain("Resume automatically", dialog);
+        Assert.DoesNotContain(api.Methods, method => method != HttpMethod.Get);
     }
 
     [Fact]
@@ -232,21 +314,37 @@ public sealed class SettingsWorkspaceRenderingTests
             if (path == "/api/setup/execution-capacity/local-sessions/active")
             {
                 LocalOfficeSetupSessionResponse? session = updateScenario is null or "review" ? null : new(Guid.Parse("20000000-0000-0000-0000-000000000001"),
-                    updateScenario, updateScenario == "ready" ? "complete" : updateScenario,
-                    updateScenario switch { "stopping" => "Stopping 3 jobs", "installing" => "Installing the update", "reconnecting" => "Reconnecting your Office", "ready" => "Office updated", _ => "Update needs attention" },
-                    "Work availability is restored automatically after the selected version and connection are verified.", 0, DateTimeOffset.UtcNow.AddHours(2),
+                    updateScenario switch { "cancelled" => "revoked", "previous-release" => "ready", _ => updateScenario },
+                    updateScenario is "ready" or "previous-release" ? "complete" : updateScenario,
+                    updateScenario switch
+                    {
+                        "preparing" => "Preparing the update", "stopping" => "Stopping 3 jobs", "installing" => "Installing the update",
+                        "reconnecting" => "Reconnecting your Office", "resuming" => paused ? "Keeping work paused" : "Resuming work", "ready" => "Office updated",
+                        "cancelling" => "Cancelling the update", "cancelled" => "Update cancelled", _ => "Update needs attention"
+                    },
+                    updateScenario switch
+                    {
+                        "installing" => "Running jobs are stopped. We’re replacing Office software and restarting its services.",
+                        "cancelled" => "The current Office installation was kept and the previous work setting restored.",
+                        "failed" => "The update could not be prepared. Current work was not interrupted.",
+                        "ready" => "The new version and connection are verified. Your Office is ready for work.",
+                        _ => "Restoring your previous work setting."
+                    }, 0, DateTimeOffset.UtcNow.AddHours(2),
                     4, 8192, 20480, 4, null, null, ErrorCode: updateScenario == "failed" ? "package_preparation_failed" : null,
-                    RecoveryAction: "upgrade", UpgradeOfficeId: OfficeId, AutomaticUpdate: true, TargetVersion: "0.13.0", ResumeAfterUpdate: true,
+                    RecoveryAction: "upgrade", UpgradeOfficeId: OfficeId, AutomaticUpdate: true,
+                    TargetVersion: updateScenario == "previous-release" ? "0.20.6" : "0.20.7", ResumeAfterUpdate: !paused,
                     StopStartedAt: DateTimeOffset.UtcNow.AddMinutes(-3), UpdateJobs: [new(Guid.NewGuid(), "Daniel Kim", "Runtime", "Stopped"),
                         new(Guid.NewGuid(), "Adrian", "Runtime", "Stopped"), new(Guid.NewGuid(), "Browser validation", "Builder", "Stopping")],
-                    CanCancelUpdate: updateScenario == "stopping");
+                    CanCancelUpdate: updateScenario is "stopping" or "preparing");
                 json = JsonSerializer.Serialize(new { succeeded = true, session });
             }
             if (updateScenario is not null && path == "/api/execution-fleet") json = $$"""
-                {"pools":[],"nodes":[{"id":"{{OfficeId}}","name":"Studio Office","machineName":"studio-desktop","operatingSystem":"windows","architecture":"x64","nodeVersion":"0.12.0","status":"{{(paused ? "draining" : "ready")}}","workPauseReason":{{(paused ? "\"user\"" : "null")}},"certificateExpiresAt":"{{DateTimeOffset.UtcNow.AddDays(1):O}}","lastHeartbeatAt":"{{DateTimeOffset.UtcNow:O}}","providers":[],"labels":{},"allocatableCpuCount":8,"allocatableMemoryMb":16000,"maximumConcurrentWorkloads":4}],"recentAssignments":[],"installationOverrides":[]}
+                {"pools":[{"id":"00000000-0000-0000-0000-000000000000","name":"Default","isEnabled":true,"requiredLabels":{},"allowedBusinessIds":[]}],
+                 "standardWorkspacesAvailableByOffice":{"{{OfficeId}}":4},"activeAssignmentsByOffice":{"{{OfficeId}}":1},
+                 "nodes":[{"id":"{{OfficeId}}","name":"Studio Office","machineName":"studio-desktop","operatingSystem":"windows","architecture":"x64","nodeVersion":"{{(updateScenario == "ready" ? "0.20.7" : "0.20.6")}}","status":"{{(paused ? "draining" : "ready")}}","workPauseReason":{{(paused ? "\"user\"" : "null")}},"certificateExpiresAt":"{{DateTimeOffset.UtcNow.AddDays(1):O}}","lastHeartbeatAt":"{{DateTimeOffset.UtcNow:O}}","providers":[],"labels":{},"allocatableCpuCount":8,"allocatableMemoryMb":16000,"maximumConcurrentWorkloads":4}],"recentAssignments":[],"installationOverrides":[]}
                 """;
             if (updateScenario is not null && path == "/api/execution-fleet/updates") json = $$"""
-                {"latestVersion":"0.13.0","checkedAt":"{{DateTimeOffset.UtcNow:O}}","packages":[{"officeId":"{{OfficeId}}","version":"0.13.0","source":"github"}]}
+                {"latestVersion":"0.20.7","warning":"Published development bundle","checkedAt":"{{DateTimeOffset.UtcNow:O}}","packages":[{"officeId":"{{OfficeId}}","version":"0.20.7","source":"github"}]}
                 """;
             return Task.FromResult(json is null ? new HttpResponseMessage(HttpStatusCode.NotFound) : new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json, Encoding.UTF8, "application/json") });
         }

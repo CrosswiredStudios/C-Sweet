@@ -3,6 +3,16 @@
 Status: Windows assisted installation and stale-installation recovery implemented  
 Last updated: 2026-09-20
 
+## Adding an Office from Settings
+
+`ExecutionFleet` opens `AgentExecutionSetupStep` over the fleet. Both destination choices use the signed installer and explicit connection-code workflow. The OS picker controls the package, command and non-secret instructions. A user who already has Office open can skip the download. This dialog is separate from first-run assisted setup and hosted onboarding.
+
+`AgentExecutionSetupStep.CreateAsync` issues a code only on **Create code**. The dialog shows the countdown from the server expiry. Closing it discards the displayed secret after confirmation. `ExecutionFleet.RememberSetup` keeps only the enrollment ID in the page URL. **Resume setup** reads the current state. A previously issued code cannot be displayed again. Explicitly revoke an unused code before replacing it.
+
+`AgentExecutionSetupStep.Target` matches the tracked ID against `ExecutionNodeSummaryResponse.EnrollmentId`. Review the computer and fingerprint before approval. The wizard waits for that Office's `IsReadyForPlacement` after approval, including when another Office is already healthy. **Run in background** leaves the fleet visible. **View fleet** clears the filters and highlights the new Office.
+
+See `AddOfficeDialogTests` for connection, approval, rejection, reload and background progress, and `SettingsWorkspaceRenderingTests.AddOfficeOpensTheDevicePickerOverTheExistingFleetWithoutIssuingACode` for the Settings entry point.
+
 ## Office drive selection (2026-10-24)
 
 **Inspecting local disk usage.** Settings → Storage reports the Headquarters host's local paths and

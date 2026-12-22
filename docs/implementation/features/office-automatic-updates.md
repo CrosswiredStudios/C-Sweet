@@ -1,6 +1,8 @@
 # Automatic Office updates
 
-`OfficeUpdateDialog` presents one review and **Start update** action. `ExecutionFleet` shows Office cards, a resumable background progress entry, and separate connection recovery. Ordinary updates have no second installation or resume action. Windows may still require its administrator prompt.
+`ExecutionFleet` lists Office status, reported version, running jobs and the applicable update action. Select the Office name for details or the help icon for connection recovery. Expand the release below the list for check time and release notices. The review repeats any release notice before **Start update**.
+
+`OfficeUpdateDialog` asks for one confirmation. `OfficeUpdatePresentation.Step` maps the reported phase to Prepare, Stop jobs, Install, Reconnect and Resume (Paused for a retained pause). Only job shutdown has a measured progress bar. Cancelling, cancellation, failure and completion have separate presentations. **Run in background** leaves the operation running and **View progress** reopens it. Windows may still require its administrator prompt.
 
 ## State and ownership
 
@@ -31,7 +33,7 @@ If setup expires before preparation starts, `ExpireLocalSetupSessionsAsync` chec
 
 `AutomaticOfficeUpdates` and `OfficeUpdateRecoveryAccounting` migrations persist the state, job recovery, and maintenance retry accounting. Source builds/tests do not replace installed Office payloads. Publish/install the independent Office release through its normal release process; apply Headquarters migrations through the migrator.
 
-`OfficeWorkPauseReason` adds pause ownership. The manual pause/resume controls set or clear it and queue an audit record atomically. Maintenance never turns a user pause into its own pause. The global alert uses the server's `work-paused` qualification check to show healthy paused capacity as an informational notice. Office cards expose a primary **Resume work** control. Completed-update text reflects the current work state so a later resume does not leave a stale “remains paused” claim.
+`OfficeWorkPauseReason` adds pause ownership. The manual pause/resume controls set or clear it and queue an audit record atomically. Maintenance never turns a user pause into its own pause. The global alert uses the server's `work-paused` qualification check to show healthy paused capacity as an informational notice. Paused Offices expose a primary **Resume work** control in the list. Completed-update text reflects the current work state so a later resume does not leave a stale “remains paused” claim.
 
 ## Code and validation map
 
