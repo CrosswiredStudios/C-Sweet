@@ -244,6 +244,8 @@
     [Parameter] public bool ReviewOnly { get; set; }
     [Parameter] public IReadOnlyDictionary<Guid, string>? InstallationChoices { get; set; }
     [Parameter] public bool CanDecide { get; set; } = true;
+    // Reports the initial read only. Null means missing or forbidden, never a transient failure.
+    [Parameter] public EventCallback<Guid?> Loaded { get; set; }
     [Parameter] public EventCallback Closed { get; set; }
     [Parameter] public EventCallback<ArtifactDocumentDetail> Changed { get; set; }
 
@@ -266,7 +268,7 @@
     private Guid? _moveFolderId;
     private bool _loading = true, _busy, _notFound;
     private int _tab;
-    private bool _disposed;
+    private bool _disposed, _closing;
     private long _loadVersion;
     private (Guid Organization, Guid Artifact, Guid? Revision)? _binding;
     private bool IsProjectIcon => _detail?.Document.DocumentType == ArtifactDocumentTypes.ProjectIcon;
@@ -292,12 +294,14 @@
         _draftBase = null; _draft = ""; _busy = false;
         _detail = null; _error = null; _decisionComment = null; _tab = 0;
         await LoadAsync();
-        if (binding == _binding && !ReviewOnly && !IsProjectIcon && RevisionId is null && InitialView is not null && _detail is { } detail)
+        if (_disposed || binding != _binding) return;
+        if (!ReviewOnly && !IsProjectIcon && RevisionId is null && InitialView is not null && _detail is { } detail)
         {
             // Preview and Edit precede the views returned for this particular document.
             var index = detail.Views.ToList().IndexOf(InitialView);
             if (index >= 0) _tab = 2 + index;
         }
+        if (_notFound || _detail is not null) await Loaded.InvokeAsync(_detail?.Document.Id);
     }
 
     protected override void OnInitialized()
@@ -308,11 +312,17 @@
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (!firstRender) return;
+        if (!firstRender || _disposed) return;
         _module = await JS.InvokeAsync<IJSObjectReference>("import", "./_content/CSweet.UI/js/artifact-workspace.js");
+        if (_disposed)
+        {
+            await _module.DisposeAsync();
+            return;
+        }
         await _module.InvokeVoidAsync("observeWidth", _panel, "csweet.artifact-workspace.width");
-        await _module.InvokeVoidAsync("rememberFocus", _panel);
-        if (_closeButton is not null) await _closeButton.FocusAsync();
+        if (_disposed) return;
+        await _module.InvokeVoidAsync("openPanel", _panel);
+        if (!_disposed && _closeButton is not null) await _closeButton.FocusAsync();
     }
 
     private async Task LoadAsync(bool refresh = false)
@@ -511,8 +521,20 @@
 
     private async Task CloseAsync()
     {
-        if (_module is not null) await _module.InvokeVoidAsync("restoreFocus", _panel);
-        await Closed.InvokeAsync();
+        if (_closing) return;
+        _closing = true;
+        var binding = _binding;
+        try
+        {
+            if (_module is not null)
+            {
+                await _module.InvokeVoidAsync("closePanel", _panel);
+                if (_disposed || binding != _binding) return;
+                await _module.InvokeVoidAsync("restoreFocus", _panel);
+            }
+            await Closed.InvokeAsync();
+        }
+        finally { _closing = false; }
     }
     private Task OnKeyDown(KeyboardEventArgs args) => args.Key == "Escape" ? CloseAsync() : Task.CompletedTask;
     private void OnRealtimeEvent(CSweet.Contracts.Realtime.AppRealtimeEventEnvelope envelope)

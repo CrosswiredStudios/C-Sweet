@@ -1,3 +1,9 @@
+.documents-page { overflow-x: clip; }
+
+@media (prefers-reduced-motion: no-preference) {
+    .file { transition: background-color 160ms ease; }
+}
+
 .library {
     max-width: 1560px;
     margin: 0 auto;

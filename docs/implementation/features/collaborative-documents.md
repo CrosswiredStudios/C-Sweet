@@ -118,6 +118,22 @@ feedback for completed artifact cards, so later drafts do not replace the review
 `DocumentApprovalRenderingTests` covers both surfaces, deep links, exact revision content and
 decisions, stale submissions, unavailable documents, feedback and read-only history.
 
+On entry, `Documents` restores the last successfully opened document ID for the organization
+from browser storage. An explicit `artifact` query takes precedence. Revision pins apply only to
+the link. Closing clears the selection. If an automatic restore returns 403 or 404, the library
+clears the stale selection while explicit links still offer the usual access request.
+
+`Documents.LibraryState` stores the folder, search text, status, package, document type,
+creator or steward, archived toggle, filter panel visibility, sort order and list/grid view
+per organization in local storage. The page restores these settings before requesting the
+document list. A `packageId` link overrides the saved package. Clearing filters preserves
+the selected folder, sort order and view. A successful folder or package listing drops
+unavailable saved choices without resetting the other preferences.
+
+`artifact-workspace.js` remembers the pane's inline resize width across workspaces so a narrow
+layout preserves the desktop preference. The Documents page skips its slide and fade effects
+when the browser requests reduced motion.
+
 The communications page owns the viewport while its message list owns vertical scrolling. Any
 layout that embeds an artifact workspace must keep the parent flex chain bounded with `height`,
 `min-height: 0`, and overflow containment; otherwise a long agent message expands the page and

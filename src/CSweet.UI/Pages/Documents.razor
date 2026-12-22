@@ -1,8 +1,10 @@
 @page "/organizations/{OrganizationId:guid}/documents"
+@using System.Text.Json
 @using CSweet.Contracts.Core
 @using Glyph = MudBlazor.Icons.Material.Outlined
 @inject HttpClient Http
 @inject NavigationManager Navigation
+@inject IJSRuntime JS
 @inject AppRealtimeState Realtime
 @implements IDisposable
 @inject IAppLocalizer L
@@ -88,7 +90,7 @@
                         <span class="doc-select">
                             <select aria-label="@L["Documents.Status"]" @bind="_status" @bind:after="ReloadAsync">
                                 <option value="">@L["Documents.AllStatuses"]</option>
-                                @foreach (var value in new[] { "Draft", "InReview", "Approved", "ChangesRequested", "Retained" })
+                                @foreach (var value in DocumentStatuses)
                                 {
                                     <option value="@value">@DocumentStatusLabel(value)</option>
                                 }
@@ -105,7 +107,7 @@
                             <label class="doc-field">
                                 @L["Documents.Package"]
                                 <span class="doc-select">
-                                    <select @bind="_packageId" @bind:after="ReloadAsync">
+                                    <select name="packageId" @bind="_packageId" @bind:after="PackageChangedAsync">
                                         <option value="">@L["Documents.AllPackages"]</option>
                                         @foreach (var package in _packages) { <option value="@package.Id">@package.Name</option> }
                                     </select>
@@ -121,7 +123,7 @@
                             </label>
                             <label class="doc-field">
                                 @L["Documents.CreatorOrSteward"]
-                                <input class="doc-control" type="search" @bind="_creator" @bind:event="oninput" @bind:after="SearchAsync" />
+                                <input class="doc-control" type="search" name="creatorOrSteward" @bind="_creator" @bind:event="oninput" @bind:after="SearchAsync" />
                             </label>
                             <label><input type="checkbox" @bind="_includeArchived" @bind:after="ArchivedChanged" /> @L["Documents.IncludeArchived"]</label>
                         </div>
@@ -203,7 +205,7 @@
         <ArtifactWorkspace OrganizationId="OrganizationId" ArtifactId="selectedId" RevisionId="_selectedRevisionId"
                            ReviewOnly="@_selectedRevisionId.HasValue" CanDecide="@(!_selectedRevisionId.HasValue)"
                            InitialView="@(_created?.Id == selectedId ? _created?.OpenIn : null)"
-                           Closed="CloseWorkspace" Changed="OnDocumentChanged" />
+                           Loaded="OnDocumentLoadedAsync" Closed="CloseWorkspaceAsync" Changed="OnDocumentChanged" />
     }
 </div>
 
@@ -251,6 +253,19 @@
 
 @code {
     [Parameter] public Guid OrganizationId { get; set; }
+    [SupplyParameterFromQuery(Name = "artifact")] private string? ArtifactQuery { get; set; }
+    [SupplyParameterFromQuery(Name = "revision")] private string? RevisionQuery { get; set; }
+    [SupplyParameterFromQuery(Name = "packageId")] private string? PackageQuery { get; set; }
+
+    private string SelectionKey => $"csweet.documents.{OrganizationId:D}.selected";
+    private string LibraryKey => $"csweet.documents.{OrganizationId:D}.library";
+    private string LibraryPath => $"/organizations/{OrganizationId:D}/documents";
+    private static readonly string[] DocumentStatuses = ["Draft", "InReview", "Approved", "ChangesRequested", "Retained"];
+    private sealed record LibraryState(
+        Guid? FolderId = null, Guid? PackageId = null, string Search = "", string Status = "",
+        string DocumentType = "", string Creator = "", bool IncludeArchived = false,
+        string Sort = "", bool Grid = false, bool ShowFilters = false);
+    private LibraryState? _lastLibraryState;
 
     private static readonly DialogOptions ComposeOptions = new()
     {
@@ -309,18 +324,36 @@
     private async Task ClearFiltersAsync()
     {
         ResetFilters();
-        if (QueryGuid("packageId").HasValue)
+        if (Guid.TryParse(PackageQuery, out _))
             Navigation.NavigateTo(Navigation.GetUriWithQueryParameter("packageId", (Guid?)null), false, true);
         await Task.WhenAll(ReloadAsync(), LoadPackagesAsync());
     }
 
+    private Task PackageChangedAsync()
+    {
+        if (Guid.TryParse(PackageQuery, out _))
+            Navigation.NavigateTo(Navigation.GetUriWithQueryParameter("packageId", _packageId), false, true);
+        return ReloadAsync();
+    }
+
     protected override async Task OnParametersSetAsync()
     {
-        if (_business != OrganizationId)
+        var entering = _business != OrganizationId;
+        // Query updates can reach the old page while the router checks access to the next one.
+        if (!entering && !new Uri(Navigation.Uri).AbsolutePath.TrimEnd('/').Equals(LibraryPath, StringComparison.OrdinalIgnoreCase))
+            return;
+        if (entering)
         {
             _business = OrganizationId;
+            _lastLibraryState = null;
+            _request++;
+            _folderRequest++;
+            _packageRequest++;
+            _starterRequest++;
+            _selectedId = _selectedRevisionId = null;
             _folderId = null;
-            _creating = _creatingFolder = _showFilters = false;
+            _sort = "";
+            _creating = _creatingFolder = _showFilters = _grid = false;
             _documents = [];
             _folders = [];
             _folderTree = [];
@@ -331,12 +364,56 @@
             _starters = DocumentStarter.All;
             _created = null;
             ResetFilters();
+            var organization = OrganizationId;
+            var state = await ReadLibraryAsync();
+            if (organization != OrganizationId) return;
+            _lastLibraryState = state;
+            _folderId = state.FolderId;
+            _packageId = state.PackageId;
+            _search = state.Search ?? "";
+            _status = DocumentStatuses.Contains(state.Status) ? state.Status : "";
+            _documentType = state.DocumentType ?? "";
+            _creator = state.Creator ?? "";
+            _includeArchived = state.IncludeArchived;
+            _sort = state.Sort is "asc" or "desc" ? state.Sort : "";
+            _grid = state.Grid;
+            _showFilters = state.ShowFilters;
         }
-        _selectedId = QueryGuid("artifact");
+        if (ArtifactQuery is not null)
+        {
+            _selectedId = Guid.TryParse(ArtifactQuery, out var id) ? id : null;
+            _selectedRevisionId = _selectedId.HasValue && Guid.TryParse(RevisionQuery, out var revision) ? revision : null;
+        }
+        else
+        {
+            // An explicit close leaves the current page mounted. Only restore on entry.
+            _selectedRevisionId = null;
+            if (entering) await RestoreSelectionAsync();
+        }
         if (_created?.Id != _selectedId) _created = null;
-        _selectedRevisionId = _selectedId.HasValue ? QueryGuid("revision") : null;
-        _packageId = QueryGuid("packageId") ?? _packageId;
+        if (Guid.TryParse(PackageQuery, out var package) && package != _packageId)
+            _packageId = package;
+        else if (!entering) return;
         await Task.WhenAll(ReloadAsync(), LoadFoldersAsync(), LoadPackagesAsync(), LoadStartersAsync());
+    }
+
+    private async Task<LibraryState> ReadLibraryAsync()
+    {
+        var json = await ReadStorageAsync(LibraryKey);
+        if (string.IsNullOrEmpty(json)) return new();
+        try { return JsonSerializer.Deserialize<LibraryState>(json, JsonSerializerOptions.Web) ?? new(); }
+        catch (JsonException) { return new(); }
+    }
+
+    protected override Task OnAfterRenderAsync(bool firstRender)
+    {
+        // A render captures every input path, including text before the debounced search runs.
+        if (_lastLibraryState is null) return Task.CompletedTask;
+        var state = new LibraryState(_folderId, _packageId, _search, _status, _documentType,
+            _creator, _includeArchived, _sort, _grid, _showFilters);
+        if (state == _lastLibraryState) return Task.CompletedTask;
+        _lastLibraryState = state;
+        return WriteStorageAsync(LibraryKey, JsonSerializer.Serialize(state, JsonSerializerOptions.Web));
     }
 
     private async Task LoadStartersAsync()
@@ -439,7 +516,14 @@
         try
         {
             var result = await Http.GetFromJsonAsync<List<ArtifactPackageResponse>>($"api/organizations/{OrganizationId:D}/documents/packages?includeArchived={_includeArchived.ToString().ToLowerInvariant()}");
-            if (request == _packageRequest) _packages = result ?? [];
+            if (request != _packageRequest) return;
+            _packages = result ?? [];
+            if (_packageId.HasValue && !_packages.Any(x => x.Id == _packageId) &&
+                (!Guid.TryParse(PackageQuery, out var linked) || linked != _packageId))
+            {
+                _packageId = null;
+                await ReloadAsync();
+            }
         }
         catch (Exception ex) { if (request == _packageRequest) _error = ex.Message; }
     }
@@ -506,8 +590,28 @@
         _folderId = null; await Task.WhenAll(LoadFoldersAsync(), ReloadAsync());
     }
 
-    private void Open(Guid id) { _selectedId = id; _selectedRevisionId = null; Navigation.NavigateTo($"/organizations/{OrganizationId:D}/documents?artifact={id:D}", false, true); }
-    private void CloseWorkspace() { _selectedId = _selectedRevisionId = null; Navigation.NavigateTo($"/organizations/{OrganizationId:D}/documents", false, true); }
+    private void Open(Guid id)
+    {
+        _selectedId = id;
+        _selectedRevisionId = null;
+        Navigation.NavigateTo($"{LibraryPath}?artifact={id:D}", false, true);
+    }
+
+    private Task OnDocumentLoadedAsync(Guid? id)
+    {
+        if (id.HasValue) return SaveSelectionAsync(id);
+        // Keep the access request UI for explicit links, but drop a stale automatic selection.
+        if (ArtifactQuery is not null) return Task.CompletedTask;
+        _selectedId = null;
+        return SaveSelectionAsync(null);
+    }
+
+    private Task CloseWorkspaceAsync()
+    {
+        _selectedId = _selectedRevisionId = null;
+        if (ArtifactQuery is not null) Navigation.NavigateTo(LibraryPath, false, true);
+        return SaveSelectionAsync(null);
+    }
     private async Task OnDocumentChanged(ArtifactDocumentDetail _) => await ReloadAsync();
     private async Task SelectFolderAsync(Guid? id) { _folderId = id; await ReloadAsync(); }
     private Task SelectAllFoldersAsync() => SelectFolderAsync(null);
@@ -529,10 +633,33 @@
         await Task.WhenAll(LoadPackagesAsync(), ReloadAsync());
     }
 
-    private Guid? QueryGuid(string key)
+    private async Task RestoreSelectionAsync()
     {
-        var query = new Uri(Navigation.Uri).Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries);
-        foreach (var pair in query) { var parts = pair.Split('=', 2); if (parts.Length == 2 && parts[0] == key && Guid.TryParse(Uri.UnescapeDataString(parts[1]), out var id)) return id; }
-        return null;
+        var organization = OrganizationId;
+        var saved = await ReadStorageAsync(SelectionKey);
+        if (organization == OrganizationId && ArtifactQuery is null && _selectedId is null &&
+            Guid.TryParse(saved, out var id) && id != Guid.Empty)
+            _selectedId = id;
+    }
+
+    private Task SaveSelectionAsync(Guid? id) => WriteStorageAsync(SelectionKey, id?.ToString("D"));
+
+    private async Task<string?> ReadStorageAsync(string key)
+    {
+        try
+        {
+            return await JS.InvokeAsync<string?>("localStorage.getItem", key);
+        }
+        catch (Exception ex) when (ex is JSException or InvalidOperationException or TaskCanceledException) { return null; }
+    }
+
+    private async Task WriteStorageAsync(string key, string? value)
+    {
+        try
+        {
+            if (value is not null) await JS.InvokeVoidAsync("localStorage.setItem", key, value);
+            else await JS.InvokeVoidAsync("localStorage.removeItem", key);
+        }
+        catch (Exception ex) when (ex is JSException or InvalidOperationException or TaskCanceledException) { }
     }
 }

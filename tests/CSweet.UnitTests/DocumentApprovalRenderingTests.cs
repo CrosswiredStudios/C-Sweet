@@ -7,6 +7,8 @@ using CSweet.UI.Localization;
 using CSweet.UI.Pages;
 using CSweet.UI.Services;
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.HtmlRendering.Infrastructure;
+using Microsoft.AspNetCore.Components.RenderTree;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.AspNetCore.Components.Web.HtmlRendering;
 using Microsoft.Extensions.DependencyInjection;
@@ -241,9 +243,189 @@ public sealed class DocumentApprovalRenderingTests
     }
 
     [Fact]
+    public async Task LibraryRestoresFolderFiltersSortAndViewAndKeepsLayoutWhenClearingFilters()
+    {
+        await using var f = new Fixture();
+        f.Api.Populated = true;
+        var now = DateTimeOffset.UtcNow;
+        var org = f.Api.Organization;
+        var folder = Guid.NewGuid();
+        var package = Guid.NewGuid();
+        f.Api.ExtraDocument = f.Api.Detail.Document with { Id = Guid.NewGuid(), Title = "Zenith" };
+        f.Api.Folders = [new(folder, org, null, "Planning", now, now, null)];
+        f.Api.Packages = [new(package, org, "Release", "plan", 1, "Draft", [], now, now, null, null)];
+        f.Navigation.SetUri($"http://localhost/organizations/{org:D}/documents");
+        await using var page = f.Library();
+        await page.Dispatcher.InvokeAsync(async () =>
+        {
+            await page.Mount(org);
+            await page.Click("title", "Planning");
+            await page.Change("aria-label", "Sort documents", "desc");
+            await page.Click("aria-label", "Grid view");
+            await page.Click("aria-controls", "library-filters");
+            await page.Change("aria-label", "Search documents", "A & B", "oninput");
+            await page.Change("aria-label", "Status", "InReview");
+            await page.Change("name", "packageId", package.ToString());
+            await page.Change("list", "library-types", "game-design", "oninput");
+            await page.Change("name", "creatorOrSteward", "Naomi Chen", "oninput");
+            await page.Change("type", "checkbox", true);
+
+            f.Api.LibraryQueries.Clear();
+            await page.Mount(org);
+            var query = System.Web.HttpUtility.ParseQueryString(Assert.Single(f.Api.LibraryQueries));
+            Assert.Equal(folder.ToString(), query["folderId"]);
+            Assert.Equal(package.ToString(), query["packageId"]);
+            Assert.Equal("A & B", query["search"]);
+            Assert.Equal("InReview", query["status"]);
+            Assert.Equal("game-design", query["documentType"]);
+            Assert.Equal("Naomi Chen", query["creatorOrSteward"]);
+            Assert.Equal("true", query["includeArchived"]);
+            var html = page.Html();
+            Assert.Contains("files tiles", html);
+            Assert.Contains("aria-expanded=\"true\"", html);
+            Assert.Matches("(?s)title=\"Zenith\".*title=\"Game design document\"", html);
+            Assert.Contains(">Planning</h2>", html);
+
+            await page.Click("class", "doc-btn quiet clear");
+            await page.Mount(org);
+            Assert.Equal($"?includeArchived=false&folderId={folder:D}", f.Api.LibraryQueries.Last());
+            Assert.Contains("files tiles", page.Html());
+            Assert.Matches("(?s)title=\"Zenith\".*title=\"Game design document\"", page.Html());
+            await page.Click("aria-label", "List view");
+            await page.Change("aria-label", "Folder", "");
+            await page.Mount(org);
+            Assert.Contains("files rows", page.Html());
+            Assert.Equal("?includeArchived=false", f.Api.LibraryQueries.Last());
+            Assert.Matches("(?s)title=\"Zenith\".*title=\"Game design document\"", page.Html());
+        });
+    }
+
+    [Fact]
+    public async Task LibraryPreservesOtherPreferencesWhenStaleFolderAndPackageAreRemoved()
+    {
+        await using var f = new Fixture();
+        var org = f.Api.Organization;
+        f.Api.Populated = true;
+        f.Storage.Values[$"csweet.documents.{org:D}.library"] = System.Text.Json.JsonSerializer.Serialize(new
+        {
+            folderId = Guid.NewGuid(), packageId = Guid.NewGuid(), grid = true, search = "budget", status = "invalid"
+        });
+        await using var page = f.Library();
+        await page.Dispatcher.InvokeAsync(async () =>
+        {
+            await page.Mount(org);
+            f.Api.LibraryQueries.Clear();
+            await page.Mount(org);
+            Assert.Equal("?includeArchived=false&search=budget", Assert.Single(f.Api.LibraryQueries));
+            Assert.Contains("files tiles", page.Html());
+        });
+    }
+
+    [Fact]
+    public async Task LibraryPackageAndRevisionLinksOverrideSavedIdsWhileRestoringOtherSettings()
+    {
+        await using var f = new Fixture();
+        var org = f.Api.Organization;
+        var linked = Guid.NewGuid();
+        f.Api.Populated = true;
+        f.Storage.Values[$"csweet.documents.{org:D}.library"] = System.Text.Json.JsonSerializer.Serialize(new
+        {
+            packageId = Guid.NewGuid(), grid = true, status = "Draft"
+        });
+        f.Navigation.SetUri($"http://localhost/organizations/{org:D}/documents?packageId={linked:D}&artifact={f.Api.Artifact:D}&revision={f.Api.Submitted:D}");
+        var html = await f.Html(await f.RenderAsync<Documents>(new() { ["OrganizationId"] = org }));
+        Assert.Equal($"?includeArchived=false&status=Draft&packageId={linked:D}", Assert.Single(f.Api.LibraryQueries));
+        Assert.Contains("files tiles", html);
+        Assert.Contains("SUBMITTED CONTENT", html);
+        Assert.DoesNotContain("Save draft", html);
+    }
+
+    [Fact]
+    public async Task DocumentsRemembersSelectionPerOrganizationAndExplicitCloseClearsIt()
+    {
+        await using var f = new Fixture();
+        f.Api.Populated = true;
+        var url = $"http://localhost/organizations/{f.Api.Organization:D}/documents";
+        var key = $"csweet.documents.{f.Api.Organization:D}.selected";
+        f.Navigation.SetUri($"{url}?artifact={f.Api.Artifact:D}&revision={f.Api.Submitted:D}");
+        await f.RenderAsync<Documents>(new() { ["OrganizationId"] = f.Api.Organization });
+        Assert.Equal(f.Api.Artifact.ToString("D"), f.Storage.Values[key]);
+
+        var other = Guid.NewGuid();
+        f.Navigation.SetUri($"http://localhost/organizations/{other:D}/documents");
+        var separate = await f.RenderAsync<Documents>(new() { ["OrganizationId"] = other });
+        Assert.DoesNotContain("artifact-workspace", await f.Html(separate));
+
+        f.Navigation.SetUri(url);
+        ArtifactWorkspace? restored = null;
+        f.Configure = component => { if (component is ArtifactWorkspace pane) restored = pane; };
+        var library = await f.RenderAsync<Documents>(new() { ["OrganizationId"] = f.Api.Organization });
+        Assert.Contains("SUBMITTED CONTENT", await f.Html(library));
+        Assert.Equal(f.Api.Artifact, restored!.ArtifactId);
+        Assert.Null(restored.RevisionId);
+        Assert.False(restored.ReviewOnly);
+
+        await f.Renderer.Dispatcher.InvokeAsync(() => restored.Closed.InvokeAsync());
+        Assert.DoesNotContain(key, f.Storage.Values.Keys);
+        Assert.DoesNotContain("artifact-workspace", await f.Html(library));
+        var returned = await f.RenderAsync<Documents>(new() { ["OrganizationId"] = f.Api.Organization });
+        Assert.DoesNotContain("artifact-workspace", await f.Html(returned));
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.NotFound, false)]
+    [InlineData(HttpStatusCode.Forbidden, false)]
+    [InlineData(HttpStatusCode.InternalServerError, true)]
+    public async Task DocumentsForgetsOnlyPermanentlyUnavailableRestoredSelections(HttpStatusCode error, bool keep)
+    {
+        await using var f = new Fixture();
+        var key = $"csweet.documents.{f.Api.Organization:D}.selected";
+        f.Storage.Values[key] = f.Api.Artifact.ToString();
+        f.Api.ReadError = error;
+        var library = await f.RenderAsync<Documents>(new() { ["OrganizationId"] = f.Api.Organization });
+        Assert.Equal(keep, f.Storage.Values.ContainsKey(key));
+        Assert.Equal(keep, (await f.Html(library)).Contains("artifact-workspace"));
+    }
+
+    [Fact]
+    public async Task UnavailableDocumentLinkStillOffersAccessAndPreservesLastGoodSelection()
+    {
+        await using var f = new Fixture();
+        var key = $"csweet.documents.{f.Api.Organization:D}.selected";
+        var saved = Guid.NewGuid().ToString();
+        f.Storage.Values[key] = saved;
+        f.Api.ReadError = HttpStatusCode.Forbidden;
+        f.Navigation.SetUri($"http://localhost/organizations/{f.Api.Organization:D}/documents?artifact={f.Api.Artifact:D}");
+        var library = await f.RenderAsync<Documents>(new() { ["OrganizationId"] = f.Api.Organization });
+        Assert.Contains("Request access", await f.Html(library));
+        Assert.Equal(saved, f.Storage.Values[key]);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DocumentsToleratesInvalidOrUnavailableStorage(bool blocked)
+    {
+        await using var f = new Fixture();
+        f.Storage.Values[$"csweet.documents.{f.Api.Organization:D}.selected"] = "invalid";
+        f.Storage.Values[$"csweet.documents.{f.Api.Organization:D}.library"] = "{";
+        f.Storage.Blocked = blocked;
+        var library = await f.RenderAsync<Documents>(new() { ["OrganizationId"] = f.Api.Organization });
+        Assert.DoesNotContain("artifact-workspace", await f.Html(library));
+        Assert.Equal("?includeArchived=false", Assert.Single(f.Api.LibraryQueries));
+        f.Navigation.SetUri($"http://localhost/organizations/{f.Api.Organization:D}/documents?artifact={f.Api.Artifact:D}");
+        var linked = await f.RenderAsync<Documents>(new() { ["OrganizationId"] = f.Api.Organization });
+        Assert.Contains("SUBMITTED CONTENT", await f.Html(linked));
+    }
+
+    [Fact]
     public async Task DocumentsRevisionDeepLinkShowsTheReferencedContentInsteadOfTheLatestDraft()
     {
         await using var f = new Fixture();
+        ArtifactWorkspace? pane = null;
+        f.Configure = component => { if (component is ArtifactWorkspace workspace) pane = workspace; };
+        var key = $"csweet.documents.{f.Api.Organization:D}.selected";
+        f.Storage.Values[key] = Guid.NewGuid().ToString();
         f.Navigation.SetUri($"http://localhost/organizations/{f.Api.Organization:D}/documents?artifact={f.Api.Artifact:D}&revision={f.Api.Submitted:D}");
         var output = await f.RenderAsync<Documents>(new() { ["OrganizationId"] = f.Api.Organization });
         var html = await f.Html(output);
@@ -252,6 +434,11 @@ public sealed class DocumentApprovalRenderingTests
         Assert.DoesNotContain("Save draft", html);
         Assert.DoesNotContain("artifact-decision-bar", html);
         Assert.Contains("The latest draft is revision 2", html);
+        Assert.Equal(f.Api.Artifact.ToString(), f.Storage.Values[key]);
+        await f.Renderer.Dispatcher.InvokeAsync(() => pane!.Closed.InvokeAsync());
+        Assert.Equal($"http://localhost/organizations/{f.Api.Organization:D}/documents", f.Navigation.Uri);
+        Assert.DoesNotContain(key, f.Storage.Values.Keys);
+        Assert.DoesNotContain("artifact-workspace", await f.Html(output));
     }
 
     [Fact]
@@ -282,11 +469,7 @@ public sealed class DocumentApprovalRenderingTests
     public async Task ApprovalsDeepLinkOpensTheExistingPaneWithSubmittedContent()
     {
         await using var f = new Fixture();
-        f.Configure = component =>
-        {
-            if (component is Approvals)
-                typeof(Approvals).GetProperty(nameof(Approvals.SelectedApprovalId))!.SetValue(component, f.Api.Item.Id);
-        };
+        f.Navigation.SetUri($"http://localhost/organizations/{f.Api.Organization:D}/approvals?approvalId={f.Api.Item.Id:D}");
         var output = await f.RenderAsync<Approvals>(new()
         { ["OrganizationId"] = f.Api.Organization });
         var html = await f.Html(output);
@@ -421,13 +604,55 @@ public sealed class DocumentApprovalRenderingTests
         File.WriteAllText(Path.Combine(directory, name), html);
     }
 
+#pragma warning disable BL0006 // Exercise the page's rendered event handlers and after-render storage writes.
+    private sealed class LibraryRenderer(IServiceProvider services, ILoggerFactory logs) : StaticHtmlRenderer(services, logs)
+    {
+        private int? _root;
+        protected override Task UpdateDisplayAsync(in RenderBatch batch) => Task.CompletedTask;
+
+        public Task Mount(Guid organization)
+        {
+            if (_root is int previous) RemoveRootComponent(previous);
+            _root = AssignRootComponentId(InstantiateComponent(typeof(Documents)));
+            return RenderRootComponentAsync(_root.Value, ParameterView.FromDictionary(
+                new Dictionary<string, object?> { ["OrganizationId"] = organization }));
+        }
+
+        public string Html()
+        {
+            using var output = new StringWriter();
+            WriteComponentHtml(_root!.Value, output);
+            return output.ToString();
+        }
+
+        public Task Click(string attribute, string value) => Send(attribute, value, "onclick", new MouseEventArgs());
+        public Task Change(string attribute, string value, object input, string handler = "onchange") =>
+            Send(attribute, value, handler, new ChangeEventArgs { Value = input });
+
+        private Task Send(string attribute, string value, string handler, EventArgs args)
+        {
+            var frames = GetCurrentRenderTreeFrames(_root!.Value);
+            for (var i = 0; i < frames.Count; i++)
+            {
+                if (frames.Array[i].FrameType != RenderTreeFrameType.Element) continue;
+                var attrs = frames.Array.Skip(i + 1).TakeWhile(x => x.FrameType == RenderTreeFrameType.Attribute).ToArray();
+                if (attrs.Any(x => x.AttributeName == attribute && x.AttributeValue?.ToString() == value))
+                    return DispatchEventAsync(attrs.Single(x => x.AttributeName == handler).AttributeEventHandlerId, null, args);
+            }
+            throw new InvalidOperationException($"Missing {handler} on {attribute}={value}");
+        }
+    }
+#pragma warning restore BL0006
+
     private sealed class Fixture : IAsyncDisposable
     {
         private readonly ServiceProvider _services;
         private readonly CapturingActivator _activator = new();
         public ApiHandler Api { get; } = new();
         public TestNavigation Navigation { get; } = new();
+        public BrowserStorage Storage { get; } = new();
         public HtmlRenderer Renderer { get; }
+        public LibraryRenderer Library() => new(_services, _services.GetRequiredService<ILoggerFactory>());
         public List<MudButton> Buttons => _activator.Buttons;
         public List<MudTextField<string>> Inputs => _activator.Inputs;
         public int Refreshes { get; private set; }
@@ -437,8 +662,9 @@ public sealed class DocumentApprovalRenderingTests
             var services = new ServiceCollection().AddLogging();
             services.AddMudServices(); services.AddCSweetLocalization(); services.AddCSweetApiClients();
             services.AddSingleton<IComponentActivator>(_activator);
-            services.AddSingleton<IJSRuntime, NoJavaScript>();
+            services.AddSingleton<IJSRuntime>(Storage);
             services.AddSingleton<NavigationManager>(Navigation);
+            services.AddSupplyValueFromQueryProvider();
             services.AddSingleton(new HttpClient(Api) { BaseAddress = new Uri("http://localhost/") });
             _services = services.BuildServiceProvider();
             Renderer = new(_services, _services.GetRequiredService<ILoggerFactory>());
@@ -473,6 +699,10 @@ public sealed class DocumentApprovalRenderingTests
     private sealed class ApiHandler : HttpMessageHandler
     {
         public bool Populated { get; set; }
+        public ArtifactDocumentSummary? ExtraDocument { get; set; }
+        public List<string> LibraryQueries { get; } = [];
+        public ArtifactFolderResponse[] Folders { get; set; } = [];
+        public ArtifactPackageResponse[] Packages { get; set; } = [];
         public bool ViewsAvailable { get; set; }
         public InstalledDocumentView[] Tools { get; set; } =
             [new("sample", "Example", new("sample.outline", "example", "Example outline", "outline", "Topic", 2))];
@@ -530,8 +760,14 @@ public sealed class DocumentApprovalRenderingTests
             }
             if (path == $"/api/organizations/{Organization:D}/documents/{Artifact:D}")
                 return ReadError is { } error ? new(error) : Json(Detail);
-            if (path == $"/api/organizations/{Organization:D}/documents" && Populated)
-                return Json(new[] { Detail.Document });
+            if (path == $"/api/organizations/{Organization:D}/documents")
+            {
+                LibraryQueries.Add(request.RequestUri.Query);
+                if (ExtraDocument is not null) return Json(new[] { Detail.Document, ExtraDocument });
+                return Json(Populated ? new[] { Detail.Document } : Array.Empty<ArtifactDocumentSummary>());
+            }
+            if (path == $"/api/organizations/{Organization:D}/documents/folders") return Json(Folders);
+            if (path == $"/api/organizations/{Organization:D}/documents/packages") return Json(Packages);
             if (path == $"/api/organizations/{Organization:D}/documents/views")
                 return ViewsAvailable ? Json(Tools) : new(HttpStatusCode.ServiceUnavailable);
             if (path.EndsWith("/approvals")) return Json(new ApprovalDashboardResponse(Guid.NewGuid(), 1, [Item]));
@@ -540,15 +776,33 @@ public sealed class DocumentApprovalRenderingTests
         }
         private static HttpResponseMessage Json<T>(T value) => new(HttpStatusCode.OK) { Content = JsonContent.Create(value) };
     }
-    private sealed class NoJavaScript : IJSRuntime
+    private sealed class BrowserStorage : IJSRuntime
     {
-        public ValueTask<T> InvokeAsync<T>(string identifier, object?[]? args) => ValueTask.FromResult(default(T)!);
-        public ValueTask<T> InvokeAsync<T>(string identifier, CancellationToken token, object?[]? args) => ValueTask.FromResult(default(T)!);
+        public Dictionary<string, string> Values { get; } = [];
+        public bool Blocked { get; set; }
+        public ValueTask<T> InvokeAsync<T>(string identifier, object?[]? args) => InvokeAsync<T>(identifier, default, args);
+        public ValueTask<T> InvokeAsync<T>(string identifier, CancellationToken token, object?[]? args)
+        {
+            if (!identifier.StartsWith("localStorage.")) return ValueTask.FromResult(default(T)!);
+            if (Blocked) throw new JSException("Storage disabled");
+            var key = (string)args![0]!;
+            if (identifier == "localStorage.getItem") return ValueTask.FromResult((T)(object)Values.GetValueOrDefault(key)!);
+            if (identifier == "localStorage.setItem") Values[key] = (string)args[1]!;
+            if (identifier == "localStorage.removeItem") Values.Remove(key);
+            return ValueTask.FromResult(default(T)!);
+        }
     }
     private sealed class TestNavigation : NavigationManager
     {
         public TestNavigation() => Initialize("http://localhost/", "http://localhost/");
         public void SetUri(string uri) => Uri = uri;
+        protected override void NavigateToCore(string uri, NavigationOptions options)
+        {
+            Assert.EndsWith("/documents", uri);
+            Assert.True(options.ReplaceHistoryEntry);
+            Uri = ToAbsoluteUri(uri).AbsoluteUri;
+            NotifyLocationChanged(false);
+        }
         protected override void NavigateToCore(string uri, bool forceLoad) => throw new InvalidOperationException("Document review must stay on the current page.");
     }
 }
