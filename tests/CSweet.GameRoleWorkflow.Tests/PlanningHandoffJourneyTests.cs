@@ -93,7 +93,7 @@ public sealed partial class FreshTeamSprintJourneyTests
 
     private static async Task<AgentTestRuntime> AnswerPlanningDecisionAsync(FreshTeamSprintPlatform platform,
         AgentCoordinationParticipant marcus, FirstSprintModel model, DecisionRecord decision, string optionId, string direction,
-        bool changeScope = false, string? requirement = null)
+        bool changeScope = false, string? requirement = null, CheckpointModelEndpoint? live = null, Guid? provider = null)
     {
         var digest = FreshTeamSprintPlatform.Digest(model.Pitch);
         var runtime = new AgentTestRuntime();
@@ -110,12 +110,13 @@ public sealed partial class FreshTeamSprintJourneyTests
         runtime.RegisterCapability<ResourceChangeReadRequest, ResourceChangeReadResponse>(PlatformCapabilities.ResourceChangeRead, (_, _) => Task.FromResult(new ResourceChangeReadResponse([])));
         runtime.RegisterCapability<ResourceRead, IReadOnlyList<ResourceRequestState>>(ResourceCapabilities.Read, (_, _) => Task.FromResult<IReadOnlyList<ResourceRequestState>>([]));
         new FreshTeamPlanningQueue(marcus.OrganizationUserId).Connect(runtime, marcus.OrganizationUserId);
-        runtime.RegisterCapability<JsonElement, JsonElement>(PlatformCapabilities.LlmChatStream, (input, _) => {
+        runtime.RegisterCapability<JsonElement, JsonElement>(PlatformCapabilities.LlmChatStream, async (input, ct) => {
+            if (live is not null) return JsonSerializer.SerializeToElement(new { text = await live.GenerateTextAsync(input, ct) });
             var check = input.GetRawText().Contains("selected immediate action");
             if (!check) Assert.Contains("Adrian", input.GetRawText());
             object reply = check ? new { change = changeScope ? new { acceptedRequirement = requirement, proposedChange = "Remove the distinct catch feedback." } : null }
                 : new { optionId, rationale = changeScope ? "Remove the distinct feedback from the deliverable." : direction };
-            return Task.FromResult(JsonSerializer.SerializeToElement(new { text = JsonSerializer.Serialize(reply) }));
+            return JsonSerializer.SerializeToElement(new { text = JsonSerializer.Serialize(reply) });
         });
         var identity = new AgentIdentity(marcus.OrganizationUserId.ToString(), "Marcus", null, marcus.Role, null, [], null, null, null);
         var notice = new GenericResourceEvent(Guid.NewGuid(), DateTimeOffset.UtcNow, new(platform.Organization, platform.Project, null, null, null, null, null, Guid.NewGuid(), null, null),
@@ -125,7 +126,7 @@ public sealed partial class FreshTeamSprintJourneyTests
         {
             var host = new AgentTestHost(new Manager.VideoGameDirectorAgent(), runtime, identity, platform.Organization.ToString(), marcus.AgentInstallationId.ToString());
             var configured = await host.ExecuteCapabilityAsync(AgentConfigurationCapabilities.Update, new UpdateAgentConfigurationRequest(new Dictionary<string, JsonElement> {
-                ["llmProviderId"] = JsonSerializer.SerializeToElement(Guid.NewGuid()), ["llmModel"] = JsonSerializer.SerializeToElement("scripted") }));
+                ["llmProviderId"] = JsonSerializer.SerializeToElement(provider ?? Guid.NewGuid()), ["llmModel"] = JsonSerializer.SerializeToElement(live?.Model ?? "scripted") }));
             Assert.True(configured.Succeeded, configured.Error);
             var result = await host.DeliverEventAsync(WorkstreamEventNames.DecisionRequestedV1, notice, eventId);
             Assert.True(result.Succeeded, result.Error);

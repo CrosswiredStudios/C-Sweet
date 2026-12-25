@@ -1,0 +1,5 @@
+{
+  "supported": false,
+  "requiresJourney": false,
+  "reason": "The fresh scaffold used --template vanilla-ts and the rendered page showed one visible canvas, but the only Web Audio evidence was BrowserWebAudioAvailable=true, explicitly a capability probe only. The setup text asserting the Canvas 2D plus Web Audio API stack is supplied text, not direct evidence that the delivered code uses the Web Audio API, so the full stack claim is not independently supported."
+}

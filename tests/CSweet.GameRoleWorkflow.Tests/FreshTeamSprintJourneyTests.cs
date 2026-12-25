@@ -730,6 +730,7 @@ public sealed partial class FreshTeamSprintJourneyTests(Xunit.Abstractions.ITest
             {
                 var runtime = platforms[actor.OrganizationUserId] = new();
                 var state = new OperatingStateFixture(runtime);
+                if (actor == platform.Victor) technicalState = state;
                 if (actor == platform.Gabriel)
                     state.Seed("video-game/producer/portfolio", new GameProducer.ProducerOperatingState {
                         AcceptedHandoffs = new Dictionary<Guid, GameProducer.ProducerAcceptedHandoff> { [platform.Project] = handoff },
@@ -775,6 +776,9 @@ public sealed partial class FreshTeamSprintJourneyTests(Xunit.Abstractions.ITest
             foreach (var (actor, agent) in agents)
             {
                 var identity = new AgentIdentity(actor.OrganizationUserId.ToString(), actor.DisplayName, null, actor.Role, null, [], null, actor == platform.Gabriel ? manager?.ToString() : null, null) { TeamContext = platform.Roster };
+                if (reviewingRelease && actor == platform.Gabriel)
+                    identity = identity with { ManagedWorkstreams = [new(Guid.NewGuid(), platform.Project, actor.OrganizationUserId,
+                        actor.Role, DateTimeOffset.UtcNow.AddHours(-1), null, 1)] };
                 var host = hosts[actor.OrganizationUserId] = new(agent, platforms[actor.OrganizationUserId], identity, platform.Organization.ToString(), actor.AgentInstallationId.ToString());
                 var settings = new Dictionary<string, JsonElement> { ["llmProviderId"] = JsonSerializer.SerializeToElement(provider), ["llmModel"] = JsonSerializer.SerializeToElement(modelNames.GetValueOrDefault(actor.OrganizationUserId, "scripted")) };
                 var configured = await host.ApplyConfigurationAsync(new(actor.AgentInstallationId, "1.0", settings, settings.Keys.ToArray(), 1, "fixture"));
@@ -918,4 +922,3 @@ public sealed partial class FreshTeamSprintJourneyTests(Xunit.Abstractions.ITest
             new(a.Type, a.SchemaVersion, a.Key, a.PageOrdinal, a.IsFinalPage, a.Payload, FreshTeamSprintPlatform.Digest(a.Payload.GetRawText()));
     }
 }
-

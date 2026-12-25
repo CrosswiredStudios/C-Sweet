@@ -1,0 +1,4 @@
+{
+  "supported": false,
+  "evidence": "Scaffold output shows create-vite vanilla-ts, build shows tsc && vite build, and VisibleCanvases=1. No runner output checks Web Audio API/AudioContext; only SETUP.md text claims it, leaving that part of the stack unproven."
+}

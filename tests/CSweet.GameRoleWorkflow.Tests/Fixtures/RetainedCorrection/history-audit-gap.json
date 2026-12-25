@@ -1,0 +1,5 @@
+{
+  "supported": false,
+  "requiresJourney": true,
+  "reason": "The single independentRun listed for this criterion is run b6a5bb9e-172e-484b-9982-e737c565d8b2 for commit 09d237be73790fd07f45717561ab95e5e7192746 and digest 69f12b903376400e2427252ef3fd0c0d34b1df6ecb7e6ad9af2f09aec931df48. No listed run for this criterion is bound to the required commit ae9bcc12032ec29780c5222afa7e19e863f4f853 and digest 54d2b8e9b09303bcf8ee91f0a3f88b9453868dd42c62d07ec5554dfcc964a164, so the required ordered journey is not proved by the supplied independentRuns."
+}

@@ -137,19 +137,23 @@ public sealed partial class WorkDeliveryService
             status = "Assigned"; // The linked sprint/plan records, not this handoff, establish queued/running execution.
             if (next.Status == "Completed")
             {
+                var accepted = next.Executions.SingleOrDefault(e => e.Scope == execution.Scope && e.ScopeRevision == next.ScopeRevision &&
+                    e.WorkItemId == execution.WorkItemId && e.Status == "Completed" && e.CandidateJson != null);
+                var measured = taskIds.Count == 1 && accepted != null &&
+                    await AcceptedMeasurementAsync(next, accepted, correction, taskIds[0], findingTime, ct);
                 foreach (var id in taskIds) {
                     var repair=await db.CoreWorkTasks.SingleAsync(t=>t.Id==id,ct);
                     var delivery=Decode<WorkItemDeliverySpecification>(repair.DeliverySpecificationJson!);
                     var requiredReviews=sources.Where(source=>delivery.DependencyItemIds.Contains(source.Id))
                         .SelectMany(source=>source.StageAssignments.Where(a=>a.StageKey is "quality" or "technical-review").Select(a=>a.StageKey)).Distinct().ToArray();
                     var executed=await db.WorkItemExecutions.Include(e=>e.Stages).Where(e=>e.WorkItemId==id).OrderByDescending(e=>e.CreatedAt).FirstOrDefaultAsync(ct);
-                    if(executed?.Status!=WorkItemExecutionStatus.Completed||requiredReviews.Any(key=>!executed.Stages.Any(s=>s.Traversal==executed.Traversal&&s.StageKey==key&&s.LastOutcomeCode=="passed"&&
+                    if(executed?.Status!=WorkItemExecutionStatus.Completed||requiredReviews.Any(key=>!(measured && key=="technical-review") && !executed.Stages.Any(s=>s.Traversal==executed.Traversal&&s.StageKey==key&&s.LastOutcomeCode=="passed"&&
                         s.Status==WorkStageExecutionStatus.Completed&&s.CompletedAt>=findingTime&&s.OrganizationUserId.HasValue&&s.OrganizationUserId!=repair.AccountableOrganizationUserId)))
                         throw new InvalidOperationException("Corrective work requires its declared independent review before resolving findings.");
                 }
-                if (next.Findings.Any(f => f.Status == "Open") || !next.Executions.Any(e => e.Scope == execution.Scope &&
-                    e.WorkItemId == execution.WorkItemId && e.Status == "Completed" && e.CandidateJson != null && Candidate(e)!.Digest != correction.CandidateDigest))
-                    throw new InvalidOperationException("A different exact candidate must complete the follow-up acceptance with no open findings.");
+                if (next.Findings.Any(f => f.Status == "Open") || accepted == null ||
+                    Candidate(accepted)!.Digest == correction.CandidateDigest && !measured)
+                    throw new InvalidOperationException("A different exact candidate or a separately verified correction must complete follow-up acceptance with no open findings.");
                 foreach (var finding in plan.Findings.Where(f => correction.FindingIds.Contains(f.Id)))
                 {
                     finding.Status = "Resolved"; finding.RemediationTaskIdsJson = Encode(taskIds);

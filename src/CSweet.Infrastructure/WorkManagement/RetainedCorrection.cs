@@ -125,7 +125,10 @@ public sealed partial class WorkOrchestrator
             var stage = WorkOrchestrationBoardState.CurrentStage(item);
             if (stage.Status != WorkStageExecutionStatus.Blocked || item.WorkItem is not { Status: WorkTaskStatus.Blocked } task ||
                 WorkOrchestrationService.ReadCompletedOutcome(stage) is not { Disposition: "Blocked" } stop ||
-                stop.Diagnostics?.Contains(WorkExecutionDiagnostics.DecisionRequired) != true) continue;
+                !(item.Traversal == 0 && stop.Diagnostics?.Contains(WorkExecutionDiagnostics.DecisionRequired) == true ||
+                  item.Traversal > 0 && stop.Diagnostics?.Contains(ClarifiedRepair.Waiting) == true &&
+                  item.Stages.Any(s => s.Traversal == item.Traversal - 1 && s.StageKey == "technical-review" &&
+                      s.Status == WorkStageExecutionStatus.Completed && s.LastOutcomeCode == "rejected"))) continue;
             var key = $"correction-inventory:{stop.AttemptId:N}";
             if (db.WorkItemComments.Local.Any(c => c.WorkItemId == task.Id && c.IdempotencyKey == key) ||
                 await db.WorkItemComments.AnyAsync(c => c.WorkItemId == task.Id && c.IdempotencyKey == key, ct)) continue;

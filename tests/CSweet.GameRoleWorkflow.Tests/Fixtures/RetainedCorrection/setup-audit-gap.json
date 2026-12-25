@@ -1,0 +1,5 @@
+{
+  "supported": false,
+  "requiresJourney": true,
+  "reason": "The run shows build, preview, dev and unchanged-lock restore, but it does not execute the stated acceptance check node scripts/verify-setup.mjs from the requirements and planned verification, so the delivered ticket's stated checks were not all verified in one clean-checkout run."
+}

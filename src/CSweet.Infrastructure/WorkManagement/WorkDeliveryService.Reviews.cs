@@ -158,7 +158,8 @@ public sealed partial class WorkDeliveryService
             .Select(x => x.TeamId).ToListAsync(ct);
         if (!await db.TeamRepositoryPolicies.AnyAsync(x => x.OrganizationId == org && x.RepositoryId == repositoryId && teams.Contains(x.TeamId) && x.DisabledAt == null, ct))
             throw new UnauthorizedAccessException("The reviewer requires explicit team access to every requested repository.");
-        var branch = CandidateBranch(execution.Id, repositoryCandidate);
+        var source = execution.Scope == "Release" ? await VerifiedSourceAsync(plan, execution, ct) : null;
+        var branch = CandidateBranch(source?.Record.Execution ?? execution.Id, repositoryCandidate);
         // Every page goes through the assignment, board, artifact and repository checks above.
         // Always refresh at offset zero. External providers retain their own access checks.
         var cacheKey = request.ArchiveOffset.HasValue && repository.Connection!.Provider == SourceControlProvider.InternalGit

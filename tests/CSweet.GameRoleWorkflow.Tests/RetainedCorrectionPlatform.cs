@@ -18,7 +18,7 @@ internal sealed partial class FreshTeamSprintPlatform
     internal WorkDeliveryService RecoveryService => new(Db, new ScopedActionAuthorizationService(Db), studio.Client,
         clock, new AgentWorkInbox(Db, protection, clock));
 
-    internal async Task PrepareCorrectionAsync(JsonElement input, WorkTask ticket, WorkSprintExecution run, bool revoke, string? inventory)
+    internal async Task PrepareCorrectionAsync(JsonElement input, WorkTask ticket, WorkSprintExecution run, bool revoke, string? inventory, Guid? dependency = null)
     {
         var json = JsonSerializerOptions.Web;
         var source = input.GetProperty("candidate").Deserialize<WorkDeliveryCandidate>(json)!;
@@ -29,9 +29,19 @@ internal sealed partial class FreshTeamSprintPlatform
         var package = JsonSerializer.Deserialize<WorkItemPlanningSpecification>(ticket.PlanningSpecificationJson!, json)!.ArtifactPackageDigest;
         var planned = input.GetProperty("planning").Deserialize<WorkItemPlanningSpecification>(json)! with
         {
-            DependencyItemIds = [], ArtifactPackageDigest = package
+            DependencyItemIds = dependency is Guid ? [dependency.Value] : [], ArtifactPackageDigest = package
         };
-        var delivery = input.GetProperty("delivery").Deserialize<WorkItemDeliverySpecification>(json)! with { DependencyItemIds = [] };
+        var delivery = input.GetProperty("delivery").Deserialize<WorkItemDeliverySpecification>(json)! with { DependencyItemIds = dependency is Guid ? [dependency.Value] : [] };
+        if (dependency.HasValue && !input.TryGetProperty("story", out _))
+        {
+            const string check = "After the build run node scripts/verify-setup.mjs.";
+            var earlier = $"{new string('b', 40)} / {new string('c', 64)}";
+            string[] criteria = [.. planned.AcceptanceCriteria,
+                $"One ordered checkout bound to {earlier}.",
+                $"One ordered checkout bound to {repo.CandidateCommitSha} / {source.Digest}. Do not substitute {earlier}."];
+            planned = planned with { Requirements = [.. planned.Requirements, check], AcceptanceCriteria = criteria };
+            delivery = delivery with { Requirements = [.. delivery.Requirements, check], AcceptanceCriteria = criteria };
+        }
         ticket.Title = input.GetProperty("title").GetString()!;
         ticket.Description = input.GetProperty("description").GetString()!;
         ticket.PlanningSpecificationJson = JsonSerializer.Serialize(planned, json);
@@ -53,7 +63,7 @@ internal sealed partial class FreshTeamSprintPlatform
         var preparation = new WorkTask { Id = Guid.NewGuid(), Title = "Prepare corrective inputs", BoardId = Board, PlanningRevision = 1,
             OrganizationId = Organization, CreatedAt = now, UpdatedAt = now, Status = WorkTaskStatus.Backlog };
         var workflow = new WorkDeliveryTicketWorkflow(preparation.Id, []) { Scope = "Story" };
-        preparation.PlanningSpecificationJson = JsonSerializer.Serialize(planned with { Workflow = workflow.Definition() }, json);
+        preparation.PlanningSpecificationJson = JsonSerializer.Serialize(planned with { DependencyItemIds = [], Workflow = workflow.Definition() }, json);
         Db.Add(preparation);
         var scope = new WorkDeliveryScopeSnapshot("Story", ticket.Id, Board, ticket.PlanningRevision, [ticket.Id], planned, []) {
             TicketWorkflow = workflow, TicketPlanningRevision = 1, ChildPlanningRevisions = new Dictionary<Guid,long> { [ticket.Id] = ticket.PlanningRevision },
@@ -112,6 +122,7 @@ internal sealed partial class FreshTeamSprintPlatform
                 Revision = row == null ? 1 : long.Parse(row[1]), OrganizationId = Organization, WorkstreamId = Project,
                 Identity = SoftwareReviews.Identity(ComputeSoftware.Package(pin)), State = "Approved" });
         }
+        if (dependency.HasValue) await SeedReleaseAsync(input, ticket, preparation, scope, next, parent, rejected, environment);
         await Db.SaveChangesAsync();
         await Dispatcher(new AgentWorkInbox(Db, protection, clock)).RestoreCorrectionDiscussionAsync(run, DateTimeOffset.UtcNow, default);
         await Db.SaveChangesAsync();

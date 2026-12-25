@@ -133,7 +133,9 @@ public sealed partial class WorkDeliveryService
         if (execution.Status is "WaitingForChildren" or "WaitingForDependencies")
         {
             if (!await TicketPredecessorsCompleteAsync(plan, scope, ct)) return;
-            execution.CandidateJson = Encode(await PrepareCandidateAsync(plan, execution, ct));
+            var verified = await PrepareVerifiedSourceAsync(plan, execution, ct);
+            execution.CandidateJson = Encode(verified ?? await PrepareCandidateAsync(plan, execution, ct));
+            if (verified != null) await RequireCandidateCurrentAsync(plan, execution, ct);
             var initial = scope.TicketWorkflow!.Steps[0].Key;
             await CreateReviewAsync(plan, execution, scope, initial, ct);
         }
@@ -141,7 +143,9 @@ public sealed partial class WorkDeliveryService
         {
             var mechanical = CurrentDeliveryStage(execution);
             mechanical.Status = WorkStageExecutionStatus.Completed; mechanical.LastOutcomeCode = "approved";
+            var retained = execution.Promotions.Count > 0 ? await VerifiedSourceAsync(plan, execution, ct) : null;
             mechanical.LastSummary = Encode(new { kind = "source-preparation", predecessorItemIds = scope.PredecessorItemIds,
+                priorPromotion = retained?.Story.Promotions.Single().Id,
                 candidateDigest = Candidate(execution)!.Digest, summary = "Declared predecessors and source preparation completed; this is mechanical evidence." });
             mechanical.CompletedAt = clock.GetUtcNow();
             await AdvanceTicketAsync(plan, execution, scope, mechanical, ct);
@@ -436,7 +440,21 @@ public sealed partial class WorkDeliveryService
             stage.LastSummary = gap;
             return;
         }
-        if (assignment.Handler == "quality" && assignment.Candidate is { Repositories.Count: 1, Documents.Count: 0 } candidate &&
+        // Only a compute-tested, source-only correction may supply the source
+        // surface for an otherwise unspecified release. Explicit surfaces win.
+        if (assignment is { Handler: "quality", Scope: "Release" } && scope.Planning.Verifications == null &&
+            await VerifiedSourceAsync(plan, execution, ct) is { } measured &&
+            measured.Repair.PlanningSpecificationJson is { } spec &&
+            Decode<WorkItemPlanningSpecification>(spec) is { } declared && ProjectPipelines.SourceReview(declared) &&
+            declared.Verifications?.Any(v => v.RequiredSurfaces?.Contains("packaged-site") == true) == false &&
+            scope.Planning.AcceptanceCriteria.All(declared.AcceptanceCriteria.Contains) &&
+            execution.Stages.Any(s => Handler(scope,s.StageKey) == "build-readiness" && s.Status == WorkStageExecutionStatus.Completed &&
+                s.LastOutcomeCode == "approved") &&
+            !await db.Set<QualityReservation>().AnyAsync(r => r.StageId == stage.Id, ct))
+            assignment = assignment with { Evidence = [.. assignment.Evidence,
+                new(RetainedCorrection.Kind, measured.Record.Lock, measured.Record.Report)] };
+        if (assignment.Handler == "quality" && !assignment.Evidence.Any(e => e.Kind == RetainedCorrection.Kind) &&
+            assignment.Candidate is { Repositories.Count: 1, Documents.Count: 0 } candidate &&
             !ProjectPipelines.SourceReview(scope.Planning))
         {
             var repo = candidate.Repositories[0];
@@ -460,6 +478,7 @@ public sealed partial class WorkDeliveryService
     private async Task PromoteDeliveryAsync(WorkDeliveryPlan plan, WorkDeliveryExecution execution, CancellationToken ct)
     {
         await ValidatePlanAuthorityAsync(plan,ct);
+        if (execution.Scope == "Release") await VerifiedSourceAsync(plan, execution, ct);
         var finalPromotion=false;
         foreach(var branch in Candidate(execution)!.Repositories.Where(b=>b.SourceBranch!=b.TargetBranch))
             if(branch.TargetBranch==(await RepositoryAsync(plan.OrganizationId,branch.RepositoryId,ct)).DefaultBranch)finalPromotion=true;

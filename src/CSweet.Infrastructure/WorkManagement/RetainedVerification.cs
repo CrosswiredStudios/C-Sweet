@@ -39,6 +39,20 @@ internal sealed record RetainedVerification(Guid Decision, long Revision, Guid I
                 c.Body == source.Record && c.CausationId == source.Key(binding.Attempt) && c.ArtifactDigest == source.Lock &&
                 c.Revision == 1 && c.EditedAt == null && c.DeletedAt == null, ct))
             throw new UnauthorizedAccessException("The correction, permission record, instruction or QA owner changed.");
+        if (await db.WorkTaskIntegrationReceipts.AnyAsync(r => r.WorkItemId == task.Id, ct))
+            throw new UnauthorizedAccessException("The correction was integrated after the verification request.");
+        if (stage.Traversal > 0)
+        {
+            var author = await db.WorkStageExecutions.AsNoTracking().Include(s => s.Attempts)
+                .SingleAsync(s => s.ItemExecutionId == stage.ItemExecutionId && s.Traversal == stage.Traversal &&
+                    s.StageKey == "specialist-execution" && s.Status == WorkStageExecutionStatus.Cancelled, ct);
+            var decision = await db.WorkstreamDecisions.AsNoTracking().SingleAsync(d => d.Id == binding.Decision, ct);
+            if (decision.SelectedOptionId != "choice-0" || decision.TypeDataJson == null ||
+                !WorkDeliveryService.Decode<JsonElement>(decision.TypeDataJson).TryGetProperty("facts", out var facts) ||
+                WorkOrchestrationService.ReadCompletedOutcome(author) is not { } stop || stop.AttemptId != binding.Attempt ||
+                !await ClarifiedRepair.MatchesAsync(db, task, author, stop, source.Reviewer, facts, binding.Inventory, ct))
+                throw new UnauthorizedAccessException("The clarification or rejected publication changed. Review it again.");
+        }
         return source;
     }
 
@@ -46,8 +60,42 @@ internal sealed record RetainedVerification(Guid Decision, long Revision, Guid I
         WorkStageExecution stage, WorkExecutionAssignment assignment, CancellationToken ct)
     {
         var source = await RequireAsync(db, task, stage, ct);
+        var history = new List<WorkExecutionEvidence>();
+        var delivery = WorkDeliveryService.Decode<WorkItemDeliverySpecification>(task.DeliverySpecificationJson!);
+        // Only completed, declared dependencies of this correction may provide
+        // historical measurements. Never relabel their commit as the current one.
+        var previous = await db.WorkItemExecutions.AsNoTracking().Include(i => i.WorkItem)
+            .Include(i => i.Stages).ThenInclude(s => s.Attempts)
+            .Where(i => delivery.DependencyItemIds.Contains(i.WorkItemId) && i.Status == WorkItemExecutionStatus.Completed &&
+                i.WorkItem!.OrganizationId == task.OrganizationId && i.WorkItem.BoardId == task.BoardId &&
+                i.WorkItem.Status == WorkTaskStatus.Completed && i.WorkItem.ArchivedAt == null &&
+                i.SprintExecution!.BoardId == assignment.BoardId)
+            .OrderByDescending(i => i.CompletedAt).Take(8).ToListAsync(ct);
+        foreach (var item in previous)
+        {
+            var quality = item.Stages.SingleOrDefault(s => s.StageKey == "quality" && s.Traversal == item.Traversal &&
+                s.Status == WorkStageExecutionStatus.Completed && s.LastOutcomeCode == "passed");
+            if (quality == null || WorkOrchestrationService.ReadCompletedOutcome(quality) is not { OutcomeCode: "passed" } pass ||
+                pass.Evidence.Where(e => e.Kind == "retained-verification.v1").ToArray() is not [var proof] ||
+                pass.Evidence.Where(e => e.Kind == "qa-development-launch").ToArray() is not [var run] ||
+                pass.Evidence.Where(e => e.Kind == "commit").ToArray() is not [var tested] ||
+                item.WorkItem!.DeliverySpecificationJson is not { } spec ||
+                WorkDeliveryService.Decode<WorkItemDeliverySpecification>(spec).RepositoryId != delivery.RepositoryId) continue;
+            var record = await db.WorkOrchestrationEvents.AsNoTracking().Where(e => e.OrganizationId == task.OrganizationId &&
+                e.BoardId == task.BoardId && e.ItemExecutionId == item.Id && e.StageExecutionId == quality.Id &&
+                e.EventType == RetainedCorrection.Event).Select(e => e.DataJson).SingleOrDefaultAsync(ct);
+            if (record == null) continue;
+            var bound = WorkDeliveryService.Decode<RetainedVerification>(record);
+            if (bound.Digest != proof.Value || bound.Reviewer != quality.AgentInstallationId ||
+                bound.Planning != item.WorkItem.PlanningRevision || bound.Assignment != item.WorkItem.AssignmentRevision ||
+                pass.StageExecutionId != quality.Id || tested.Value == source.Commit || proof.Value == source.Candidate.Digest) continue;
+            history.Add(new("correction.prior-verification.v1", proof.Value, JsonSerializer.Serialize(new {
+                item.WorkItemId, pass.AttemptId, commit = tested.Value, digest = proof.Value, pass.Summary, measurement = run.Value,
+                validations = pass.Output.TryGetProperty("validations", out var commands) ? commands : (JsonElement?)null
+            }, JsonSerializerOptions.Web)));
+        }
         return assignment with { Candidate = source.Candidate, Evidence = [.. assignment.Evidence,
-            new(RetainedCorrection.Kind, source.Lock, source.Report)] };
+            new(RetainedCorrection.Kind, source.Lock, source.Report), .. history] };
     }
 
     internal static async Task<string?> ValidateAsync(CSweetDbContext db, WorkTask task,
@@ -103,14 +151,14 @@ public sealed partial class WorkDeliveryService
         var sprint = run.SprintExecution!;
         var task = run.WorkItem!;
         var author = WorkOrchestrationBoardState.CurrentStage(run);
-        if (sprint.SprintId != task.SprintId || run.Status != WorkItemExecutionStatus.Blocked || run.Traversal != 0 ||
+        if (sprint.SprintId != task.SprintId || run.Status != WorkItemExecutionStatus.Blocked || run.Traversal != author.Traversal ||
             task.Status != WorkTaskStatus.Blocked || author.Status != WorkStageExecutionStatus.Blocked ||
-            author.StageKey != "specialist-execution" || run.Stages.Any(s => s.StageKey is "quality" or "task-integration" or "technical-review") ||
+            author.StageKey != "specialist-execution" || run.Stages.Any(s => s.StageKey is "quality" or "task-integration" || s.Traversal == run.Traversal && s.StageKey == "technical-review") ||
             author.Attempts.MaxBy(a => a.Attempt) is not { Status: WorkExecutionAttemptStatus.Completed } attempt ||
             WorkOrchestrationService.ReadCompletedOutcome(author) is not { Disposition: "Blocked" } result ||
-            result.AttemptId != attempt.Id || result.Diagnostics?.Contains(WorkExecutionDiagnostics.DecisionRequired) != true ||
+            result.AttemptId != attempt.Id || run.Traversal == 0 && (result.Diagnostics?.Contains(WorkExecutionDiagnostics.DecisionRequired) != true ||
             await (from w in db.SourceControlWorkspaces join p in db.SourceControlPublications on w.Id equals p.WorkspaceId
-                   where w.WorkItemId == repairId select p.Id).AnyAsync(ct) ||
+                   where w.WorkItemId == repairId select p.Id).AnyAsync(ct)) ||
             await db.WorkTaskIntegrationReceipts.AnyAsync(r => r.WorkItemId == repairId, ct) ||
             await RetainedCorrection.ReadAsync(db, task, ct) is not { } source || source.Parent != plan.Id ||
             source.Execution != stopped.Id || source.Candidate.Digest != link.CandidateDigest)
@@ -128,6 +176,7 @@ public sealed partial class WorkDeliveryService
         if (record?.Body != source.Record || decision?.TypeDataJson is not { } data || !Decode<JsonElement>(data).TryGetProperty("facts", out var facts) ||
             facts.Deserialize<StoppedRepairFacts>(Json) is not { } target || target.WorkItemId != repairId ||
             target.BoardId != link.BoardId || target.StageId != author.Id || target.LatestOutcome?.AttemptId != attempt.Id ||
+            run.Traversal > 0 && (decision.SelectedOptionId != "choice-0" || !await ClarifiedRepair.MatchesAsync(db, task, author, result, source.Reviewer, facts, recordId, ct)) ||
             !await db.AgentCoordinationSessions.AnyAsync(s => s.Id == sessionId && s.OrganizationId == org &&
                 s.SourceBoardId == link.BoardId && s.InitiatorOrganizationUserId == manager.Id &&
                 s.InitiatorInstallationId == manager.AgentInstallationId && s.TargetInstallationId == source.Reviewer &&
