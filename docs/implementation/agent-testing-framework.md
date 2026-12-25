@@ -206,6 +206,14 @@ Make the check required for merge when each repo adopts the harness. Its release
 
 `image-control.test.cjs` executes the production browser runner in Chromium. The opt-in `Synthetic_missing_image_recovery_uses_the_configured_model` sends only a synthetic ticket through the production prompt. Set `CSWEET_QA_IMAGE_LIVE_URL` to an OpenAI-compatible base URL and `CSWEET_QA_IMAGE_LIVE_MODEL` to the served model name. Setup and final report submission are scripted. The model chooses the recovery tool and the harness verifies its effect. The live test does not read business records.
 
+## Replay a retained correction from an existing hold
+
+`FreshTeamSprintJourneyTests.Saved_hold_requires_two_new_runs_before_acceptance` exercises the startup callback, an additional technical consultation, ordered QA of two originals, the release reviews, and correction reconciliation after restarting the agents. Its five deterministic cases use small fixture archives, scripted model judgments and browser reports. The negative cases cover a technical hold, a changed earlier inventory and reuse of the original QA receipt.
+
+`FreshTeamSprintJourneyTests.Live_saved_hold_reaches_release_acceptance` uses the same workflow with the production prompts. Keep the read-only capture outside source control. Set `CSWEET_RETAINED_CASE` to its folder, `CSWEET_NEON_CHECKPOINT_MODE` to `live` and select the approved model and endpoint with `CSWEET_NEON_CHECKPOINT_MODEL` and `CSWEET_NEON_CHECKPOINT_URL`. Filter the game workflow test project to that exact method. Check that one case ran and none were skipped.
+
+The capture includes `incident.json`, the two original input snapshots (`input26.json` and `input29.json`), and `held29.json`. The latter contains the decided direction, completed session and original reply payload, saved operating states, both verified inventories, earlier stopped execution and prior verification binding. `SavedHoldJourneyTests.cs` maps fixture identities and verifies the exact stored hold key against the reply digest before starting a fresh host. `RetainedCheckoutRunner` requires the isolated browser image and offline package cache. Git promotions and provider receipts use test infrastructure. Observe the distinct checkout IDs and inspect the final assertions after the acceptance line. A failure during reconciliation still fails the journey.
+
 ## Follow-on work
 
 After the pilots, add recorded replay through the first divergence, model comparison across scenarios, and out-of-process support where an agent needs it. Use one existing developer-agent workspace recovery test to establish which filesystem and checkpoint fixtures that work requires.

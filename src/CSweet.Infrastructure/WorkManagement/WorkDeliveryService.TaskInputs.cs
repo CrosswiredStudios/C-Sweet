@@ -14,8 +14,13 @@ public sealed partial class WorkDeliveryService
         async Task<WorkExecutionAssignment> AuthorizeAsync()
         {
             var member = await MemberAsync(org, actor, ct);
+            var additional = await db.WorkStageExecutions.AsNoTracking().Where(s => s.Id == request.ExecutionId &&
+                s.StageKey == "quality" && s.OrganizationUserId == member.Id && s.AgentInstallationId == member.AgentInstallationId &&
+                (s.Status == WorkStageExecutionStatus.Dispatching || s.Status == WorkStageExecutionStatus.Running))
+                .Select(s => s.ItemExecutionId).SingleOrDefaultAsync(ct);
+            var executionId = additional ?? request.ExecutionId;
             var execution = await db.WorkItemExecutions.AsNoTracking().Include(e => e.WorkItem).Include(e => e.SprintExecution)
-                .Include(e => e.Stages).ThenInclude(s => s.Attempts).SingleOrDefaultAsync(e => e.Id == request.ExecutionId && e.WorkItem!.OrganizationId == org, ct)
+                .Include(e => e.Stages).ThenInclude(s => s.Attempts).SingleOrDefaultAsync(e => e.Id == executionId && e.WorkItem!.OrganizationId == org, ct)
                 ?? throw new UnauthorizedAccessException("The current task input assignment is unavailable.");
             var item = execution.WorkItem!;
             var stage = execution.Stages.SingleOrDefault(s => s.Traversal == execution.Traversal && s.StageKey == execution.CurrentStageKey);
@@ -46,7 +51,21 @@ public sealed partial class WorkDeliveryService
                     throw new UnauthorizedAccessException("The retained check no longer matches this lease.");
                 await WorkArtifactRepositoryInput.RepositoryAsync(db, org, assignment.BoardId, member.Id, current.Candidate.Repositories.Single().RepositoryId, ct);
                 retained = current;
+                if (additional.HasValue)
+                {
+                    if (request.ExecutionId != stage.Id || current.Earlier is not { } earlier ||
+                        assignment.Evidence.Count(e => e.Kind == EarlierCheckout.Kind && e.Name == earlier.Source.Lock) != 1 ||
+                        !await WorkOrchestrator.InputAccessAsync(authorization, await db.WorkBoards.AsNoTracking()
+                            .SingleAsync(b => b.Id == assignment.BoardId && b.OrganizationId == org, ct), earlier.TaskId,
+                            CSweet.Domain.Security.GrantSubjectKind.AgentInstallation, member.AgentInstallationId.Value,
+                            CSweet.Contracts.WorkManagement.WorkItemActions.Read, ct))
+                        throw new UnauthorizedAccessException("This lease does not cover the earlier repository input.");
+                    retained = earlier.Source;
+                    assignment = assignment with { Candidate = retained.Candidate };
+                }
             }
+            else if (additional.HasValue)
+                throw new UnauthorizedAccessException("Only a current independent check can read a second input.");
             else
                 await WorkArtifactRepositoryInput.AuthorizeAssignmentAsync(db, item, assignment, ct);
             if (!(await authorization.AuthorizeAsync(org, CSweet.Domain.Security.GrantSubjectKind.AgentInstallation,

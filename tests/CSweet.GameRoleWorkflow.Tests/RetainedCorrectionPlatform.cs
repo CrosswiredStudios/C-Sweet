@@ -18,7 +18,8 @@ internal sealed partial class FreshTeamSprintPlatform
     internal WorkDeliveryService RecoveryService => new(Db, new ScopedActionAuthorizationService(Db), studio.Client,
         clock, new AgentWorkInbox(Db, protection, clock));
 
-    internal async Task PrepareCorrectionAsync(JsonElement input, WorkTask ticket, WorkSprintExecution run, bool revoke, string? inventory, Guid? dependency = null)
+    internal async Task PrepareCorrectionAsync(JsonElement input, WorkTask ticket, WorkSprintExecution run, bool revoke, string? inventory, Guid? dependency = null,
+        JsonElement? earlier = null, JsonElement? held = null)
     {
         var json = JsonSerializerOptions.Web;
         var source = input.GetProperty("candidate").Deserialize<WorkDeliveryCandidate>(json)!;
@@ -35,10 +36,10 @@ internal sealed partial class FreshTeamSprintPlatform
         if (dependency.HasValue && !input.TryGetProperty("story", out _))
         {
             const string check = "After the build run node scripts/verify-setup.mjs.";
-            var earlier = $"{new string('b', 40)} / {new string('c', 64)}";
+            var previous = $"{new string('b', 40)} / {earlier?.GetProperty("candidate").GetProperty("digest").GetString() ?? new string('c', 64)}";
             string[] criteria = [.. planned.AcceptanceCriteria,
-                $"One ordered checkout bound to {earlier}.",
-                $"One ordered checkout bound to {repo.CandidateCommitSha} / {source.Digest}. Do not substitute {earlier}."];
+                $"One ordered checkout bound to {previous}.",
+                $"One ordered checkout bound to {repo.CandidateCommitSha} / {source.Digest}. Do not substitute {previous}."];
             planned = planned with { Requirements = [.. planned.Requirements, check], AcceptanceCriteria = criteria };
             delivery = delivery with { Requirements = [.. delivery.Requirements, check], AcceptanceCriteria = criteria };
         }
@@ -76,7 +77,7 @@ internal sealed partial class FreshTeamSprintPlatform
         Db.Add(next);
         var ops = input.GetProperty("ops").EnumerateArray().ToArray();
         var rejectedId = Guid.ParseExact(ops[2].GetProperty("key").GetString()!.Split(':')[1], "N");
-        var parent = new WorkDeliveryPlan { Id = Guid.NewGuid(), Name = "Rejected release", Status = "Paused", OrganizationId = Organization,
+        var parent = new WorkDeliveryPlan { Id = earlier?.GetProperty("delivery").GetProperty("deliveryPlanId").GetGuid() ?? Guid.NewGuid(), Name = "Rejected release", Status = "Paused", OrganizationId = Organization,
             ManagerOrganizationUserId = Gabriel.OrganizationUserId, WorkstreamId = Project, ScopeRevision = source.ScopeRevision };
         var rejected = new WorkDeliveryExecution { Id = rejectedId, PlanId = parent.Id, BoardId = Board, Status = "Blocked",
             CurrentStageKey = "technical-review", Scope = "Release", ScopeRevision = source.ScopeRevision,
@@ -97,20 +98,25 @@ internal sealed partial class FreshTeamSprintPlatform
         var environment = new ComputeEnvironment { Id = Guid.NewGuid(), OrganizationId = Organization, WorkstreamId = Project,
             InstallationId = Victor.AgentInstallationId, ProviderNodeId = Guid.NewGuid(), ProviderId = "test" };
         Db.Add(environment);
-        foreach (var row in ops)
+        AddRestore(input, repo.CandidateCommitSha);
+        void AddRestore(JsonElement material, string commit)
         {
-            Db.ComputeOperations.Add(new() { Id = row.GetProperty("id").GetGuid(), OrganizationId = Organization,
-                EnvironmentId = environment.Id, InstallationId = environment.InstallationId, Generation = row.GetProperty("generation").GetInt32(),
-                IdempotencyKey = row.GetProperty("key").GetString()!, WorkloadJson = row.GetProperty("work").GetRawText(),
-                ResultJson = row.GetProperty("result").GetRawText(), Action = InfrastructureActions.Execute, Status = "Completed",
-                Attempts = 1, CreatedAt = now, CompletedAt = now });
+            var rows = material.GetProperty("ops").EnumerateArray().ToArray();
+            foreach (var row in rows)
+            {
+                Db.ComputeOperations.Add(new() { Id = row.GetProperty("id").GetGuid(), OrganizationId = Organization,
+                    EnvironmentId = environment.Id, InstallationId = environment.InstallationId, Generation = row.GetProperty("generation").GetInt32(),
+                    IdempotencyKey = row.GetProperty("key").GetString()!, WorkloadJson = row.GetProperty("work").GetRawText(),
+                    ResultJson = row.GetProperty("result").GetRawText(), Action = InfrastructureActions.Execute, Status = "Completed",
+                    Attempts = 1, CreatedAt = now, CompletedAt = now });
+            }
+            var archive = rows[0].GetProperty("work").Deserialize<ComputeWorkload>(ComputeProtocol.Json)!.BuildArchive!;
+            var sourceBytes = material.GetProperty("archive").GetBytesFromBase64();
+            Db.PluginOperationalStates.Add(new() { Id = Guid.NewGuid(), OrganizationId = Organization,
+                AgentInstallationId = environment.InstallationId, Kind = "agent-operating-state", ExternalKey = archive.PartKey(0),
+                PayloadJson = JsonSerializer.Serialize(new { schemaId = ComputeBuildArchive.SchemaId,
+                    payload = new ComputeBuildInputPart(commit, archive.BuildSha256, archive.Length, 0, sourceBytes) }, json) });
         }
-        var archive = ops[0].GetProperty("work").Deserialize<ComputeWorkload>(ComputeProtocol.Json)!.BuildArchive!;
-        var sourceBytes = input.GetProperty("archive").GetBytesFromBase64();
-        Db.PluginOperationalStates.Add(new() { Id = Guid.NewGuid(), OrganizationId = Organization,
-            AgentInstallationId = environment.InstallationId, Kind = "agent-operating-state", ExternalKey = archive.PartKey(0),
-            PayloadJson = JsonSerializer.Serialize(new { schemaId = ComputeBuildArchive.SchemaId,
-                payload = new ComputeBuildInputPart(repo.CandidateCommitSha, archive.BuildSha256, archive.Length, 0, sourceBytes) }, json) });
         var pins = ops[2].GetProperty("work").Deserialize<ComputeWorkload>(ComputeProtocol.Json)!.NodeDependencies!.Packages;
         Db.ComputeProjectPackages.Add(new() { OrganizationId = Organization, WorkstreamId = Project, Revision = 1,
             ApprovedBy = Gabriel.OrganizationUserId, PinsJson = JsonSerializer.Serialize(pins, ComputeProtocol.Json) });
@@ -123,6 +129,70 @@ internal sealed partial class FreshTeamSprintPlatform
                 Identity = SoftwareReviews.Identity(ComputeSoftware.Package(pin)), State = "Approved" });
         }
         if (dependency.HasValue) await SeedReleaseAsync(input, ticket, preparation, scope, next, parent, rejected, environment);
+        if (earlier is { } first)
+        {
+            var original = first.GetProperty("candidate").Deserialize<WorkDeliveryCandidate>(json)!;
+            var id = Guid.ParseExact(first.GetProperty("ops")[2].GetProperty("key").GetString()!.Split(':')[1], "N");
+            var old = new WorkDeliveryPlan { Id = held?.GetProperty("previous").GetProperty("PlanId").GetGuid() ?? Guid.NewGuid(),
+                Name = "Earlier retained release", Status = "Paused", OrganizationId = Organization, WorkstreamId = Project,
+                ManagerOrganizationUserId = Gabriel.OrganizationUserId, ScopeRevision = original.ScopeRevision };
+            old.Executions.Add(new() { Id = id, PlanId = old.Id, BoardId = Board, Status = "Blocked", CurrentStageKey = "technical-review",
+                Scope = "Release", ScopeRevision = original.ScopeRevision, CandidateJson = JsonSerializer.Serialize(original, json) });
+            var past = WorkDeliveryService.Scopes(parent).Single(s => s.Scope == "Story");
+            var priorSpec = first.GetProperty("delivery").Deserialize<WorkItemDeliverySpecification>(json)!;
+            var sourceTask = new WorkTask { Id = priorSpec.DependencyItemIds.Single(), BoardId = Board,
+                OrganizationId = Organization, ParentWorkTaskId = ticket.ParentWorkTaskId, Status = WorkTaskStatus.Completed,
+                PlanningRevision = 1, AssignmentRevision = 1, CreatedAt = now, UpdatedAt = now, Title = "Original checkout scope",
+                DeliverySpecificationJson = JsonSerializer.Serialize(priorSpec with { DependencyItemIds = [], DeliveryPlanId = old.Id }, json) };
+            Db.Add(sourceTask);
+            var owners = await Db.WorkItemStageAssignments.AsNoTracking().Where(a => a.WorkItemId == ticket.Id).ToListAsync();
+            foreach (var owner in owners)
+            {
+                owner.Id = Guid.NewGuid();
+                owner.WorkItemId = sourceTask.Id;
+                Db.Add(owner);
+            }
+            old.BranchesJson = parent.BranchesJson;
+            old.ScopesJson = JsonSerializer.Serialize(new[] {
+                past with { ChildIds = [sourceTask.Id], PredecessorItemIds = [sourceTask.Id],
+                    ChildPlanningRevisions = new Dictionary<Guid,long> { [sourceTask.Id] = 1 },
+                    ChildDeliveryDigests = new Dictionary<Guid,string> { [sourceTask.Id] = WorkDeliveryService.TaskDeliveryDigest(sourceTask, owners) } },
+                WorkDeliveryService.Scopes(parent).Single(s => s.Scope == "Release")
+            }, json);
+            for (var i = 0; i < 3; i++)
+                old.Findings.Add(new() { Id = Guid.NewGuid(), ExecutionId = id, PlanId = old.Id, OrganizationId = Organization,
+                    CandidateDigest = original.Digest, FindingDigest = Digest("previous-" + i), Summary = "Original checkout evidence." });
+            old.CorrectionsJson = JsonSerializer.Serialize(new[] { new WorkDeliveryCorrection(Guid.NewGuid(), id, original.Digest,
+                Board, Gabriel.OrganizationUserId, "Assigned", 3, old.Findings.Select(f => f.Id).ToArray(), SourceItemId: sourceTask.Id, FollowUpPlanId: parent.Id,
+                RemediationTaskIds: [dependency!.Value]) }, json);
+            Db.Add(old);
+            AddRestore(first, original.Repositories.Single().CandidateCommitSha);
+            await Db.SaveChangesAsync();
+            var priorTask = await Db.CoreWorkTasks.SingleAsync(t => t.Id == dependency.Value);
+            var evidence = await RetainedCorrection.FromSuccessorAsync(Db, priorTask, parent, default);
+            Assert.NotNull(evidence);
+            var binding = JsonSerializer.Deserialize<RetainedVerification>(await Db.WorkOrchestrationEvents
+                .Where(e => e.EventType == RetainedCorrection.Event).Select(e => e.DataJson).SingleAsync(), json)!;
+            void Inventory(WorkTask owner, Guid recordId, Guid attempt, RetainedCorrection verified, int index)
+            {
+                var row = held?.GetProperty("records")[index];
+                if (row != null)
+                {
+                    Assert.Equal(row.Value.GetProperty("Body").GetString(), verified.Record);
+                    Assert.Equal(row.Value.GetProperty("CausationId").GetString(), verified.Key(attempt));
+                }
+                Db.WorkItemComments.Add(new() { Id = recordId, OrganizationId = Organization, WorkItemId = owner.Id,
+                    AuthorKind = CSweet.Domain.Security.GrantSubjectKind.AutomationIdentity,
+                    AuthorSubjectId = row?.GetProperty("AuthorSubjectId").GetGuid() ?? Guid.NewGuid(),
+                    AuthorDisplayName = "C-Sweet build service", Kind = RetainedCorrection.Kind,
+                    ArtifactDigest = verified.Lock, Body = verified.Record, CausationId = verified.Key(attempt),
+                    IdempotencyKey = $"correction-inventory:{attempt:N}", CreatedAt = now });
+            }
+            Inventory(priorTask, binding.Inventory, binding.Attempt, evidence, 0);
+            if (held.HasValue)
+                Inventory(ticket, held.Value.GetProperty("records")[1].GetProperty("Id").GetGuid(),
+                    input.GetProperty("stop").GetProperty("attemptId").GetGuid(), (await RetainedCorrection.ReadAsync(Db,ticket,default))!, 1);
+        }
         await Db.SaveChangesAsync();
         await Dispatcher(new AgentWorkInbox(Db, protection, clock)).RestoreCorrectionDiscussionAsync(run, DateTimeOffset.UtcNow, default);
         await Db.SaveChangesAsync();

@@ -56,10 +56,13 @@ public sealed partial class WorkOrchestrator
         return false;
     }
 
-    private async Task<bool> InputAccessAsync(WorkBoard board, Guid ticket, GrantSubjectKind kind, Guid subject,
-        string action, CancellationToken ct)
+    private Task<bool> InputAccessAsync(WorkBoard board, Guid ticket, GrantSubjectKind kind, Guid subject,
+        string action, CancellationToken ct) =>
+        InputAccessAsync(new ScopedActionAuthorizationService(db), board, ticket, kind, subject, action, ct);
+
+    internal static async Task<bool> InputAccessAsync(CSweet.Application.Security.IScopedActionAuthorizationService auth,
+        WorkBoard board, Guid ticket, GrantSubjectKind kind, Guid subject, string action, CancellationToken ct)
     {
-        var auth = new ScopedActionAuthorizationService(db);
         return (await auth.AuthorizeAsync(board.OrganizationId, kind, subject, action, GrantScopeKind.WorkItem, ticket, ct)).Allowed ||
             (await auth.AuthorizeAsync(board.OrganizationId, kind, subject, action, GrantScopeKind.Board, board.Id, ct)).Allowed ||
             board.TeamId is { } team && (await auth.AuthorizeAsync(board.OrganizationId, kind, subject, action, GrantScopeKind.Team, team, ct)).Allowed;

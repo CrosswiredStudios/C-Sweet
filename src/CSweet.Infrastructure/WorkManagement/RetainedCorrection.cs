@@ -19,6 +19,7 @@ namespace CSweet.Infrastructure.WorkManagement;
 internal sealed record RetainedCorrection(WorkDeliveryCandidate Candidate, Guid Parent, Guid Execution,
     Guid Operation, byte[] Archive, string Lock, int Count, long ApprovalRevision, Guid Reviewer, Guid Quality, string Inventory)
 {
+    internal EarlierCheckout? Earlier { get; init; }
     internal const string Kind = "correction.inventory.v1";
     internal const string Event = "correction.verification.requested";
     internal string Commit => Candidate.Repositories.Single().CandidateCommitSha;
@@ -32,10 +33,20 @@ internal sealed record RetainedCorrection(WorkDeliveryCandidate Candidate, Guid 
 
     internal static async Task<RetainedCorrection?> ReadAsync(CSweetDbContext db, WorkTask task, CancellationToken ct)
     {
+        if (task.DeliverySpecificationJson == null || task.BoardId == null || task.ArchivedAt != null ||
+            task.MergeCommitSha != null || WorkDeliveryService.Decode<WorkItemDeliverySpecification>(task.DeliverySpecificationJson)
+                is not { DeliveryKind: "Code", DeliveryPlanId: not null }) return null;
+        var (next, _) = await WorkDeliveryTaskAuthorization.RequireAsync(db, task, ct);
+        return await FromSuccessorAsync(db, task, next, ct);
+    }
+
+    internal static async Task<RetainedCorrection?> FromSuccessorAsync(CSweetDbContext db, WorkTask task,
+        WorkDeliveryPlan next, CancellationToken ct)
+    {
         if (task.DeliverySpecificationJson == null || task.BoardId is not Guid board || task.ArchivedAt != null ||
             task.MergeCommitSha != null || WorkDeliveryService.Decode<WorkItemDeliverySpecification>(task.DeliverySpecificationJson)
-                is not { DeliveryKind: "Code", DeliveryPlanId: Guid nextId } delivery) return null;
-        var (next, _) = await WorkDeliveryTaskAuthorization.RequireAsync(db, task, ct);
+                is not { DeliveryKind: "Code", DeliveryPlanId: Guid nextId } delivery ||
+            nextId != next.Id || next.OrganizationId != task.OrganizationId) return null;
         var org = task.OrganizationId;
         var project = next.WorkstreamId;
         var plans = await db.WorkDeliveryPlans.AsNoTracking().Where(p => p.OrganizationId == org &&

@@ -16,6 +16,7 @@ namespace CSweet.Infrastructure.WorkManagement;
 internal sealed record RetainedVerification(Guid Decision, long Revision, Guid Inventory, Guid Session,
     Guid Attempt, Guid Reviewer, long Assignment, long Planning, string Digest)
 {
+    public EarlierCheckout.Reference? Prior { get; init; }
     internal static async Task<RetainedCorrection> RequireAsync(CSweetDbContext db, WorkTask task,
         WorkStageExecution stage, CancellationToken ct)
     {
@@ -53,6 +54,16 @@ internal sealed record RetainedVerification(Guid Decision, long Revision, Guid I
                 !await ClarifiedRepair.MatchesAsync(db, task, author, stop, source.Reviewer, facts, binding.Inventory, ct))
                 throw new UnauthorizedAccessException("The clarification or rejected publication changed. Review it again.");
         }
+        if (binding.Prior is { } prior)
+        {
+            if (stage.Traversal == 0 || !await db.AgentCoordinationSessions.AnyAsync(s => s.Id == prior.Session &&
+                s.OrganizationId == task.OrganizationId && s.TargetInstallationId == source.Reviewer &&
+                (s.Status == AgentCoordinationStatus.Completed || s.Status == AgentCoordinationStatus.Summarizing && s.IsFinalization), ct))
+                throw new UnauthorizedAccessException("The earlier technical review is no longer available.");
+            var sprint = await db.WorkItemExecutions.AsNoTracking().Where(i => i.Id == stage.ItemExecutionId)
+                .Select(i => i.SprintExecutionId).SingleAsync(ct);
+            return source with { Earlier = await EarlierCheckout.RequireAsync(db, task, sprint, source, prior.Inventory, ct) };
+        }
         return source;
     }
 
@@ -60,6 +71,15 @@ internal sealed record RetainedVerification(Guid Decision, long Revision, Guid I
         WorkStageExecution stage, WorkExecutionAssignment assignment, CancellationToken ct)
     {
         var source = await RequireAsync(db, task, stage, ct);
+        if (source.Earlier is { } earlier)
+        {
+            // The task execution addresses the current input. Its live quality stage
+            // addresses the second snapshot under exactly the same work lease.
+            var extra = JsonSerializer.Serialize(new { executionId = stage.Id, earlier.Source.Candidate,
+                earlier.Source.Report }, JsonSerializerOptions.Web);
+            return assignment with { Candidate = source.Candidate, Evidence = [.. assignment.Evidence,
+                new(RetainedCorrection.Kind, source.Lock, source.Report), new(EarlierCheckout.Kind, earlier.Source.Lock, extra)] };
+        }
         var history = new List<WorkExecutionEvidence>();
         var delivery = WorkDeliveryService.Decode<WorkItemDeliverySpecification>(task.DeliverySpecificationJson!);
         // Only completed, declared dependencies of this correction may provide
@@ -108,6 +128,8 @@ internal sealed record RetainedVerification(Guid Decision, long Revision, Guid I
             return "This correction requires a fresh independent check of the retained candidate and lockfile.";
         if (result.OutcomeCode == "passed")
         {
+            if (source.Earlier is { } earlier && !earlier.Matches(result, source.Candidate, source.Lock))
+                return "Two distinct new checkout receipts and ordered command results are required for the named originals.";
             var expected = WorkDeliveryService.Decode<WorkItemDeliverySpecification>(task.DeliverySpecificationJson!).AcceptanceCriteria;
             var report = result.Output.Deserialize<QualityResult>(JsonSerializerOptions.Web);
             if (report is not { Passed: true, Criteria: { Length: > 0 }, Findings.Length: 0 } ||
@@ -130,7 +152,7 @@ public sealed partial class WorkDeliveryService
         if (plan.Status != "Paused" || manager.Id != plan.ManagerOrganizationUserId || stopped.Status != "Blocked" ||
             request.ExpectedRevision != stopped.Revision || stopped.AcceptanceJson != null ||
             request.Resolutions.Select(r => r.Evidence).Distinct().ToArray() is not [var key] ||
-            key.Split(':') is not ["verify", var id, var revision, var receipt, var session] ||
+            key.Split(':') is not ["verify", var id, var revision, var receipt, var session, .. var extra] || extra.Length is not (0 or 2) ||
             !Guid.TryParseExact(id, "N", out var decisionId) || !long.TryParse(revision, out var decisionRevision) ||
             !Guid.TryParseExact(receipt, "N", out var recordId) || !Guid.TryParseExact(session, "N", out var sessionId) ||
             Corrections(plan).Where(c => c.Status == "Assigned" && c.ExecutionId == stopped.Id).ToArray() is not
@@ -177,17 +199,29 @@ public sealed partial class WorkDeliveryService
             facts.Deserialize<StoppedRepairFacts>(Json) is not { } target || target.WorkItemId != repairId ||
             target.BoardId != link.BoardId || target.StageId != author.Id || target.LatestOutcome?.AttemptId != attempt.Id ||
             run.Traversal > 0 && (decision.SelectedOptionId != "choice-0" || !await ClarifiedRepair.MatchesAsync(db, task, author, result, source.Reviewer, facts, recordId, ct)) ||
-            !await db.AgentCoordinationSessions.AnyAsync(s => s.Id == sessionId && s.OrganizationId == org &&
+            !await ReviewedAsync(sessionId, investigationKey, record.CreatedAt))
+            throw new InvalidOperationException("The directed technical investigation is missing or stale.");
+        Task<bool> ReviewedAsync(Guid consultation, string identity, DateTimeOffset created) =>
+            db.AgentCoordinationSessions.AnyAsync(s => s.Id == consultation && s.OrganizationId == org &&
                 s.SourceBoardId == link.BoardId && s.InitiatorOrganizationUserId == manager.Id &&
                 s.InitiatorInstallationId == manager.AgentInstallationId && s.TargetInstallationId == source.Reviewer &&
-                s.CreatedAt >= record.CreatedAt && s.WorkstreamId == plan.WorkstreamId && s.SourceKind == "Board" &&
-                s.IdempotencyKey == investigationKey && (s.Status == AgentCoordinationStatus.Completed ||
+                s.CreatedAt >= created && s.WorkstreamId == plan.WorkstreamId && s.SourceKind == "Board" &&
+                s.IdempotencyKey == identity && (s.Status == AgentCoordinationStatus.Completed ||
                     s.Status == AgentCoordinationStatus.Summarizing && s.IsFinalization && s.CurrentOrganizationUserId == manager.Id) &&
                 s.Turns.Any(t => t.Ordinal == 0 && t.SpeakerOrganizationUserId == manager.Id &&
-                    t.ArtifactKey == investigationKey && t.ArtifactType == WorkContributions.RequestType) &&
+                    t.ArtifactKey == identity && t.ArtifactType == WorkContributions.RequestType) &&
                 s.Turns.Any(t => t.SpeakerOrganizationUserId == s.TargetOrganizationUserId && t.Disposition == "Completed" &&
-                    t.ArtifactIsFinalPage == true && t.ArtifactKey == investigationKey && t.ArtifactType == WorkContributions.AnswerType), ct))
-            throw new InvalidOperationException("The directed technical investigation is missing or stale.");
+                    t.ArtifactIsFinalPage == true && t.ArtifactKey == identity && t.ArtifactType == WorkContributions.AnswerType), ct);
+        EarlierCheckout.Reference? previous = null;
+        if (extra is [var earlier, var review])
+        {
+            if (run.Traversal == 0 || !Guid.TryParseExact(earlier, "N", out var inventoryId) ||
+                !Guid.TryParseExact(review, "N", out var reviewId) || reviewId == sessionId ||
+                !await ReviewedAsync(reviewId, $"{investigationKey}:{inventoryId:N}", record.CreatedAt))
+                throw new InvalidOperationException("A separate technical review of this earlier inventory is required.");
+            await EarlierCheckout.RequireAsync(db, task, sprint.Id, source, inventoryId, ct);
+            previous = new(inventoryId, reviewId);
+        }
         var policy = await db.WorkOrchestrationPolicyRevisions.Include(p => p.Stages).Include(p => p.Transitions)
             .SingleAsync(p => p.Id == sprint.PolicyRevisionId, ct);
         var qa = policy.Stages.Single(s => s.Key == "quality" && s.Type == WorkOrchestrationStageType.AgentExecution);
@@ -212,7 +246,7 @@ public sealed partial class WorkDeliveryService
             ItemExecutionId = run.Id, StageExecutionId = stage.Id, EventType = RetainedCorrection.Event,
             IdempotencyKey = request.IdempotencyKey, OccurredAt = now,
             DataJson = Encode(new RetainedVerification(decisionId, decisionRevision, recordId, sessionId, attempt.Id,
-                source.Quality, task.AssignmentRevision, task.PlanningRevision, link.CandidateDigest))
+                source.Quality, task.AssignmentRevision, task.PlanningRevision, link.CandidateDigest) { Prior = previous })
         });
         task.Status = WorkTaskStatus.Assigned;
         task.BlockReason = task.WaitingReason = run.BlockedReason = null;

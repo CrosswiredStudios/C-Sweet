@@ -731,6 +731,7 @@ public sealed partial class FreshTeamSprintJourneyTests(Xunit.Abstractions.ITest
                 var runtime = platforms[actor.OrganizationUserId] = new();
                 var state = new OperatingStateFixture(runtime);
                 if (actor == platform.Victor) technicalState = state;
+                if (actor == platform.Gabriel) producerState = state;
                 if (actor == platform.Gabriel)
                     state.Seed("video-game/producer/portfolio", new GameProducer.ProducerOperatingState {
                         AcceptedHandoffs = new Dictionary<Guid, GameProducer.ProducerAcceptedHandoff> { [platform.Project] = handoff },

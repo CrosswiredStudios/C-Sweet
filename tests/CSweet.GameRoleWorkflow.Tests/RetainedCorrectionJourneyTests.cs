@@ -71,6 +71,10 @@ public sealed partial class FreshTeamSprintJourneyTests
             Path.Combine(AppContext.BaseDirectory, "Fixtures", "RetainedCorrection");
         using var material = JsonDocument.Parse(File.ReadAllText(Path.Combine(folder, clarified && live ? "input29.json" : "input26.json")));
         var seed = material.RootElement;
+        var paired = scenario.StartsWith("clarify-saved", StringComparison.Ordinal);
+        JsonElement? held = paired && live ? JsonSerializer.Deserialize<JsonElement>(File.ReadAllText(Path.Combine(folder, "held29.json"))) : null;
+        JsonElement? earlier = paired ? live ? JsonSerializer.Deserialize<JsonElement>(File.ReadAllText(Path.Combine(folder, "input26.json"))) :
+            PreviousFixture(seed) : null;
         var candidate = seed.GetProperty("candidate").Deserialize<WorkDeliveryCandidate>(JsonSerializerOptions.Web)!;
         var model = new FirstSprintModel(false);
         await using var platform = new FreshTeamSprintPlatform();
@@ -99,8 +103,8 @@ public sealed partial class FreshTeamSprintJourneyTests
         using var input = JsonDocument.Parse(File.ReadAllText(Path.Combine(folder,"incident.json")));
         var capture=input.RootElement;
         string Text(string key) => capture.GetProperty(key).GetString()!;
-        Guid? previous = clarified ? Guid.NewGuid() : null;
-        var verdict = previous.HasValue ? platform.SeedRejectedRepair(seed, ticket, run, item, previous.Value, live) : capture.GetProperty("verdict").Deserialize<WorkExecutionOutcomeV1>(JsonSerializerOptions.Web)!;
+        Guid? previous = clarified ? held?.GetProperty("records")[0].GetProperty("WorkItemId").GetGuid() ?? Guid.NewGuid() : null;
+        var verdict = previous.HasValue ? platform.SeedRejectedRepair(seed, ticket, run, item, previous.Value, live, earlier, held) : capture.GetProperty("verdict").Deserialize<WorkExecutionOutcomeV1>(JsonSerializerOptions.Web)!;
         var message = verdict.Summary;
         ticket.AssignmentRevision = clarified ? 2 : 1;
         ticket.Status = CSweet.Domain.Core.WorkTaskStatus.Blocked;
@@ -119,7 +123,7 @@ public sealed partial class FreshTeamSprintJourneyTests
         platform.Db.WorkStageExecutions.Add(stage);
         await platform.Db.SaveChangesAsync();
         using var verification = live && !clarified ? JsonDocument.Parse(File.ReadAllText(Path.Combine(folder, "record.json"))) : null;
-        await platform.PrepareCorrectionAsync(seed, ticket, run, scenario == "revoked", live && clarified ? seed.GetProperty("inventory").GetString() : verification?.RootElement.GetProperty("inventory").GetString(), previous);
+        await platform.PrepareCorrectionAsync(seed, ticket, run, scenario == "revoked", live && clarified ? seed.GetProperty("inventory").GetString() : verification?.RootElement.GetProperty("inventory").GetString(), previous, earlier, held);
         var receipt = await RetainedCorrection.ReadAsync(platform.Db, ticket, default);
         Assert.Equal(scenario == "revoked", receipt == null);
         if (verification != null)
@@ -127,7 +131,7 @@ public sealed partial class FreshTeamSprintJourneyTests
             Assert.Equal(verification.RootElement.GetProperty("report").GetString(), receipt!.Report);
             Assert.Equal(verification.RootElement.GetProperty("inventory").GetString(), receipt.Inventory);
         }
-        Assert.Equal(scenario == "revoked" ? 0 : 1, await platform.Db.WorkItemComments.CountAsync(c => c.Kind == RetainedCorrection.Kind));
+        Assert.Equal(scenario == "revoked" ? 0 : paired ? 2 : 1, await platform.Db.WorkItemComments.CountAsync(c => c.Kind == RetainedCorrection.Kind));
         var wake = new AgentAttentionReviewDueEvent(Guid.NewGuid(), now, now.AddMinutes(5), AgentAttentionReasons.Startup);
         DecisionRecord request;
         if (clarified)
@@ -136,17 +140,23 @@ public sealed partial class FreshTeamSprintJourneyTests
             await team.ConfigureReplayAsync(recovery with { Id = Guid.NewGuid(), CorrelationId = null,
                 Status = PersonalTodoStatuses.Blocked, WorkContext = new(platform.Project, platform.Team, platform.Board, WorkItemId: ticket.Id) },
                 live, scenario, seed);
-            await team.StartHostsAsync();
-            await team.DeliverStoppedAsync(wake);
-            var decisions = await producer.Platform.ReadDecisionsAsync(new(WorkstreamId: platform.Project));
-            Assert.True(decisions.Count == 1, team.ReplayDiagnostics);
-            request = decisions.Single();
-            var endpoint = live ? await CheckpointModelEndpoint.OpenAsync(platform.Db, director, platform.Organization,
-                team.ProviderId, "CSWEET_NEON_CHECKPOINT") : null;
-            await AnswerPlanningDecisionAsync(platform, director, model, request, scenario == "clarify-hold" ? "choice-1" : "choice-0",
-                "Verify the approved inventory with the technical owner and independently test the retained source. Preserve every criterion.",
-                live: endpoint, provider: team.ProviderId);
+            if (held is { } saved)
+                await team.RestoreDirectionAsync(saved, director.OrganizationUserId, brief.Document, brief.Revision, digest, ticket.Id, verdict);
+            else
+            {
+                await team.StartHostsAsync();
+                await team.DeliverStoppedAsync(wake);
+                var decisions = await producer.Platform.ReadDecisionsAsync(new(WorkstreamId: platform.Project));
+                Assert.True(decisions.Count == 1, team.ReplayDiagnostics);
+                request = decisions.Single();
+                var endpoint = live ? await CheckpointModelEndpoint.OpenAsync(platform.Db, director, platform.Organization,
+                    team.ProviderId, "CSWEET_NEON_CHECKPOINT") : null;
+                await AnswerPlanningDecisionAsync(platform, director, model, request, scenario == "clarify-hold" ? "choice-1" : "choice-0",
+                    "Verify the approved inventory with the technical owner and independently test the retained source. Preserve every criterion.",
+                    live: endpoint, provider: team.ProviderId);
+            }
             var resolved = (await producer.Platform.ReadDecisionsAsync(new(WorkstreamId: platform.Project))).Single();
+            if (paired) await team.RestoreHoldAsync(held, resolved, ticket.Id, verdict, candidate, brief.Document, brief.Revision, digest);
             if (live) Console.WriteLine($"Director {resolved.SelectedOptionId} {resolved.Rationale}");
         }
         else
@@ -176,11 +186,20 @@ public sealed partial class FreshTeamSprintJourneyTests
             Assert.Null(await platform.ClaimAsync(platform.Quality));
             return;
         }
-        Assert.True(team.CoordinationSessionsTo(platform.Victor) == 1, team.ReplayDiagnostics);
+        Assert.True(team.CoordinationSessionsTo(platform.Victor) == (paired ? 2 : 1), team.ReplayDiagnostics);
         await team.StartHostsAsync();
         await team.AnswerReviewAsync(platform.Victor);
-        await team.FinalizePeerReportAsync(missed: scenario == "missed-finalization");
-        Assert.Equal(scenario is "unavailable" or "missed-finalization" ? 0 : 1, await platform.Db.WorkOrchestrationEvents
+        await team.FinalizePeerReportAsync(missed: scenario is "missed-finalization" or "clarify-saved-missed");
+        if (scenario == "clarify-saved-hold")
+        {
+            await team.StartHostsAsync();
+            await team.DeliverStoppedAsync(wake);
+            Assert.True(team.Reconsidered);
+            Assert.Null(await platform.ClaimAsync(platform.Quality));
+            Assert.Equal(2,team.CoordinationSessionsTo(platform.Victor));
+            return;
+        }
+        Assert.Equal(scenario is "unavailable" or "missed-finalization" or "clarify-saved-missed" ? 0 : 1, await platform.Db.WorkOrchestrationEvents
             .CountAsync(e => e.EventType == RetainedCorrection.Event && e.ItemExecutionId == item.Id));
         await team.StartHostsAsync();
         await team.DeliverStoppedAsync(wake);
@@ -195,7 +214,13 @@ public sealed partial class FreshTeamSprintJourneyTests
         var work = lease.Payload.Deserialize<WorkExecutionAssignment>(JsonSerializerOptions.Web)!;
         Assert.Equal((ticket.Id, candidate.Digest, platform.Quality.AgentInstallationId), (work.TaskItemId, work.Candidate!.Digest, work.AgentInstallationId));
         Assert.Equal("quality", work.StageKey);
-        if (clarified) Assert.Single(work.Evidence, e => e.Kind == "correction.prior-verification.v1");
+        if (paired)
+        {
+            Assert.True(team.Reconsidered);
+            Assert.Single(work.Evidence, e => e.Kind == EarlierCheckout.Kind);
+            Assert.DoesNotContain(work.Evidence, e => e.Kind == "correction.prior-verification.v1");
+        }
+        else if (clarified) Assert.Single(work.Evidence, e => e.Kind == "correction.prior-verification.v1");
         var read = new ReadWorkDeliveryEvidenceRequest(work.DeliveryPlanId!.Value, work.ExecutionId, platform.Repository);
         var service = platform.RecoveryService;
         var reviewer = platform.Quality.OrganizationUserId;
@@ -203,6 +228,23 @@ public sealed partial class FreshTeamSprintJourneyTests
             service.ReadEvidenceAsync(platform.Organization, platform.Engineer.OrganizationUserId, read));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
             service.ReadEvidenceAsync(platform.Organization, reviewer, read with { RepositoryId = Guid.NewGuid() }));
+        var extraRead = read with { ExecutionId = work.StageExecutionId };
+        if (paired)
+        {
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+                service.ReadEvidenceAsync(platform.Organization, platform.Engineer.OrganizationUserId, extraRead));
+            var prior = (await service.ReadEvidenceAsync(platform.Organization, reviewer, extraRead));
+            Assert.Equal(earlier!.Value.GetProperty("archive").GetBytesFromBase64(), prior.Archive);
+            Assert.Equal(earlier.Value.GetProperty("candidate").GetProperty("digest").GetString(), prior.Candidate.Digest);
+            if (scenario == "clarify-saved-edited")
+            {
+                (await platform.Db.WorkItemComments.SingleAsync(c => c.WorkItemId == previous)).EditedAt = DateTimeOffset.UtcNow;
+                await platform.Db.SaveChangesAsync();
+                await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.ReadEvidenceAsync(platform.Organization, reviewer, extraRead));
+                Assert.Equal(0,team.CheckoutCount);
+                return;
+            }
+        }
         if (scenario is "clarify-edited" or "clarify-publication")
         {
             if (scenario == "clarify-edited")
@@ -263,7 +305,29 @@ public sealed partial class FreshTeamSprintJourneyTests
             Assert.Equal(result.Value.Value.GetRawText(), duplicate.Value!.Value.GetRawText());
         }
         Assert.Equal(firstCalls, team.LiveCalls);
-        Assert.Equal(1, team.CheckoutCount);
+        Assert.Equal(paired ? 2 : 1, team.CheckoutCount);
+        if (paired)
+        {
+            var first = earlier!.Value.GetProperty("candidate").Deserialize<WorkDeliveryCandidate>(JsonSerializerOptions.Web)!;
+            Assert.Equal(new[] { first.Repositories.Single().CandidateCommitSha, candidate.Repositories.Single().CandidateCommitSha },
+                team.Runs.Select(r => r.Sha));
+            Assert.Equal(new[] { first.Digest, candidate.Digest },team.Runs.Select(r => r.Digest));
+            var previousResult = await platform.Db.WorkStageExecutions.Include(s=>s.Attempts)
+                .SingleAsync(s=>s.ItemExecution!.WorkItemId == previous && s.StageKey == "quality");
+            var original = WorkOrchestrationService.ReadCompletedOutcome(previousResult)!.Evidence.Single(e=>e.Kind=="qa-development-launch");
+            var old = JsonSerializer.Deserialize<JsonElement>(original.Value).GetProperty("RequestId").GetGuid();
+            Assert.DoesNotContain(team.Runs, r => r.Id == old);
+            if (scenario == "clarify-saved-reuse")
+            {
+                var replay = report with { Evidence = report.Evidence.Select(e=>e.Kind == "qa-prior-launch" ?
+                    e with { Value = e.Value.Replace(team.Runs[0].Id.ToString(), old.ToString()) } : e).ToArray() };
+                await platform.ReportExecutionAsync(lease,AgentWorkResult.Success(replay));
+                var rejected = await platform.Db.WorkStageExecutions.AsNoTracking().SingleAsync(s=>s.Id==work.StageExecutionId);
+                Assert.NotEqual(WorkStageExecutionStatus.Completed, rejected.Status);
+                Assert.Contains("Two distinct", rejected.LastError ?? rejected.LastSummary);
+                return;
+            }
+        }
         if (scenario == "prior-commit")
         {
             var stale = report with { Evidence = report.Evidence.Select(e => e.Kind == "commit"
@@ -279,7 +343,9 @@ public sealed partial class FreshTeamSprintJourneyTests
         await team.StartHostsAsync();
         await team.DeliverStoppedAsync(wake);
         Assert.Null(await platform.ClaimAsync(platform.Quality));
-        Assert.Equal(1, team.CoordinationSessionsTo(platform.Victor));
+        Assert.Equal(paired ? 2 : 1, team.CoordinationSessionsTo(platform.Victor));
+        if (paired) await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            service.ReadEvidenceAsync(platform.Organization, reviewer, extraRead));
         Assert.Single(await platform.Db.WorkOrchestrationEvents.Where(e => e.EventType == RetainedCorrection.Event && e.ItemExecutionId == item.Id).ToListAsync());
         Assert.Single(await platform.Db.WorkExecutionAttempts.Where(a => a.StageExecutionId == work.StageExecutionId).ToListAsync());
         var final = await platform.Db.CoreWorkTasks.AsNoTracking().SingleAsync(t => t.Id == ticket.Id);
@@ -292,7 +358,7 @@ public sealed partial class FreshTeamSprintJourneyTests
             Assert.Equal(CSweet.Domain.Setup.SourceControlPublicationStatus.AwaitingValidation, preserved.Status);
         }
         else Assert.Empty(await platform.Db.SourceControlPublications.ToListAsync());
-        Assert.Equal(3, await platform.Db.Set<WorkDeliveryFinding>().CountAsync(f => f.Status == "Open"));
+        Assert.Equal(paired ? 6 : 3, await platform.Db.Set<WorkDeliveryFinding>().CountAsync(f => f.Status == "Open"));
         if (scenario is "clarify-drift" or "clarify-receipt")
         {
             var db = platform.Db;
@@ -436,7 +502,10 @@ public sealed partial class FreshTeamSprintJourneyTests
             Assert.All(final.Stages,s=>{Assert.Equal("approved",s.LastOutcomeCode);Assert.Single(s.Attempts);});
             Assert.Equal(candidate.Repositories.Single().CandidateCommitSha, Assert.Single(final.Promotions).MergeCommitSha);
             Assert.Equal(2,platform.Git.SuccessfulPromotions[platform.Repository]);
-            Assert.Equal(2,CheckoutCount);
+            Assert.Equal(Reconsidered ? 3 : 2, CheckoutCount);
+            Assert.Equal(CheckoutCount, Runs.Select(r=>r.Id).Distinct().Count());
+            Assert.Equal(candidate.Digest, Runs.Last().Digest);
+            foreach (var run in Runs) Console.WriteLine($"Checkout {run.Id} {run.Sha} {run.Digest}");
             Assert.True((await db.CoreWorkTasks.AsNoTracking().SingleAsync(t=>t.Id==platform.AcceptanceTicket)).Status ==
                 CSweet.Domain.Core.WorkTaskStatus.Completed);
             Assert.Equal("Completed",(await db.WorkDeliveryPlans.AsNoTracking().SingleAsync(p=>p.Id==final.PlanId)).Status);
@@ -457,6 +526,12 @@ public sealed partial class FreshTeamSprintJourneyTests
             Assert.All(findings, f=>Assert.Equal("Resolved",f.Status));
             await StartHostsAsync();
             await DeliverStoppedAsync(notice);
+            if (Reconsidered)
+            {
+                Assert.Equal(6, await db.Set<WorkDeliveryFinding>().CountAsync(f => f.Status == "Resolved"));
+                await StartHostsAsync();
+                await DeliverStoppedAsync(notice);
+            }
             Assert.Equal(2, platform.Git.SuccessfulPromotions[platform.Repository]);
         }
         private string? retainedCase;
@@ -485,6 +560,15 @@ public sealed partial class FreshTeamSprintJourneyTests
                 SetModel(actor, endpoint?.Model ?? "scripted", async (r, ct) =>
                 {
                     var prompt = r.GetRawText();
+                    if (actor == platform.Gabriel && prompt.Contains("two NEW independent"))
+                    {
+                        var user = JsonSerializer.Deserialize<JsonElement>(r.GetProperty("messages")[1].GetProperty("text").GetString()!);
+                        var evidence = JsonSerializer.Deserialize<JsonElement>(user.GetProperty("answer").GetString()!);
+                        Assert.Equal("hold", evidence.GetProperty("priorVerdict").GetString());
+                        Assert.NotEqual(evidence.GetProperty("earlier").GetProperty("record").GetString(),
+                            evidence.GetProperty("current").GetProperty("record").GetString());
+                        Reconsidered = true;
+                    }
                     if (endpoint != null)
                     {
                         if (actor == platform.Victor && !reviewingRelease)
@@ -517,7 +601,7 @@ public sealed partial class FreshTeamSprintJourneyTests
                     if (actor == platform.Victor)
                     {
                         Assert.Contains("authenticated source archive", prompt);
-                        return new { text = scenario == "unavailable" ? "Permission evidence is missing. Hold." :
+                        return new { text = scenario is "unavailable" or "clarify-saved-hold" ? "Permission evidence is missing. Hold." :
                             "The exact commit, lock hash, package inventory and approvals match. Proceed with independent verification." };
                     }
                     if (actor == platform.Gabriel)
@@ -534,7 +618,8 @@ public sealed partial class FreshTeamSprintJourneyTests
                         var runs = body.GetProperty("independentRuns");
                         var previous = runs.GetProperty((count - 2).ToString()).GetString();
                         var current = runs.GetProperty((count - 1).ToString()).GetString();
-                        Assert.Contains("Earlier checkout outputs.", previous);
+                        if (Reconsidered) Assert.Contains(Runs[0].Id.ToString(), previous);
+                        else Assert.Contains("Earlier checkout outputs.", previous);
                         Assert.DoesNotContain("Earlier checkout outputs.", current);
                         Assert.Contains(seed.GetProperty("candidate").GetProperty("digest").GetString()!, current);
                     }
@@ -568,9 +653,10 @@ public sealed partial class FreshTeamSprintJourneyTests
 
         // Mirror the actual returned participant turn into the isolated broker store. The
         // planning harness normally retains coordination turns only in its SDK test runtime.
-        public async Task FinalizePeerReportAsync(bool missed)
+        public async Task FinalizePeerReportAsync(bool missed, bool restored = false)
         {
-            var (key, session) = sessions.Single(x => x.Value.Target == platform.Victor);
+            var mirrored = await platform.Db.AgentCoordinationSessions.Select(s=>s.Id).ToArrayAsync();
+            var (key, session) = sessions.Single(x => x.Value.Target == platform.Victor && !mirrored.Contains(x.Value.Id));
             Assert.Equal(WorkContributions.AnswerType, session.Turns.Last().Artifact!.Type);
             Assert.Equal("Completed", session.Status);
             var record = new CSweet.Domain.Communications.AgentCoordinationSession {
@@ -579,7 +665,7 @@ public sealed partial class FreshTeamSprintJourneyTests
                 TargetOrganizationUserId = session.Target.OrganizationUserId, TargetInstallationId = session.Target.AgentInstallationId,
                 SourceKind = "Board", IdempotencyKey = key, CreatedAt = session.CreatedAt, IsFinalization = true,
                 CurrentOrganizationUserId = session.Initiator.OrganizationUserId,
-                Status = CSweet.Domain.Communications.AgentCoordinationStatus.Summarizing
+                Status = restored ? CSweet.Domain.Communications.AgentCoordinationStatus.Completed : CSweet.Domain.Communications.AgentCoordinationStatus.Summarizing
             };
             foreach (var turn in session.Turns)
                 record.Turns.Add(new() { Id = Guid.NewGuid(), SessionId = session.Id, Ordinal = turn.Ordinal,
@@ -588,7 +674,14 @@ public sealed partial class FreshTeamSprintJourneyTests
                     ArtifactIsFinalPage = turn.Artifact.IsFinalPage });
             platform.Db.AgentCoordinationSessions.Add(record);
             await platform.Db.SaveChangesAsync();
-            if (missed) return; // A fresh attention review can still read the accepted terminal turn.
+            if (missed && retainedCase == "missed-finalization") return;
+            if (missed)
+            {
+                record.Status = CSweet.Domain.Communications.AgentCoordinationStatus.Completed;
+                record.CurrentOrganizationUserId = null;
+                await platform.Db.SaveChangesAsync();
+                return; // A fresh attention review can still read the accepted terminal turn.
+            }
             var recipient = session.Initiator.OrganizationUserId;
             var finalizing = sessions[key] = session with { Status = "Summarizing", NextTurnOrdinal = 2, IsFinalization = true };
             platforms[recipient].RegisterCapability<RespondToAgentCoordinationRequest, AgentCoordinationSession>(
@@ -616,6 +709,7 @@ public sealed partial class FreshTeamSprintJourneyTests
             var agent = new Q.SpecialistAgent(async (run, ct) =>
             {
                 CheckoutCount++;
+                Runs.Add((run.RequestId,run.Commit,run.CandidateDigest));
                 Assert.True(run.ViteLaunch && run.Scaffold);
                 if (live)
                 {

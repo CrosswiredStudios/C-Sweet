@@ -82,6 +82,41 @@ public sealed partial class WorkDeliveryService
 
     // A retained-source check never approves the rejected task change. Only
     // independent reviews of the exact measured release can finish this link.
+    // A later correction can supersede a verification-only repair. Its approval
+    // is for the later release only. Require the actual fresh earlier receipt
+    // and its own technical consultation before closing that ancestor's findings.
+    private async Task<bool> AcceptedSequenceAsync(WorkDeliveryPlan bound, WorkDeliveryPlan plan,
+        WorkDeliveryExecution accepted, WorkDeliveryCorrection correction, Guid earlierId,
+        DateTimeOffset since, CancellationToken ct)
+    {
+        if (bound.Status != "Cancelled" || bound.Id != correction.FollowUpPlanId ||
+            Candidate(accepted) is not { Repositories: [_] } candidate || candidate.Digest == correction.CandidateDigest ||
+            Corrections(bound).Where(c => c.Status == "Completed" && c.FollowUpPlanId == plan.Id &&
+                c.CandidateDigest == candidate.Digest && c.SourceItemIds is [var source] && source == earlierId).ToArray()
+                is not [{ RemediationTaskIds: [var repairId] } successor] ||
+            !await AcceptedMeasurementAsync(plan, accepted, successor, repairId, since, ct)) return false;
+
+        var repair = await db.WorkItemExecutions.AsNoTracking().Include(i => i.WorkItem)
+            .Include(i => i.Stages).ThenInclude(s => s.Attempts)
+            .Where(i => i.WorkItemId == repairId).OrderByDescending(i => i.CreatedAt).FirstAsync(ct);
+        var stage = repair.Stages.Single(s => s.Traversal == repair.Traversal && s.StageKey == "quality");
+        var data = await db.WorkOrchestrationEvents.AsNoTracking().Where(e => e.OrganizationId == plan.OrganizationId &&
+            e.BoardId == correction.BoardId && e.ItemExecutionId == repair.Id && e.StageExecutionId == stage.Id &&
+            e.EventType == RetainedCorrection.Event).Select(e => e.DataJson).SingleAsync(ct);
+        if (Decode<RetainedVerification>(data).Prior is not { } prior || stage.AgentInstallationId is not Guid qa ||
+            WorkOrchestrationService.ReadCompletedOutcome(stage) is not { } pass ||
+            pass.Evidence.Where(e => e.Kind == "retained-verification.v1").ToArray() is not [var proof]) return false;
+        var review = await db.AgentCoordinationSessions.AsNoTracking().SingleOrDefaultAsync(s => s.Id == prior.Session &&
+            s.OrganizationId == plan.OrganizationId && s.SourceBoardId == correction.BoardId &&
+            s.WorkstreamId == plan.WorkstreamId && s.InitiatorOrganizationUserId == plan.ManagerOrganizationUserId &&
+            s.Status == CSweet.Domain.Communications.AgentCoordinationStatus.Completed, ct);
+        if (review == null) return false;
+        var earlier = await EarlierCheckout.RequireAsync(db, repair.WorkItem!, repair.SprintExecutionId, bound.Id,
+            "Cancelled", candidate, qa, review.TargetInstallationId, prior.Inventory, ct);
+        return earlier.TaskId == earlierId && earlier.Source.Candidate.Digest == correction.CandidateDigest &&
+            earlier.Source.Execution == correction.ExecutionId && earlier.Matches(pass, candidate, proof.Name);
+    }
+
     private async Task<bool> AcceptedMeasurementAsync(WorkDeliveryPlan plan, WorkDeliveryExecution accepted,
         WorkDeliveryCorrection correction, Guid taskId, DateTimeOffset since, CancellationToken ct)
     {

@@ -11,7 +11,7 @@ namespace CSweet.GameRoleWorkflow.Tests;
 internal sealed partial class FreshTeamSprintPlatform
 {
     internal WorkExecutionOutcomeV1 SeedRejectedRepair(JsonElement input, WorkTask ticket,
-        WorkSprintExecution run, WorkItemExecution item, Guid dependency, bool live)
+        WorkSprintExecution run, WorkItemExecution item, Guid dependency, bool live, JsonElement? earlier = null, JsonElement? held = null)
     {
         var now = DateTimeOffset.UtcNow.AddMinutes(-1);
         var json = JsonSerializerOptions.Web;
@@ -26,7 +26,7 @@ internal sealed partial class FreshTeamSprintPlatform
             var stage = new WorkStageExecution { Id = outcome.StageExecutionId, ItemExecutionId = execution.Id, StageKey = key,
                 StageType = WorkOrchestrationStageType.AgentExecution, Status = WorkStageExecutionStatus.Completed,
                 PrincipalKind = WorkOrchestrationPrincipalKind.AgentInstallation, AgentInstallationId = who.AgentInstallationId,
-                OrganizationUserId = who.OrganizationUserId, CreatedAt = now, UpdatedAt = now, LastSummary = outcome.Summary,
+                OrganizationUserId = who.OrganizationUserId, CreatedAt = now, UpdatedAt = now, CompletedAt = now, LastSummary = outcome.Summary,
                 LastOutcomeCode = outcome.OutcomeCode };
             stage.Attempts.Add(new() { Id = outcome.AttemptId, StageExecutionId = stage.Id, Attempt = 1, CreatedAt = now,
                 CompletedAt = now, Status = WorkExecutionAttemptStatus.Completed, IdempotencyKey = $"attempt:{stage.Id:N}",
@@ -68,15 +68,16 @@ internal sealed partial class FreshTeamSprintPlatform
         }
         var task = new WorkTask { Id = dependency, BoardId = Board, OrganizationId = Organization, Title = "Earlier checkout",
             SprintId = run.SprintId, Status = WorkTaskStatus.Completed, CreatedAt = now, UpdatedAt = now, PlanningRevision = 1,
-            AssignmentRevision = 1, DeliverySpecificationJson = input.GetProperty("delivery").GetRawText() };
+            AssignmentRevision = 1, DeliverySpecificationJson = (earlier ?? input).GetProperty("delivery").GetRawText() };
         var prior = new WorkItemExecution { Id = Guid.NewGuid(), WorkItemId = task.Id, SprintExecutionId = run.Id,
             CurrentStageKey = "quality", Status = WorkItemExecutionStatus.Completed, CreatedAt = now, UpdatedAt = now, CompletedAt = now };
         Db.Add(task);
         Db.Add(prior);
+        var earlierDigest = earlier?.GetProperty("candidate").GetProperty("digest").GetString() ?? new string('c',64);
         var pass = Read("previous", "passed", new("commit","Source", new string('b',40)),
-            new("retained-verification.v1", "lock", new string('c',64)), new("qa-development-launch","result",
+            new("retained-verification.v1", "lock", earlierDigest), new("qa-development-launch","result",
                 JsonSerializer.Serialize(new { RequestId = Guid.NewGuid(), SourceCommitSha = new string('b', 40),
-                    CandidateDigest = new string('c', 64), Passed = true })));
+                    CandidateDigest = earlierDigest, Passed = true })));
         if (!live)
             pass = pass with { Output = JsonSerializer.SerializeToElement(new {
                 validations = new[] { new CSweet.Agent.SDK.GitValidationResult("checkout", true, 0, "Earlier checkout outputs.") }
@@ -84,7 +85,9 @@ internal sealed partial class FreshTeamSprintPlatform
         Completed(prior, "quality", Quality, pass);
         Db.WorkOrchestrationEvents.Add(new() { Id = Guid.NewGuid(), BoardId = Board, OrganizationId = Organization,
             SprintExecutionId = run.Id, ItemExecutionId = prior.Id, StageExecutionId = pass.StageExecutionId,
-            EventType = RetainedCorrection.Event, OccurredAt = now, DataJson = JsonSerializer.Serialize(new RetainedVerification(
+            EventType = RetainedCorrection.Event, OccurredAt = now, DataJson = JsonSerializer.Serialize(held is { } hold ?
+                hold.GetProperty("priorBinding").Deserialize<RetainedVerification>(json)! with { Reviewer = Quality.AgentInstallationId } :
+                new RetainedVerification(
                 Guid.NewGuid(), 1, Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Quality.AgentInstallationId, 1, 1,
                 pass.Evidence.Single(e => e.Kind == "retained-verification.v1").Value), json) });
         return blocked;

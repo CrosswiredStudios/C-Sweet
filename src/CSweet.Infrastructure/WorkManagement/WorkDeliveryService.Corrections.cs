@@ -140,7 +140,8 @@ public sealed partial class WorkDeliveryService
                 var accepted = next.Executions.SingleOrDefault(e => e.Scope == execution.Scope && e.ScopeRevision == next.ScopeRevision &&
                     e.WorkItemId == execution.WorkItemId && e.Status == "Completed" && e.CandidateJson != null);
                 var measured = taskIds.Count == 1 && accepted != null &&
-                    await AcceptedMeasurementAsync(next, accepted, correction, taskIds[0], findingTime, ct);
+                    (await AcceptedMeasurementAsync(next, accepted, correction, taskIds[0], findingTime, ct) ||
+                     await AcceptedSequenceAsync(boundPlan, next, accepted, correction, taskIds[0], findingTime, ct));
                 foreach (var id in taskIds) {
                     var repair=await db.CoreWorkTasks.SingleAsync(t=>t.Id==id,ct);
                     var delivery=Decode<WorkItemDeliverySpecification>(repair.DeliverySpecificationJson!);
