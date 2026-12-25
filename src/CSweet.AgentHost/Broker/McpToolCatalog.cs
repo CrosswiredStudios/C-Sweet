@@ -348,7 +348,7 @@ public sealed class McpToolCatalog(
         Write(ArtifactPlatformCapabilities.Create, "create_artifact",
             "Create one Markdown document and receive read, revise, and submit grants only for that new file."),
         Read(ArtifactPlatformCapabilities.Read, "get_artifact",
-            "List explicitly granted documents or read one exact granted document."),
+            "List explicitly granted documents or read one exact granted document. Set includeAcceptedDecisions to include accepted decisions for the readable revision."),
         Write(ArtifactPlatformCapabilities.Revise, "create_artifact_revision",
             "Create an immutable Markdown revision using optimistic concurrency."),
         Write(ArtifactPlatformCapabilities.Submit, "submit_artifact_revision",
@@ -725,7 +725,7 @@ public sealed class McpToolCatalog(
             {"type":"object","required":["title","content","documentType","idempotencyKey"],"properties":{"title":{"type":"string","minLength":1},"content":{"type":"string","minLength":1},"documentType":{"type":"string","minLength":1,"maxLength":160},"idempotencyKey":{"type":"string","minLength":1,"maxLength":200},"folderId":{"type":["string","null"],"format":"uuid"},"packageId":{"type":["string","null"],"format":"uuid"},"originConversationId":{"type":["string","null"],"format":"uuid"},"originWorkItemId":{"type":["string","null"],"format":"uuid"},"stewardOrganizationUserId":{"type":["string","null"],"format":"uuid"},"workstreamId":{"type":["string","null"],"format":"uuid"},"teamId":{"type":["string","null"],"format":"uuid"}},"additionalProperties":false}
             """),
         ArtifactPlatformCapabilities.Read => Schema("""
-            {"type":"object","properties":{"artifactId":{"type":["string","null"],"format":"uuid"},"includeArchived":{"type":"boolean"}},"additionalProperties":false}
+            {"type":"object","properties":{"artifactId":{"type":["string","null"],"format":"uuid"},"includeArchived":{"type":"boolean"},"includeAcceptedDecisions":{"type":"boolean"}},"additionalProperties":false}
             """),
         ArtifactPlatformCapabilities.Revise => Schema("""
             {"type":"object","required":["artifactId","expectedBaseRevisionId","content","idempotencyKey"],"properties":{"artifactId":{"type":"string","format":"uuid"},"expectedBaseRevisionId":{"type":"string","format":"uuid"},"content":{"type":"string","minLength":1},"idempotencyKey":{"type":"string","minLength":1,"maxLength":200}},"additionalProperties":false}

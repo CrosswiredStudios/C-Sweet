@@ -1,6 +1,7 @@
 using System.Text.Json;
 using CSweet.Agent.SDK;
 using CSweet.Agent.Testing;
+using CSweet.AgentHost.Broker;
 using CSweet.Domain.Core;
 using CSweet.WorkManagement.Contracts;
 using Microsoft.EntityFrameworkCore;
@@ -9,6 +10,19 @@ namespace CSweet.GameRoleWorkflow.Tests;
 
 public sealed partial class FreshTeamSprintJourneyTests
 {
+    [Fact, Trait("Category", "AgentHarness")]
+    public void Artifact_read_accepts_optional_decision_flag_and_rejects_invalid_fields()
+    {
+        var schema = McpToolCatalog.Registered.Single(t => t.Capability == PlatformCapabilities.ArtifactRead).InputSchema;
+        var artifactId = Guid.NewGuid();
+        void Validate(object input) => JsonSchemaValidator.Validate(JsonSerializer.SerializeToElement(input), schema);
+
+        Validate(new { artifactId, includeArchived = false });
+        Validate(new { artifactId, includeArchived = false, includeAcceptedDecisions = true });
+        Assert.Throws<InvalidOperationException>(() => Validate(new { artifactId, includeAcceptedDecisions = "true" }));
+        Assert.Throws<InvalidOperationException>(() => Validate(new { artifactId, includeAllDecisions = true }));
+    }
+
     private sealed class PlayableCaptureAttribute : FactAttribute
     {
         public PlayableCaptureAttribute(bool live = false)
