@@ -40,6 +40,26 @@ internal sealed class FreshTeamPlanningQueue(Guid owner, Guid? existingBoard = n
         return new(owner, board, ready.Id);
     }
 
+    public void ConnectScheduling(AgentTestRuntime runtime)
+    {
+        runtime.RegisterCapability<ReorderPersonalTodoItemRequest, PersonalTodoItem>(PersonalTodoCapabilities.Reorder, (request, _) =>
+        {
+            var item = cards[request.ItemId];
+            Assert.Equal(request.ExpectedRevision, item.Revision);
+            var rank = request.BeforeItemId is Guid before ? cards[before].Rank - 1 : cards.Values.Max(c => c.Rank) + 1;
+            return Task.FromResult(cards[item.Id] = item with { Rank = rank, Revision = item.Revision + 1 });
+        });
+        runtime.RegisterCapability<RequeuePersonalTodoItemRequest, PersonalTodoItem>(PersonalTodoCapabilities.Requeue, (request, _) =>
+        {
+            var item = cards[request.ItemId];
+            Assert.Equal(request.ExpectedRevision, item.Revision);
+            Assert.False(claims.ContainsKey(item.Id));
+            Assert.NotNull(item.Wait);
+            return Task.FromResult(cards[item.Id] = item with { Status = PersonalTodoStatuses.Ready, Wait = null,
+                Revision = item.Revision + 1 });
+        });
+    }
+
     public string Describe() => string.Join("\n", cards.Values.Select(c => $"{c.Title}: {c.Wait?.Reason ?? c.Status}"));
     public void Connect(AgentTestRuntime runtime, Guid employee)
     {
@@ -84,4 +104,3 @@ internal sealed class FreshTeamPlanningQueue(Guid owner, Guid? existingBoard = n
         return card with { Revision = revision + 1 };
     }
 }
-

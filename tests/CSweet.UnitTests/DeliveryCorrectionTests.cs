@@ -126,7 +126,19 @@ public sealed class DeliveryCorrectionTests
     }
 
     [Fact, Trait("Category", "AgentHarness")]
-    public async Task A_separate_correction_plan_must_finish_independent_qa_and_fresh_acceptance_before_superseding_the_rejection()
+    public Task A_separate_correction_plan_must_finish_independent_qa_and_fresh_acceptance_before_superseding_the_rejection() =>
+        ExerciseCloseoutAsync();
+
+    [Theory]
+    [InlineData("passed", "passed")]
+    [InlineData("approved", "approved")]
+    [InlineData("rejected", "passed")]
+    [InlineData("approved", "failed")]
+    public Task Closeout_rejects_wrong_or_unsuccessful_review_outcomes(string technical, string quality) =>
+        ExerciseCloseoutAsync(technical, quality);
+
+    internal static async Task ExerciseCloseoutAsync(string technical = "approved", string quality = "passed",
+        Func<HierarchicalDeliveryServiceTests.Fixture, Guid, Task>? reconcile = null)
     {
         var options = new DbContextOptionsBuilder<CSweet.Infrastructure.Persistence.CSweetDbContext>()
             .UseInMemoryDatabase(Guid.NewGuid().ToString())
@@ -247,8 +259,8 @@ public sealed class DeliveryCorrectionTests
         completed.Status=WorkItemExecutionStatus.Completed;
         completed.CurrentStageKey="quality";
         fix.Status=WorkTaskStatus.Completed;
-        completed.Stages.Add(new() {Id=Guid.NewGuid(),StageKey="quality",OrganizationUserId=f.Qa.Id,Status=WorkStageExecutionStatus.Completed,LastOutcomeCode="passed",CompletedAt=DateTimeOffset.UtcNow});
-        completed.Stages.Add(new() {Id=Guid.NewGuid(),StageKey="technical-review",OrganizationUserId=f.Technical.Id,Status=WorkStageExecutionStatus.Completed,LastOutcomeCode="passed",CompletedAt=DateTimeOffset.UtcNow});
+        completed.Stages.Add(new() {Id=Guid.NewGuid(),StageKey="quality",OrganizationUserId=f.Qa.Id,Status=WorkStageExecutionStatus.Completed,LastOutcomeCode=quality,CompletedAt=DateTimeOffset.UtcNow});
+        completed.Stages.Add(new() {Id=Guid.NewGuid(),StageKey="technical-review",OrganizationUserId=f.Technical.Id,Status=WorkStageExecutionStatus.Completed,LastOutcomeCode=technical,CompletedAt=DateTimeOffset.UtcNow});
         f.Db.WorkStageExecutions.AddRange(completed.Stages.Where(s => s != initial));
         await f.Db.SaveChangesAsync();
         foreach(var branch in next.Branches.Where(b=>b.Scope=="Story"))f.Host.AdvanceStory(branch.RepositoryId,branch.SourceBranch);
@@ -262,7 +274,18 @@ public sealed class DeliveryCorrectionTests
         Assert.Equal("Completed",next.Status);
         Assert.Equal(reviewId, next.Scopes.Single(s=>s.Scope==prior.Scope).TicketWorkflow!.TicketId);
         var c=Assert.Single(bound.Corrections);
-        var finished=await f.Service.CoordinateCorrectionAsync(f.Org,f.Manager.Id,new(original.Id,c.Id,c.Revision,"finish"));
+        if (technical != "approved" || quality != "passed")
+        {
+            var failure = await Assert.ThrowsAsync<InvalidOperationException>(() => f.Service.CoordinateCorrectionAsync(
+                f.Org, f.Manager.Id, new(original.Id, c.Id, c.Revision, "wrong-outcome")));
+            Assert.Contains("declared independent review", failure.Message);
+            Assert.Equal("Open", (await f.Db.Set<WorkDeliveryFinding>().AsNoTracking().SingleAsync()).Status);
+            return;
+        }
+        if (reconcile != null) await reconcile(f, original.Id);
+        var finished = reconcile == null
+            ? await f.Service.CoordinateCorrectionAsync(f.Org,f.Manager.Id,new(original.Id,c.Id,c.Revision,"finish"))
+            : (await f.Service.ReadAsync(f.Org, f.Manager.Id, new(f.Project, original.Id))).Single();
         Assert.Equal("Completed",Assert.Single(finished.Corrections).Status);Assert.Equal("Resolved",Assert.Single(finished.Findings).Status);
         Assert.Equal("Superseded",finished.Executions.Single(e=>e.Id==correction.ExecutionId).Status);
         Assert.Equal(WorkTaskStatus.Completed, (await f.Db.CoreWorkTasks.SingleAsync(t=>t.Id==reviewId)).Status);

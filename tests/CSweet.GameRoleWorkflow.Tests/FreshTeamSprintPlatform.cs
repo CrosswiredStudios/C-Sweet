@@ -147,24 +147,7 @@ internal sealed partial class FreshTeamSprintPlatform(bool useSoftwareDeveloper 
         }
         foreach (var (person, name, role) in participants)
         {
-            var installation = Guid.NewGuid();
-            person.DisplayName = name; person.AgentInstallationId = installation; person.EmployeeType = EmployeeType.Agent;
-            using var manifestStream = typeof(FreshTeamSprintPlatform).Assembly.GetManifestResourceStream(role + ".json")!;
-            using var manifestDoc = await JsonDocument.ParseAsync(manifestStream);
-            var manifest = manifestDoc.RootElement;
-            var capabilities = manifest.GetProperty("provides").EnumerateArray().Select(p => p.GetProperty("name").GetString()!).ToArray();
-            var policy = manifest.GetProperty("rolePolicy");
-            var package = new AgentPackageVersion { Id = Guid.NewGuid(), Version = manifest.GetProperty("version").GetString()!, AgentId = manifest.GetProperty("id").GetString()!,
-                PackageSource = new() { Id = Guid.NewGuid(), RepositoryUrl = "https://example.test/" + role },
-                ManifestJson = manifest.GetRawText() };
-            Db.AgentInstallations.Add(new() { Id = installation, InstallationKey = Guid.NewGuid(), BusinessId = Organization.ToString(),
-                PackageVersion = package, Schedule = new() { Id = Guid.NewGuid(), IsEnabled = true },
-                Grant = new() { Id = Guid.NewGuid(), ProvidedCapabilitiesJson = JsonSerializer.Serialize(capabilities),
-                    RequiredCapabilitiesJson = JsonSerializer.Serialize(manifest.GetProperty("requires").EnumerateArray().Select(r => r.GetProperty("name").GetString())) } });
-            people[person.Id] = new(person.Id, installation, name, role);
-            members.Add(new(person.Id.ToString(), name, "Agent", null, null, "Peer", "Online") { AgentInstallationId = installation,
-                IsAvailable = true, RuntimeEligibility = "Eligible", DeclaredRoleKeys = policy.GetProperty("declaredRoleKeys").Deserialize<string[]>()!,
-                SpecializationKeys = policy.TryGetProperty("specializationKeys", out var strengths) ? strengths.Deserialize<string[]>()! : [], EffectiveCapabilities = capabilities });
+            var installation = AddParticipant(person, name, role, members);
             foreach (var action in person == studio.Manager ? BoardActions : ParticipantActions)
                 Grant(installation, action, GrantScopeKind.Team, Team);
             if (person == studio.Manager || person == studio.Technical)
@@ -174,6 +157,36 @@ internal sealed partial class FreshTeamSprintPlatform(bool useSoftwareDeveloper 
             if (person == studio.Manager)
                 foreach (var action in W.WorkDeliveryCapabilities.All) Grant(installation, action, GrantScopeKind.Workstream, Project);
         }
+        await InitializeBrokersAsync(team, members);
+        await InvokeAsync(Gabriel, C.WorkOrchestrationActions.ConfigureProfile, JsonSerializer.SerializeToElement(
+            new W.ConfigureProfileOrchestrationRequest(Project, Board, studio.Board.Revision, ProfileDigest, "initial-profile"), JsonSerializerOptions.Web));
+    }
+
+    private Guid AddParticipant(OrganizationUser person, string name, string role, List<AgentTeammate> members)
+    {
+        var installation = person.AgentInstallationId ?? Guid.NewGuid();
+        person.DisplayName = name; person.AgentInstallationId = installation; person.EmployeeType = EmployeeType.Agent;
+        using var manifestStream = typeof(FreshTeamSprintPlatform).Assembly.GetManifestResourceStream(role + ".json")!;
+        using var manifestDoc = JsonDocument.Parse(manifestStream);
+        var manifest = manifestDoc.RootElement;
+        var capabilities = manifest.GetProperty("provides").EnumerateArray().Select(p => p.GetProperty("name").GetString()!).ToArray();
+        var policy = manifest.GetProperty("rolePolicy");
+        var package = new AgentPackageVersion { Id = Guid.NewGuid(), Version = manifest.GetProperty("version").GetString()!, AgentId = manifest.GetProperty("id").GetString()!,
+            PackageSource = new() { Id = Guid.NewGuid(), RepositoryUrl = "https://example.test/" + role },
+            ManifestJson = manifest.GetRawText() };
+        Db.AgentInstallations.Add(new() { Id = installation, InstallationKey = Guid.NewGuid(), BusinessId = Organization.ToString(),
+            PackageVersion = package, Schedule = new() { Id = Guid.NewGuid(), IsEnabled = true },
+            Grant = new() { Id = Guid.NewGuid(), ProvidedCapabilitiesJson = JsonSerializer.Serialize(capabilities),
+                RequiredCapabilitiesJson = JsonSerializer.Serialize(manifest.GetProperty("requires").EnumerateArray().Select(r => r.GetProperty("name").GetString())) } });
+        people[person.Id] = new(person.Id, installation, name, role);
+        members.Add(new(person.Id.ToString(), name, "Agent", null, null, "Peer", "Online") { AgentInstallationId = installation,
+            IsAvailable = true, RuntimeEligibility = "Eligible", DeclaredRoleKeys = policy.GetProperty("declaredRoleKeys").Deserialize<string[]>()!,
+            SpecializationKeys = policy.TryGetProperty("specializationKeys", out var strengths) ? strengths.Deserialize<string[]>()! : [], EffectiveCapabilities = capabilities });
+        return installation;
+    }
+
+    private async Task InitializeBrokersAsync(OrganizationTeam team, List<AgentTeammate> members)
+    {
         Roster = new(Team.ToString(), "game", "Game", team.Revision, Gabriel.OrganizationUserId.ToString(), "Gabriel", members, [], members.Count, false);
         await Db.SaveChangesAsync();
         var authorization = new ScopedActionAuthorizationService(Db);
@@ -183,8 +196,6 @@ internal sealed partial class FreshTeamSprintPlatform(bool useSoftwareDeveloper 
             new CSweet.Infrastructure.Communications.CommunicationHubService(Db, new TestAuditEventWriter(), turns, decisions), decisions);
         artifacts = new(Db, new ArtifactDocumentService(Db, new TestAuditEventWriter(), TimeProvider.System), new TestAuditEventWriter(), TimeProvider.System);
         work = new(Db, authorization, new TestAuditEventWriter(), new WorkOrchestrationService(Db, TimeProvider.System, authorization, studio.Client));
-        await InvokeAsync(Gabriel, C.WorkOrchestrationActions.ConfigureProfile, JsonSerializer.SerializeToElement(
-            new W.ConfigureProfileOrchestrationRequest(Project, Board, studio.Board.Revision, ProfileDigest, "initial-profile"), JsonSerializerOptions.Web));
     }
 
     private void Grant(Guid installation, string action, GrantScopeKind kind, Guid scope) =>
@@ -525,4 +536,3 @@ internal sealed partial class FreshTeamSprintPlatform(bool useSoftwareDeveloper 
 
     public ValueTask DisposeAsync() => studio.DisposeAsync();
 }
-

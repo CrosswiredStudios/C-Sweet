@@ -52,6 +52,52 @@ public sealed class BootstrapTeamRosterTests
     }
 
     [Theory]
+    [InlineData("participant", true)]
+    [InlineData("removed", false)]
+    [InlineData("team only", false)]
+    [InlineData("bootstrap", true)]
+    [InlineData("unscoped", true)]
+    public async Task RosterKeepsTeammatesVisibleButLimitsProjectAvailability(string scenario, bool available)
+    {
+        await using var db = new CSweetDbContext(new DbContextOptionsBuilder<CSweetDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
+        var org = Guid.NewGuid(); var project = Guid.NewGuid(); var team = Guid.NewGuid();
+        var manager = Guid.NewGuid(); var member = Guid.NewGuid(); var installation = Guid.NewGuid();
+        var now = DateTimeOffset.UtcNow;
+        db.CoreOrganizationUsers.Add(new() { Id = manager, OrganizationId = org, DisplayName = "Lead",
+            EmployeeType = EmployeeType.Agent, AgentInstallationId = installation, IsActive = true });
+        db.CoreOrganizationUsers.Add(new() { Id = member, OrganizationId = org, DisplayName = "Teammate",
+            EmployeeType = EmployeeType.Human, IsActive = true });
+        db.OrganizationTeams.Add(new() { Id = team, OrganizationId = org, Name = "Assigned team", LeadOrganizationUserId = manager });
+        db.Workstreams.Add(new() { Id = project, OrganizationId = org, Name = "Project", AccountableManagerOrganizationUserId = manager });
+        db.WorkstreamTeamAssignments.Add(new() { Id = Guid.NewGuid(), OrganizationId = org, WorkstreamId = project, TeamId = team, StartsAt = now });
+        foreach (var person in new[] { manager, member })
+            db.TeamMemberships.Add(new() { Id = Guid.NewGuid(), OrganizationId = org, TeamId = team, OrganizationUserId = person });
+        if (scenario != "bootstrap")
+            db.ProjectParticipants.Add(new() { OrganizationId = org, WorkstreamId = project, OrganizationUserId = manager, JoinedAt = now });
+        if (scenario is "participant" or "removed")
+            db.ProjectParticipants.Add(new() { OrganizationId = org, WorkstreamId = project, OrganizationUserId = member,
+                JoinedAt = now, RemovedAt = scenario == "removed" ? now : null });
+        await db.SaveChangesAsync();
+
+        const string action = W.WorkstreamCapabilityNames.TeamRosterReadV2;
+        var handler = new WorkstreamGovernanceCapabilityHandler(db, new TestAuditEventWriter(), new AgentEmployeeIdentityResolver(db), TimeProvider.System);
+        var session = new AgentSession("session", "manager", installation.ToString(), org.ToString(), "runtime", "tick",
+            new AuthorizedAgentGrant(new HashSet<string>(), new HashSet<string>(), new HashSet<string> { action }, 1));
+        var request = new W.TeamRosterV2Request(team, scenario == "unscoped" ? null : project, 1, 100);
+        var call = new RequestCapability { RequestId = "roster", Capability = action,
+            Payload = JsonPayload.From(JsonSerializer.SerializeToUtf8Bytes(request, JsonSerializerOptions.Web)) };
+        var results = new List<CapabilityResult>();
+        await foreach (var result in handler.HandleAsync(session, call, default)) results.Add(result);
+        var response = Assert.Single(results);
+        Assert.True(response.Succeeded, response.Error?.ToString());
+        var roster = JsonSerializer.Deserialize<TeamRosterV2Response>(response.Payload.ToByteArray(), JsonSerializerOptions.Web)!.Team!;
+        Assert.Equal(2, roster.Members.Count);
+        Assert.Equal(available, roster.Members.Single(m => m.EmployeeId == member.ToString()).IsAvailable);
+        Assert.False(roster.Members.Single(m => m.EmployeeId == manager.ToString()).IsAvailable);
+    }
+
+    [Theory]
     [InlineData(true, true)]
     [InlineData(false, true)]
     [InlineData(true, false)]

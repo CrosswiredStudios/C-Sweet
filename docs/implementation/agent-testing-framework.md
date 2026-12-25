@@ -214,6 +214,22 @@ Make the check required for merge when each repo adopts the harness. Its release
 
 The capture includes `incident.json`, the two original input snapshots (`input26.json` and `input29.json`), and `held29.json`. The latter contains the decided direction, completed session and original reply payload, saved operating states, both verified inventories, earlier stopped execution and prior verification binding. `SavedHoldJourneyTests.cs` maps fixture identities and verifies the exact stored hold key against the reply digest before starting a fresh host. `RetainedCheckoutRunner` requires the isolated browser image and offline package cache. Git promotions and provider receipts use test infrastructure. Observe the distinct checkout IDs and inspect the final assertions after the acceptance line. A failure during reconciliation still fails the journey.
 
+## Replay sprint closeout from a saved board
+
+`BetweenSprintCorrectionTests.Producer_accepts_independent_technical_approval_and_QA_pass_once_after_restart` runs without a capture. It delivers the public manager review callback twice across a restart. The service accepts one resolution after an independent technical approval, QA pass and fresh acceptance.
+
+The two opt-in cases in `SavedSprintJourneyTests.cs` replay the held sprint and the existing successor. Set `CSWEET_CLOSEOUT_CAPTURE` to the absolute path of a private JSON file. Run `Saved_sprint_reconciles_the_full_correction_chain` for scripted estimates. For production inference, set the same `CSWEET_NEON_CHECKPOINT_MODE`, `CSWEET_NEON_CHECKPOINT_MODEL` and `CSWEET_NEON_CHECKPOINT_URL` variables as the saved hold journey. Use an authorized endpoint. Check the result for a pass on each named test.
+
+```powershell
+dotnet test tests/CSweet.GameRoleWorkflow.Tests -c Release --filter "FullyQualifiedName~Saved_sprint_reconciles_the_full_correction_chain|FullyQualifiedName~Live_saved_sprint_closes_and_starts_successor" --logger "console;verbosity=detailed"
+```
+
+Use a single read-only repeatable-read capture. Keep it outside version control. `FreshTeamSprintPlatform.RestoreCloseoutAsync` loads named entity arrays into an isolated in-memory database. Retain original IDs, status, timestamps, revisions and stored JSON. Include the board and tasks, dependencies and assignments, sprint reports and executions, delivery plans, findings and promotions, reviews and attempts, accepted artifacts and package, project profile, pipeline, project participants, team, decisions and scoped grants. This case expects no separate delivery builds or evaluations.
+
+`PlanningTeam.RestoreCloseout` reads the capture time, active installation identities in `people`, the manager’s operational `states`, unfinished personal `cards`, refinement `sessions` and ordered `turns`. The `wake` array contains the failed periodic review with its source ID, scheduler correlation and capability error. The captured installation used a five-minute period.
+
+The harness restarts the agent between deliveries, advances the saved estimate and readiness timers, and runs the dispatcher. Verify that both original findings resolve, the held sprint gets one completion snapshot, the original successor becomes active and its assigned worker claims the correct stage. Replaying readiness on a fresh host must keep the same execution and plan count without another attempt, model call or lease. The journey stops at pickup. No task output, human decision or production deployment is part of this test.
+
 ## Follow-on work
 
 After the pilots, add recorded replay through the first divergence, model comparison across scenarios, and out-of-process support where an agent needs it. Use one existing developer-agent workspace recovery test to establish which filesystem and checkpoint fixtures that work requires.

@@ -1,3 +1,5 @@
+extern alias Creative;
+extern alias Director;
 extern alias Developer;
 extern alias DeveloperTests;
 extern alias Engineer;
@@ -714,7 +716,7 @@ public sealed partial class FreshTeamSprintJourneyTests(Xunit.Abstractions.ITest
         public AgentCoordinationArtifact AcceptedStoryRequest => deliveries[StoryAnswer.SessionId].Request.Transcript[0].Artifact!;
 
         public PlanningTeam(FreshTeamSprintPlatform platform, FirstSprintModel model, GameProducer.ProducerAcceptedHandoff? planningSource = null,
-            PersonalTodoItem? planningCard = null, Guid? manager = null, bool includeQuality = false)
+            PersonalTodoItem? planningCard = null, Guid? manager = null, bool includeQuality = false, bool restoreTeam = false)
         {
             this.platform = platform;
             this.manager = manager;
@@ -726,13 +728,14 @@ public sealed partial class FreshTeamSprintJourneyTests(Xunit.Abstractions.ITest
             var handoff = planningSource ?? new GameProducer.ProducerAcceptedHandoff(platform.Project, platform.PitchId, platform.RevisionId, digest,
                 digest, Guid.NewGuid(), platform.PackageId, 1, now);
             var participants = new[] { platform.Gabriel, platform.Victor }.Concat(platform.Engineers);
+            if (restoreTeam) participants = platform.SavedParticipants;
             foreach (var actor in includeQuality ? participants.Append(platform.Quality) : participants)
             {
                 var runtime = platforms[actor.OrganizationUserId] = new();
                 var state = new OperatingStateFixture(runtime);
                 if (actor == platform.Victor) technicalState = state;
                 if (actor == platform.Gabriel) producerState = state;
-                if (actor == platform.Gabriel)
+                if (actor == platform.Gabriel && !restoreTeam)
                     state.Seed("video-game/producer/portfolio", new GameProducer.ProducerOperatingState {
                         AcceptedHandoffs = new Dictionary<Guid, GameProducer.ProducerAcceptedHandoff> { [platform.Project] = handoff },
                         PlanningCycles = new Dictionary<Guid, GameProducer.ProducerPlanningCycleState> {
@@ -774,6 +777,13 @@ public sealed partial class FreshTeamSprintJourneyTests(Xunit.Abstractions.ITest
                 (platform.Gabriel, new GameProducer.SpecialistAgent()), (platform.Victor, new GameTechnicalDirector()) }.Concat(platform.Engineers.Select(person => (person, (ICSweetAgent)(person.Role == "software-developer" ? new SoftwareDeveloper() : new GameEngineer()))));
             if (platforms.ContainsKey(platform.Quality.OrganizationUserId))
                 agents = agents.Append((platform.Quality, new Quality::CSweet.Agent.QA.VideoGame.SpecialistAgent()));
+            foreach (var actor in platform.SavedParticipants.Where(a => platforms.ContainsKey(a.OrganizationUserId)))
+            {
+                if (actor.Role == "creative-director")
+                    agents = agents.Append((actor, new Creative::CSweet.Agent.CreativeDirector.VideoGame.VideoGameCreativeDirectorAgent()));
+                if (actor.Role == "game-director")
+                    agents = agents.Append((actor, new Director::CSweet.Agent.Director.VideoGame.VideoGameDirectorAgent()));
+            }
             foreach (var (actor, agent) in agents)
             {
                 var identity = new AgentIdentity(actor.OrganizationUserId.ToString(), actor.DisplayName, null, actor.Role, null, [], null, actor == platform.Gabriel ? manager?.ToString() : null, null) { TeamContext = platform.Roster };
@@ -884,7 +894,7 @@ public sealed partial class FreshTeamSprintJourneyTests(Xunit.Abstractions.ITest
         private async Task<AgentCoordinationSession> StartSessionAsync(StartBoardCoordinationRequest r, CancellationToken token)
         {
             if (sessions.TryGetValue(r.IdempotencyKey, out var existing)) return existing;
-            var target = platform.Engineers.Append(platform.Victor).Append(platform.Quality).Single(p => p.OrganizationUserId == r.TargetOrganizationUserId);
+            var target = platform.SavedParticipants.Single(p => p.OrganizationUserId == r.TargetOrganizationUserId);
             Assert.Equal(platform.Board, r.BoardId);
             await CSweet.Infrastructure.Communications.CoordinationDocumentSharing.ShareAsync(platform.Db, platform.Organization,
                 platform.Gabriel.OrganizationUserId, platform.Gabriel.AgentInstallationId, target.AgentInstallationId, r.Artifact, token);

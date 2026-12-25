@@ -14,6 +14,53 @@ namespace CSweet.GameRoleWorkflow.Tests;
 
 public sealed class BetweenSprintCorrectionTests
 {
+    [Fact, Trait("Category", "AgentHarness")]
+    public Task Producer_accepts_independent_technical_approval_and_QA_pass_once_after_restart() =>
+        DeliveryCorrectionTests.ExerciseCloseoutAsync(reconcile: async (f, original) =>
+        {
+            var manager = f.Manager.Id;
+            var runtime = new AgentTestRuntime();
+            _ = new OperatingStateFixture(runtime);
+            var resolved = new List<Guid>();
+            var board = new WorkBoardSummary(f.Board.Id, "Board", "", false, false, 1, [])
+                { ManagerOrganizationUserId = manager, TeamId = f.Board.TeamId, WorkstreamId = f.Project };
+            runtime.RegisterCapability<WorkBoardReference, WorkBoardDetail>(WorkItemCapabilities.Read,
+                (_, _) => Task.FromResult(new WorkBoardDetail(board, [], [])));
+            runtime.RegisterCapability<WorkBoardReference, IReadOnlyList<WorkSprint>>(WorkSprintCapabilities.Read,
+                (_, _) => Task.FromResult<IReadOnlyList<WorkSprint>>([]));
+            runtime.RegisterCapability<ReadWorkDeliveryPlansRequest, IReadOnlyList<WorkDeliveryPlanResponse>>(
+                WorkDeliveryCapabilities.Read, (r, ct) => f.Service.ReadAsync(f.Org, manager, r, ct));
+            runtime.RegisterCapability<CoordinateWorkDeliveryCorrectionRequest, WorkDeliveryPlanResponse>(
+                WorkDeliveryCapabilities.Correct, async (r, ct) =>
+                {
+                    var result = await f.Service.CoordinateCorrectionAsync(f.Org, manager, r, ct);
+                    resolved.Add(result.Id);
+                    return result;
+                });
+            runtime.RegisterCapability<ReadPortfolioRequest, PortfolioResponse>(PlatformCapabilities.PortfolioRead,
+                (_, _) => Task.FromResult(new PortfolioResponse([])));
+            runtime.RegisterCapability<WorkBoardListRequest, IReadOnlyList<WorkBoardSummary>>(WorkBoardCapabilities.Read,
+                (_, _) => Task.FromResult<IReadOnlyList<WorkBoardSummary>>([]));
+            runtime.RegisterCapability<ReadManagementIncidents, ManagementIncidentPage>(ProjectHealthCapabilities.Incidents,
+                (_, _) => Task.FromResult(new ManagementIncidentPage([], null)));
+            runtime.RegisterCapability<ClaimPersonalTodoItemRequest, PersonalTodoClaim>(PersonalTodoCapabilities.Claim,
+                (_, _) => Task.FromResult(new PersonalTodoClaim(null)));
+            runtime.RegisterCapability<object, PersonalTodoDirectory>(PersonalTodoCapabilities.Read,
+                (_, _) => Task.FromResult(new PersonalTodoDirectory([], manager)));
+            var now = DateTimeOffset.UtcNow;
+            var identity = new AgentIdentity(manager.ToString(), "Manager", null, "game-producer", null, [], null, null, null)
+                { AssignedProject = new(f.Project, "Project", null, f.Board.Id, "Producer", 1, now) };
+            var wake = new AgentAttentionReviewDueEvent(Guid.NewGuid(), now, now.AddMinutes(5), AgentAttentionReasons.Periodic);
+            for (var replay = 0; replay < 2; replay++)
+            {
+                f.Db.ChangeTracker.Clear();
+                var host = new AgentTestHost(new GameProducer.SpecialistAgent(), runtime, identity, f.Org.ToString());
+                var result = await host.DeliverEventAsync(AgentAttentionEvents.ReviewDue, wake, wake.ReviewId);
+                Assert.True(result.Succeeded, result.Error);
+                Assert.Equal(original, Assert.Single(resolved));
+            }
+        });
+
     [Theory, Trait("Category", "AgentHarness")]
     [InlineData(false)]
     [InlineData(true)]

@@ -148,8 +148,12 @@ public sealed partial class WorkDeliveryService
                     var requiredReviews=sources.Where(source=>delivery.DependencyItemIds.Contains(source.Id))
                         .SelectMany(source=>source.StageAssignments.Where(a=>a.StageKey is "quality" or "technical-review").Select(a=>a.StageKey)).Distinct().ToArray();
                     var executed=await db.WorkItemExecutions.Include(e=>e.Stages).Where(e=>e.WorkItemId==id).OrderByDescending(e=>e.CreatedAt).FirstOrDefaultAsync(ct);
-                    if(executed?.Status!=WorkItemExecutionStatus.Completed||requiredReviews.Any(key=>!(measured && key=="technical-review") && !executed.Stages.Any(s=>s.Traversal==executed.Traversal&&s.StageKey==key&&s.LastOutcomeCode=="passed"&&
-                        s.Status==WorkStageExecutionStatus.Completed&&s.CompletedAt>=findingTime&&s.OrganizationUserId.HasValue&&s.OrganizationUserId!=repair.AccountableOrganizationUserId)))
+                    if (executed?.Status != WorkItemExecutionStatus.Completed || requiredReviews.Any(key =>
+                        !(measured && key == "technical-review") && !executed.Stages.Any(s =>
+                            s.Traversal == executed.Traversal && s.StageKey == key &&
+                            s.LastOutcomeCode == (key == "technical-review" ? "approved" : "passed") &&
+                            s.Status == WorkStageExecutionStatus.Completed && s.CompletedAt >= findingTime &&
+                            s.OrganizationUserId.HasValue && s.OrganizationUserId != repair.AccountableOrganizationUserId)))
                         throw new InvalidOperationException("Corrective work requires its declared independent review before resolving findings.");
                 }
                 if (next.Findings.Any(f => f.Status == "Open") || accepted == null ||

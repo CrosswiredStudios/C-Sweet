@@ -415,7 +415,7 @@ public sealed class WorkstreamGovernanceCapabilityHandler(
                 select team.Id).AnyAsync(token);
         }
         if (!visibleBySupervision) throw new UnauthorizedAccessException("The requested team is outside this employee's scope.");
-        return new TeamRosterV2Response(await BuildTeamContextAsync(businessId, actorId, teamId.Value, request.Page, request.PageSize, token), request.WorkstreamId);
+        return new TeamRosterV2Response(await BuildTeamContextAsync(businessId, actorId, teamId.Value, request.WorkstreamId, request.Page, request.PageSize, token), request.WorkstreamId);
     }
 
     private async Task<W.DecisionRecord> RequestDecisionAsync(
@@ -590,7 +590,7 @@ public sealed class WorkstreamGovernanceCapabilityHandler(
     }
 
     private async Task<AgentTeamContext> BuildTeamContextAsync(
-        Guid organizationId, Guid actorId, Guid teamId, int requestedPage, int requestedPageSize, CancellationToken token)
+        Guid organizationId, Guid actorId, Guid teamId, Guid? workstreamId, int requestedPage, int requestedPageSize, CancellationToken token)
     {
         var page = Math.Clamp(requestedPage, 1, 10_000); var pageSize = Math.Clamp(requestedPageSize, 1, 100);
         var team = await db.OrganizationTeams.AsNoTracking().SingleOrDefaultAsync(x => x.OrganizationId == organizationId && x.Id == teamId && x.ArchivedAt == null, token)
@@ -608,6 +608,14 @@ public sealed class WorkstreamGovernanceCapabilityHandler(
             .Include(x => x.PackageVersion).Include(x => x.Grant).Include(x => x.Schedule)
             .Where(x => installationIds.Contains(x.Id) && x.BusinessId == organizationId.ToString("D"))
             .ToDictionaryAsync(x => x.Id, token);
+        // Keep the whole team visible for staffing. Once project membership exists, team
+        // membership alone does not make someone available to accept project assignments.
+        var participants = workstreamId is Guid project
+            ? await db.ProjectParticipants.AsNoTracking()
+                .Where(p => p.OrganizationId == organizationId && p.WorkstreamId == project)
+                .Select(p => new { p.OrganizationUserId, p.RemovedAt }).ToListAsync(token)
+            : [];
+        var availableIds = participants.Where(p => p.RemovedAt == null).Select(p => p.OrganizationUserId).ToHashSet();
         var pageMembers = members.Skip((page - 1) * pageSize).Take(pageSize).Select(x => new AgentTeammate(
             x.OrganizationUserId.ToString("D"), x.OrganizationUser!.DisplayName, x.OrganizationUser.EmployeeType.ToString(),
             x.OrganizationUser.Role?.Name, x.TeamRole?.Name,
@@ -630,10 +638,11 @@ public sealed class WorkstreamGovernanceCapabilityHandler(
                                  runtimeInstallation.RevisionStatus == PluginRevisionStatus.Active &&
                                  runtimeInstallation.Schedule?.IsEnabled == true ? "Eligible" :
                 x.OrganizationUser.AgentInstallationId.HasValue ? "Unavailable" : "NotApplicable",
-            IsAvailable = !x.OrganizationUser.AgentInstallationId.HasValue ||
+            IsAvailable = (participants.Count == 0 || availableIds.Contains(x.OrganizationUserId)) &&
+                          (!x.OrganizationUser.AgentInstallationId.HasValue ||
                           (installations.TryGetValue(x.OrganizationUser.AgentInstallationId.Value, out var available) &&
                            available.IsEnabled && available.RevisionStatus == PluginRevisionStatus.Active &&
-                           available.Schedule?.IsEnabled == true)
+                           available.Schedule?.IsEnabled == true))
         }).ToList();
         var coverage = members.GroupBy(x => x.TeamRole?.Name ?? x.OrganizationUser?.Role?.Name ?? "Unspecified")
             .Select(x => new TeamRoleCoverage(x.Key, x.Count())).OrderBy(x => x.Role).ToList();
