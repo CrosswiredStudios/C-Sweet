@@ -1,0 +1,31 @@
+{
+  "requestId": "9f9fba87-a127-47ba-9aa6-a037647caf95",
+  "sourceCommitSha": "ae9bcc12032ec29780c5222afa7e19e863f4f853",
+  "sourceSha256": "4dcac5eb2a3e5b87c131f25e5216d35a65780bb0afc0356142c4a5f32ed7cc2c",
+  "previewRendered": true,
+  "previewUrl": "http://127.0.0.1:46799/",
+  "node": "v24.21.0",
+  "steps": [
+    "npm create vite@latest sample -- --template vanilla-ts (fresh project directory)",
+    "npm install (lifecycle scripts disabled, unchanged package-lock.json)",
+    "npm run build -> dist/index.html",
+    "npm run preview -> Chromium http://127.0.0.1:46799/ HTTP 200",
+    "npm run dev -> Chromium http://127.0.0.1:37739/ HTTP 200"
+  ],
+  "errors": [],
+  "passed": true,
+  "npm": "11.19.0",
+  "lockSha256": "7dd8edfb3f1d8c46db10cf96758a12e5b276464cb382b60837417819f5dcb000",
+  "runtimeDependencies": 0,
+  "setup": "Use npm install with the committed package lock. Run npm run build to emit dist, npm run preview and npm run dev.",
+  "browserVersion": "156.0.8078.4",
+  "mediaRequests": 0,
+  "viteClient": true,
+  "url": "http://127.0.0.1:37739/",
+  "status": 200,
+  "title": "Sample",
+  "rendered": true,
+  "visibleCanvases": 1,
+  "mediaElements": 0,
+  "restoredLockSha256": "7dd8edfb3f1d8c46db10cf96758a12e5b276464cb382b60837417819f5dcb000"
+}

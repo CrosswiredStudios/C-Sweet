@@ -24,7 +24,7 @@ namespace CSweet.GameRoleWorkflow.Tests;
 
 // An approved game project with a staffed, empty board. Board writes, readiness, dispatch and
 // the worker lease use the production services. The trusted Git remote is the existing test double.
-internal sealed class FreshTeamSprintPlatform(bool useSoftwareDeveloper = false, bool secondEngineer = false, bool withCreative = false,
+internal sealed partial class FreshTeamSprintPlatform(bool useSoftwareDeveloper = false, bool secondEngineer = false, bool withCreative = false,
     DbContextOptions<CSweetDbContext>? database = null) : IAsyncDisposable
 {
     private readonly HierarchicalDeliveryServiceTests.Fixture studio = new(false,
@@ -413,13 +413,16 @@ internal sealed class FreshTeamSprintPlatform(bool useSoftwareDeveloper = false,
         throw new InvalidOperationException("Missing broker response to " + action);
     }
 
-    public async Task<ClaimedAgentWork?> ClaimAsync(AgentCoordinationParticipant? worker = null)
+    public async Task<ClaimedAgentWork?> ClaimAsync(AgentCoordinationParticipant? worker = null, bool useModelRuntime = false)
     {
         // A new process represents reconnect. The inbox and orchestrator keep their state in the database.
         worker ??= Engineer;
-        var process = new AgentRuntimeInstance { Id = Guid.NewGuid(), TickId = Guid.NewGuid(), AgentInstallationId = worker.AgentInstallationId,
-            QueuedAt = DateTimeOffset.UtcNow, RuntimeDeadlineAt = DateTimeOffset.UtcNow.AddMinutes(10) };
-        Db.AgentRuntimeInstances.Add(process);
+        var process = useModelRuntime
+            ? await Db.AgentRuntimeInstances.SingleAsync(r => r.AgentInstallationId == worker.AgentInstallationId &&
+                r.Status == AgentRuntimeStatus.Running)
+            : new AgentRuntimeInstance { Id = Guid.NewGuid(), TickId = Guid.NewGuid(), AgentInstallationId = worker.AgentInstallationId,
+                QueuedAt = DateTimeOffset.UtcNow, RuntimeDeadlineAt = DateTimeOffset.UtcNow.AddMinutes(10) };
+        if (!useModelRuntime) Db.AgentRuntimeInstances.Add(process);
         await Db.SaveChangesAsync();
         var inbox = new AgentWorkInbox(Db, protection, clock);
         await Dispatcher(inbox).PulseAsync();

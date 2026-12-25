@@ -2,6 +2,7 @@ extern alias Developer;
 extern alias DeveloperTests;
 extern alias Engineer;
 extern alias Producer;
+extern alias Quality;
 extern alias Technical;
 
 using System.Text.Json;
@@ -713,7 +714,7 @@ public sealed partial class FreshTeamSprintJourneyTests(Xunit.Abstractions.ITest
         public AgentCoordinationArtifact AcceptedStoryRequest => deliveries[StoryAnswer.SessionId].Request.Transcript[0].Artifact!;
 
         public PlanningTeam(FreshTeamSprintPlatform platform, FirstSprintModel model, GameProducer.ProducerAcceptedHandoff? planningSource = null,
-            PersonalTodoItem? planningCard = null, Guid? manager = null)
+            PersonalTodoItem? planningCard = null, Guid? manager = null, bool includeQuality = false)
         {
             this.platform = platform;
             this.manager = manager;
@@ -724,7 +725,8 @@ public sealed partial class FreshTeamSprintJourneyTests(Xunit.Abstractions.ITest
             var fingerprint = FreshTeamSprintPlatform.Digest(platform.Project.ToString() + digest);
             var handoff = planningSource ?? new GameProducer.ProducerAcceptedHandoff(platform.Project, platform.PitchId, platform.RevisionId, digest,
                 digest, Guid.NewGuid(), platform.PackageId, 1, now);
-            foreach (var actor in new[] { platform.Gabriel, platform.Victor }.Concat(platform.Engineers))
+            var participants = new[] { platform.Gabriel, platform.Victor }.Concat(platform.Engineers);
+            foreach (var actor in includeQuality ? participants.Append(platform.Quality) : participants)
             {
                 var runtime = platforms[actor.OrganizationUserId] = new();
                 var state = new OperatingStateFixture(runtime);
@@ -766,8 +768,11 @@ public sealed partial class FreshTeamSprintJourneyTests(Xunit.Abstractions.ITest
 
         public async Task StartHostsAsync()
         {
-            foreach (var (actor, agent) in new (AgentCoordinationParticipant, ICSweetAgent)[] {
-                (platform.Gabriel, new GameProducer.SpecialistAgent()), (platform.Victor, new GameTechnicalDirector()) }.Concat(platform.Engineers.Select(person => (person, (ICSweetAgent)(person.Role == "software-developer" ? new SoftwareDeveloper() : new GameEngineer())))))
+            var agents = new (AgentCoordinationParticipant, ICSweetAgent)[] {
+                (platform.Gabriel, new GameProducer.SpecialistAgent()), (platform.Victor, new GameTechnicalDirector()) }.Concat(platform.Engineers.Select(person => (person, (ICSweetAgent)(person.Role == "software-developer" ? new SoftwareDeveloper() : new GameEngineer()))));
+            if (platforms.ContainsKey(platform.Quality.OrganizationUserId))
+                agents = agents.Append((platform.Quality, new Quality::CSweet.Agent.QA.VideoGame.SpecialistAgent()));
+            foreach (var (actor, agent) in agents)
             {
                 var identity = new AgentIdentity(actor.OrganizationUserId.ToString(), actor.DisplayName, null, actor.Role, null, [], null, actor == platform.Gabriel ? manager?.ToString() : null, null) { TeamContext = platform.Roster };
                 var host = hosts[actor.OrganizationUserId] = new(agent, platforms[actor.OrganizationUserId], identity, platform.Organization.ToString(), actor.AgentInstallationId.ToString());
@@ -874,7 +879,7 @@ public sealed partial class FreshTeamSprintJourneyTests(Xunit.Abstractions.ITest
         private async Task<AgentCoordinationSession> StartSessionAsync(StartBoardCoordinationRequest r, CancellationToken token)
         {
             if (sessions.TryGetValue(r.IdempotencyKey, out var existing)) return existing;
-            var target = platform.Engineers.Append(platform.Victor).Single(p => p.OrganizationUserId == r.TargetOrganizationUserId);
+            var target = platform.Engineers.Append(platform.Victor).Append(platform.Quality).Single(p => p.OrganizationUserId == r.TargetOrganizationUserId);
             Assert.Equal(platform.Board, r.BoardId);
             await CSweet.Infrastructure.Communications.CoordinationDocumentSharing.ShareAsync(platform.Db, platform.Organization,
                 platform.Gabriel.OrganizationUserId, platform.Gabriel.AgentInstallationId, target.AgentInstallationId, r.Artifact, token);

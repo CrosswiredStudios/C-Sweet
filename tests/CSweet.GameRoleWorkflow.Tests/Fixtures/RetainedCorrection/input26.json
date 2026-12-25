@@ -1,0 +1,210 @@
+{
+  "ops": [
+    {
+      "id": "b3415c10-418c-4e47-8eb3-0b58faf6f989",
+      "key": "compute-node2:927d035af92b41b2b1773c376c819267:f3fd2178a067680c93bbcd78a651d9395dd33aa01e9f2c97c293b59162425a1c:source:0",
+      "work": {
+        "command": null,
+        "publishPort": null,
+        "buildArchive": {
+          "length": 874,
+          "guestRoot": "/var/lib/csweet-compute/work/browser-4dcac5eb2a3e5b87c131f25e5216d35a65780bb0afc0356142c4a5f32ed7cc2c",
+          "partSha256": [
+            "4dcac5eb2a3e5b87c131f25e5216d35a65780bb0afc0356142c4a5f32ed7cc2c"
+          ],
+          "buildSha256": "4dcac5eb2a3e5b87c131f25e5216d35a65780bb0afc0356142c4a5f32ed7cc2c",
+          "sourceCommitSha": "ae9bcc12032ec29780c5222afa7e19e863f4f853"
+        }
+      },
+      "result": {
+        "url": null,
+        "command": null,
+        "errorCode": null,
+        "buildArchive": {
+          "length": 874,
+          "buildSha256": "4dcac5eb2a3e5b87c131f25e5216d35a65780bb0afc0356142c4a5f32ed7cc2c",
+          "sourceCommitSha": "ae9bcc12032ec29780c5222afa7e19e863f4f853"
+        },
+        "urlExpiresAt": null
+      },
+      "generation": 15
+    },
+    {
+      "id": "14f1ffce-9c93-4c6b-a474-a343f381a33a",
+      "key": "compute-node2:927d035af92b41b2b1773c376c819267:f3fd2178a067680c93bbcd78a651d9395dd33aa01e9f2c97c293b59162425a1c:cmd:1",
+      "work": {
+        "command": {
+          "arguments": [
+            "-c",
+            "set -eu\n/usr/bin/python3 - <<'PY'\nimport hashlib,os,stat,tempfile\nwork='/var/lib/csweet-compute/work'\ntarget='/var/lib/csweet-compute/work/review-0e52440b4f2d4037a0a9e362e35a35f4-54d2b8e9b09303bc'\nos.makedirs(target,mode=0o700,exist_ok=True)\nif os.path.realpath(target)!=target: raise ValueError('invalid source directory')\ndigest=hashlib.sha256()\nwith tempfile.TemporaryDirectory(dir=target) as tmp:\n path=os.path.join(tmp,'source.zip')\n with open(path,'xb') as dest:\n  for key in '4dcac5eb2a3e5b87c131f25e5216d35a65780bb0afc0356142c4a5f32ed7cc2c'.split():\n   src=os.path.join(work,'browser-'+key,'build.zip')\n   if os.path.realpath(src)!=src: raise ValueError('invalid input path')\n   with os.fdopen(os.open(src,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK),'rb') as f:\n    if not stat.S_ISREG(os.fstat(f.fileno()).st_mode): raise ValueError('invalid input')\n    part=hashlib.sha256()\n    while data:=f.read(65536):\n     part.update(data)\n     digest.update(data)\n     dest.write(data)\n    if part.hexdigest()!=key: raise ValueError('input segment changed')\n  if dest.tell()!=874 or digest.hexdigest()!='4dcac5eb2a3e5b87c131f25e5216d35a65780bb0afc0356142c4a5f32ed7cc2c': raise ValueError('source archive mismatch')\n os.replace(path,os.path.join(target,'source.zip'))\nPY"
+          ],
+          "requestId": "6ea3b9b4-c4d2-17c0-4bec-8f6e639d08d7",
+          "executable": "/bin/sh",
+          "timeoutSeconds": 30,
+          "workingDirectory": "/var/lib/csweet-compute/work",
+          "maximumOutputBytes": 8192
+        },
+        "publishPort": null
+      },
+      "result": {
+        "url": null,
+        "command": {
+          "version": 1,
+          "exitCode": 0,
+          "timedOut": false,
+          "challenge": "aa8327f6-124c-4af6-9e81-ef4be8d58171",
+          "errorCode": null,
+          "requestId": "6ea3b9b4-c4d2-17c0-4bec-8f6e639d08d7",
+          "truncated": false,
+          "standardError": "",
+          "standardOutput": ""
+        },
+        "errorCode": null,
+        "urlExpiresAt": null
+      },
+      "generation": 16
+    },
+    {
+      "id": "d1f84544-3bf4-4d95-9774-74245e622cbe",
+      "key": "compute-node2:927d035af92b41b2b1773c376c819267:f3fd2178a067680c93bbcd78a651d9395dd33aa01e9f2c97c293b59162425a1c:cmd:2",
+      "work": {
+        "command": {
+          "arguments": [
+            "-c",
+            "set -eu\ncd /var/lib/csweet-compute/work/review-0e52440b4f2d4037a0a9e362e35a35f4-54d2b8e9b09303bc\nprintf '%s  source.zip\\n' '4dcac5eb2a3e5b87c131f25e5216d35a65780bb0afc0356142c4a5f32ed7cc2c' | sha256sum -c -\n/usr/bin/python3 - <<'PY'\nimport zipfile,pathlib,stat\nwith zipfile.ZipFile('source.zip') as z:\n if len(z.infolist())>4096 or sum(e.file_size for e in z.infolist())>__import__('shutil').disk_usage('.').free: raise ValueError('source limit')\n for e in z.infolist():\n  p=pathlib.PurePosixPath(e.filename)\n  if p.is_absolute() or any(x in ('.','..','.git') for x in e.filename.split('/')) or '\\\\' in e.filename or ':' in e.filename or stat.S_ISLNK(e.external_attr>>16): raise ValueError('unsafe source')\n z.extractall('source')\nPY\nprintf '%s  source/package-lock.json\\n' '7dd8edfb3f1d8c46db10cf96758a12e5b276464cb382b60837417819f5dcb000' | sha256sum -c -\ndocker run --rm --network=none -v \"$PWD/source:/app\" -v /var/lib/csweet-compute/work/npm-7dd8edfb3f1d8c46db10cf96758a12e5b276464cb382b60837417819f5dcb000/cache:/npm-cache -w /app csweet/node:22 npm ci --offline --cache /npm-cache --no-audit --no-fund"
+          ],
+          "requestId": "ea170863-1df2-afac-2fea-e28574ad79b0",
+          "executable": "/bin/sh",
+          "timeoutSeconds": 30,
+          "workingDirectory": "/var/lib/csweet-compute/work",
+          "maximumOutputBytes": 8192
+        },
+        "publishPort": null,
+        "nodeDependencies": {
+          "packages": [
+            {
+              "url": "https://registry.npmjs.org/vite/-/vite-8.4.6.tgz",
+              "integrity": "sha512-b1z0zEJbkB03Zew5iB1JBhEDjfukt/W8pSMyfe+nkXt6H5Etws8QMNrupnu2+sbvy8zwHmW7He47DrYXSgpdAw=="
+            }
+          ],
+          "lockfileSha256": "7dd8edfb3f1d8c46db10cf96758a12e5b276464cb382b60837417819f5dcb000"
+        }
+      },
+      "result": {
+        "url": null,
+        "command": {
+          "version": 1,
+          "exitCode": 0,
+          "timedOut": false,
+          "challenge": "279762c1-a9a5-4a39-8e45-57692ff0b79f",
+          "errorCode": null,
+          "requestId": "ea170863-1df2-afac-2fea-e28574ad79b0",
+          "truncated": false,
+          "standardError": "",
+          "standardOutput": ""
+        },
+        "errorCode": null,
+        "urlExpiresAt": null
+      },
+      "generation": 17
+    }
+  ],
+  "title": "Verify setup on retained candidate",
+  "archive": "UEsDBBQAAAAIAAAAIVC5wBFu+AAAAEkBAAARAAAAcGFja2FnZS1sb2NrLmpzb25dj01rg0AQhv/LXONHTGIiQg4VBQmkUAJN2ktRd9SNui67q6Lify9qc+lhmMM8D+87I7CoQnBBRhUvETQo66RIaYmfKCStGbh7DXiUFFGGEtwR5vnvEGx95MgIsoSuWEvVjDjGwTjCNGnAaoI/VU2aEqW5XkdoXyF/oAYCZV22SMCFXCkuXdMUmFGpRG8wXj2lUYts8U19WfpiGiobQAPKFGaCqn5ul0e2tdNja9gOwSUuvO3+GzubetbFywP/mTaFMu8Ov137FDeseKhjaAeqk87H9V00nDW7jYzb3hm6sLqfQjycfPH1uGWcvHXn8/o2uEo0OE3TL1BLAwQUAAAACAAAACFQtjrHRFgAAAB7AAAADAAAAHBhY2thZ2UuanNvbjWMQQqAIBRErxKzllYR4bqLlM7ig4mk2UK8e2S5fG8eU+C3g9CI2xEcoWCZVwZ6S2+EEbogS3qTZZzGGVUhmlNCatN+ibPQLRk+UAgns/DuumP7/iVqfQBQSwMEFAAAAAgAAAAhUJbYmnQhAAAAJwAAAAoAAABpbmRleC5odG1ssynJLMlJtQtOzC3ISbXRh/BschMz8+yCUhNTKm30wWwAUEsDBBQAAAAIAAAAIVB4oXgvVQAAAHEAAAAIAAAAU0VUVVAubWQ9y9EJwCAMRdFV3gDFYQodwJpQgxpFo12/0A9/7+Feg6GtQHSYzxmvWIRFRqiliBkTmg/JP4xcQ3I4p/5Dn4p7SiZYBRcxkAw7trXOS/iFV9qNeLkPUEsBAhQAFAAAAAgAAAAhULnAEW74AAAASQEAABEAAAAAAAAAAAAAAAAAAAAAAHBhY2thZ2UtbG9jay5qc29uUEsBAhQAFAAAAAgAAAAhULY6x0RYAAAAewAAAAwAAAAAAAAAAAAAAAAAJwEAAHBhY2thZ2UuanNvblBLAQIUABQAAAAIAAAAIVCW2Jp0IQAAACcAAAAKAAAAAAAAAAAAAAAAAKkBAABpbmRleC5odG1sUEsBAhQAFAAAAAgAAAAhUHiheC9VAAAAcQAAAAgAAAAAAAAAAAAAAAAA8gEAAFNFVFVQLm1kUEsFBgAAAAAEAAQA5wAAAG0CAAAAAA==",
+  "delivery": {
+    "baseBranch": "csweet/story/68c54482cd43433a8384fc5344810ea1",
+    "constraints": [
+      "Use a clean checkout."
+    ],
+    "deliveryKind": "Code",
+    "repositoryId": "0e52440b-4f2d-4037-a0a9-e362e35a35f4",
+    "requirements": [
+      "Keep source immutable and verify the setup independently."
+    ],
+    "deliveryPlanId": "f8ebd507-ea7d-4e4c-ba59-5ff0dc2b81ac",
+    "dependencyItemIds": [],
+    "acceptanceCriteria": [
+      "npm create vite@latest sample -- --template vanilla-ts in an empty scratch directory.",
+      "npm install preserves the committed package-lock.json.",
+      "npm run build and npm run preview succeed.",
+      "npm run dev loads in Chromium.",
+      "Record the runtime, output directory and launch method.",
+      "Scaffold, install, build, preview and dev succeed in one run.",
+      "The launch page has no media or runtime packages.",
+      "Verify a clean restore.",
+      "The software inventory is verified.",
+      "The software approvals are verified.",
+      "One independent run is bound to the retained source and release."
+    ],
+    "isQaTrackingDefect": false,
+    "qualityGateColumnId": null
+  },
+  "planning": {
+    "constraints": [
+      "Use a clean checkout."
+    ],
+    "deliveryKind": "Code",
+    "personalPlan": null,
+    "requirements": [
+      "Keep source immutable and verify the setup independently."
+    ],
+    "verifications": [
+      {
+        "kind": "browser-smoke",
+        "requireWebGl": false,
+        "requireCanvas": false,
+        "viewportWidths": [],
+        "requiredSurfaces": [
+          "source"
+        ]
+      },
+      {
+        "kind": "browser-interaction",
+        "requireWebGl": false,
+        "requireCanvas": false,
+        "viewportWidths": [],
+        "criterionIndexes": [
+          3,
+          4,
+          5,
+          6
+        ]
+      }
+    ],
+    "dependencyItemIds": [],
+    "acceptanceCriteria": [
+      "npm create vite@latest sample -- --template vanilla-ts in an empty scratch directory.",
+      "npm install preserves the committed package-lock.json.",
+      "npm run build and npm run preview succeed.",
+      "npm run dev loads in Chromium.",
+      "Record the runtime, output directory and launch method.",
+      "Scaffold, install, build, preview and dev succeed in one run.",
+      "The launch page has no media or runtime packages.",
+      "Verify a clean restore.",
+      "The software inventory is verified.",
+      "The software approvals are verified.",
+      "One independent run is bound to the retained source and release."
+    ],
+    "artifactPackageDigest": null,
+    "delegationRecommendations": [],
+    "architectureArtifactDigest": null
+  },
+  "candidate": {
+    "digest": "54d2b8e9b09303bcf8ee91f0a3f88b9453868dd42c62d07ec5554dfcc964a164",
+    "documents": [],
+    "repositories": [
+      {
+        "buildId": null,
+        "repositoryId": "0e52440b-4f2d-4037-a0a9-e362e35a35f4",
+        "sourceBranch": "csweet/release/8be54733d30c49acaa02b2f83c8a65fc/7ae2090d7306a7dd",
+        "targetBranch": "csweet/integration/8be54733d30c49acaa02b2f83c8a65fc",
+        "sourceCommitSha": "414a85d66d41a9e943f110c49ee808f4e8499b60",
+        "targetCommitSha": "4b3b2d38e9bf4d108760833f33d4fd9dc2fb93f0",
+        "candidateCommitSha": "ae9bcc12032ec29780c5222afa7e19e863f4f853"
+      }
+    ],
+    "scopeRevision": 1
+  },
+  "description": "Investigate the retained build records and run one independent check without any new publication.",
+  "auditGap": "Although the five steps and outputs are listed in order, the scaffold was run in a separate scratch directory and explicitly did not replace the checked-out candidate. The subsequent install/build/preview/dev steps were on clean candidate source, so this stitches a generator scratch test to a separate candidate checkout rather than one unified clean-checkout sequence from scaffold through dev on the same project."
+}

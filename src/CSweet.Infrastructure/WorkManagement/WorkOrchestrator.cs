@@ -92,6 +92,7 @@ public sealed partial class WorkOrchestrator(
         await RecoverReviewReadsAsync(execution, policy, now, cancellationToken);
         await RecoverReviewSchemaAsync(execution, policy, now, cancellationToken);
         await RestoreBuildDiscussionAsync(execution, now, cancellationToken);
+        await RestoreCorrectionDiscussionAsync(execution, now, cancellationToken);
         await RecoverUpdatedExecutorsAsync(execution, policy, now, cancellationToken);
 
         // Accepting a result appends its successor stage; reconcile a stable set of attempts.
@@ -713,6 +714,13 @@ public sealed partial class WorkOrchestrator(
         if (taskDelivery?.DeliveryKind == "Artifact")
             return await RecordArtifactQualityAsync(execution, stage, outcome, cancellationToken);
 
+        if (taskDelivery?.DeliveryPlanId.HasValue == true && stage.ItemExecution.WorkItem.MergeCommitSha == null &&
+            await db.WorkOrchestrationEvents.AnyAsync(e => e.StageExecutionId == stage.Id && e.EventType == RetainedCorrection.Event, cancellationToken))
+        {
+            try { return await RetainedVerification.ValidateAsync(db, stage.ItemExecution.WorkItem, stage, outcome, cancellationToken); }
+            catch (Exception error) when (error is InvalidOperationException or UnauthorizedAccessException or InvalidDataException or JsonException)
+            { return error.Message; }
+        }
         var commitEvidence = outcome.Evidence
             .Where(x => string.Equals(x.Kind, "commit", StringComparison.Ordinal))
             .Select(x => x.Value?.Trim().ToLowerInvariant())
@@ -997,6 +1005,19 @@ public sealed partial class WorkOrchestrator(
             var (deliveryPlan, _) = await WorkDeliveryTaskAuthorization.RequireAsync(db, item, cancellationToken);
             assignment = assignment with { WorkstreamId = deliveryPlan.WorkstreamId,
                 DeliveryPlanId = deliveryPlan.Id, ScopeRevision = deliveryPlan.ScopeRevision };
+            if (deliverySpecification.DeliveryKind == "Code" && stage.StageKey == "quality" && item.MergeCommitSha == null &&
+                await db.WorkOrchestrationEvents.AnyAsync(e => e.StageExecutionId == stage.Id && e.EventType == RetainedCorrection.Event, cancellationToken))
+            {
+                try { assignment = await RetainedVerification.PinAsync(db, item, stage, assignment, cancellationToken); }
+                catch (Exception error) when (error is InvalidOperationException or UnauthorizedAccessException or InvalidDataException)
+                {
+                    execution.Revision--;
+                    await HoldPrerequisiteAsync(execution, stage, now, error.Message, cancellationToken);
+                    await WorkOrchestrationBoardState.SaveBoardChangesAsync(db, execution, now, cancellationToken);
+                    await transaction.CommitAsync(cancellationToken);
+                    return;
+                }
+            }
             if (deliverySpecification.DeliveryKind == "Artifact" && stage.StageKey == "specialist-execution")
             {
                 try

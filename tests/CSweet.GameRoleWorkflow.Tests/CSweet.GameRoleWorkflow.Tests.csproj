@@ -13,6 +13,8 @@
     <PackageReference Include="Microsoft.Agents.AI" />
     <PackageReference Include="xunit" />
     <None Update="Fixtures/qwen-saved-capacity-hold.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="Fixtures/RetainedCorrection/*.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="$(CSweetSourceRepositoriesRoot)/CSweet.Agent.QA.VideoGame/src/CSweet.Agent.QA.VideoGame/qa-*.cjs" Link="RetainedRunner/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Update="Fixtures/prism-breaker-downstream-reader.json" CopyToOutputDirectory="PreserveNewest" />
     <None Update="Fixtures/first-submission-runner-split.json" CopyToOutputDirectory="PreserveNewest" />
     <None Update="Fixtures/shatterpoint-ticket.json" CopyToOutputDirectory="PreserveNewest" />

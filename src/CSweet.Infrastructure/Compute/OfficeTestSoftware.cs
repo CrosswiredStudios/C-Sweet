@@ -16,9 +16,20 @@ namespace CSweet.Infrastructure.Compute;
 /// or a package on the strength of a template name, agent role or request key.</summary>
 internal static partial class OfficeTestSoftware
 {
-    private const string Work = "/var/lib/csweet-compute/work";
+    internal const string Work = "/var/lib/csweet-compute/work";
     private const int MaxArchive = 16 * 1024 * 1024;
     private const int Chunk = 12000;
+
+    internal sealed record TestCommand(Guid ExecutionId, string Key, int Step, string Script);
+
+    internal static TestCommand? ParseCommand(ComputeOperation op, ComputeWorkload workload)
+    {
+        if (workload.Command is not { Executable: "/bin/sh", WorkingDirectory: Work, Arguments: ["-c", var script] } ||
+            op.IdempotencyKey?.Split(':') is not ["compute-node2", var executionKey, var epoch, "cmd", var step] ||
+            !Guid.TryParseExact(executionKey, "N", out var executionId) || !ComputeSoftware.ValidDigest("sha256:" + epoch) ||
+            !int.TryParse(step, NumberStyles.None, CultureInfo.InvariantCulture, out var index)) return null;
+        return new(executionId, $"compute-node2:{executionKey}:{epoch}", index, script);
+    }
 
     internal static async Task<bool> CoversAsync(CSweetDbContext db, ComputeEnvironment env, ComputeOperation op,
         ComputeSpecification spec, ComputeTemplate template, ComputeWorkload? workload, CancellationToken ct,
@@ -94,6 +105,15 @@ internal static partial class OfficeTestSoftware
             prepareDispatch((workload with { Command = command with { Arguments = ["-c", checkedScript] } }).Validate("linux"));
         }
         return true;
+    }
+
+    internal static bool MatchesRestore(ComputeWorkload? install, byte[] source, string hash, string root)
+    {
+        if (install is not { NodeDependencies: { } dependencies,
+            Command: { Executable: "/bin/sh", WorkingDirectory: Work, Arguments: ["-c", var actual] } }) return false;
+        var pins = DeliveryNodeDependencies.Read(source);
+        return actual == DeliveryComputeTest.RestoreScript(root, hash, pins.LockfileSha256) &&
+            JsonSerializer.Serialize(dependencies, ComputeProtocol.Json) == JsonSerializer.Serialize(pins, ComputeProtocol.Json);
     }
 
     // Reconstruct only successful, adjacent SDK transfers. This also handles a restarted

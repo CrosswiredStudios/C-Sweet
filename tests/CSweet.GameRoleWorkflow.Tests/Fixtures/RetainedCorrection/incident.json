@@ -1,0 +1,35 @@
+{
+  "options": [
+    {
+      "impact": "Wait for clarification.",
+      "label": "Hold",
+      "description": "Keep the stop.",
+      "id": "choice-0"
+    },
+    {
+      "impact": "Verify the current candidate.",
+      "label": "Investigate",
+      "description": "Check records first, then test independently.",
+      "id": "choice-1"
+    }
+  ],
+  "summary": "How should the team verify an unchanged release?",
+  "verdict": {
+    "output": {},
+    "summary": "The retained tree is unchanged. No new publication is possible. Software approvals and independent verification require a decision.",
+    "evidence": [],
+    "attemptId": "28d43c29-37bc-47e9-823a-5ee35af6e951",
+    "diagnostics": [
+      "decision-required:v1",
+      "The retained tree is unchanged. No new publication is possible. Software approvals and independent verification require a decision."
+    ],
+    "disposition": "Blocked",
+    "outcomeCode": "blocked",
+    "stageExecutionId": "d67c5e6d-2dab-4233-aa83-510e75dee34c"
+  },
+  "selected": "choice-1",
+  "cardTitle": "Check records and arrange QA",
+  "direction": "Confirm inventory and software permissions for this exact commit with the technical owner, then request a fresh independent QA run. Keep the release open.",
+  "recommended": "choice-0",
+  "cardDescription": "Confirm inventory and software permissions for this exact commit with the technical owner, then request a fresh independent QA run. Keep the release open."
+}

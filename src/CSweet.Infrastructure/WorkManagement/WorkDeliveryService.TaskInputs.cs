@@ -10,6 +10,7 @@ public sealed partial class WorkDeliveryService
 {
     private async Task<WorkDeliveryEvidenceResponse> ReadTaskInputAsync(Guid org, Guid actor, ReadWorkDeliveryEvidenceRequest request, CancellationToken ct)
     {
+        RetainedCorrection? retained = null;
         async Task<WorkExecutionAssignment> AuthorizeAsync()
         {
             var member = await MemberAsync(org, actor, ct);
@@ -19,12 +20,12 @@ public sealed partial class WorkDeliveryService
             var item = execution.WorkItem!;
             var stage = execution.Stages.SingleOrDefault(s => s.Traversal == execution.Traversal && s.StageKey == execution.CurrentStageKey);
             var attempt = stage?.Attempts.OrderByDescending(a => a.Attempt).FirstOrDefault();
-            if (inbox is null || member.AgentInstallationId is null || stage?.StageKey != "specialist-execution" ||
+            if (inbox is null || member.AgentInstallationId is null || stage?.StageKey is not ("specialist-execution" or "quality") ||
                 stage.OrganizationUserId != member.Id || stage.AgentInstallationId != member.AgentInstallationId ||
                 stage.Status is not (WorkStageExecutionStatus.Dispatching or WorkStageExecutionStatus.Running) ||
                 execution.SprintExecution?.Status != WorkSprintExecutionStatus.Active ||
                 attempt?.Status is not (WorkExecutionAttemptStatus.Pending or WorkExecutionAttemptStatus.Running) || attempt.AgentWorkItemId is null)
-                throw new UnauthorizedAccessException("Only the current artifact author attempt may read repository inputs.");
+                throw new UnauthorizedAccessException("Repository inputs require a current authorized author or verification attempt.");
             var work = await db.AgentWorkItems.AsNoTracking().Include(w => w.Attempts).SingleAsync(w => w.Id == attempt.AgentWorkItemId, ct);
             if (work.OrganizationId != org.ToString() || work.AgentInstallationId != member.AgentInstallationId ||
                 work.SourceType != "WorkStageExecution" || work.SourceId != stage.Id.ToString("D") ||
@@ -37,7 +38,17 @@ public sealed partial class WorkDeliveryService
                 assignment.ExecutionId != execution.Id || assignment.StageExecutionId != stage.Id || assignment.AttemptId != attempt.Id ||
                 assignment.TaskItemId != item.Id || assignment.BoardId != item.BoardId || assignment.DeliveryPlanId != request.PlanId)
                 throw new UnauthorizedAccessException("The saved repository input does not belong to this attempt.");
-            var candidate = await WorkArtifactRepositoryInput.AuthorizeAssignmentAsync(db, item, assignment, ct);
+            if (stage.StageKey == "quality")
+            {
+                var current = await RetainedVerification.RequireAsync(db, item, stage, ct);
+                if (assignment.StageKey != "quality" || assignment.Candidate?.Digest != current.Candidate.Digest ||
+                    assignment.AssignmentRevision != item.AssignmentRevision || assignment.PlanningRevision != item.PlanningRevision)
+                    throw new UnauthorizedAccessException("The retained check no longer matches this lease.");
+                await WorkArtifactRepositoryInput.RepositoryAsync(db, org, assignment.BoardId, member.Id, current.Candidate.Repositories.Single().RepositoryId, ct);
+                retained = current;
+            }
+            else
+                await WorkArtifactRepositoryInput.AuthorizeAssignmentAsync(db, item, assignment, ct);
             if (!(await authorization.AuthorizeAsync(org, CSweet.Domain.Security.GrantSubjectKind.AgentInstallation,
                 member.AgentInstallationId.Value, CSweet.Contracts.WorkManagement.WorkItemActions.Read,
                 CSweet.Domain.Security.GrantScopeKind.WorkItem, item.Id, ct)).Allowed)
@@ -49,6 +60,8 @@ public sealed partial class WorkDeliveryService
         if (request.RepositoryId is not { } repositoryId) return new(candidate, []);
         var entry = candidate.Repositories.SingleOrDefault(r => r.RepositoryId == repositoryId)
             ?? throw new UnauthorizedAccessException("The requested repository is outside the saved input snapshot.");
+        if (retained is not null)
+            return new(candidate, [], retained.Archive, Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(retained.Archive)), retained.Commit);
         var repository = await RepositoryAsync(org, repositoryId, ct);
         var branch = entry.SourceBranch;
         if (entry.SourceBranch != entry.TargetBranch)
