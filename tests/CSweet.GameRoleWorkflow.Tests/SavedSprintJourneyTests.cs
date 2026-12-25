@@ -181,6 +181,7 @@ public sealed partial class FreshTeamSprintJourneyTests
                 var endpoint = await CheckpointModelEndpoint.OpenAsync(platform.Db, actor, platform.Organization, ProviderId, "CSWEET_NEON_CHECKPOINT");
                 SetModel(actor, endpoint.Model, async (r, ct) =>
                 {
+                    if (activeSavedLease is { } lease) await platform.RenewSavedLeaseAsync(lease, ct);
                     var answer = await endpoint.GenerateTextAsync(r, ct);
                     Console.WriteLine($"Live {actor.Role} {++LiveCalls}: {answer[..Math.Min(170,answer.Length)]}");
                     return new { text = answer };

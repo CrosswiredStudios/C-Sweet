@@ -314,10 +314,31 @@ public sealed partial class DeliveryEvidenceCapabilityHandler
         run.Revision++;
         if (run.Status != "Building")
         {
-            AddEvent(W.ProjectPipelineCapabilities.Changed, project, run.Id, run.Revision, "pipeline", run.Status, new { run.Id, run.BuildId }, p.InstallationId);
+            await QueuePipelineNotificationsAsync(project, p, run, ct);
             await PipelineAssessment.InvalidateAsync(db, p.OrganizationId, p.WorkstreamId, null,
                 new { projectId = p.WorkstreamId, change = "pipeline.run" }, now, ct);
         }
         await db.SaveChangesAsync(ct);
+    }
+
+    internal async Task QueuePipelineNotificationsAsync(Workstream project, ProjectPipeline pipeline, PipelineRun run,
+        CancellationToken ct)
+    {
+        var metadata = new { run.Id, run.BuildId };
+        AddEvent(W.ProjectPipelineCapabilities.Changed, project, run.Id, run.Revision, "pipeline", run.Status,
+            metadata, pipeline.InstallationId);
+
+        // Integrated runs also change delivery readiness. Notify just the authorized project manager.
+        // Keep the original builder's durable event identity even when that person manages the project.
+        if (run.Trigger is not ("Release" or "Story") || run.Status is not ("Succeeded" or "Failed") ||
+            project.AccountableManagerOrganizationUserId is not Guid manager ||
+            !await ProjectPipelines.CanReadAsync(db, project.OrganizationId, project.Id, manager, ct)) return;
+        var installation = await db.CoreOrganizationUsers.AsNoTracking()
+            .Where(u => u.Id == manager && u.OrganizationId == project.OrganizationId && u.IsActive && u.ArchivedAt == null)
+            .Select(u => u.AgentInstallationId).SingleOrDefaultAsync(ct);
+        if (installation is not Guid recipient || recipient == pipeline.InstallationId ||
+            !await ProjectPipelines.GrantedAsync(db, recipient, project.OrganizationId, W.ProjectPipelineCapabilities.Read, ct)) return;
+        AddEvent(W.ProjectPipelineCapabilities.Changed, project, run.Id, run.Revision, "pipeline", run.Status,
+            metadata, recipient, $":manager:{recipient:N}");
     }
 }

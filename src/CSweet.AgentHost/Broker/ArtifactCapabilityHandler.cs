@@ -213,7 +213,7 @@ public sealed partial class ArtifactCapabilityHandler(
                 new { revisionId = readable.Id, readable.ContentSha256,
                     accessSource = reviewRevisionId.HasValue ? "assigned-delivery-input" : "document-grant",
                     contentBytes = Encoding.UTF8.GetByteCount(readable.Content) }, token);
-            return await AgentDetailAsync(organizationId, request.ArtifactId.Value, token, reviewRevisionId);
+            return await AgentDetailAsync(organizationId, request.ArtifactId.Value, token, reviewRevisionId, request.IncludeAcceptedDecisions);
         }
         var ids = await GrantedArtifactIdsAsync(organizationId, actor.InstallationId, ArtifactActions.Read, token);
         var list = await db.CoreArtifacts.AsNoTracking().Where(x => x.OrganizationId == organizationId && ids.Contains(x.Id) &&
@@ -569,10 +569,29 @@ public sealed partial class ArtifactCapabilityHandler(
             (!x.ExpiresAt.HasValue || x.ExpiresAt > now)).Select(x => x.ScopeId!.Value).Distinct().ToListAsync(token);
     }
 
-    private async Task<object> AgentDetailAsync(Guid organizationId, Guid artifactId, CancellationToken token, Guid? readableRevisionId = null)
+    private async Task<object> AgentDetailAsync(Guid organizationId, Guid artifactId, CancellationToken token,
+        Guid? readableRevisionId = null, bool includeAcceptedDecisions = false)
     {
         var item = await db.CoreArtifacts.AsNoTracking().Include(x => x.Revisions).SingleOrDefaultAsync(x => x.Id == artifactId && x.OrganizationId == organizationId, token) ?? throw new KeyNotFoundException();
+        // Expose the recorded decision only for the revision the caller may read.
+        // Approval of a containing package or a related document is never inherited.
+        var approvals = !includeAcceptedDecisions || item.AcceptedRevisionId == null ? null :
+            await (from a in db.CoreApprovals.AsNoTracking()
+            join actor in db.CoreOrganizationUsers.AsNoTracking() on a.DecidedByOrganizationUserId equals actor.Id
+            join role in db.CoreRoles.AsNoTracking().Where(r => r.OrganizationId == organizationId)
+                on actor.RoleId equals role.Id into roles
+            from role in roles.DefaultIfEmpty()
+            where a.ArtifactId == item.Id && actor.OrganizationId == organizationId &&
+                a.ArtifactRevisionId == item.AcceptedRevisionId && a.ArtifactRevisionId != null &&
+                (!readableRevisionId.HasValue || a.ArtifactRevisionId == readableRevisionId) &&
+                a.Status == ApprovalStatus.Approved && a.DecidedAt != null
+            select new { a.Id, a.ArtifactRevisionId, a.DecidedByOrganizationUserId, a.DecidedByAgentInstallationId,
+                a.DecidedAt, actor.EmployeeType, actor.PermissionLevel, actor.IsActive,
+                CurrentRole = role == null ? null : role.Name }).ToListAsync(token);
         return new { item.Id, item.Title, item.DocumentType, Status = item.DocumentStatus.ToString(), item.LatestRevisionId,
+            AcceptedDecisions = approvals?.Select(a => new { a.Id, a.ArtifactRevisionId, a.DecidedByOrganizationUserId,
+                a.DecidedByAgentInstallationId, a.DecidedAt, EmployeeType = a.EmployeeType.ToString(),
+                PermissionLevel = a.PermissionLevel.ToString(), a.IsActive, a.CurrentRole }).ToArray(),
             item.SubmittedRevisionId, item.AcceptedRevisionId, item.OriginConversationId, item.OriginWorkItemId,
             item.WorkstreamId, item.TeamId,
             Revisions = item.Revisions.Where(x => !readableRevisionId.HasValue || x.Id == readableRevisionId.Value).OrderByDescending(x => x.Number).Select(MapRevision).ToList() };
@@ -639,7 +658,8 @@ public sealed partial class ArtifactCapabilityHandler(
     private static CapabilityResult Success<T>(string requestId, T value) => new() { RequestId = requestId, Succeeded = true, ContentType = "application/json", Payload = JsonPayload.From(JsonSerializer.SerializeToUtf8Bytes(value, JsonOptions)) };
     private static CapabilityResult Failure(string requestId, PlatformCapabilityErrorCode code, string message) => new() { RequestId = requestId, Succeeded = false, ContentType = "application/json", Error = message, Payload = JsonPayload.From(JsonSerializer.SerializeToUtf8Bytes(new PlatformCapabilityError(code, message), JsonOptions)) };
 
-    private sealed record AgentArtifactReadRequest(Guid? ArtifactId = null, bool IncludeArchived = false);
+    private sealed record AgentArtifactReadRequest(Guid? ArtifactId = null, bool IncludeArchived = false,
+        bool IncludeAcceptedDecisions = false);
     private sealed record AgentArtifactRevisionRequest(Guid ArtifactId, Guid ExpectedBaseRevisionId, string Content, string IdempotencyKey);
     private sealed record AgentArtifactSubmitRequest(Guid ArtifactId, Guid RevisionId, string IdempotencyKey, Guid? ConversationId = null, Guid? ReviewerOrganizationUserId = null);
     private sealed record AgentArtifactDecisionRequest(Guid ArtifactId, Guid RevisionId, string Decision, string? Comment, string IdempotencyKey, Guid? EvidenceConversationMessageId = null);

@@ -2,6 +2,9 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using CSweet.Agent.SDK;
+using CSweet.Domain.WorkManagement;
+using CSweet.Infrastructure.WorkManagement;
+using Microsoft.EntityFrameworkCore;
 using CSweet.WorkManagement.Contracts;
 
 namespace CSweet.GameRoleWorkflow.Tests;
@@ -13,6 +16,8 @@ public sealed partial class FreshTeamSprintJourneyTests
 {
     [Theory, Trait("Category", "AgentHarness")]
     [InlineData("publication")]
+    [InlineData("missing-declaration")]
+    [InlineData("already-built")]
     [InlineData("review")]
     [InlineData("missing-receipt")]
     [InlineData("legacy")]
@@ -24,6 +29,8 @@ public sealed partial class FreshTeamSprintJourneyTests
     {
         var incident = JsonSerializer.Deserialize<StartupReviewIncident>(File.ReadAllText(Path.Combine(
             AppContext.BaseDirectory, "Fixtures", "prism-breaker-startup-review.json")), JsonSerializerOptions.Web)!;
+        var repository = scenario is "missing-declaration" or "already-built";
+        if (repository) incident = incident with { Constraints = [.. incident.Constraints[..5], "QA requires source inspection."] };
         var model = new FirstSprintModel(true) {
             Startup = incident, Pitch = string.Join(" ", incident.Goals), SetupTitle = incident.Title,
             Outcome = incident.Criteria[4], StoryCriteria = incident.Criteria[..4],
@@ -33,6 +40,22 @@ public sealed partial class FreshTeamSprintJourneyTests
         await using var platform = new FreshTeamSprintPlatform();
         await platform.OpenAsync(model.Pitch);
         if (scenario != "publication") await platform.SeedReviewedWebPipelineAsync();
+        if (repository)
+        {
+            var pipeline = await platform.Db.Set<ProjectPipeline>().AsTracking().SingleAsync();
+            pipeline.Engine = ProjectPipelines.RepositoryEngine;
+            pipeline.Specification = JsonSerializer.Serialize(new RepositoryExecution(), JsonSerializerOptions.Web);
+            pipeline.WebRoot = ".";
+            platform.Db.Add(new PipelineRun
+            {
+                Id = Guid.NewGuid(), PipelineId = pipeline.Id, RepositoryId = pipeline.RepositoryId,
+                WorkstreamId = pipeline.WorkstreamId, CreatedAt = DateTimeOffset.UtcNow, Trigger = "Release",
+                CommitSha = new string('a', 40), BuildId = Guid.NewGuid(), TriggerId = Guid.NewGuid(),
+                Status = scenario == "already-built" ? "Succeeded" : "Failed",
+                Diagnostic = scenario == "already-built" ? null : RepositoryBuild.MissingDeclaration(".csweet/pipeline.json")
+            });
+            await platform.Db.SaveChangesAsync();
+        }
         var team = new PlanningTeam(platform, model);
         await team.StartHostsAsync();
         if (scenario == "publication") await team.PlanAcrossPipelineActivationAsync();
@@ -45,6 +68,15 @@ public sealed partial class FreshTeamSprintJourneyTests
         Assert.Equal(incident.Criteria, item.Planning!.AcceptanceCriteria);
         Assert.Equal(incident.Requirements, item.Planning.Requirements);
         var constraints = item.Planning.Constraints!;
+        if (repository)
+        {
+            Assert.True(ProjectPipelines.SourceReview(item.Planning));
+            Assert.True(ProjectPipelines.BrowserReview(item.Planning));
+            var declarations = execution.Evidence.Where(e => e.Kind == "repository-pipeline").ToArray();
+            if (scenario == "already-built") Assert.Empty(declarations);
+            else Assert.Equal(".csweet/pipeline.json", Assert.Single(declarations).Name);
+            return;
+        }
         if (scenario == "publication")
         {
             var epic = Assert.Single(board.Items, i => i.ProposalProvenance?.ProposalItemKey == "roadmap-epic-1");
@@ -218,7 +250,14 @@ public sealed partial class FreshTeamSprintJourneyTests
                 var messages = request.GetProperty("messages");
                 var data = JsonDocument.Parse(messages[1].GetProperty("text").GetString()!).RootElement;
                 object answer;
-                if (scenario == "correction-loop" && data.TryGetProperty("page", out _))
+                if (scenario == "advisory" && data.TryGetProperty("advisories", out var notes))
+                {
+                    Assert.Contains("occupied port", Assert.Single(notes.EnumerateArray()).GetRawText());
+                    answer = new { reviews = new[] { new { confirmedDefect = false, withinScope = false,
+                        unresolvedContradiction = false, reason = "The check starts with a free port.",
+                        criterionNumber = (int?)null, check = "Open the page in a clean checkout." } } };
+                }
+                else if (scenario == "correction-loop" && data.TryGetProperty("page", out _))
                     answer = new { summary = "Checked startup behavior.", observations = Array.Empty<string>(), questions = Array.Empty<string>(),
                         blockingFindings = new[] { new { path = "src/main.ts", problem = round < 3 ? "Missing startup title" : "Incorrect startup label",
                             evidence = round < 3 ? "The title is absent." : "The label is misspelled.", correction = round < 3 ? "Set the title." : "Correct the label." } } };

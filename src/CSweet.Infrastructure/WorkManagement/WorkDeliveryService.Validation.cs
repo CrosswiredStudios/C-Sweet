@@ -320,10 +320,12 @@ public sealed partial class WorkDeliveryService
                 throw new InvalidOperationException("The accepted document revision is unavailable.");
             var latest = await db.WorkItemExecutions.AsNoTracking().Include(x => x.Stages).ThenInclude(x => x.Attempts)
                 .Where(x => x.WorkItemId == document.ItemId).OrderByDescending(x => x.CreatedAt).FirstOrDefaultAsync(ct);
+            // Match candidate collection. Retries can share a timestamp, and a newer unfinished
+            // attempt must not cause validation to fall back to an older completed document.
             var delivered = latest?.Stages.Where(x => x.Traversal == latest.Traversal && x.StageKey is "development" or "specialist-execution")
-                .SelectMany(x => x.Attempts).Where(x => x.Status == WorkExecutionAttemptStatus.Completed && x.ResultJson != null)
-                .OrderByDescending(x => x.CreatedAt).FirstOrDefault();
-            if (delivered is null || !TryDocument(Decode<WorkExecutionOutcomeV1>(delivered.ResultJson!).Output, out var artifact, out var revision, out var digest) ||
+                .OrderByDescending(x => x.CreatedAt).FirstOrDefault()?.Attempts.OrderByDescending(x => x.Attempt).FirstOrDefault();
+            if (delivered is not { Status: WorkExecutionAttemptStatus.Completed, ResultJson: not null } ||
+                !TryDocument(Decode<WorkExecutionOutcomeV1>(delivered.ResultJson).Output, out var artifact, out var revision, out var digest) ||
                 artifact != document.ArtifactId || revision != document.RevisionId || digest != document.Sha256)
                 throw new InvalidOperationException("The task's delivered document changed; fresh aggregate validation and acceptance are required.");
         }

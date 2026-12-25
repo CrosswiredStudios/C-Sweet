@@ -12,6 +12,7 @@ using CSweet.Infrastructure.WorkManagement;
 using CSweet.Office.Contracts.Workloads;
 using Microsoft.EntityFrameworkCore;
 using W = CSweet.WorkManagement.Contracts;
+using Delivery = CSweet.Domain.WorkManagement;
 
 namespace CSweet.AgentHost.Broker;
 
@@ -667,7 +668,10 @@ public sealed partial class DeliveryEvidenceCapabilityHandler : IPlatformCapabil
         await RequireWorkstreamAsync(organizationId, actorId, request.WorkstreamId, token);
         Text(request.TypeKey, 1, 200, "Evaluation type key"); Text(request.ConsentPolicyKey, 1, 200, "Consent policy key"); Text(request.IdempotencyKey, 1, 200, "Idempotency key");
         if (request.Plan.ValueKind != JsonValueKind.Object) throw new ArgumentException("Evaluation plan must be an object.");
-        if (request.BuildId.HasValue && !await db.DeliveryBuilds.AsNoTracking().AnyAsync(x => x.OrganizationId == organizationId && x.WorkstreamId == request.WorkstreamId && x.Id == request.BuildId, token))
+        if (request.BuildId is Guid buildId &&
+            !await db.DeliveryBuilds.AsNoTracking().AnyAsync(x => x.OrganizationId == organizationId &&
+                x.WorkstreamId == request.WorkstreamId && x.Id == buildId, token) &&
+            !await IsDeployedSiteAsync(organizationId, request.WorkstreamId, buildId, token))
             throw new ArgumentException("The evaluation build was not found in this Workstream.");
         var existing = await db.EvaluationSessions.AsNoTracking().SingleOrDefaultAsync(x => x.OrganizationId == organizationId && x.IdempotencyKey == request.IdempotencyKey, token);
         if (existing is not null) return MapEvaluation(existing);
@@ -676,6 +680,25 @@ public sealed partial class DeliveryEvidenceCapabilityHandler : IPlatformCapabil
             BuildId = request.BuildId, TypeKey = request.TypeKey, PlanJson = request.Plan.GetRawText(), ConsentPolicyKey = request.ConsentPolicyKey,
             Status = "Planned", IdempotencyKey = request.IdempotencyKey, CreatedByOrganizationUserId = actorId, CreatedAt = now, UpdatedAt = now };
         db.EvaluationSessions.Add(session); await db.SaveChangesAsync(token); return MapEvaluation(session);
+    }
+
+    // Repository builds retain their own attempt and site. Never mint a second build
+    // or accept a run id, a failed attempt, or a site from an unrelated workstream.
+    internal async Task<bool> IsDeployedSiteAsync(Guid org, Guid project, Guid build, CancellationToken token)
+    {
+        var pipeline = await (from env in db.Set<Delivery.ProjectEnvironments>().AsNoTracking()
+            join run in db.Set<Delivery.PipelineRun>() on env.DevelopmentRunId equals run.Id
+            join p in db.Set<Delivery.ProjectPipeline>() on run.PipelineId equals p.Id
+            join site in db.Set<Delivery.PipelineSite>() on run.BuildId equals site.BuildId
+            where env.OrganizationId == org && env.WorkstreamId == project && run.WorkstreamId == project &&
+                p.OrganizationId == org && p.WorkstreamId == project && p.RepositoryId == run.RepositoryId &&
+                p.Engine == ProjectPipelines.RepositoryEngine && p.WebRoot != null && p.Status == "Active" &&
+                run.Status == "Succeeded" && site.BuildId == build
+            select p).SingleOrDefaultAsync(token);
+        return pipeline != null &&
+            await PipelineAuthority.ActiveGapAsync(db, pipeline, clock.GetUtcNow(), token) == null &&
+            await ProjectPipelines.RepositoryAllowedAsync(db, org, project, pipeline.RepositoryId, token) &&
+            await RepositoryBuild.CanAccessAsync(db, org, project, build, token);
     }
 
     private async Task<IReadOnlyList<W.EvaluationSession>> ReadEvaluationsAsync(Guid organizationId, Guid actorId, W.ReadEvaluationSessionRequest request, CancellationToken token)
@@ -762,13 +785,13 @@ public sealed partial class DeliveryEvidenceCapabilityHandler : IPlatformCapabil
     }
 
     private void AddEvent(string type, Workstream workstream, Guid aggregateId, long revision, string typeKey, string action, object metadata,
-        Guid? targetInstallationId = null)
+        Guid? targetInstallationId = null, string keySuffix = "")
     {
         var now = clock.GetUtcNow(); var context = new W.AgentWorkContext(workstream.OrganizationId, workstream.Id, null, null, null, null, null, Guid.NewGuid(), null, workstream.ProfileKey);
         var data = new W.GenericResourceEvent(Guid.NewGuid(), now, context, "DeliveryEvidence", aggregateId, revision, typeKey, action, JsonSerializer.SerializeToElement(metadata, JsonOptions));
         db.AgentPlatformEventOutbox.Add(new AgentPlatformEventOutboxItem { Id = Guid.NewGuid(), OrganizationId = workstream.OrganizationId,
             TargetInstallationId = targetInstallationId,
-            EventType = type, DataJson = JsonSerializer.Serialize(data, JsonOptions), IdempotencyKey = $"{type}:{aggregateId:N}:{revision}",
+            EventType = type, DataJson = JsonSerializer.Serialize(data, JsonOptions), IdempotencyKey = $"{type}:{aggregateId:N}:{revision}{keySuffix}",
             Status = AgentPlatformEventOutboxStatus.Pending, NextAttemptAt = now, OccurredAt = now });
     }
 

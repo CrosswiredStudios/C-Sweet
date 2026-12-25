@@ -37,7 +37,9 @@ internal sealed partial class FreshTeamSprintPlatform
                 foreach (var column in type.GetProperties())
                 {
                     if (!row.TryGetProperty(column.Name, out var value) || value.ValueKind == JsonValueKind.Null) continue;
-                    var scalar = column.ClrType == typeof(string) && value.ValueKind != JsonValueKind.String
+                    var scalar = column.ClrType == typeof(DateTimeOffset?) && value.ValueKind == JsonValueKind.String &&
+                        value.GetString() == "infinity" ? DateTimeOffset.MaxValue :
+                        column.ClrType == typeof(string) && value.ValueKind != JsonValueKind.String
                         ? value.GetRawText() : value.Deserialize(column.ClrType, SnapshotJson);
                     Db.Entry(entity).Property(column.Name).CurrentValue = scalar;
                 }
@@ -54,6 +56,7 @@ internal sealed partial class FreshTeamSprintPlatform
         foreach (var row in snapshot.GetProperty("people").EnumerateArray())
         {
             var person = new OrganizationUser { Id = row.GetProperty("Id").GetGuid(), OrganizationId = Organization,
+                EmployeeType = EmployeeType.Agent,
                 AgentInstallationId = row.GetProperty("AgentInstallationId").GetGuid(), IsActive = row.GetProperty("IsActive").GetBoolean(),
                 ReportsToOrganizationUserId = row.GetProperty("ReportsToOrganizationUserId").Deserialize<Guid?>() };
             Assert.True(row.GetProperty("IsEnabled").GetBoolean());

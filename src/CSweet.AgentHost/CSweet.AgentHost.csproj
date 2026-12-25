@@ -21,6 +21,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="CSweet.UnitTests" />
+    <InternalsVisibleTo Include="CSweet.GameRoleWorkflow.Tests" />
   </ItemGroup>
 
   <ItemGroup>

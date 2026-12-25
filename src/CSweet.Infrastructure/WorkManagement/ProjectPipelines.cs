@@ -41,6 +41,43 @@ public static class ProjectPipelines
         WorkItemVerifications.BrowserInteraction(planning) != null ||
         planning?.Verifications?.Any(v => v.RequiredSurfaces?.Contains("packaged-site") == true) == true;
 
+    // Source inspection governs QA inputs. It does not waive an approved integrated build.
+    // Pick one author for a missing declaration, including when all browser tickets
+    // require source review. Selection is stable across retries and host restarts.
+    internal static async Task<bool> RequiresDeclarationAsync(CSweetDbContext db, ProjectPipeline pipeline,
+        WorkSprintExecution sprint, Guid task, CancellationToken ct)
+    {
+        if (pipeline.Engine != RepositoryEngine || pipeline.Status != "Active" || pipeline.ApprovedBy == null ||
+            pipeline.OrganizationId != sprint.OrganizationId || pipeline.WebRoot == null) return false;
+        var run = await db.Set<PipelineRun>().AsNoTracking()
+            .Where(r => r.PipelineId == pipeline.Id && r.RepositoryId == pipeline.RepositoryId &&
+                r.WorkstreamId == pipeline.WorkstreamId)
+            .OrderByDescending(r => r.CreatedAt).ThenByDescending(r => r.Id).FirstOrDefaultAsync(ct);
+        if (run != null && (run.Trigger is not ("Story" or "Release") || run.Status != "Failed" ||
+            run.Diagnostic != RepositoryBuild.MissingDeclaration(Definition(pipeline).Execution!.Path))) return false;
+        var failedAt = run?.CreatedAt;
+        var items = await (from execution in db.WorkItemExecutions.AsNoTracking()
+            join t in db.CoreWorkTasks.AsNoTracking() on execution.WorkItemId equals t.Id
+            where execution.SprintExecutionId == sprint.Id && t.BoardId == sprint.BoardId &&
+                execution.Status != WorkItemExecutionStatus.Cancelled && execution.Status != WorkItemExecutionStatus.Failed &&
+                (failedAt == null || execution.CompletedAt == null || execution.CompletedAt > failedAt) &&
+                t.OrganizationId == sprint.OrganizationId && t.DeliverySpecificationJson != null && t.PlanningSpecificationJson != null
+            orderby t.IdentifierSequence, t.Id
+            select new { t.Id, t.DeliverySpecificationJson, t.PlanningSpecificationJson }).ToListAsync(ct);
+        var candidates = new List<Guid>();
+        foreach (var row in items)
+        {
+            if (JsonSerializer.Deserialize<WorkItemDeliverySpecification>(row.DeliverySpecificationJson!, JsonSerializerOptions.Web)
+                is not { DeliveryKind: "Code", DeliveryPlanId: not null } delivery || delivery.RepositoryId != pipeline.RepositoryId) continue;
+            var plan = JsonSerializer.Deserialize<WorkItemPlanningSpecification>(row.PlanningSpecificationJson!, JsonSerializerOptions.Web);
+            if (!BrowserReview(plan) || WorkItemVerifications.VerificationGap(plan) != null) continue;
+            // Existing package owners retain their normal path.
+            if (!IndependentTask(plan)) return false;
+            candidates.Add(row.Id);
+        }
+        return candidates.FirstOrDefault() == task;
+    }
+
     public const string RepositoryEngine = "RepositoryV1";
 
     public static PipelineDefinition Definition(ProjectPipeline p) => p.Engine switch

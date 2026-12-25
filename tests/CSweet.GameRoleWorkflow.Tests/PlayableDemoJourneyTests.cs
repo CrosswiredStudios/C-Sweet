@@ -9,6 +9,7 @@ using CSweet.WorkManagement.Contracts;
 using Microsoft.EntityFrameworkCore;
 using Marcus = Director::CSweet.Agent.Director.VideoGame;
 using Gabriel = Producer::CSweet.Agent.Producer.VideoGame;
+using Delivery = CSweet.Domain.WorkManagement;
 
 namespace CSweet.GameRoleWorkflow.Tests;
 
@@ -60,6 +61,7 @@ public sealed class PlayableDemoJourneyTests
 
     [Theory, Trait("Category", "AgentHarness")]
     [InlineData("interaction", true)]
+    [InlineData("repository", true)]
     [InlineData("HTTP", false)]
     [InlineData("stale commit", false)]
     [InlineData("QA rejected", false)]
@@ -69,6 +71,7 @@ public sealed class PlayableDemoJourneyTests
         var journey = await OpenAsync(platform);
         var build = journey.Build;
         var runtime = journey.ProducerRuntime;
+        if (evidence == "repository") journey.UseRepositorySite();
         journey.Evaluation = journey.Evaluation with { Status = "Planned", Evidence = [] };
         var template = JsonSerializer.Deserialize<WorkDeliveryPlanResponse>("{}")! with { WorkstreamId = platform.Project, Scopes = [], Executions = [] };
         var page = Enumerable.Range(0, 100).Select(_ => template with { Id = Guid.NewGuid() }).OrderBy(p => p.Id).ToArray();
@@ -110,6 +113,65 @@ public sealed class PlayableDemoJourneyTests
             Assert.Contains(build.Id.ToString("D"), Assert.Single(journey.Messages.Values).Content);
         }
         else Assert.Empty(journey.Artifacts);
+    }
+
+    [Fact]
+    public async Task Repository_evaluation_requires_the_current_approved_deployment()
+    {
+        await using var platform = new FreshTeamSprintPlatform();
+        await platform.OpenAsync("Build a small browser game.");
+        await platform.SeedReviewedWebPipelineAsync();
+        var db = platform.Db;
+        var pipeline = await db.Set<Delivery.ProjectPipeline>().AsTracking().SingleAsync();
+        pipeline.Engine = CSweet.Infrastructure.WorkManagement.ProjectPipelines.RepositoryEngine;
+        pipeline.Specification = JsonSerializer.Serialize(new RepositoryExecution(), JsonSerializerOptions.Web);
+        pipeline.WebRoot = ".";
+        var run = new Delivery.PipelineRun
+        {
+            Id = Guid.NewGuid(), PipelineId = pipeline.Id, RepositoryId = pipeline.RepositoryId, WorkstreamId = platform.Project,
+            BuildId = Guid.NewGuid(), Status = "Succeeded", CommitSha = new string('a', 40), Trigger = "Release"
+        };
+        var build = run.BuildId.Value;
+        db.AddRange(run, new Delivery.PipelineSite { BuildId = build, Content = [1], Sha256 = new string('e', 64) },
+            new Delivery.ProjectBuildAttempt { Id = build, RunId = run.Id, CompletedAt = DateTimeOffset.UtcNow,
+                Status = "Succeeded", Declaration = JsonSerializer.Serialize(new ProjectDeclaration(1, [],
+                    [new("site", "static-site", ".")]), JsonSerializerOptions.Web) });
+        var env = await db.Set<Delivery.ProjectEnvironments>().AsTracking().SingleAsync();
+        env.DevelopmentRunId = run.Id;
+        await db.SaveChangesAsync();
+        var broker = new CSweet.AgentHost.Broker.DeliveryEvidenceCapabilityHandler(db, TimeProvider.System);
+        Task<bool> Eligible(Guid id) => broker.IsDeployedSiteAsync(platform.Organization, platform.Project, id, default);
+        Assert.True(await Eligible(build));
+        Assert.False(await Eligible(run.Id));
+        Assert.False(await broker.IsDeployedSiteAsync(Guid.NewGuid(), platform.Project, build, default));
+        Assert.False(await broker.IsDeployedSiteAsync(platform.Organization, Guid.NewGuid(), build, default));
+        pipeline.Status = "Paused";
+        await db.SaveChangesAsync();
+        Assert.False(await Eligible(build));
+        pipeline.Status = "Active";
+        env.DevelopmentRunId = null;
+        await db.SaveChangesAsync();
+        Assert.False(await Eligible(build));
+    }
+
+    [Theory, Trait("Category", "AgentHarness")]
+    [InlineData("failed")]
+    [InlineData("unrelated")]
+    [InlineData("stale")]
+    [InlineData("redeployed")]
+    public async Task Repository_invitation_rechecks_deployment_and_successful_run(string invalid)
+    {
+        await using var platform = new FreshTeamSprintPlatform();
+        var journey = await OpenAsync(platform);
+        journey.UseRepositorySite(invalid == "redeployed" ? null : invalid);
+        await journey.PublishAsync();
+        if (invalid == "redeployed")
+        {
+            journey.UseRepositorySite("redeployed");
+            await journey.DeliverAsync(Nomination);
+        }
+        else Assert.Empty(journey.Artifacts);
+        Assert.Empty(journey.Messages);
     }
 
     [Theory, Trait("Category", "AgentHarness")]
@@ -1239,6 +1301,26 @@ public sealed class PlayableDemoJourneyTests
             Assert.True(result.Succeeded, result.Error);
             await DeliverAsync(Assessed);
         }
+        public void UseRepositorySite(string? invalid = null)
+        {
+            var build = Build;
+            var run = new PipelineRunSummary(Guid.NewGuid(), build.RepositoryId,
+                invalid == "stale" ? new string('c', 40) : build.SourceRevision,
+                "Release", invalid == "failed" ? "Failed" : "Succeeded", build.Id, null, build.CreatedAt);
+            var site = new EnvironmentDeployment(build.RepositoryId, invalid == "redeployed" ? Guid.NewGuid() : build.Id,
+                build.SourceRevision, new string('e', 64), 1, "/test");
+            var snapshot = new ProjectPipelineSnapshot(build.WorkstreamId,
+                [new PipelineDefinition(invalid == "unrelated" ? Guid.NewGuid() : build.RepositoryId, 1, "Active", null,
+                    "site") { Execution = new() }], [run], site, null, null, 0);
+            foreach (var runtime in new[] { ProducerRuntime, directorRuntime })
+            {
+                runtime.RegisterCapability<ReadBuildV2Request, IReadOnlyList<DeliveryBuildV2>>(PlatformCapabilities.BuildRead,
+                    (_, _) => Task.FromResult<IReadOnlyList<DeliveryBuildV2>>([]));
+                runtime.RegisterCapability<ReadProjectPipeline, ProjectPipelineSnapshot>(ProjectPipelineCapabilities.Read,
+                    (_, _) => Task.FromResult(snapshot));
+            }
+        }
+
         public async Task PublishAsync()
         {
             var result = await producer.DeliverEventAsync(WorkstreamEventNames.EvaluationCompletedV1,

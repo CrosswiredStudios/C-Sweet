@@ -924,7 +924,7 @@ public sealed partial class WorkOrchestrator(
         evidence = [.. evidence, .. await ManagerDirectionsAsync(stage.Id, board.ManagerOrganizationUserId, cancellationToken)];
         if (stage.StageKey is "specialist-execution" or "development" or "technical-review" &&
             board.WorkstreamId is Guid project && deliverySpecification is { DeliveryKind: "Code", DeliveryPlanId: not null } &&
-            ProjectPipelines.BrowserReview(planning) && !ProjectPipelines.IndependentTask(planning) &&
+            ProjectPipelines.BrowserReview(planning) &&
             Shared.WorkItemVerifications.VerificationGap(planning) == null)
         {
             // Re-read for retained plans too. Evidence conveys an output requirement, never execution authority.
@@ -932,7 +932,9 @@ public sealed partial class WorkOrchestrator(
                 p.OrganizationId == execution.OrganizationId && p.WorkstreamId == project &&
                 p.RepositoryId == deliverySpecification.RepositoryId && p.Engine == ProjectPipelines.RepositoryEngine &&
                 p.Status == "Active" && p.ApprovedBy != null && p.WebRoot != null, cancellationToken);
-            if (binding != null && await PipelineAuthority.SprintGapAsync(db, execution.OrganizationId, project,
+            if (binding != null && (!ProjectPipelines.IndependentTask(planning) ||
+                await ProjectPipelines.RequiresDeclarationAsync(db, binding, execution, item.Id, cancellationToken)) &&
+                await PipelineAuthority.SprintGapAsync(db, execution.OrganizationId, project,
                     deliverySpecification.RepositoryId, now, cancellationToken) == null)
             {
                 var guests = await RepositoryPipelineReview.GuestsAsync(db, binding, cancellationToken);

@@ -125,8 +125,9 @@ public sealed partial class WorkDeliveryService
             WorkExecutionOutcomeV1? Result(string key)
             {
                 var json = latest?.Stages.Where(x => x.Traversal == latest.Traversal && x.StageKey == key && x.Status == WorkStageExecutionStatus.Completed)
-                    .SelectMany(x => x.Attempts).Where(x => x.Status == WorkExecutionAttemptStatus.Completed && x.ResultJson != null)
-                    .OrderByDescending(x => x.CreatedAt).FirstOrDefault()?.ResultJson;
+                    .OrderByDescending(x => x.CreatedAt).FirstOrDefault()?.Attempts
+                    .OrderByDescending(x => x.Attempt).FirstOrDefault() is { Status: WorkExecutionAttemptStatus.Completed } latestAttempt
+                        ? latestAttempt.ResultJson : null;
                 return json is null ? null : Decode<WorkExecutionOutcomeV1>(json);
             }
             children.Add(new(task.Id, task.PlanningRevision, task.DeliverySpecificationJson is { } delivery ? Decode<WorkItemDeliverySpecification>(delivery).DeliveryKind : "WorkItem",
