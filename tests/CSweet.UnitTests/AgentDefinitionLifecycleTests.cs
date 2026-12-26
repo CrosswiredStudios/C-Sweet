@@ -584,17 +584,20 @@ public sealed partial class AgentDefinitionLifecycleTests
     }
 
     [Theory]
-    [InlineData(ActivationMode.AlwaysOn, 1)]
-    [InlineData(ActivationMode.Scheduled, 0)]
-    [InlineData(ActivationMode.OnDemand, 0)]
+    [InlineData(ActivationMode.AlwaysOn, 1, true)]
+    [InlineData(ActivationMode.AlwaysOn, 1, false)]
+    [InlineData(ActivationMode.Scheduled, 0, false)]
+    [InlineData(ActivationMode.OnDemand, 0, true)]
     public async Task Hiring_CreatesFreshBusinessInstallation_AndStartsOnlyAlwaysOn(
-        ActivationMode activationMode, int expectedRuntimeRequests)
+        ActivationMode activationMode, int expectedRuntimeRequests, bool canCreate)
     {
         await using var db = CreateDb();
         var package = SeedPackage(db, AgentPackageVersionStatus.Built, requiredConfiguration: false);
         package.PackageDigest = $"sha256:{new string('b', 64)}";
         package.ArtifactSignature = "test-signature";
         var definition = SeedDefinition(db, package, activationMode);
+        definition.DefaultRequiredCapabilitiesJson = JsonSerializer.Serialize(
+            canCreate ? new[] { ArtifactPlatformCapabilities.Create } : Array.Empty<string>());
         var organization = new Organization { Id = Guid.NewGuid(), Name = "Example", CreatedAt = DateTimeOffset.UtcNow };
         var manager = new OrganizationUser
         {
@@ -619,6 +622,18 @@ public sealed partial class AgentDefinitionLifecycleTests
         Assert.Equal("{}", installation.Configuration!.SettingsJson);
         Assert.Equal(installation.Id, result.OrganizationUser!.AgentInstallationId);
         Assert.Equal(expectedRuntimeRequests, runtimes.RequestCount);
+        var grants = await db.ScopedActionGrants.AsNoTracking()
+            .Where(g => g.SubjectId == installation.Id && g.Action == ArtifactActions.Create).ToArrayAsync();
+        if (canCreate)
+        {
+            var grant = Assert.Single(grants);
+            Assert.Equal(organization.Id, grant.OrganizationId);
+            Assert.Equal(GrantSubjectKind.AgentInstallation, grant.SubjectKind);
+            Assert.Equal(GrantScopeKind.Organization, grant.ScopeKind);
+            Assert.Equal(manager.Id, grant.GrantedBySubjectId);
+            Assert.Null(grant.RevokedAt);
+        }
+        else Assert.Empty(grants);
         Assert.Empty(await db.AgentRuntimeInstances.ToListAsync());
     }
 

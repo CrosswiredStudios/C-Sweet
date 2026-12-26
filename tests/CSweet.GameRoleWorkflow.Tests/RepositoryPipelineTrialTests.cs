@@ -54,7 +54,26 @@ public sealed class RepositoryPipelineTrialTests(ITestOutputHelper output)
     private const string NodeError = "Declare node with its exact software identity before running build.";
     private static readonly JsonSerializerOptions Web = JsonSerializerOptions.Web;
 
-    public enum Scenario { FreshStatic, RepairUndeclared, RepairInvented, FreshGenerated, RepairGenerated, RepairStaticCheckout }
+    public enum Scenario { FreshStatic, RepairUndeclared, RepairInvented, FreshGenerated, RepairGenerated, RepairStaticCheckout, ManagedSite }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Managed_site_rejects_an_unoffered_image_before_publishing_the_corrected_declaration(bool daniel)
+    {
+        var plan = new ProjectDeclaration(1, [], [new("site", "static-site", "dist")])
+        {
+            ManagedBuild = RepositoryPipelineRules.OfficeNodeStatic, Environment = Site.Office
+        };
+        var corrected = JsonSerializer.Serialize(plan, Web);
+        var trial = await Exercise(Scenario.ManagedSite, daniel, null, [
+            JsonSerializer.Serialize(plan with { Environment = Site.Office with { TemplateId = "other" } }, Web), corrected]);
+        Assert.Equal(2, trial.Attempts.Count);
+        Assert.NotNull(trial.Attempts[0]);
+        Assert.Null(trial.Attempts[1]);
+        Assert.Null(trial.Error);
+        Assert.Equal(corrected, trial.PipelineJson);
+    }
 
     [Theory]
     [InlineData(false)]
@@ -299,7 +318,10 @@ public sealed class RepositoryPipelineTrialTests(ITestOutputHelper output)
         // Simulated verified guest catalog. This is not a grant or a real Node distribution.
         private static readonly SoftwareItem Node = new("tool", "node", "22.12.0", "guest:/usr/bin/node",
             Convert.ToHexStringLower(SHA256.HashData("isolated test executable"u8)), "Generate site");
-        public string Inventory => JsonSerializer.Serialize<PipelineGuest[]>(generated ? [new(null, [Node])] : [], Web);
+        public static readonly ProjectEnvironment Office = new("linux", "x64", new(2, 2048, 20480)) { TemplateId = "verified" };
+        private readonly bool managed;
+        public string Inventory => JsonSerializer.Serialize<PipelineGuest[]>(managed ?
+            [new(Office, []) { ManagedBuild = RepositoryPipelineRules.OfficeNodeStatic }] : generated ? [new(null, [Node])] : [], Web);
         public string? Original { get; }
         public string Brief { get; }
         public byte[] Source { get; }
@@ -308,7 +330,8 @@ public sealed class RepositoryPipelineTrialTests(ITestOutputHelper output)
 
         public Site(Scenario scenario)
         {
-            generated = scenario is Scenario.FreshGenerated or Scenario.RepairGenerated;
+            managed = scenario == Scenario.ManagedSite;
+            generated = managed || scenario is Scenario.FreshGenerated or Scenario.RepairGenerated;
             Original = scenario switch
             {
                 Scenario.RepairUndeclared or Scenario.RepairGenerated => Undeclared,
@@ -325,6 +348,15 @@ public sealed class RepositoryPipelineTrialTests(ITestOutputHelper output)
                 assert.equal(JSON.parse(readFileSync('.csweet/pipeline.json','utf8')).version,1);
                 """ + (generated ? "\nassert.match(readFileSync('page.template','utf8'), /TITLE/);" :
                     "\nassert.match(readFileSync('index.html','utf8'), /canvas/);");
+            if (managed)
+            {
+                files["package.json"] = """{"scripts":{"build":"node scripts/build.mjs"}}""";
+                files["package-lock.json"] = JsonSerializer.Serialize(new { lockfileVersion = 3, packages = new Dictionary<string, object>
+                {
+                    ["node_modules/a"] = new { version = "1.0.0", resolved = "https://registry.npmjs.org/a/-/a-1.0.0.tgz",
+                        integrity = "sha512-" + Convert.ToBase64String(new byte[64]) }
+                } });
+            }
             if (Original != null) files[Pipeline] = Original;
             Source = Archive(files);
             // Separate the ticket's actual delivery constraint from the intentionally open-ended trials.
@@ -383,6 +415,9 @@ public sealed class RepositoryPipelineTrialTests(ITestOutputHelper output)
             foreach (var (path, text) in files.Where(kv => kv.Key != Pipeline))
                 Assert.Equal(text, Encoding.UTF8.GetString(actual[path].Content));
             Assert.DoesNotContain(".csweet/outcome.json", actual.Keys);
+            if (managed)
+                return RepositoryPipelineReview.Validate(actual, Pipeline, ".",
+                    JsonSerializer.Deserialize<PipelineGuest[]>(Inventory, Web)!).DiagnosticExcerpt;
             try
             {
                 var plan = RepositoryBuild.Parse(actual[Pipeline].Content);

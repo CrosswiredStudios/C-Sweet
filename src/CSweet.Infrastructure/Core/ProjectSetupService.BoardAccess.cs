@@ -46,10 +46,62 @@ public sealed partial class ProjectSetupService
             added.Add(manager);
         }
 
+        if (manager is not null && board.ManagerOrganizationUserId == manager.Id && board.TeamId is Guid teamId)
+        {
+            var enrolled = await EnrollApprovedSharedHiresAsync(project, teamId, manager, ct);
+            people.AddRange(enrolled);
+            added.AddRange(enrolled);
+            QueueProjectAssignmentChanges(project, board.Id, teamId, enrolled, []);
+        }
+
         var grantor = manager?.Id ?? board.ManagerOrganizationUserId;
         if (grantor is null) return added;
         foreach (var person in people)
             await AddMissingParticipantAccessAsync(project, board.Id, person, grantor.Value, ct);
+        return added;
+    }
+
+    // A shared hire can precede the project. Dispatch-time enrollment alone is unreachable when
+    // the roster needs project participation to select the very first stage assignment.
+    private async Task<List<OrganizationUser>> EnrollApprovedSharedHiresAsync(
+        Workstream project, Guid team, OrganizationUser manager, CancellationToken ct)
+    {
+        if (Profiles.BuiltInProfiles.SharedTeamSupervisor(project.ProfileKey, project.ProfileVersion) is null) return [];
+        var org = project.OrganizationId;
+        var now = clock.GetUtcNow();
+        var approved = await db.ResourceChangeRequests.AsNoTracking().Where(r =>
+                r.OrganizationId == org && r.TeamId == team && r.WorkstreamId == project.Id &&
+                r.RequesterOrganizationUserId == manager.Id && r.Status == ResourceChangeRequestStatus.Approved)
+            .SelectMany(r => r.Roles.Where(role => role.IsDesired && role.Headcount > 0).Select(role => role.RoleKey))
+            .Distinct().ToListAsync(ct);
+        if (approved.Count == 0) return [];
+
+        // Require an explicit assignment of this person to this project in the approved role.
+        // Team membership or an installation with a matching skill alone cannot confer access.
+        var sources = HireMembershipSources.ToArray();
+        var candidates = await (from assignment in db.WorkstreamSupervisionAssignments
+            join person in db.CoreOrganizationUsers on assignment.SupervisorOrganizationUserId equals person.Id
+            join membership in db.TeamMemberships on person.Id equals membership.OrganizationUserId
+            where assignment.OrganizationId == org && assignment.WorkstreamId == project.Id &&
+                assignment.StartsAt <= now && (assignment.EndsAt == null || assignment.EndsAt > now) &&
+                approved.Contains(assignment.RoleKey) && person.OrganizationId == org && person.Id != manager.Id &&
+                person.IsActive && person.ArchivedAt == null && membership.OrganizationId == org &&
+                membership.TeamId == team && membership.EndedAt == null && membership.JoinedAt <= now &&
+                sources.Contains(membership.SourceType) &&
+                db.WorkstreamTeamAssignments.Any(a => a.OrganizationId == org && a.WorkstreamId == project.Id &&
+                    a.TeamId == team && a.StartsAt <= now && (a.EndsAt == null || a.EndsAt > now)) &&
+                !db.ProjectParticipants.Any(p => p.WorkstreamId == project.Id && p.OrganizationUserId == person.Id)
+            select new { Person = person, assignment.RoleKey }).ToListAsync(ct);
+        var added = new List<OrganizationUser>();
+        foreach (var candidate in candidates)
+        {
+            var person = candidate.Person;
+            if (db.ProjectParticipants.Local.Any(p => p.WorkstreamId == project.Id && p.OrganizationUserId == person.Id) ||
+                !await HasRoleAsync(person, candidate.RoleKey, ct) || !await IsSharedTeamParticipantAsync(project, person, ct)) continue;
+            db.ProjectParticipants.Add(new() { OrganizationId = org, WorkstreamId = project.Id,
+                OrganizationUserId = person.Id, AddedByOrganizationUserId = manager.Id, JoinedAt = now });
+            added.Add(person);
+        }
         return added;
     }
 

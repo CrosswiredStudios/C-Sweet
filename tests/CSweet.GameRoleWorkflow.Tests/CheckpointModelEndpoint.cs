@@ -23,7 +23,7 @@ internal sealed class CheckpointModelEndpoint(string model, AgentSession session
     public string Model => model;
 
     public static async Task<CheckpointModelEndpoint> OpenAsync(CSweetDbContext db, AgentCoordinationParticipant actor,
-        Guid organization, Guid providerId, string settingsPrefix = "CSWEET_STACK_CHECKPOINT")
+        Guid organization, Guid providerId, string settingsPrefix = "CSWEET_STACK_CHECKPOINT", bool preserveConfiguration = false)
     {
         var url = Environment.GetEnvironmentVariable(settingsPrefix + "_URL");
         if (!Uri.TryCreate(url, UriKind.Absolute, out var endpoint) || endpoint.Scheme is not ("http" or "https") ||
@@ -52,15 +52,26 @@ internal sealed class CheckpointModelEndpoint(string model, AgentSession session
         using var manifest = JsonDocument.Parse(package.ManifestJson);
         var required = manifest.RootElement.GetProperty("requires").EnumerateArray().Select(r => r.GetProperty("name").GetString()!).ToHashSet();
         Assert.Contains(PlatformCapabilities.LlmChatStream, required);
-        installation.Grant!.RequiredCapabilitiesJson = JsonSerializer.Serialize(required);
+        if (preserveConfiguration)
+        {
+            var actual = JsonSerializer.Deserialize<string[]>(installation.Grant!.RequiredCapabilitiesJson)!;
+            Assert.True(required.IsSubsetOf(actual));
+            var configuration = await db.AgentInstallationConfigurations.SingleAsync(c => c.AgentInstallationId == installation.Id);
+            var fields = JsonSerializer.Deserialize<JsonElement>(configuration.SettingsJson);
+            Assert.Equal(providerId, fields.GetProperty("llmProviderId").GetGuid());
+            Assert.Equal(model, fields.GetProperty("llmModel").GetString());
+        }
+        else installation.Grant!.RequiredCapabilitiesJson = JsonSerializer.Serialize(required);
         var now = DateTimeOffset.UtcNow;
         var runtime = new AgentRuntimeInstance { Id = Guid.NewGuid(), TickId = Guid.NewGuid(), AgentInstallationId = installation.Id, QueuedAt = now };
         runtime.TransitionTo(AgentRuntimeStatus.Starting, now);
         runtime.TransitionTo(AgentRuntimeStatus.WaitingForMcpSession, now);
         runtime.TransitionTo(AgentRuntimeStatus.Running, now);
         if (!await db.LlmProviderProfiles.AnyAsync(p => p.Id == providerId)) db.Add(profile);
-        db.AddRange(runtime, new AgentInstallationConfiguration { Id = Guid.NewGuid(), AgentInstallationId = installation.Id,
-            SettingsJson = JsonSerializer.Serialize(new { llmProviderId = providerId, llmModel = model, maxOutputTokens = budget }) });
+        db.Add(runtime);
+        if (!preserveConfiguration)
+            db.Add(new AgentInstallationConfiguration { Id = Guid.NewGuid(), AgentInstallationId = installation.Id,
+                SettingsJson = JsonSerializer.Serialize(new { llmProviderId = providerId, llmModel = model, maxOutputTokens = budget }) });
         await db.SaveChangesAsync();
 
         var session = new AgentSession("checkpoint", package.AgentId, installation.Id.ToString(), organization.ToString(),

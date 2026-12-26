@@ -1007,6 +1007,9 @@ public sealed partial class WorkOrchestrator(
             var (deliveryPlan, _) = await WorkDeliveryTaskAuthorization.RequireAsync(db, item, cancellationToken);
             assignment = assignment with { WorkstreamId = deliveryPlan.WorkstreamId,
                 DeliveryPlanId = deliveryPlan.Id, ScopeRevision = deliveryPlan.ScopeRevision };
+            if (deliverySpecification.DeliveryKind == "Artifact" && stage.StageKey is "specialist-execution" or "development" &&
+                await DocumentGuidanceAsync(db, board, deliveryPlan, item, cancellationToken) is { } proposal)
+                assignment = assignment with { Evidence = [.. assignment.Evidence, proposal] };
             if (deliverySpecification.DeliveryKind == "Code" && stage.StageKey == "quality" && item.MergeCommitSha == null &&
                 await db.WorkOrchestrationEvents.AnyAsync(e => e.StageExecutionId == stage.Id && e.EventType == RetainedCorrection.Event, cancellationToken))
             {

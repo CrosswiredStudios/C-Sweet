@@ -16,17 +16,13 @@ namespace CSweet.UnitTests;
 
 public sealed class ComputeWorkloadDispatchTests
 {
-    [Fact]
-    public async Task Office_review_connections_require_a_signed_dispatch_and_current_tenant_access()
+    internal static async Task RegisterOfficeAsync(ComputeBrokerTests.Fixture fixture, Guid node, ComputeTemplate template)
     {
-        await using var fixture = new ComputeBrokerTests.Fixture();
         var db = fixture.Db;
         var now = new ComputeBrokerTests.Clock().GetUtcNow();
-        var digest = "sha256:" + new string('a', 64);
-        var templateId = OfficeComputePlacement.TemplateId(digest);
-        var node = Guid.NewGuid();
-        fixture.Templates.OfficePlacement = new(new(templateId, "linux", "x64", digest, ["docker"]),
-            OfficeComputePlacement.ProviderId, node);
+        var digest = template.ImageDigest;
+        var templateId = template.Id;
+        fixture.Templates.OfficePlacement = new(template, OfficeComputePlacement.ProviderId, node);
         await fixture.SeedAsync();
 
         // Register the actual business-scoped Office offer before provisioning the guest.
@@ -50,11 +46,22 @@ public sealed class ComputeWorkloadDispatchTests
             TemplateId = templateId, OrganizationId = fixture.Organization.ToString("D"), ImageDigest = digest,
             MaximumEnvironments = 1, CpuCount = 2, MemoryMib = 4096, DiskMib = 20480
         };
-        offer.Features.Add("docker");
+        offer.Features.Add(template.Features);
         await OfficeComputePlacement.ApplyOfferAsync(db, office, offer, now, default,
-            new() { ApprovedImages = [new(fixture.Organization, digest, ["docker"])] });
+            new() { ApprovedImages = [new(fixture.Organization, digest, [.. template.Features])] });
         await db.SaveChangesAsync();
         Assert.Equal(templateId, office.ComputeTemplateId);
+    }
+
+    [Fact]
+    public async Task Office_review_connections_require_a_signed_dispatch_and_current_tenant_access()
+    {
+        await using var fixture = new ComputeBrokerTests.Fixture();
+        var db = fixture.Db;
+        var now = new ComputeBrokerTests.Clock().GetUtcNow();
+        var digest = "sha256:" + new string('a', 64);
+        var node = Guid.NewGuid();
+        await RegisterOfficeAsync(fixture, node, new(OfficeComputePlacement.TemplateId(digest), "linux", "x64", digest, ["docker"]));
         var view = await ComputeWorkloadTests.ReadyAsync(fixture);
         await ComputeWorkloadTests.GrantAsync(fixture, InfrastructureActions.PublishPort);
         await ComputeWorkloadTests.GrantAsync(fixture, InfrastructureActions.Inbound);
@@ -63,8 +70,8 @@ public sealed class ComputeWorkloadDispatchTests
         var env = await db.ComputeEnvironments.SingleAsync();
         Assert.Equal(node, env.ProviderNodeId);
         Assert.Equal(OfficeComputePlacement.ProviderId, env.ProviderId);
-        pool = await db.ExecutionPools.SingleAsync();
-        office = await db.ExecutionNodes.SingleAsync();
+        var pool = await db.ExecutionPools.SingleAsync();
+        var office = await db.ExecutionNodes.SingleAsync();
         (await db.ComputeOperations.SingleAsync(x => x.Id == op.Id)).Status = "Dispatching";
         await db.SaveChangesAsync();
         using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);

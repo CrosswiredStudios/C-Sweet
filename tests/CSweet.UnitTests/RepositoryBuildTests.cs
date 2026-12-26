@@ -214,8 +214,10 @@ public sealed partial class RepositoryBuildTests
         Assert.Equal(Tool, Assert.Single(RepositoryBuild.Inventory(step with { Software = [Tool] }, files)));
     }
 
-    [Fact]
-    public async Task DispatchRechecksTheExactAttemptAndCurrentApproval()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DispatchRechecksTheExactAttemptAndCurrentApproval(bool managed)
     {
         await using var db = new CSweetDbContext(options);
         var service = await ArrangeAsync(db);
@@ -236,19 +238,47 @@ public sealed partial class RepositoryBuildTests
         builder.Grant!.RequiredCapabilitiesJson = JsonSerializer.Serialize(new[] { ProjectPipelineCapabilities.Propose,
             ProjectPipelineCapabilities.Software, DeliveryEvidenceCapabilityNames.BuildRequestV2 });
         (await db.Workstreams.AsTracking().SingleAsync()).Status = WorkstreamStatus.Active;
-        await service.RequireAsync(installation, attempt.Id, [Tool], default);
+        await service.RequireAsync(installation, attempt.Id, [managed ? Library : Tool], default);
         await db.SaveChangesAsync();
         var key = RepositoryGuest.Prefix + attempt.Id.ToString("N");
         var guest = new ComputeEnvironment { OrganizationId = org, InstallationId = installation, WorkstreamId = project,
             DesiredEnvironmentKey = key };
         var command = RepositoryGuest.Command(key + ":0", attempt.Id, ["upload", "0", "YQ=="]);
+        var templateId = OfficeComputePlacement.TemplateId("sha256:" + new string('a', 64));
+        var spec = new ComputeSpecification("linux", "x64", templateId, new(2, 2048, 20480), 600);
+        if (managed)
+        {
+            guest.Id = Guid.NewGuid();
+            guest.SpecificationJson = JsonSerializer.Serialize(spec, ComputeProtocol.Json);
+            command = OfficeNodeBuild.Create(command.RequestId, attempt.Id, [1], 0).Command!;
+            attempt.Declaration = JsonSerializer.Serialize(new ProjectDeclaration(1, [], [new("site", "static-site", "dist")])
+            {
+                Environment = new("linux", "x64", new(2, 2048, 20480)) { TemplateId = templateId },
+                ManagedBuild = RepositoryPipelineRules.OfficeNodeStatic,
+                Software = [Library]
+            }, JsonSerializerOptions.Web);
+        }
         var operation = new ComputeOperation { IdempotencyKey = key + ":0", Action = InfrastructureActions.Execute,
             WorkloadJson = JsonSerializer.Serialize(new ComputeWorkload(Command: command), ComputeProtocol.Json) };
+        if (managed)
+        {
+            operation.Generation = 2;
+            attempt.Receipts = JsonSerializer.Serialize(new OfficeNodeBuild.Reservation(guest.Id, 0, operation.Generation,
+                ComputeBroker.Digest(operation.WorkloadJson)));
+            await db.SaveChangesAsync();
+        }
         Task<bool> Allowed() => RepositoryGuest.AuthorizedAsync(db, guest, operation, now, default);
         Assert.False(await Allowed());
         var request = Assert.Single((await service.ReadAsync(null, default)).Reviews.Items);
         await service.DecideAsync(owner, null, Choose(request, "Once"), default);
         Assert.True(await Allowed());
+        if (managed)
+        {
+            var approved = guest.SpecificationJson;
+            guest.SpecificationJson = JsonSerializer.Serialize(spec with { TemplateId = "swapped" }, ComputeProtocol.Json);
+            Assert.False(await Allowed());
+            guest.SpecificationJson = approved;
+        }
         var original = operation.WorkloadJson;
         operation.WorkloadJson = JsonSerializer.Serialize(new ComputeWorkload(Command:
             command with { Arguments = ["-I", "-S", "-c", "pass", attempt.Id.ToString("N"), "step", "0"] }), ComputeProtocol.Json);

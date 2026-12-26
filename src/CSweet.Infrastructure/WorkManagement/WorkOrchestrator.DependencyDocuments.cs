@@ -18,7 +18,8 @@ public sealed partial class WorkOrchestrator
             item.Dependencies.Select(x => x.DependsOnWorkItemId).Distinct().Order().ToArray(), token, includeCode);
 
     internal static async Task<IReadOnlyList<Shared.WorkExecutionEvidence>> ReadDependencyEvidenceAsync(
-        CSweetDbContext db, Guid organizationId, WorkBoard board, Guid[] dependencyIds, CancellationToken token, bool includeCode)
+        CSweetDbContext db, Guid organizationId, WorkBoard board, Guid[] dependencyIds, CancellationToken token, bool includeCode,
+        bool includeQualityReceipts = false)
     {
         var evidence = new List<Shared.WorkExecutionEvidence>();
         foreach (var dependencyId in dependencyIds)
@@ -82,8 +83,35 @@ public sealed partial class WorkOrchestrator
                 JsonSerializer.Serialize(new { sourceWorkItemId = dependencyId, stageExecutionId = worker.Id,
                     attemptId = attempt.Id, artifactId = reference.ArtifactId, revisionId = reference.RevisionId,
                     sha256 = reference.Sha256, document.Title, revision.Content }, JsonOptions), "application/json"));
+            // The original document evidence is also compared byte-for-byte on retained assignments.
+            // Keep the independent task verdict separate. It grants no access or product approval.
+            if (includeQualityReceipts && hierarchical &&
+                TaskQualityReceipt(completed, worker, reference, dependency) is { } receipt)
+                evidence.Add(receipt);
         }
         return evidence;
+    }
+
+    private static Shared.WorkExecutionEvidence? TaskQualityReceipt(WorkItemExecution completed,
+        WorkStageExecution author, Shared.WorkArtifactDelivery source, WorkTask dependency)
+    {
+        var review = completed.Stages.SingleOrDefault(s => s.Traversal == completed.Traversal && s.StageKey == "quality");
+        if (review is not { Status: WorkStageExecutionStatus.Completed, LastOutcomeCode: "passed",
+            OrganizationUserId: Guid reviewer } || reviewer == author.OrganizationUserId ||
+            review.AgentInstallationId.HasValue && review.AgentInstallationId == author.AgentInstallationId ||
+            review.Attempts.MaxBy(a => a.Attempt) is not { Status: WorkExecutionAttemptStatus.Completed,
+                ResultJson: { Length: > 0 } json } attempt) return null;
+        var verdict = JsonSerializer.Deserialize<Shared.WorkExecutionOutcomeV1>(json, JsonOptions);
+        if (verdict is not { Disposition: Shared.WorkExecutionDispositions.Completed, OutcomeCode: "passed" } ||
+            verdict.StageExecutionId != review.Id || verdict.AttemptId != attempt.Id ||
+            verdict.Output.ValueKind != JsonValueKind.Object ||
+            verdict.Output.Deserialize<Shared.WorkArtifactQualityResult>(JsonOptions) is not { Passed: true } result ||
+            result.ArtifactId != source.ArtifactId || result.RevisionId != source.RevisionId ||
+            result.Sha256 != source.Sha256) return null;
+        return new("dependency-quality.v1", dependency.Identifier ?? dependency.Title,
+            JsonSerializer.Serialize(new { sourceWorkItemId = dependency.Id, source.ArtifactId, source.RevisionId,
+                source.Sha256, stageExecutionId = review.Id, attemptId = attempt.Id,
+                review.StageKey, verdict.OutcomeCode }, JsonOptions), "application/json");
     }
 
 }

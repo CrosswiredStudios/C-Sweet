@@ -137,6 +137,25 @@ the tools and libraries it uses. Merging a script cannot authorize a new depende
 Increases in access, spend, trigger scope, secrets or external effects require
 a separate decision.
 
+### Managed npm site builds
+
+`RepositoryPipelineReview.GuestsAsync` can offer `office-node-static-v1` to a
+repository without a bound guest. Use it only when the root npm build script
+produces `dist/index.html`. Copy the offered `environment` exactly, set
+`managedBuild` to the offered value, leave `steps` and `software` empty, and
+declare one `static-site` output at `dist`. Keep the root package manifest and
+lockfile in source control. An empty list of guest tools grants no right to
+specify arbitrary commands.
+
+`OfficeComputePlacement.OffersNodeBuildAsync` reports a registered capability.
+At dispatch, `ComputeSoftware.CheckAsync` verifies the live Office image and
+software decisions, and `OfficeNodeBuild.PrepareAsync` checks restore support
+and exact package pins. The project job uses the existing scoped restore,
+then runs the build in the offline Node container. Each command still has
+the 30-second Compute limit. Only regular files from the output directory
+can enter the bounded site archive. A successful build still requires the
+normal independent QA and release decisions.
+
 ### Discovery and planning
 
 * Expose compatible base environments, observed tools and versions, supported job,

@@ -42,6 +42,7 @@ jobs:
         run: |
           branch="${GITHUB_REF_NAME}"
           for repo in CSweet.Agent.Sdk CSweet.Memory CSweet.WorkManagement.Contracts \
+            CSweet.Agent.GameDesigner CSweet.Agent.ChiefOfStaff CSweet.Agent.UiUxAccessibilityDesigner.VideoGame \
             CSweet.Agent.Producer.VideoGame CSweet.Agent.TechnicalDirector.VideoGame CSweet.Agent.Engineer.VideoGame \
             CSweet.Agent.SoftwareDeveloper CSweet.Agent.Director.VideoGame CSweet.Agent.CreativeDirector.VideoGame CSweet.Agent.QA.VideoGame; do
             url="https://github.com/CrosswiredStudios/${repo}.git"

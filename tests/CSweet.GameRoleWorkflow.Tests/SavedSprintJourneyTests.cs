@@ -156,9 +156,9 @@ public sealed partial class FreshTeamSprintJourneyTests
                 PlatformCapabilities.BuildRead, (_, _) => Task.FromResult<IReadOnlyList<DeliveryBuildV2>>([]));
         }
 
-        public async Task ConnectSavedModelsAsync(bool live)
+        public async Task ConnectSavedModelsAsync(bool live, IEnumerable<AgentCoordinationParticipant>? participants = null)
         {
-            foreach (var actor in platform.SavedParticipants)
+            foreach (var actor in participants ?? platform.SavedParticipants)
             {
                 platform.ConnectDecisions(platforms[actor.OrganizationUserId], actor);
                 if (!live)
@@ -178,7 +178,9 @@ public sealed partial class FreshTeamSprintJourneyTests
                     });
                     continue;
                 }
-                var endpoint = await CheckpointModelEndpoint.OpenAsync(platform.Db, actor, platform.Organization, ProviderId, "CSWEET_NEON_CHECKPOINT");
+                var endpoint = await CheckpointModelEndpoint.OpenAsync(platform.Db, actor, platform.Organization,
+                    hiredProviders.GetValueOrDefault(actor.OrganizationUserId, ProviderId), "CSWEET_NEON_CHECKPOINT",
+                    preserveConfiguration: hiredProviders.ContainsKey(actor.OrganizationUserId));
                 SetModel(actor, endpoint.Model, async (r, ct) =>
                 {
                     if (activeSavedLease is { } lease) await platform.RenewSavedLeaseAsync(lease, ct);
@@ -196,6 +198,12 @@ public sealed partial class FreshTeamSprintJourneyTests
             try { await PlanScheduledSprintAsync(); }
             finally { Console.WriteLine(queue.Describe()); }
             if (live) Assert.True(LiveCalls > callsBeforePlanning);
+            await VerifySuccessorLeaseAsync(sprint, live);
+        }
+
+        public async Task VerifySuccessorLeaseAsync(Guid sprint, bool live,
+            Func<AgentCoordinationParticipant, CSweet.Infrastructure.Setup.ClaimedAgentWork, Task>? continueLease = null)
+        {
             var db = platform.Db;
             var run = Assert.Single(await db.WorkSprintExecutions.AsNoTracking().Where(e => e.SprintId == sprint).ToArrayAsync());
             Assert.Equal(WorkSprintExecutionStatus.Active, run.Status);
@@ -203,12 +211,19 @@ public sealed partial class FreshTeamSprintJourneyTests
             var scheduled = await db.WorkItemExecutions.Include(x => x.Stages).ThenInclude(s => s.Attempts)
                 .Where(e => e.SprintExecutionId == run.Id).ToListAsync();
             foreach (var execution in scheduled)
-                Console.WriteLine($"Admitted {execution.ItemIdentifier} {execution.Status} {execution.CurrentStageKey} {execution.BlockedReason}");
-            var stage = scheduled.SelectMany(i => i.Stages).First(s => s.AgentInstallationId.HasValue && s.Attempts.Count > 0);
+            {
+                var current = execution.Stages.Last(s => s.StageKey == execution.CurrentStageKey);
+                Console.WriteLine($"Admitted {execution.ItemIdentifier} {execution.Status} {current.StageKey} " +
+                    $"{current.Status} {current.Attempts.Count} attempts. {current.LastOutcomeCode} {current.LastSummary ?? execution.BlockedReason}");
+            }
+            var stage = scheduled.OrderBy(i => i.ItemIdentifier, StringComparer.Ordinal)
+                .SelectMany(i => i.Stages).First(s => s.AgentInstallationId.HasValue && s.Attempts.Count > 0);
             var worker = platform.SavedParticipants.Single(a => a.AgentInstallationId == stage.AgentInstallationId);
             var lease = await platform.ClaimAsync(worker, useModelRuntime: live);
             Assert.NotNull(lease);
-            Assert.Equal(stage.Id, lease.Payload.Deserialize<WorkExecutionAssignment>(JsonSerializerOptions.Web)!.StageExecutionId);
+            var leasedId = lease.Payload.Deserialize<WorkExecutionAssignment>(JsonSerializerOptions.Web)!.StageExecutionId;
+            stage = scheduled.SelectMany(i => i.Stages).Single(s => s.Id == leasedId &&
+                s.AgentInstallationId == worker.AgentInstallationId && s.Attempts.Any(a => a.AgentWorkItemId == lease.WorkId));
             var item = scheduled.Single(s => s.Id == stage.ItemExecutionId);
             Assert.True(await db.ProjectParticipants.AnyAsync(p => p.WorkstreamId == platform.Project &&
                 p.OrganizationUserId == worker.OrganizationUserId && p.RemovedAt == null));
@@ -227,8 +242,9 @@ public sealed partial class FreshTeamSprintJourneyTests
             Assert.Equal(count, await db.WorkExecutionAttempts.CountAsync());
             Assert.Equal(plans, await db.WorkDeliveryPlans.CountAsync());
             Assert.Equal(calls, LiveCalls);
-            Assert.Null(await platform.ClaimAsync(worker, useModelRuntime: live));
+            await platform.AssertNoSecondLeaseAsync(worker, live, stage.Id, lease.WorkId);
             Console.WriteLine($"Replayed readiness after restart. Same execution, {count} total attempts, {plans} plans, no second lease.");
+            if (continueLease is not null) await continueLease(worker, lease);
         }
     }
 }

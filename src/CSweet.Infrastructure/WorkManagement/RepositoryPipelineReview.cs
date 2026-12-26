@@ -33,6 +33,9 @@ public static class RepositoryPipelineReview
         {
             if (json == null || JsonSerializer.Deserialize<ComputeTemplate>(json, ComputeProtocol.Json) is not
                 { Enabled: true, OperatingSystem: "linux" } template) continue;
+            if (!bound && await OfficeComputePlacement.OffersNodeBuildAsync(db, org, template, ct))
+                guests.Add(new(new ProjectEnvironment("linux", template.Architecture, new(2, 2048, 20480))
+                    { TemplateId = template.Id }, []) { ManagedBuild = RepositoryPipelineRules.OfficeNodeStatic });
             var inventory = await ComputeSoftware.InventoryAsync(db, org, template.ImageDigest, ct);
             if (inventory == null) continue;
             var environment = bound ? null : new ProjectEnvironment("linux", template.Architecture, new(1, 1024, 4096))

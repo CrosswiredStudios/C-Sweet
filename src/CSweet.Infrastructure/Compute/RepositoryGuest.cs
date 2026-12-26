@@ -17,7 +17,8 @@ namespace CSweet.Infrastructure.Compute;
 internal static class RepositoryGuest
 {
     internal const string Prefix = "project-job:";
-    private const int Upload = 16384, Download = 6144;
+    private const int Upload = 16384;
+    internal const int Download = 6144;
     private static readonly Lazy<string> Supervisor = new(() =>
     {
         using var reader = new StreamReader(typeof(RepositoryGuest).Assembly.GetManifestResourceStream("CSweet.ProjectJob")!);
@@ -38,7 +39,7 @@ internal static class RepositoryGuest
     }
 
     internal static async Task<bool> AuthorizedAsync(CSweetDbContext db, ComputeEnvironment env,
-        ComputeOperation operation, DateTimeOffset now, CancellationToken ct)
+        ComputeOperation operation, DateTimeOffset now, CancellationToken ct, Action? managed = null)
     {
         var boot = operation.Action is InfrastructureActions.Provision or InfrastructureActions.Start or InfrastructureActions.Restart;
         var key = boot ? env.DesiredEnvironmentKey : operation.IdempotencyKey;
@@ -46,18 +47,10 @@ internal static class RepositoryGuest
             return !await ReservedAsync(db, env, ct);
         var parts = key.Split(':');
         if (parts.Length != (boot ? 2 : 3) || !Guid.TryParseExact(parts[1], "N", out var id)) return false;
-        if (!boot)
-        {
-            if (operation.Action != InfrastructureActions.Execute || operation.WorkloadJson == null ||
-                !int.TryParse(parts[2], out var sequence) || sequence < 0 || key != $"{Prefix}{id:N}:{sequence}")
-                return false;
-            var job = JsonSerializer.Deserialize<ComputeWorkload>(operation.WorkloadJson, ComputeProtocol.Json);
-            if (job is not { NodeDependencies: null, Command: { Executable: "/usr/bin/python3", WorkingDirectory: "/",
-                    Arguments: ["-I", "-S", "-c", var program, var attemptId, _, ..] } cmd } ||
-                program != Supervisor.Value || attemptId != parts[1] ||
-                cmd.RequestId != new Guid(SHA256.HashData(Encoding.UTF8.GetBytes(key)).AsSpan(0, 16)))
-                return false;
-        }
+        int sequence = 0;
+        if (!boot && (operation.Action != InfrastructureActions.Execute || operation.WorkloadJson == null ||
+            !int.TryParse(parts[2], out sequence) || sequence < 0 || key != $"{Prefix}{id:N}:{sequence}"))
+            return false;
         var current = await (from attempt in db.Set<ProjectBuildAttempt>().AsNoTracking()
             join run in db.Set<PipelineRun>() on attempt.RunId equals run.Id
             join p in db.Set<ProjectPipeline>() on run.PipelineId equals p.Id
@@ -67,7 +60,7 @@ internal static class RepositoryGuest
                   p.Engine == ProjectPipelines.RepositoryEngine && p.RepositoryId == run.RepositoryId &&
                   db.Workstreams.Any(w => w.Id == p.WorkstreamId && w.OrganizationId == p.OrganizationId &&
                      (w.Status == Domain.Core.WorkstreamStatus.Active || w.Status == Domain.Core.WorkstreamStatus.Approved))
-            select new { Pipeline = p, attempt.Declaration }).SingleOrDefaultAsync(ct);
+            select new { Pipeline = p, attempt.Declaration, attempt.Receipts }).SingleOrDefaultAsync(ct);
         if (current == null || await PipelineAuthority.ActiveGapAsync(db, current.Pipeline, now, ct) != null) return false;
         var binding = ProjectPipelines.Definition(current.Pipeline).Execution;
         if (binding == null || (binding.EnvironmentId.HasValue
@@ -78,6 +71,24 @@ internal static class RepositoryGuest
             !await ProjectPipelines.GrantedAsync(db, env.InstallationId, env.OrganizationId, DeliveryEvidenceCapabilityNames.BuildRequestV2, ct))
             return false;
         var plan = JsonSerializer.Deserialize<ProjectDeclaration>(current.Declaration, JsonSerializerOptions.Web)!;
+        if (plan.ManagedBuild != null)
+        {
+            if (plan.ManagedBuild != RepositoryPipelineRules.OfficeNodeStatic || binding.EnvironmentId.HasValue ||
+                plan.Environment is not { Os: "linux", TemplateId: { } template } target ||
+                JsonSerializer.Deserialize<ComputeSpecification>(env.SpecificationJson, ComputeProtocol.Json) is not { } spec ||
+                spec.TemplateId != template || spec.Architecture != target.Architecture ||
+                !boot && !OfficeNodeBuild.Matches(current.Receipts, env, operation, sequence)) return false;
+            managed?.Invoke();
+        }
+        else if (!boot)
+        {
+            var job = JsonSerializer.Deserialize<ComputeWorkload>(operation.WorkloadJson!, ComputeProtocol.Json);
+            if (job is not { NodeDependencies: null, Command: { Executable: "/usr/bin/python3", WorkingDirectory: "/",
+                    Arguments: ["-I", "-S", "-c", var program, var attemptId, _, ..] } cmd } ||
+                program != Supervisor.Value || attemptId != parts[1] ||
+                cmd.RequestId != new Guid(SHA256.HashData(Encoding.UTF8.GetBytes(key)).AsSpan(0, 16)))
+                return false;
+        }
         return await new SoftwareReviews(db, env.OrganizationId, env.WorkstreamId, now).CoveredAsync(id, plan.Software, ct);
     }
 
@@ -129,8 +140,11 @@ internal static class RepositoryGuest
             (o.IdempotencyKey == null || !o.IdempotencyKey.StartsWith(Prefix)), ct))
             throw new InvalidOperationException("Provide a clean guest without prior interactive workloads.");
 
-        var parts = (archive.Length + Upload - 1) / Upload;
-        int firstStep = parts + 1, export = firstStep + plan.Steps.Length;
+        var managed = plan.ManagedBuild == RepositoryPipelineRules.OfficeNodeStatic;
+        var chunk = managed ? OfficeNodeBuild.Chunk : Upload;
+        var parts = (archive.Length + chunk - 1) / chunk;
+        int firstStep = managed ? parts : parts + 1, export = firstStep + (managed ? 2 : plan.Steps.Length);
+        string Label(int index) => managed ? index == firstStep ? "npm ci" : "npm run build" : plan.Steps[index - firstStep].Id;
         var stdout = new List<byte[]>();
         for (int index = 0; index < operations.Length; index++)
         {
@@ -153,7 +167,7 @@ internal static class RepositoryGuest
                 return null;
             }
             var result = op.ResultJson == null ? null : JsonSerializer.Deserialize<ComputeWorkloadResult>(op.ResultJson, ComputeProtocol.Json)?.Command;
-            var label = index >= firstStep && index < export ? plan.Steps[index - firstStep].Id : "guest transfer";
+            var label = index >= firstStep && index < export ? Label(index) : "guest transfer";
             if (index >= firstStep && index < export && op.Status == "Completed" && op.FailureCode == null &&
                 result is { TimedOut: false, ExitCode: > 0, ErrorCode: null })
                 throw new InvalidDataException(RepositoryBuild.FailedCommand + $"Step {label}, operation {op.Id}, exit {result.ExitCode}.");
@@ -164,7 +178,8 @@ internal static class RepositoryGuest
         }
         var next = operations.Length;
         string[] args;
-        if (next < parts)
+        if (managed && next <= export) args = [next < parts ? "upload" : next == export ? "export" : "build"];
+        else if (next < parts)
         {
             int offset = next * Upload;
             args = ["upload", offset.ToString(), Convert.ToBase64String(archive, offset, Math.Min(Upload, archive.Length - offset))];
@@ -189,7 +204,7 @@ internal static class RepositoryGuest
         }
 
         run.Status = attempt.Status = "Building";
-        run.Diagnostic = next >= firstStep && next < export ? "Running " + plan.Steps[next - firstStep].Id : "Guest " + args[0];
+        run.Diagnostic = next >= firstStep && next < export ? "Running " + Label(next) : "Guest " + args[0];
         if (env.TeardownConfirmedAt != null || env.State is ComputeLifecycleState.Failed or ComputeLifecycleState.Destroyed ||
             env.DesiredState != ComputeDesiredState.Running)
         {
@@ -199,10 +214,17 @@ internal static class RepositoryGuest
         }
         if (env.State != ComputeLifecycleState.Ready) return null;
         var operationKey = key + next;
-        var command = Command(operationKey, attempt.Id, args);
-        var queued = await compute.SubmitProjectJobAsync(org, agent, new(env.Id, env.Generation, operationKey,
-            new ComputeWorkload(Command: command)), ct);
-        attempt.Receipts = JsonSerializer.Serialize(new { environment = env.Id, sequence = next, operation = queued.Id, queued.Generation });
+        var workload = managed
+            ? OfficeNodeBuild.Create(new Guid(SHA256.HashData(Encoding.UTF8.GetBytes(operationKey)).AsSpan(0, 16)), attempt.Id, archive, next)
+            : new ComputeWorkload(Command: Command(operationKey, attempt.Id, args));
+        // Persist the exact operation terms with the broker's SaveChanges. A restart cannot
+        // authorize an arbitrary command by presenting a valid project key or image name.
+        if (managed)
+            attempt.Receipts = JsonSerializer.Serialize(new OfficeNodeBuild.Reservation(env.Id, next, checked(env.Generation + 1),
+                ComputeBroker.Digest(JsonSerializer.Serialize(workload, ComputeBroker.Json))));
+        var queued = await compute.SubmitProjectJobAsync(org, agent, new(env.Id, env.Generation, operationKey, workload), ct);
+        if (!managed)
+            attempt.Receipts = JsonSerializer.Serialize(new { environment = env.Id, sequence = next, operation = queued.Id, queued.Generation });
         return null;
     }
 }

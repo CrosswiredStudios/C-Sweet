@@ -275,7 +275,7 @@ public sealed class OrganizationUserService : IOrganizationUserService
                 queueLifecycleEvent: lifecycleReady,
                 cancellationToken: cancellationToken);
             if (!onboarding.Succeeded) return Failure(onboarding.ErrorCode!, onboarding.Message);
-            await AddApprovedArtifactCreateGrantAsync(user, hiringApplicationUserId, now, cancellationToken);
+            await AddApprovedArtifactCreateGrantAsync(user, hiredInstallation?.Grant, hiringApplicationUserId, now, cancellationToken);
         }
         var hiringOrganizationUserId = hiringApplicationUserId.HasValue
             ? await _dbContext.CoreOrganizationUsers.AsNoTracking()
@@ -433,13 +433,16 @@ public sealed class OrganizationUserService : IOrganizationUserService
             OrganizationUser: user.ToResponse() with { InitialConversationId = onboarding?.ConversationId });
     }
 
-    private async Task AddApprovedArtifactCreateGrantAsync(OrganizationUser user, Guid? hiringApplicationUserId,
-        DateTimeOffset grantedAt, CancellationToken token)
+    private async Task AddApprovedArtifactCreateGrantAsync(OrganizationUser user, AgentInstallationGrant? newHireGrant,
+        Guid? hiringApplicationUserId, DateTimeOffset grantedAt, CancellationToken token)
     {
-        if (!user.AgentInstallationId.HasValue) return;
-        var grantedJson = await _dbContext.AgentInstallationGrants.AsNoTracking()
-            .Where(x => x.AgentInstallationId == user.AgentInstallationId.Value)
-            .Select(x => x.RequiredCapabilitiesJson).SingleOrDefaultAsync(token);
+        if (user.AgentInstallationId is not Guid installationId) return;
+        // The definition hire and its approved installation grant are still pending in this
+        // transaction. Read only that installation's grant, never a manifest or a requested role.
+        var grant = newHireGrant ?? await _dbContext.AgentInstallationGrants.AsNoTracking()
+            .SingleOrDefaultAsync(x => x.AgentInstallationId == installationId, token);
+        if (grant is null || grant.AgentInstallationId != installationId || grant.ApprovedAt == default) return;
+        var grantedJson = grant.RequiredCapabilitiesJson;
         if (string.IsNullOrWhiteSpace(grantedJson)) return;
         string[] capabilities;
         try { capabilities = JsonSerializer.Deserialize<string[]>(grantedJson) ?? []; }

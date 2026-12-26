@@ -172,6 +172,70 @@ public sealed class ProjectBoardAccessTests
         Assert.Equal(expected, s.Actions(s.Producer, GrantScopeKind.Workstream, s.Project.Id).Any());
     }
 
+    [Theory]
+    [InlineData("current", true)]
+    [InlineData("revoked", true)]
+    [InlineData("removed", false)]
+    [InlineData("manual", false)]
+    [InlineData("ended", false)]
+    [InlineData("unapproved", false)]
+    [InlineData("different-role", false)]
+    [InlineData("no-supervisor", false)]
+    [InlineData("other-team", false)]
+    [InlineData("other-project", false)]
+    [InlineData("old-profile", false)]
+    public async Task Only_a_named_approved_shared_hire_joins_during_planning(string scope, bool enroll)
+    {
+        var s = await SeedAsync();
+        var db = s.Db;
+        s.Project.ProfileKey = "video-game-production.v2";
+        s.Project.ProfileVersion = scope == "old-profile" ? 6 : 8;
+        var board = await s.CreateBoardAsync();
+        var supervisor = db.CoreOrganizationUsers.Single(x => x.Id == s.Team.LeadOrganizationUserId);
+        var hire = new OrganizationUser { Id = Guid.NewGuid(), OrganizationId = s.Org, AgentInstallationId = Guid.NewGuid(),
+            EmployeeType = EmployeeType.Agent, DisplayName = "Specialist", IsActive = true };
+        db.CoreOrganizationUsers.Add(hire);
+        db.TeamMemberships.Add(new() { Id = Guid.NewGuid(), OrganizationId = s.Org, TeamId = s.Team.Id,
+            OrganizationUserId = hire.Id, SourceType = scope == "manual" ? "Manual" : "HiringWorkflow" });
+        foreach (var (employee, role) in new[] { (supervisor, "game-director"), (hire, "creative-director") })
+        {
+            db.AgentInstallations.Add(new() { Id = employee.AgentInstallationId!.Value, BusinessId = s.Org.ToString("D"),
+                IsEnabled = employee == hire || scope != "no-supervisor", RevisionStatus = CSweet.Domain.Setup.PluginRevisionStatus.Active,
+                PackageVersion = new() { Id = Guid.NewGuid(), ManifestJson = System.Text.Json.JsonSerializer.Serialize(
+                    new { rolePolicy = new { declaredRoleKeys = new[] { role } } }) } });
+            db.WorkstreamSupervisionAssignments.Add(new() { Id = Guid.NewGuid(), OrganizationId = s.Org,
+                WorkstreamId = s.Project.Id, SupervisorOrganizationUserId = employee.Id, RoleKey = role,
+                StartsAt = DateTimeOffset.UtcNow.AddHours(-1),
+                EndsAt = employee == hire && scope == "ended" ? DateTimeOffset.UtcNow.AddMinutes(-1) : null });
+        }
+        db.ResourceChangeRequests.Add(new() { Id = Guid.NewGuid(), OrganizationId = s.Org,
+            TeamId = scope == "other-team" ? Guid.NewGuid() : s.Team.Id,
+            WorkstreamId = scope == "other-project" ? Guid.NewGuid() : s.Project.Id,
+            RequesterOrganizationUserId = s.Producer.Id, ManagerOrganizationUserId = supervisor.Id,
+            Status = scope == "unapproved" ? ResourceChangeRequestStatus.RevisionRequested : ResourceChangeRequestStatus.Approved,
+            Roles = [new() { Id = Guid.NewGuid(), IsDesired = true, Headcount = 1,
+                RoleKey = scope == "different-role" ? "game-designer" : "creative-director" }] });
+        if (scope == "removed") db.ProjectParticipants.Add(new() { OrganizationId = s.Org, WorkstreamId = s.Project.Id,
+            OrganizationUserId = hire.Id, RemovedAt = DateTimeOffset.UtcNow });
+        if (scope == "revoked") db.ScopedActionGrants.Add(new() { Id = Guid.NewGuid(), OrganizationId = s.Org,
+            SubjectKind = GrantSubjectKind.AgentInstallation, SubjectId = hire.AgentInstallationId!.Value,
+            ScopeKind = GrantScopeKind.Board, ScopeId = board.Id, Action = WorkBoardActions.Read, RevokedAt = DateTimeOffset.UtcNow });
+        await db.SaveChangesAsync();
+        for (var pass = 0; pass < 2; pass++)
+        {
+            db.ChangeTracker.Clear();
+            var added = await s.Setup.ReconcileProjectBoardAccessAsync(board, default);
+            Assert.Equal(enroll && pass == 0, added.Any(x => x.Id == hire.Id));
+            await db.SaveChangesAsync();
+            Assert.Equal(enroll, await db.ProjectParticipants.AnyAsync(p => p.OrganizationUserId == hire.Id && p.RemovedAt == null));
+            Assert.Equal(enroll ? 1 : 0, await db.AgentPlatformEventOutbox.CountAsync(o => o.TargetInstallationId == hire.AgentInstallationId));
+            Assert.False(await db.ProjectParticipants.AnyAsync(p => p.OrganizationUserId == supervisor.Id));
+        }
+        if (scope == "revoked")
+            Assert.NotNull((await db.ScopedActionGrants.SingleAsync(g => g.SubjectId == hire.AgentInstallationId &&
+                g.ScopeId == board.Id && g.Action == WorkBoardActions.Read)).RevokedAt);
+    }
+
     [Fact]
     public async Task A_board_for_an_inactive_project_or_no_project_changes_nothing()
     {

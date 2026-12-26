@@ -1,4 +1,6 @@
+extern alias Accessibility;
 extern alias Creative;
+extern alias Designer;
 extern alias Director;
 extern alias Developer;
 extern alias DeveloperTests;
@@ -783,19 +785,27 @@ public sealed partial class FreshTeamSprintJourneyTests(Xunit.Abstractions.ITest
                     agents = agents.Append((actor, new Creative::CSweet.Agent.CreativeDirector.VideoGame.VideoGameCreativeDirectorAgent()));
                 if (actor.Role == "game-director")
                     agents = agents.Append((actor, new Director::CSweet.Agent.Director.VideoGame.VideoGameDirectorAgent()));
+                if (actor.Role == "game-designer")
+                    agents = agents.Append((actor, new Designer::CSweet.Agent.GameDesigner.VideoGameDesignerAgent()));
+                if (actor.Role == "game-ui-ux-accessibility-designer")
+                    agents = agents.Append((actor, new Accessibility::CSweet.Agent.UiUxAccessibilityDesigner.VideoGame.SpecialistAgent()));
             }
             foreach (var (actor, agent) in agents)
             {
-                var identity = new AgentIdentity(actor.OrganizationUserId.ToString(), actor.DisplayName, null, actor.Role, null, [], null, actor == platform.Gabriel ? manager?.ToString() : null, null) { TeamContext = platform.Roster };
+                var reportsTo = reportingManagers.GetValueOrDefault(actor.OrganizationUserId) ??
+                    (actor == platform.Gabriel ? manager?.ToString() : null);
+                var identity = new AgentIdentity(actor.OrganizationUserId.ToString(), actor.DisplayName, null, actor.Role, null, [], null, reportsTo, null) { TeamContext = platform.Roster };
                 if (reviewingRelease && actor == platform.Gabriel)
                     identity = identity with { ManagedWorkstreams = [new(Guid.NewGuid(), platform.Project, actor.OrganizationUserId,
                         actor.Role, DateTimeOffset.UtcNow.AddHours(-1), null, 1)] };
                 var host = hosts[actor.OrganizationUserId] = new(agent, platforms[actor.OrganizationUserId], identity, platform.Organization.ToString(), actor.AgentInstallationId.ToString());
-                var settings = new Dictionary<string, JsonElement> { ["llmProviderId"] = JsonSerializer.SerializeToElement(provider), ["llmModel"] = JsonSerializer.SerializeToElement(modelNames.GetValueOrDefault(actor.OrganizationUserId, "scripted")) };
+                var settings = new Dictionary<string, JsonElement> { ["llmProviderId"] = JsonSerializer.SerializeToElement(hiredProviders.GetValueOrDefault(actor.OrganizationUserId, provider)), ["llmModel"] = JsonSerializer.SerializeToElement(modelNames.GetValueOrDefault(actor.OrganizationUserId, "scripted")) };
                 var configured = await host.ApplyConfigurationAsync(new(actor.AgentInstallationId, "1.0", settings, settings.Keys.ToArray(), 1, "fixture"));
                 Assert.True(configured.Succeeded, configured.Error);
             }
         }
+
+        private readonly Dictionary<Guid, string?> reportingManagers = [];
 
         public async Task DeliverStoppedAsync(AgentAttentionReviewDueEvent wake)
         {

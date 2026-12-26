@@ -4,23 +4,34 @@ using CSweet.WorkManagement.Contracts;
 namespace CSweet.GameRoleWorkflow.Tests;
 
 // Script the personal board clock so ordinary scheduled wakes run immediately in the test.
-// Retry dispositions, human requeues and blocked cards fail the scenario.
-internal sealed class FreshTeamPlanningQueue(Guid owner, Guid? existingBoard = null)
+// Strict scenarios fail on any retry. Saved live journeys can follow bounded agent-scheduled wakes.
+internal sealed class FreshTeamPlanningQueue(Guid owner, Guid? existingBoard = null, string ownerName = "Gabriel")
 {
     private readonly Guid board = existingBoard ?? Guid.NewGuid();
     private readonly Dictionary<Guid, PersonalTodoItem> cards = [];
     private readonly Dictionary<Guid, Guid> claims = [];
     public Func<DeferPersonalTodoItemRequest, PersonalTodoItem, Task<PersonalTodoItem>>? OnDefer { get; set; }
     public bool AllowBlock { get; set; }
+    public bool FollowAutomaticRetries { get; set; }
+    private readonly Dictionary<Guid, int> retries = [];
+    public Func<PersonalTodoItem, bool>? Claimable { get; set; }
     public string? BlockReason => cards.Values.FirstOrDefault(c => c.Status == PersonalTodoStatuses.Blocked)?.BlockReason;
     public void Track(PersonalTodoItem item) => cards[item.Id] = item;
+    public PersonalTodoItem Get(Guid id) => cards[id];
+    public PersonalTodoAvailableEvent? NextUnblockedWake(Func<PersonalTodoItem, bool> matches)
+    {
+        bool Eligible(PersonalTodoItem card) => matches(card) &&
+            (card.Status == PersonalTodoStatuses.Ready ||
+             card.Status == PersonalTodoStatuses.Running && card.Wait is { Dependency: null });
+        return cards.Values.Any(Eligible) ? NextWake(Eligible) : null;
+    }
 
     public PersonalTodoItem Add(AddPersonalTodoItemRequest request)
     {
         var prior = cards.Values.SingleOrDefault(c => c.CorrelationId == request.CorrelationId);
         if (prior is not null) return prior;
         var now = DateTimeOffset.UtcNow;
-        var card = new PersonalTodoItem(Guid.NewGuid(), board, owner, owner, "Gabriel", request.Title,
+        var card = new PersonalTodoItem(Guid.NewGuid(), board, owner, owner, ownerName, request.Title,
             request.Description ?? "", PersonalTodoStatuses.Ready, request.Priority, cards.Count, 1, null, null, null, [], null, null, now, now)
             { CorrelationId = request.CorrelationId, WorkContext = request.WorkContext };
         return cards[card.Id] = card;
@@ -32,9 +43,11 @@ internal sealed class FreshTeamPlanningQueue(Guid owner, Guid? existingBoard = n
         var ready = scheduled.FirstOrDefault(c => c.Status == PersonalTodoStatuses.Ready);
         if (ready is null)
         {
-            var due = scheduled.Where(c => c.Wait is not null).MinBy(c => c.Wait!.NextReviewAt)
-                ?? throw new InvalidOperationException("No ready or scheduled planning work.");
-            Assert.Null(due.Wait!.Dependency); // An exact dependency must be woken by its source.
+            // A dependency's review time cannot wake it or suppress another card's timer.
+            var due = scheduled.Where(c => c.Status == PersonalTodoStatuses.Running && c.Wait is { Dependency: null })
+                .MinBy(c => c.Wait!.NextReviewAt)
+                ?? throw new InvalidOperationException("No ready or timed planning work. Waiting on " +
+                    string.Join(", ", scheduled.Select(c => c.Wait?.Dependency).Where(d => d != null)));
             ready = cards[due.Id] = due with { Status = PersonalTodoStatuses.Ready, Wait = null, Revision = due.Revision + 1 };
         }
         return new(owner, board, ready.Id);
@@ -54,6 +67,10 @@ internal sealed class FreshTeamPlanningQueue(Guid owner, Guid? existingBoard = n
             var item = cards[request.ItemId];
             Assert.Equal(request.ExpectedRevision, item.Revision);
             Assert.False(claims.ContainsKey(item.Id));
+            // PersonalTodoService.RequeueAsync preserves the reporting manager's repeated-failure stop.
+            if (item.Status == PersonalTodoStatuses.Blocked &&
+                item.BlockReason?.StartsWith("Repeated issue:", StringComparison.Ordinal) == true)
+                return Task.FromResult(item);
             Assert.NotNull(item.Wait);
             return Task.FromResult(cards[item.Id] = item with { Status = PersonalTodoStatuses.Ready, Wait = null,
                 Revision = item.Revision + 1 });
@@ -64,12 +81,13 @@ internal sealed class FreshTeamPlanningQueue(Guid owner, Guid? existingBoard = n
     public void Connect(AgentTestRuntime runtime, Guid employee)
     {
         runtime.RegisterCapability<object, PersonalTodoDirectory>(PersonalTodoCapabilities.Read, (_, _) =>
-            Task.FromResult(new PersonalTodoDirectory([new(board, owner, "Gabriel", null, null, 1, cards.Values.ToArray())], employee)));
+            Task.FromResult(new PersonalTodoDirectory([new(board, owner, ownerName, null, null, 1, cards.Values.ToArray())], employee)));
         if (employee != owner) return;
         runtime.RegisterCapability<AddPersonalTodoItemRequest, PersonalTodoItem>(PersonalTodoCapabilities.Add, (r, _) => Task.FromResult(Add(r)));
         runtime.RegisterCapability<ClaimPersonalTodoItemRequest, PersonalTodoClaim>(PersonalTodoCapabilities.Claim, (r, _) =>
         {
-            var card = cards.Values.FirstOrDefault(c => c.Status == PersonalTodoStatuses.Ready && (!r.ItemId.HasValue || c.Id == r.ItemId));
+            var card = cards.Values.FirstOrDefault(c => c.Status == PersonalTodoStatuses.Ready &&
+                Claimable?.Invoke(c) != false && (!r.ItemId.HasValue || c.Id == r.ItemId));
             if (card is null) return Task.FromResult(new PersonalTodoClaim(null));
             claims.Add(card.Id, r.EventId);
             return Task.FromResult(new PersonalTodoClaim(cards[card.Id] = card with { Status = PersonalTodoStatuses.Running, Revision = card.Revision + 1 }));
@@ -83,7 +101,12 @@ internal sealed class FreshTeamPlanningQueue(Guid owner, Guid? existingBoard = n
             Task.FromResult(cards[r.ItemId] = Finish(r.ItemId, r.EventId, r.ExpectedRevision) with { Status = PersonalTodoStatuses.Completed, ResultSummary = r.Summary }));
         runtime.RegisterCapability<DeferPersonalTodoItemRequest, PersonalTodoItem>(PersonalTodoCapabilities.Defer, async (r, _) =>
         {
-            Assert.False(r.Reason.StartsWith("Retrying automatically", StringComparison.Ordinal), r.Reason);
+            if (r.Reason.StartsWith("Retrying automatically", StringComparison.Ordinal))
+            {
+                Assert.True(FollowAutomaticRetries && retries.GetValueOrDefault(r.ItemId) < 5, r.Reason);
+                retries[r.ItemId] = retries.GetValueOrDefault(r.ItemId) + 1;
+                Console.WriteLine($"Scheduled wake for {r.ItemId} at {r.NextReviewAt:O} {r.Reason}");
+            }
             var deferred = Finish(r.ItemId, r.EventId, r.ExpectedRevision) with {
                 Status = PersonalTodoStatuses.Running, Wait = new(r.NextReviewAt, r.Reason, r.WaitingOnOrganizationUserId) { Dependency = r.Dependency } };
             return cards[r.ItemId] = OnDefer is null ? deferred : await OnDefer(r, deferred);

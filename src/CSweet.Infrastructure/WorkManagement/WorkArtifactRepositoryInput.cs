@@ -9,7 +9,7 @@ using Microsoft.EntityFrameworkCore;
 namespace CSweet.Infrastructure.WorkManagement;
 
 /// <summary>Repository inputs for artifact authors are derived from accepted dependencies, never output bindings.</summary>
-internal static class WorkArtifactRepositoryInput
+internal static partial class WorkArtifactRepositoryInput
 {
     private sealed record Inputs(WorkDeliveryPlan Plan, WorkDeliveryBranchBinding[] Branches, string Digest,
         IReadOnlyDictionary<Guid, string>? Sources = null, Guid? ReleaseId = null,
@@ -44,7 +44,7 @@ internal static class WorkArtifactRepositoryInput
                 // A replacement depends on its original within the same Story. Keep the entire
                 // correction subject to the linked release and promotion checks below.
                 if (story is null || !story.ChildIds.Contains(item.Id) || dependency.ParentWorkTaskId == item.ParentWorkTaskId)
-                    return await CorrectiveInputsAsync(db, item, delivery, plan, story, scopes, branches, ct);
+                    return await CorrectiveInputsAsync(db, item, delivery, plan, story, scopes, branches, assignment, ct);
 
                 var document = await RequireDocumentAsync(db, plan, item, dependency, assignment, ct);
                 inputs.Add(new { dependency.Id, dependency.PlanningRevision, dependency.AssignmentRevision, document });
@@ -98,7 +98,7 @@ internal static class WorkArtifactRepositoryInput
     // new preparation ticket. A report-only repair may reuse unchanged branch heads.
     private static async Task<Inputs> CorrectiveInputsAsync(CSweetDbContext db, WorkTask item,
         WorkItemDeliverySpecification delivery, WorkDeliveryPlan plan, WorkDeliveryScopeSnapshot? story,
-        WorkDeliveryScopeSnapshot[] scopes, WorkDeliveryBranchBinding[] branches, CancellationToken ct)
+        WorkDeliveryScopeSnapshot[] scopes, WorkDeliveryBranchBinding[] branches, WorkExecutionAssignment assignment, CancellationToken ct)
     {
         const string denied = "Repository inputs must belong to declared dependencies in the same approved Story.";
         var parents = await db.WorkDeliveryPlans.AsNoTracking().Where(p => p.OrganizationId == item.OrganizationId &&
@@ -112,9 +112,12 @@ internal static class WorkArtifactRepositoryInput
         if (links.Length != 1) throw new UnauthorizedAccessException(denied);
         var (parent, correction) = links[0];
         var sources = correction.SourceItemIds ?? (correction.SourceItemId is Guid source ? [source] : []);
+        var inherited = delivery.DependencyItemIds.Except(sources).ToArray();
+        if (inherited.Length != 0 && (story != null || scopes.Length != 1 || branches.Length != 0))
+            throw new UnauthorizedAccessException(denied);
         foreach (var id in delivery.DependencyItemIds.Distinct())
         {
-            if (!sources.Contains(id)) throw new UnauthorizedAccessException(denied);
+            if (!sources.Contains(id)) continue;
             var prior = await db.CoreWorkTasks.AsNoTracking().SingleOrDefaultAsync(t => t.Id == id &&
                 t.OrganizationId == item.OrganizationId && t.BoardId == item.BoardId && t.ParentWorkTaskId == item.ParentWorkTaskId &&
                 t.IsExecutable && t.ArchivedAt == null && t.Status == WorkTaskStatus.Completed, ct);
@@ -127,7 +130,7 @@ internal static class WorkArtifactRepositoryInput
         if (release == null || release.ItemId != null) throw new UnauthorizedAccessException(denied);
         var releaseId = await ReleaseExecutionAsync(db, plan.Id, release.BoardId, plan.ScopeRevision, ct);
         if (story == null && scopes.Length == 1)
-            return await ReportOnlyInputsAsync(db, plan, parent, correction, delivery, release, releaseId, branches, ct);
+            return await ReportOnlyInputsAsync(db, plan, parent, correction, delivery, release, releaseId, branches, item, assignment, ct);
         if (story?.TicketWorkflow is not { PromoteOnCompletion: true } prep ||
             !release.PredecessorItemIds.Contains(prep.TicketId) || story.ChildDeliveryDigests.Count == 0 ||
             !story.ChildDeliveryDigests.Keys.All(correction.RemediationTaskIds!.Contains))
@@ -168,7 +171,7 @@ internal static class WorkArtifactRepositoryInput
 
     private static async Task<Inputs> ReportOnlyInputsAsync(CSweetDbContext db, WorkDeliveryPlan plan, Guid parent,
         WorkDeliveryCorrection correction, WorkItemDeliverySpecification delivery, WorkDeliveryScopeSnapshot release,
-        Guid releaseId, WorkDeliveryBranchBinding[] branches, CancellationToken ct)
+        Guid releaseId, WorkDeliveryBranchBinding[] branches, WorkTask item, WorkExecutionAssignment assignment, CancellationToken ct)
     {
         const string denied = "The report must replace a document from the same rejected release without changing its repository inputs.";
         var rejected = await db.WorkDeliveryExecutions.AsNoTracking().SingleOrDefaultAsync(e => e.Id == correction.ExecutionId &&
@@ -176,11 +179,29 @@ internal static class WorkArtifactRepositoryInput
             e.Status == "Blocked", ct);
         if (rejected == null || WorkDeliveryService.Candidate(rejected) is not { } prior ||
             prior.ScopeRevision != rejected.ScopeRevision || prior.Digest != correction.CandidateDigest ||
-            delivery.DependencyItemIds.Any(id => !release.PredecessorItemIds.Contains(id) || !prior.Documents.Any(d => d.ItemId == id)) ||
+            delivery.DependencyItemIds.Any(id => !prior.Documents.Any(d => d.ItemId == id) &&
+                !correction.RemediationTaskIds!.Contains(id)) ||
             !release.ChildDeliveryDigests.Keys.ToHashSet().SetEquals(correction.RemediationTaskIds!) ||
             branches.Length != prior.Repositories.Count || branches.Any(b => b.Scope != release.Scope || b.ItemId != null ||
                 !prior.Repositories.Any(r => r.RepositoryId == b.RepositoryId && r.SourceBranch == b.SourceBranch && r.TargetBranch == b.TargetBranch)))
             throw new UnauthorizedAccessException(denied);
+        var selected = correction.SourceItemIds ?? (correction.SourceItemId is Guid single ? [single] : []);
+        if (delivery.DependencyItemIds.Except(selected).Any())
+            await RequireReplacementInputsAsync(db, plan, parent, correction, delivery, release, prior, item, assignment, ct);
+
+        // In document-only plans the release depends on workflow tickets. The task which
+        // produced the rejected document can be a transitive input through a Story and Epic.
+        foreach (var id in delivery.DependencyItemIds.Except(release.PredecessorItemIds))
+        {
+            if (prior.Repositories.Count != 0 || !await db.WorkItemDependencies.AsNoTracking()
+                .AnyAsync(d => d.WorkItemId == item.Id && d.DependsOnWorkItemId == id, ct))
+                throw new UnauthorizedAccessException(denied);
+            var original = await db.WorkDeliveryPlans.AsNoTracking().SingleAsync(p => p.Id == parent, ct);
+            var source = await db.CoreWorkTasks.AsNoTracking().SingleAsync(t => t.Id == id, ct);
+            await WorkDeliveryTaskAuthorization.RequirePinnedInputsAsync(db, original, source, ct);
+            if (!RetainsDocument(WorkDeliveryService.Scopes(original), release, prior, id, assignment.Evidence))
+                throw new UnauthorizedAccessException(denied);
+        }
         var ids = release.ChildDeliveryDigests.Keys.ToArray();
         var tasks = await db.CoreWorkTasks.AsNoTracking().Where(t => ids.Contains(t.Id) && t.IsExecutable &&
             t.OrganizationId == plan.OrganizationId && t.BoardId == release.BoardId && t.ArchivedAt == null).ToArrayAsync(ct);
@@ -194,6 +215,35 @@ internal static class WorkArtifactRepositoryInput
         return new(plan, branches.OrderBy(b => b.RepositoryId).ToArray(), digest,
             prior.Repositories.ToDictionary(r => r.RepositoryId, r => r.SourceCommitSha), releaseId,
             prior.Repositories.ToDictionary(r => r.RepositoryId, r => r.TargetCommitSha));
+    }
+
+    internal static bool RetainsDocument(IReadOnlyList<WorkDeliveryScopeSnapshot> scopes, WorkDeliveryScopeSnapshot release,
+        WorkDeliveryCandidate candidate, Guid source, IReadOnlyList<WorkExecutionEvidence> evidence)
+    {
+        if (candidate.Repositories.Count != 0 || candidate.Documents.Where(d => d.ItemId == source).ToArray() is not [var document] ||
+            scopes.Where(s => s.BoardId == release.BoardId && s.Scope == WorkExecutionScopes.Release && s.ItemId is null)
+                .ToArray() is not [var previous] ||
+            previous.PredecessorItemIds.Count == 0 || previous.PredecessorItemIds.Except(release.PredecessorItemIds).Any() ||
+            previous.ChildIds.Except(release.ChildIds).Any()) return false;
+
+        var pending = new Queue<Guid>(previous.PredecessorItemIds);
+        var seen = new HashSet<Guid>();
+        while (pending.TryDequeue(out var id))
+        {
+            if (!seen.Add(id)) continue;
+            if (id == source) break;
+            foreach (var scope in scopes.Where(s => s.BoardId == release.BoardId && s.TicketWorkflow?.TicketId == id))
+                foreach (var predecessor in scope.PredecessorItemIds) pending.Enqueue(predecessor);
+        }
+        if (!seen.Contains(source)) return false;
+        foreach (var entry in evidence.Where(e => e.Kind == "dependency-document.v1"))
+        {
+            var data = System.Text.Json.JsonSerializer.Deserialize<System.Text.Json.JsonElement>(entry.Value);
+            if (data.TryGetProperty("sourceWorkItemId", out var key) && key.TryGetGuid(out var task) && task == source &&
+                WorkArtifactDelivery.TryRead(data, out var delivered) && delivered.ArtifactId == document.ArtifactId &&
+                delivered.RevisionId == document.RevisionId && delivered.Sha256 == document.Sha256) return true;
+        }
+        return false;
     }
 
     internal static async Task<SourceControlRepository> RepositoryAsync(CSweetDbContext db, Guid org, Guid board, Guid member, Guid repository, CancellationToken ct)

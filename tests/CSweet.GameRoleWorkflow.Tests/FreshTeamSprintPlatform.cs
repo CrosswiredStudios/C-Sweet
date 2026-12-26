@@ -44,7 +44,7 @@ internal sealed partial class FreshTeamSprintPlatform(bool useSoftwareDeveloper 
     public bool IntegrateTasks { get; set; }
     public HierarchicalDeliveryServiceTests.HostProxy Git => studio.Host;
     private WorkOrchestrator Dispatcher(AgentWorkInbox inbox) => new(studio.Db, inbox, new AgentAttentionInvalidationService(Db, clock),
-        new WorkDispatchRecoveryTests.Runtime(studio.Db), IntegrateTasks ? [new TaskIntegrationWorkActionExecutor(Db, studio.Client, clock)] : [],
+        replayRuntime ?? new WorkDispatchRecoveryTests.Runtime(studio.Db), IntegrateTasks ? [new TaskIntegrationWorkActionExecutor(Db, studio.Client, clock)] : [],
         clock, new DispatchLogger(), studio.Client);
 
     private sealed class DispatchLogger : ILogger<WorkOrchestrator>
@@ -194,7 +194,7 @@ internal sealed partial class FreshTeamSprintPlatform(bool useSoftwareDeveloper 
         var decisions = new CSweet.Infrastructure.Communications.ExecutiveDecisionService(Db, turns);
         governance = new(Db, new TestAuditEventWriter(), new AgentEmployeeIdentityResolver(Db), clock,
             new CSweet.Infrastructure.Communications.CommunicationHubService(Db, new TestAuditEventWriter(), turns, decisions), decisions);
-        artifacts = new(Db, new ArtifactDocumentService(Db, new TestAuditEventWriter(), TimeProvider.System), new TestAuditEventWriter(), TimeProvider.System);
+        artifacts = new(Db, new ArtifactDocumentService(Db, new TestAuditEventWriter(), TimeProvider.System), new TestAuditEventWriter(), clock);
         work = new(Db, authorization, new TestAuditEventWriter(), new WorkOrchestrationService(Db, TimeProvider.System, authorization, studio.Client));
     }
 
@@ -402,8 +402,10 @@ internal sealed partial class FreshTeamSprintPlatform(bool useSoftwareDeveloper 
     private async Task<JsonElement> InvokeAsync(AgentCoordinationParticipant actor, string action, JsonElement input)
     {
         if (action == C.WorkOrchestrationActions.Preflight && BeforePreflight != null) await BeforePreflight();
+        var active = this.session?.AgentInstallationId == actor.AgentInstallationId ? this.session : null;
         var session = new AgentSession("first-sprint", actor.Role, actor.AgentInstallationId.ToString(), Organization.ToString(),
-            Guid.NewGuid().ToString(), Guid.NewGuid().ToString(), new(new HashSet<string>(), new HashSet<string>(), new HashSet<string> { action }, 1));
+            (active?.RuntimeInstanceId ?? Guid.NewGuid()).ToString(), (active?.TickId ?? Guid.NewGuid()).ToString(),
+            new(new HashSet<string>(), new HashSet<string>(), new HashSet<string> { action }, 1));
         var request = new RequestCapability { RequestId = Guid.NewGuid().ToString(), Capability = action, Payload = JsonPayload.From(JsonSerializer.SerializeToUtf8Bytes(input)) };
         // Exercise the same wire validation as the gateway before dispatching approval requests and reads.
         if (action is PlatformCapabilities.ArtifactRead or W.DecisionCapabilityNames.ReadV1 or W.DecisionCapabilityNames.RequestV1)
@@ -431,6 +433,9 @@ internal sealed partial class FreshTeamSprintPlatform(bool useSoftwareDeveloper 
     {
         // A new process represents reconnect. The inbox and orchestrator keep their state in the database.
         worker ??= Engineer;
+        // Planning and approvals can take longer than a lease. Start the lease on the
+        // same clock as subsequent live renewals so planning time never consumes it.
+        if (useModelRuntime) SyncModelClock();
         var process = useModelRuntime
             ? await Db.AgentRuntimeInstances.SingleAsync(r => r.AgentInstallationId == worker.AgentInstallationId &&
                 r.Status == AgentRuntimeStatus.Running)

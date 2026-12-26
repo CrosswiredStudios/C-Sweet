@@ -28,6 +28,8 @@ public sealed class ArtifactRepositoryInputTests
     [InlineData("fresh")]
     [InlineData("retained-hold")]
     [InlineData("document-only")]
+    [InlineData("nested-correction")]
+    [InlineData("nested-stale")]
     [InlineData("active-source")]
     [InlineData("external-code")]
     [InlineData("foreign-project")]
@@ -52,7 +54,8 @@ public sealed class ArtifactRepositoryInputTests
         if (scenario != "missing-receipt")
             f.Db.Add(new WorkTaskIntegrationReceipt { Id = Guid.NewGuid(), OrganizationId = f.Org, PlanId = plan.Id,
                 WorkItemId = f.Task.Id, RepositoryId = f.Repositories.Single(), Status = "Completed", CandidateCommitSha = f.Task.MergeCommitSha });
-        Guid[] dependencies = scenario == "document-only" ? [specification.Id] : [f.Task.Id, specification.Id];
+        var nested = scenario is "nested-correction" or "nested-stale";
+        Guid[] dependencies = nested || scenario == "document-only" ? [specification.Id] : [f.Task.Id, specification.Id];
         var report = new WorkTask { Id = Guid.NewGuid(), OrganizationId = f.Org, BoardId = f.Board.Id,
             ParentWorkTaskId = f.Story.Id, Identifier = "GAME-27", Kind = WorkItemKind.Task, IsExecutable = true,
             PlanningRevision = 2, AssignmentRevision = 1, Status = WorkTaskStatus.Ready,
@@ -63,6 +66,7 @@ public sealed class ArtifactRepositoryInputTests
         foreach (var id in dependencies)
             if (scenario != "undeclared" || id != specification.Id)
                 report.Dependencies.Add(new() { WorkItemId = report.Id, DependsOnWorkItemId = id });
+        if (nested) report.ParentWorkTaskId = specification.ParentWorkTaskId;
         var (install, staffing, stage) = AddReportStage(f, report);
         f.Db.Add(report);
         var scopes = WorkDeliveryService.Scopes(plan).ToArray();
@@ -75,7 +79,38 @@ public sealed class ArtifactRepositoryInputTests
                 { [report.Id] = WorkDeliveryService.TaskDeliveryDigest(report, [staffing]) }
         };
         plan.ScopesJson = WorkDeliveryService.Encode(scopes);
-        if (scenario == "retained-hold")
+        if (nested)
+        {
+            var parent = f.Db.WorkDeliveryPlans.Local.Single(p => p.Id != plan.Id);
+            parent.Status = "Paused";
+            var previous = WorkDeliveryService.Scopes(parent).Single();
+            var storyId = Guid.NewGuid();
+            var epicId = Guid.NewGuid();
+            var epic = scopes.Single(s => s.Scope == "Epic") with {
+                TicketWorkflow = new(epicId, []) { Scope = "Epic" },
+                PredecessorItemIds = [storyId], ChildIds = [storyId] };
+            var release = scopes.Single(s => s.Scope == "Release") with {
+                TicketWorkflow = new(Guid.NewGuid(), []) { Scope = "Release" },
+                PredecessorItemIds = [epicId], ChildIds = [epicId] };
+            parent.ScopesJson = WorkDeliveryService.Encode(new[] {
+                previous with { TicketWorkflow = new(storyId, []) { Scope = "Story" }, PredecessorItemIds = [specification.Id] },
+                epic, release });
+            var rejected = new WorkDeliveryExecution { Id = Guid.NewGuid(), PlanId = parent.Id, ScopeRevision = parent.ScopeRevision,
+                BoardId = f.Board.Id, Scope = "Release", Status = "Blocked",
+                CandidateJson = WorkDeliveryService.Encode(new WorkDeliveryCandidate("rejected", parent.ScopeRevision, [],
+                    [new(specification.Id, revision.ArtifactId, scenario == "nested-stale" ? Guid.NewGuid() : revision.Id, revision.ContentSha256!)])) };
+            f.Db.Add(rejected);
+            parent.CorrectionsJson = WorkDeliveryService.Encode(new[] { new WorkDeliveryCorrection(Guid.NewGuid(), rejected.Id,
+                "rejected", f.Board.Id, plan.ManagerOrganizationUserId, "Assigned", 1, [Guid.NewGuid()], specification.Id, plan.Id, [report.Id]) });
+            plan.BranchesJson = "[]";
+            plan.ScopesJson = WorkDeliveryService.Encode(new[] { release with {
+                TicketWorkflow = new(Guid.NewGuid(), []) { Scope = "Release" },
+                PredecessorItemIds = [epicId, report.Id], ChildIds = [epicId, report.Id],
+                ChildPlanningRevisions = new Dictionary<Guid, long> { [report.Id] = report.PlanningRevision },
+                ChildDeliveryDigests = new Dictionary<Guid, string> { [report.Id] = WorkDeliveryService.TaskDeliveryDigest(report, [staffing]) }
+            } });
+        }
+        if (scenario is "retained-hold" or "nested-correction")
         {
             stage.LastOutcomeCode = "prerequisite-unavailable";
             stage.LastSummary = report.WaitingReason = "Repository inputs must belong to declared dependencies in the same approved Story.";
@@ -96,7 +131,7 @@ public sealed class ArtifactRepositoryInputTests
         await Pulse();
         await using var db = new CSweetDbContext(options);
         var current = await db.WorkStageExecutions.SingleAsync(s => s.Id == stage.Id);
-        if (scenario is not ("fresh" or "retained-hold" or "document-only" or "active-source"))
+        if (scenario is not ("fresh" or "retained-hold" or "document-only" or "active-source" or "nested-correction"))
         {
             Assert.Equal("prerequisite-unavailable", current.LastOutcomeCode);
             Assert.Single(await db.WorkOrchestrationEvents.Where(e => e.EventType == "stage.prerequisite.missing").ToArrayAsync());
@@ -108,7 +143,7 @@ public sealed class ArtifactRepositoryInputTests
         Assert.Null(current.LastOutcomeCode);
         Assert.Null(current.LastSummary);
         Assert.Null((await db.CoreWorkTasks.SingleAsync(t => t.Id == report.Id)).WaitingReason);
-        Assert.Equal(scenario == "retained-hold" ? 1 : 0,
+        Assert.Equal(scenario is "retained-hold" or "nested-correction" ? 1 : 0,
             await db.WorkOrchestrationEvents.CountAsync(e => e.StageExecutionId == stage.Id && e.EventType == "stage.prerequisite.restored"));
         var runtime = new AgentRuntimeInstance { Id = Guid.NewGuid(), AgentInstallationId = install.Id, TickId = Guid.NewGuid(),
             QueuedAt = DateTimeOffset.UtcNow, RuntimeDeadlineAt = DateTimeOffset.UtcNow.AddMinutes(10) };
@@ -128,10 +163,16 @@ public sealed class ArtifactRepositoryInputTests
         var evidence = Assert.Single(assignment.Evidence, e => e.Kind == "dependency-document.v1");
         Assert.Equal(revision.Id, JsonSerializer.Deserialize<JsonElement>(evidence.Value).GetProperty("revisionId").GetGuid());
         Assert.DoesNotContain(assignment.Evidence, e => e.Kind == "corrective-release-input.v1");
-        if (scenario == "document-only")
+        if (scenario is "document-only" or "nested-correction")
         {
             Assert.Null(assignment.Candidate);
             Assert.Equal(0, host.Inspections);
+            var reader = new AgentTestHost(new ReportReader(), new AgentTestRuntime());
+            var received = await reader.ExecuteCapabilityAsync(WorkManagementCapabilityNames.ExecutionRun, assignment);
+            Assert.True(received.Succeeded, received.Error);
+            Assert.Equal(revision.Id, received.Value!.Value.GetProperty("revisionId").GetGuid());
+            await Pulse();
+            Assert.Null(await inbox.ClaimAsync(session, default));
             return;
         }
         Assert.Equal(f.Repositories.Single(), Assert.Single(assignment.Candidate!.Repositories).RepositoryId);
@@ -388,7 +429,13 @@ public sealed class ArtifactRepositoryInputTests
         protected override async Task<AgentWorkResult> ExecuteCapabilityCoreAsync(AgentCapabilityRequest request, AgentRuntimeContext context, CancellationToken ct)
         {
             var assignment = DeserializePayload<WorkExecutionAssignment>(request.Arguments)!;
-            var repository = Assert.Single(assignment.Candidate!.Repositories);
+            if (assignment.Candidate is null)
+            {
+                var evidence = Assert.Single(assignment.Evidence, e => e.Kind == "dependency-document.v1");
+                return AgentWorkResult.Success(new { revisionId = JsonSerializer.Deserialize<JsonElement>(evidence.Value)
+                    .GetProperty("revisionId").GetGuid() });
+            }
+            var repository = Assert.Single(assignment.Candidate.Repositories);
             var input = await context.Platform.Work.ReadDeliveryEvidenceAsync(
                 new(assignment.DeliveryPlanId!.Value, assignment.ExecutionId, repository.RepositoryId), ct);
             Assert.Equal(assignment.Candidate!.Digest, input.Candidate.Digest);

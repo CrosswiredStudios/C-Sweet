@@ -185,6 +185,12 @@ public static class RepositoryBuild
             if (!files.TryGetValue(binding.Path, out var declaration))
                 throw new InvalidDataException(MissingDeclaration(binding.Path));
             var plan = Parse(declaration.Content);
+            if (plan.ManagedBuild != null)
+            {
+                var check = RepositoryPipelineReview.Validate(files, binding.Path, p.WebRoot!,
+                    await RepositoryPipelineReview.GuestsAsync(db, p, ct));
+                if (!check.Succeeded) throw new InvalidDataException(check.DiagnosticExcerpt);
+            }
             var inventory = Inventory(plan, files);
             attempt.Declaration = JsonSerializer.Serialize(plan with { Software = inventory }, Schema);
             var review = new SoftwareReviews(db, p.OrganizationId, p.WorkstreamId, now);
@@ -194,7 +200,7 @@ public static class RepositoryBuild
                 run.Diagnostic = reason[..Math.Min(512, reason.Length)];
                 return;
             }
-            if (plan.Steps.Length != 0)
+            if (plan.Steps.Length != 0 || plan.ManagedBuild != null)
             {
                 run.DueAt = now.AddSeconds(5);
                 var output = await RepositoryGuest.ExecuteAsync(db, compute, p, run, attempt, binding, plan, TransferArchive(files), ct);

@@ -10,7 +10,7 @@ public sealed partial class WorkOrchestrator
 {
     // Fill one slot per available worker before queuing another lease for the same worker.
     // A high-priority task still wins. Break ties in favor of work that releases other tasks.
-    internal static List<WorkStageExecution> OrderReadyWork(WorkSprintExecution run, IEnumerable<WorkStageExecution> ready)
+    internal static Dictionary<Guid, int> DownstreamCounts(WorkSprintExecution run)
     {
         var downstream = new Dictionary<Guid, int>();
         foreach (var item in run.Items.Where(i => i.Status is WorkItemExecutionStatus.Pending or WorkItemExecutionStatus.Running))
@@ -20,6 +20,12 @@ public sealed partial class WorkOrchestrator
             foreach (var source in sources)
                 downstream[source] = downstream.GetValueOrDefault(source) + 1;
         }
+        return downstream;
+    }
+
+    internal static List<WorkStageExecution> OrderReadyWork(WorkSprintExecution run, IEnumerable<WorkStageExecution> ready)
+    {
+        var downstream = DownstreamCounts(run);
         var active = run.Items.SelectMany(i => i.Stages).Where(s => s.AgentInstallationId.HasValue &&
             s.Status is WorkStageExecutionStatus.Dispatching or WorkStageExecutionStatus.Running)
             .GroupBy(s => s.AgentInstallationId!.Value).ToDictionary(g => g.Key, g => g.Count());
@@ -86,7 +92,7 @@ public sealed partial class WorkOrchestrator
         CSweetDbContext db, WorkBoard board, Shared.WorkItemPlanningSpecification? planning, Guid[] sources, bool includeCode, CancellationToken ct)
     {
         var plan = await ValidatePlanningPackageAsync(db, board.OrganizationId, board, planning?.ArtifactPackageDigest, ct);
-        var inputs = await ReadDependencyEvidenceAsync(db, board.OrganizationId, board, sources, ct, includeCode);
+        var inputs = await ReadDependencyEvidenceAsync(db, board.OrganizationId, board, sources, ct, includeCode, includeQualityReceipts: true);
         return [.. plan, .. inputs];
     }
 

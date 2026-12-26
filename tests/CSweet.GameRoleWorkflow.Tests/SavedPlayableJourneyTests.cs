@@ -344,12 +344,25 @@ public sealed partial class FreshTeamSprintJourneyTests
         }
         Assert.Equal("Completed", (await db.WorkItemExecutions.AsNoTracking().SingleAsync(e => e.Id == held.Id)).Status.ToString());
         Console.WriteLine("Recovered " + held.ItemIdentifier);
-        var planId = (await db.WorkDeliveryPlans.AsNoTracking().SingleAsync(p => p.Status == "Active")).Id;
+        await VerifyAggregateDeliveryAsync(platform, team);
+    }
+
+    private static async Task VerifyAggregateDeliveryAsync(FreshTeamSprintPlatform platform, PlanningTeam team,
+        Guid? selectedPlan = null, int remainingCorrections = 0)
+    {
+        var db = platform.Db;
+        var planId = selectedPlan ?? (await db.WorkDeliveryPlans.AsNoTracking().SingleAsync(p => p.Status == "Active")).Id;
         for (int turn = 0; turn < 20; turn++)
         {
             await platform.AdvanceDeliveryAsync();
             var plan = await db.WorkDeliveryPlans.AsNoTracking().Include(p => p.Executions).SingleAsync(p => p.Id == planId);
             Console.WriteLine($"Aggregate {plan.Status} " + string.Join(", ", plan.Executions.Select(e => $"{e.Scope} {e.Status} {e.CurrentStageKey} {e.BlockedReason}")));
+            if (remainingCorrections > 0 && CSweet.Infrastructure.WorkManagement.WorkDeliveryService.Corrections(plan)
+                .SingleOrDefault(c => c.Status != "Completed") is { } rejection)
+            {
+                await team.VerifyCorrectiveDeliveryAsync(plan.Id, rejection, remainingCorrections - 1);
+                return;
+            }
             if (plan.Status != "Active") break;
             foreach (var actor in new[] { platform.Victor, platform.Quality, platform.Gabriel })
             {
@@ -494,7 +507,7 @@ public sealed partial class FreshTeamSprintJourneyTests
             return correction;
         }
 
-        public async Task ReplayPipelineHintAsync(bool live)
+        public async Task ReplayPipelineHintAsync(bool live, Guid? retainedAdvice = null)
         {
             var snapshot = await CSweet.Infrastructure.WorkManagement.ProjectPipelines.ReadAsync(platform.Db, platform.Organization, platform.Project, default);
             var failed = snapshot.Runs.First();
@@ -530,7 +543,16 @@ public sealed partial class FreshTeamSprintJourneyTests
                 var result = await hosts[platform.Gabriel.OrganizationUserId].DeliverEventAsync(queued.EventType, hint, hint.EventId);
                 Assert.True(result.Succeeded, result.Error);
             }
-            var session = Assert.Single(sessions.Values);
+            var session = retainedAdvice is null ? Assert.Single(sessions.Values) :
+                Assert.Single(sessions, s => s.Key.StartsWith("demo-repair:", StringComparison.Ordinal)).Value;
+            if (retainedAdvice.HasValue)
+            {
+                Assert.Equal(retainedAdvice.Value, session.Id);
+                Assert.Equal("Completed", session.Status);
+                Assert.Empty(await db.EvaluationSessions.AsNoTracking().ToArrayAsync());
+                Assert.Null((await CSweet.Infrastructure.WorkManagement.ProjectPipelines.ReadAsync(db,
+                    platform.Organization, platform.Project, default)).Development);
+            }
             Assert.Equal(platform.Victor, session.Target);
             Assert.Contains(failed.CommitSha, session.Objective);
             Assert.Contains(snapshot.Definitions.Single().Execution!.Path, session.Objective);
@@ -562,10 +584,15 @@ internal sealed partial class FreshTeamSprintPlatform
 {
     // Live inference uses wall time. Mirror the host's lease renewal before each inference
     // while keeping the deterministic replay clock fixed for timestamp collision coverage.
-    internal async Task RenewSavedLeaseAsync(CSweet.Infrastructure.Setup.ClaimedAgentWork lease, CancellationToken ct)
+    private void SyncModelClock()
     {
         var elapsed = DateTimeOffset.UtcNow - clock.GetUtcNow();
         if (elapsed > TimeSpan.Zero) clock.Advance(elapsed);
+    }
+
+    internal async Task RenewSavedLeaseAsync(CSweet.Infrastructure.Setup.ClaimedAgentWork lease, CancellationToken ct)
+    {
+        SyncModelClock();
         var inbox = new CSweet.Infrastructure.Setup.AgentWorkInbox(Db, protection, clock);
         await inbox.RenewAsync(session, lease.WorkId, lease.Attempt, lease.LeaseToken, ct);
     }

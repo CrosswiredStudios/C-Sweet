@@ -5,6 +5,7 @@ using CSweet.Agent.Testing;
 using CSweet.Domain.Core;
 using CSweet.Domain.Security;
 using CSweet.Domain.Setup;
+using CSweet.Domain.WorkManagement;
 using CSweet.Infrastructure.WorkManagement;
 using Microsoft.EntityFrameworkCore;
 using W = CSweet.WorkManagement.Contracts;
@@ -22,7 +23,7 @@ internal sealed partial class FreshTeamSprintPlatform
         Converters = { new JsonStringEnumConverter() }
     };
 
-    public async Task RestoreCloseoutAsync(JsonElement snapshot)
+    private void RestoreTables(JsonElement snapshot)
     {
         Assert.True(Db.Database.IsInMemory());
         Db.ChangeTracker.AutoDetectChangesEnabled = false;
@@ -47,6 +48,11 @@ internal sealed partial class FreshTeamSprintPlatform
             }
         }
         Db.ChangeTracker.AutoDetectChangesEnabled = true;
+    }
+
+    public async Task RestoreCloseoutAsync(JsonElement snapshot)
+    {
+        RestoreTables(snapshot);
         studio.Board = Db.WorkBoards.Local.Single();
         studio.Org = studio.Board.OrganizationId;
         studio.Project = studio.Board.WorkstreamId!.Value;
@@ -101,6 +107,42 @@ internal sealed partial class FreshTeamSprintPlatform
             runtime.RegisterCapability<JsonElement, JsonElement>(action, (input, _) => InvokeAsync(Gabriel, action, input));
         runtime.RegisterCapability<W.CoordinateWorkDeliveryCorrectionRequest, W.WorkDeliveryPlanResponse>(
             W.WorkDeliveryCapabilities.Correct, (r, ct) => studio.Service.CoordinateCorrectionAsync(Organization, Gabriel.OrganizationUserId, r, ct));
+    }
+
+    private CSweet.Application.Setup.IAgentRuntimeManager? replayRuntime;
+
+    public void UseConcurrentDispatch() => replayRuntime = new ConcurrentRuntime(this);
+
+    // Unlike the single-ticket fixture, one installation may be woken for different tasks.
+    // The orchestrator still enforces each policy limit and each stage may have one active attempt.
+    private sealed class ConcurrentRuntime(FreshTeamSprintPlatform platform) : CSweet.Application.Setup.IAgentRuntimeManager
+    {
+        public async Task<bool> EnsureRuntimeQueuedAsync(Guid id, string reason, bool interactive = false, CancellationToken cancellationToken = default)
+        {
+            var active = await platform.Db.WorkExecutionAttempts.AsNoTracking().Where(a =>
+                a.StageExecution!.AgentInstallationId == id && (a.Status == WorkExecutionAttemptStatus.Pending ||
+                a.Status == WorkExecutionAttemptStatus.Running)).ToListAsync(cancellationToken);
+            Assert.NotEmpty(active);
+            Assert.All(active.GroupBy(a => a.StageExecutionId), group => Assert.Single(group));
+            Assert.All(active.GroupBy(a => a.AgentWorkItemId), group => Assert.Single(group));
+            return true;
+        }
+
+        public Task<bool> RestartRuntimeAsync(Guid id, string reason, bool interactive = false, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<int> EnsureAlwaysOnRuntimesAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<int> ProcessDueSchedulesAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<int> ReconcileAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    }
+
+    public async Task AssertNoSecondLeaseAsync(AgentCoordinationParticipant worker, bool live, Guid stageId, Guid workId)
+    {
+        var attempt = Assert.Single(await Db.WorkExecutionAttempts.AsNoTracking().Where(a =>
+            a.StageExecutionId == stageId).ToArrayAsync());
+        Assert.Equal(workId, attempt.AgentWorkItemId);
+        if (replayRuntime != null) return; // A second claim could legitimately consume another task.
+        var original = session;
+        try { Assert.Null(await ClaimAsync(worker, useModelRuntime: live)); }
+        finally { session = original; }
     }
 
     public async Task PulseCloseoutAsync()

@@ -54,12 +54,13 @@ public static class ComputeSoftware
         var dedicated = env.DesiredEnvironmentKey.StartsWith(RepositoryGuest.Prefix, StringComparison.Ordinal);
         var supervised = op.WorkloadJson != null &&
             op.IdempotencyKey?.StartsWith(RepositoryGuest.Prefix, StringComparison.Ordinal) == true;
+        var managed = false;
         if (dedicated || supervised)
         {
-            if (!await RepositoryGuest.AuthorizedAsync(db, env, op, now, ct)) return Pending;
+            if (!await RepositoryGuest.AuthorizedAsync(db, env, op, now, ct, () => managed = true)) return Pending;
             // Only dedicated jobs hide the base image behind the signed supervisor.
             // Existing, explicitly bound guests must keep their own image permissions too.
-            if (dedicated) return null;
+            if (dedicated && !managed) return null;
         }
         var org = env.OrganizationId;
         var json = op.Action == InfrastructureActions.Provision ? op.TemplateJson :
@@ -77,6 +78,13 @@ public static class ComputeSoftware
         {
             if (!await OfficeComputePlacement.VerifiedImageAsync(db, env, template, now, ct)) return Missing;
             if (!await reviews.CheckPlatformImageAsync(image, op.Id, env.InstallationId, request, ct)) return Pending;
+        }
+        if (managed)
+        {
+            var job = op.WorkloadJson == null ? null :
+                JsonSerializer.Deserialize<ComputeWorkload>(op.WorkloadJson, ComputeProtocol.Json)?.Validate(spec.OperatingSystem);
+            return office && await OfficeNodeBuild.PrepareAsync(db, env, op, template, spec, job, prepareDispatch, ct)
+                ? null : Missing;
         }
         var inventory = await InventoryAsync(db, org, template.ImageDigest, ct);
         var items = new List<SoftwareItem>();

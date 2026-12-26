@@ -259,6 +259,33 @@ public static class OfficeComputePlacement
             definition.OperatingSystem == "linux" && definition.Features.Contains("distro-" + os));
     }
 
+    // Discovery describes a registered image. Placement still requires a fresh heartbeat,
+    // capacity and an eligible Office, and dispatch must verify the actual provision receipt.
+    internal static async Task<bool> OffersNodeBuildAsync(CSweetDbContext db, Guid business, ComputeTemplate image, CancellationToken ct)
+    {
+        if (!image.Enabled || image.OperatingSystem != "linux" || image.Id != TemplateId(image.ImageDigest) ||
+            !image.Features.Contains("docker") || !image.Features.Contains("docker-apps-v1")) return false;
+        var offers = from office in db.ExecutionNodes.AsNoTracking()
+                     join node in db.ComputeNodes on office.Id equals node.Id
+                     join place in db.ComputeTemplatePlacements on node.Id equals place.NodeId
+                     join template in db.ComputeTemplates on place.TemplateRegistrationId equals template.Id
+                     join pool in db.ExecutionPools on office.ExecutionPoolId equals pool.Id
+                     where OfficeProviders.Contains(node.ProviderId) && node.OrganizationId == business && node.Enabled &&
+                         place.OrganizationId == business && place.Enabled && template.OrganizationId == business &&
+                         template.Enabled && template.TemplateId == image.Id && office.ComputeTemplateId == image.Id &&
+                         office.ApprovedAt != null && office.RevokedAt == null && office.DrainingAt == null &&
+                         office.WorkPauseReason == null && pool.IsEnabled && office.ComputeCapacityJson != null
+                     orderby node.Id
+                     select new { pool, office.ComputeCapacityJson };
+        foreach (var offer in await offers.Take(32).ToListAsync(ct))
+            if (Allows(offer.pool, business) &&
+                JsonSerializer.Deserialize<Capacity>(offer.ComputeCapacityJson!, ComputeProtocol.Json) is { } capacity &&
+                (capacity.ExclusiveBusiness == null || capacity.ExclusiveBusiness == business) &&
+                capacity.VerifiedImageDigest == image.ImageDigest &&
+                capacity.WorkloadFeatures?.Contains("office-npm-restore-v1") == true) return true;
+        return false;
+    }
+
     internal static async Task<IReadOnlyList<string>> WorkloadFeaturesAsync(CSweetDbContext db, Guid officeId, CancellationToken token)
     {
         var capacity = await db.ExecutionNodes.AsNoTracking().Where(node => node.Id == officeId)
