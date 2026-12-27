@@ -17,17 +17,28 @@ host restart. It explicitly supersedes the assumption that an absent deadline ne
 delivered point in the latest twenty completed increments on the same board. It requires at least
 two valid samples and no unestimated work or unresolved blockers/approvals. Sparse evidence returns
 an explanation with no invented dates. Remaining work changes refresh the range on the next read.
-The empirical fastest-to-slowest range assumes comparable work and capacity; it is neither a
-statistical confidence interval nor a commitment. Queue, review and wait time are part of elapsed
-history. Future resource changes and blocked dependencies can invalidate that comparison.
+This whole-sprint rate remains the fallback when comparable ticket history is sparse.
+
+`TicketForecast.RefineAsync` prefers completed tickets at exactly the remaining point values on
+this board. It uses completed work in the active sprint and retained estimates in the latest
+twenty sprint snapshots, excluding pending acceptance. Each size needs two distinct valid tickets.
+The most recent twenty per size contribute elapsed time from first dispatch to completion,
+including retries and reviews. The optimistic end follows the longest dependency chain at the
+fastest observed times. The other end assumes sequential work at the slowest observed times.
+Both subtract time since dispatch for open work. A cycle or an open ticket beyond the observed
+range suppresses the ticket estimate. New waits and changes in capacity can invalidate either bound.
+These are planning estimates without a statistical confidence guarantee or delivery commitment.
 
 `WorkSprintForecastResponse` and WorkManagement.Contracts 5.1.0 `WorkSprintForecast` expose generation
 time, range endpoints, history count, unestimated/blocked item counts and basis. Both the authorized
 human report and `WorkManagementCapabilityHandler.ToWireReport` expose the same values.
 
-Project `TargetDate` remains a compatible optional field for a supplied external constraint.
-Project and approval views label it explicitly. Existing sprint dates are displayed as planning
-horizons without an overdue countdown; no synthetic dates or fixed timeboxes are introduced.
+The active board uses the authorized sprint report with `forecastOnly=true`. The same range and
+sample details reach agents through `ReadSprintReportAsync`. Producer 6.48.2 includes the range
+and basis when answering a management check-in. It creates sprints without synthetic dates or
+digest-bearing goals. `WorkBoardWorkspacePresentation.SprintGoal` hides the two historical goal
+templates. `WorkBoardWorkspace.SprintDates` suppresses their generated fourteen-day window while
+retaining explicitly planned dates on ordinary sprints. Project `TargetDate` remains optional.
 Runtime limits, leases, scheduled operations, legal obligations, decision aging and stalled-work
 detection retain their operational semantics. No historical date or approval is rewritten.
 
@@ -63,6 +74,29 @@ Gabriel reuses an identical immutable revision and submits it only on genuine pl
 Naomi still must accept that exact submitted revision before staffing can proceed.
 
 ## Verification and rollout
+
+### Ticket forecasts and Producer 6.48.2
+
+The filtered Headquarters run passed 235 tests and skipped 6. The Producer suite passed
+747 and skipped 6 live inference tests. Forecast arithmetic and presentation are deterministic.
+The following Producer `Category=AgentHarness` scenarios used scripted platform responses.
+
+| Scenario | Cases passed | Verified result |
+| --- | ---: | --- |
+| `Approved_correction_wakes_the_blocked_planning_card_and_reaches_its_specialist_once` | 4 | Replayed notifications retained one undated sprint without the revision digest. Only a current correction woke the card. |
+| `Accepted_increment_recovers_planning_and_starts_successor_once_across_restart_and_duplicate_wakes` | 7 | Draft and direct creation kept dates open. Each scenario reached one successor start. |
+| `CheckInUsesOnlyTheRequestedBoardsCurrentForecast` | 2 | Fresh hosts returned one current estimate or one explanation for missing history, scoped to the requested project. |
+
+`WorkManagementCapabilityHandlerTests.SprintReportForecastsMatchingTicketsAcrossParallelAndDependentWork`
+passed both active and historical ticket cases through the agent report capability.
+`WorkBoardWorkspaceTests.ExistingGeneratedSprintShowsForecastInsteadOfDigestAndSyntheticFortnight`
+verified the rendered board and preservation of a manually planned window.
+
+Deploy Headquarters and use the published Producer release through Installed Agents.
+No stored sprint changes are required. Local packaging and the published-output self-test
+do not update a running installation.
+
+### Earlier forecast rollout
 
 Regression coverage: platform `DeliveryForecastTests`, `WorkSprintServiceTests`,
 `WorkManagementCapabilityHandlerTests`, `PlatformLlmCapabilityHandlerTests`, `ProjectsWorkspaceTests`;

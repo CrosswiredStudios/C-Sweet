@@ -1,5 +1,6 @@
 using System.Globalization;
 using CSweet.Contracts.WorkManagement;
+using CSweet.UI.Localization;
 using Wire = CSweet.WorkManagement.Contracts;
 
 namespace CSweet.UI.Components.WorkBoards;
@@ -29,6 +30,24 @@ public static class WorkBoardWorkspacePresentation
         var boundaries = StringInfo.ParseCombiningCharacters(value);
         if (boundaries.Length <= maximumLength) return value;
         return maximumLength == 1 ? "…" : value[..boundaries[maximumLength - 1]].TrimEnd() + "…";
+    }
+
+    // Historical generated goals include an internal planning digest. Keep user-authored goals intact.
+    public static string? SprintGoal(string? goal) =>
+        string.IsNullOrWhiteSpace(goal) || System.Text.RegularExpressions.Regex.IsMatch(goal,
+            @"\A(?:Deliver reconciled planning package [a-fA-F0-9]{64}\.|Draft against accepted scope [a-fA-F0-9]{64}\. Scope remains provisional until specialist estimates and readiness checks are recorded\.)\z")
+            ? null : goal;
+
+    public static string FinishRange(UserTime time, DateTimeOffset start, DateTimeOffset end)
+    {
+        var from = time.ToUser(start);
+        var to = time.ToUser(end);
+        var date = from.Year == to.Year ? "MMM d" : "MMM d, yyyy";
+        var first = time.Format(from, date);
+        if (from.Date != to.Date) return $"{first} – {time.Format(to, date)}";
+        var earliest = time.Format(from, "t");
+        var latest = time.Format(to, "t");
+        return earliest == latest ? $"{first}, {earliest}" : $"{first}, {earliest} – {latest}";
     }
 
     public static string SprintLabel(WorkSprintResponse sprint) =>

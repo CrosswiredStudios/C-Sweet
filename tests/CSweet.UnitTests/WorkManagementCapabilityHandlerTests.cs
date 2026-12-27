@@ -19,6 +19,87 @@ public sealed partial class WorkManagementCapabilityHandlerTests
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SprintReportForecastsMatchingTicketsAcrossParallelAndDependentWork(bool sameSprint)
+    {
+        await using var db = CreateDb();
+        var setup = SeedInstallation(db);
+        var org = setup.OrganizationId;
+        var board = Guid.NewGuid();
+        db.WorkBoards.Add(new WorkBoard { Id = board, OrganizationId = org, Name = "Delivery" });
+        Grant(db, setup, WorkBoardActions.Read, GrantScopeKind.Board, board);
+        Grant(db, setup, WorkSprintActions.ReadReports, GrantScopeKind.Board, board);
+        var sprint = Guid.NewGuid();
+        var prior = sameSprint ? sprint : Guid.NewGuid();
+        var end = DateTimeOffset.UtcNow.AddDays(-1);
+        db.WorkSprints.Add(new WorkSprint { Id = sprint, OrganizationId = org, BoardId = board,
+            Name = "Delivery", Status = WorkSprintStatus.Active, StartsAt = end, EndsAt = end.AddDays(14) });
+        WorkTask Ticket(decimal size) => new() { Id = Guid.NewGuid(), OrganizationId = org, BoardId = board,
+            SprintId = sprint, Status = WorkTaskStatus.Ready, EstimatePoints = size };
+        var first = Ticket(2);
+        var second = Ticket(3);
+        var parallel = Ticket(2);
+        second.Dependencies.Add(new WorkItemDependency { DependsOnWorkItemId = first.Id });
+        db.CoreWorkTasks.AddRange(first, second, parallel);
+        var past = new WorkSprintExecution { Id = Guid.NewGuid(), OrganizationId = org, BoardId = board,
+            SprintId = prior, Status = sameSprint ? WorkSprintExecutionStatus.Active : WorkSprintExecutionStatus.Completed };
+        var scope = new List<WorkSprintSnapshotItemResponse>();
+        foreach (var (points, minutes) in new[] { (2, 15), (2, 25), (3, 30), (3, 40), (8, 500), (2, -1) })
+        {
+            var id = Guid.NewGuid();
+            if (sameSprint)
+            {
+                var done = Ticket(points);
+                done.Id = id;
+                done.Status = WorkTaskStatus.Completed;
+                db.CoreWorkTasks.Add(done);
+            }
+            scope.Add(new(id, "Task", "Past ticket", "Completed", points, true));
+            past.Items.Add(new WorkItemExecution { Id = Guid.NewGuid(), WorkItemId = id,
+                CreatedAt = end.AddHours(-12), CompletedAt = end, Status = WorkItemExecutionStatus.Completed,
+                Stages = [new WorkStageExecution { Id = Guid.NewGuid(), Attempts =
+                    [new WorkExecutionAttempt { Id = Guid.NewGuid(), CreatedAt = end.AddMinutes(-minutes) }] }] });
+        }
+        db.WorkSprintExecutions.Add(past);
+        if (!sameSprint)
+            db.WorkSprintSnapshots.Add(new WorkSprintSnapshot { Id = Guid.NewGuid(), OrganizationId = org,
+                BoardId = board, SprintId = prior, StartedAt = end.AddHours(-12), CompletedAt = end,
+                CompletedPoints = 20, ScopeJson = System.Text.Json.JsonSerializer.Serialize(scope) });
+        await db.SaveChangesAsync();
+
+        var result = await InvokeAsync(CreateHandler(db, new TestAuditEventWriter()), Session(setup, WorkSprintActions.ReadReports),
+            WorkSprintActions.ReadReports, new SharedWork.WorkBoardReference(board));
+        Assert.True(result.Succeeded, result.Error);
+        var forecast = JsonSerializer.Deserialize<SharedWork.WorkSprintReport>(result.Payload.ToByteArray(), JsonOptions)!.ActiveForecast!;
+        Assert.Equal(4, forecast.HistoricalSampleCount);
+        Assert.Equal(forecast.GeneratedAt.AddMinutes(45), forecast.EarliestCompletionAt);
+        Assert.Equal(forecast.GeneratedAt.AddMinutes(90), forecast.LatestCompletionAt);
+        Assert.Contains("2 pts (n=2, 15", forecast.Basis);
+        Assert.Contains("3 pts (n=2, 30", forecast.Basis);
+        var started = DateTimeOffset.UtcNow.AddMinutes(-5);
+        var live = sameSprint ? past : new WorkSprintExecution { Id = Guid.NewGuid(), OrganizationId = org,
+            BoardId = board, SprintId = sprint, Status = WorkSprintExecutionStatus.Active };
+        if (!sameSprint) db.WorkSprintExecutions.Add(live);
+        db.WorkItemExecutions.Add(new WorkItemExecution { Id = Guid.NewGuid(), SprintExecutionId = live.Id,
+            WorkItemId = first.Id, Status = WorkItemExecutionStatus.Running,
+            Stages = [new WorkStageExecution { Id = Guid.NewGuid(), Attempts =
+                [new WorkExecutionAttempt { Id = Guid.NewGuid(), CreatedAt = started }] }] });
+        await db.SaveChangesAsync();
+        var updated = (await WorkSprintReportBuilder.BuildAsync(db, org, board, default)).ActiveForecast!;
+        Assert.InRange((updated.EarliestCompletionAt!.Value - started.AddMinutes(45)).Duration(), TimeSpan.Zero, TimeSpan.FromMilliseconds(1));
+        Assert.InRange((updated.LatestCompletionAt!.Value - started.AddMinutes(90)).Duration(), TimeSpan.Zero, TimeSpan.FromMilliseconds(1));
+
+        parallel.EstimatePoints = 8;
+        await db.SaveChangesAsync();
+        Assert.Null((await WorkSprintReportBuilder.BuildAsync(db, org, board, default)).ActiveForecast!.LatestCompletionAt);
+        parallel.EstimatePoints = 2;
+        second.Status = WorkTaskStatus.Blocked;
+        await db.SaveChangesAsync();
+        Assert.Null((await WorkSprintReportBuilder.BuildAsync(db, org, board, default)).ActiveForecast!.LatestCompletionAt);
+    }
+
     [Fact]
     public async Task PlanningEvidenceRequiresBothReadGrantsOnTheSameBoard()
     {

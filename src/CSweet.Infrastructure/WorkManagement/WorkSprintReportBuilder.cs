@@ -21,6 +21,7 @@ public static class WorkSprintReportBuilder
             .Take(20)
             .ToListAsync(cancellationToken);
         snapshots.RemoveAll(s => acceptance.Pending(s.SprintId));
+        var history = snapshots.Select(WorkSprintSnapshotFactory.ToResponse).ToList();
         var averageVelocity = snapshots.Count == 0
             ? 0
             : Math.Round(snapshots.Average(x => x.CompletedPoints), 2);
@@ -66,6 +67,8 @@ public static class WorkSprintReportBuilder
             var currentItems = await db.CoreWorkTasks.AsNoTracking()
                     .Where(x => x.OrganizationId == organizationId && x.BoardId == boardId &&
                         x.SprintId == active.Id && x.IsExecutable && x.ArchivedAt == null && x.Status != WorkTaskStatus.Cancelled)
+                    .Select(x => new { x.Id, x.EstimatePoints, x.Status,
+                        Dependencies = x.Dependencies.Select(d => d.DependsOnWorkItemId).ToList() })
                     .ToListAsync(cancellationToken);
             var remaining =
                 currentItems.Where(x => x.Status != WorkTaskStatus.Completed)
@@ -87,8 +90,17 @@ public static class WorkSprintReportBuilder
                 BlockingItemCount = currentItems.Count(x => x.Status is WorkTaskStatus.Blocked or WorkTaskStatus.Failed or WorkTaskStatus.WaitingForApproval)
             };
             forecast = DeliveryForecast.WithCompletionRange(forecast, snapshots,
-                currentItems.Count(x => x.Status != WorkTaskStatus.Completed && x.EstimatePoints is null),
+                currentItems.Count(x => x.Status != WorkTaskStatus.Completed && !(x.EstimatePoints > 0)),
                 DateTimeOffset.UtcNow);
+            if (forecast is { RemainingPoints: > 0, BlockingItemCount: 0, UnestimatedItemCount: 0 })
+            {
+                var open = currentItems.Where(x => x.Status != WorkTaskStatus.Completed)
+                    .Select(x => new TicketForecast.OpenItem(x.Id, x.EstimatePoints!.Value, x.Dependencies)).ToArray();
+                var delivered = currentItems.Where(x => x.Status == WorkTaskStatus.Completed && x.EstimatePoints > 0)
+                    .ToDictionary(x => x.Id, x => x.EstimatePoints!.Value);
+                forecast = await TicketForecast.RefineAsync(db, organizationId, boardId, forecast, history,
+                    delivered, open, cancellationToken);
+            }
         }
 
         return new WorkSprintReportResponse(
@@ -97,7 +109,7 @@ public static class WorkSprintReportBuilder
             averageVelocity,
             snapshots.Sum(x => x.CompletedPoints),
             utilization,
-            snapshots.Select(WorkSprintSnapshotFactory.ToResponse).ToList(),
+            history,
             series,
             forecast);
     }

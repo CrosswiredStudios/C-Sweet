@@ -459,7 +459,36 @@ public sealed class WorkBoardWorkspaceTests
     }
 
     [Fact]
-    public async Task RenderedSprintKeepsFullBoardWipAndHidesUnscheduledCards()
+    public async Task ExistingGeneratedSprintShowsForecastInsteadOfDigestAndSyntheticFortnight()
+    {
+        var digest = new string('a', 64);
+        var start = DateTimeOffset.UtcNow;
+        var sprint = Sprint("Active") with { Goal = $"Deliver reconciled planning package {digest}.",
+            StartsAt = start, EndsAt = start.AddDays(14) };
+        var board = Detail([Item("Build", sprint.Id)], [WorkSprintActions.Read, WorkSprintActions.ReadReports]);
+        var forecast = new WorkSprintForecastResponse(sprint.Id, sprint.Name, 3, 0, null, false)
+        {
+            EarliestCompletionAt = start.AddMinutes(15), LatestCompletionAt = start.AddMinutes(45),
+            Basis = "Two matching tickets"
+        };
+        var (html, requests) = await Render(board, [sprint], embedded: true, forecast: forecast);
+        Assert.EndsWith("/sprint-report", Assert.Single(requests));
+        Assert.DoesNotContain(digest, html);
+        Assert.DoesNotContain("Planning horizon", html);
+        Assert.Contains("Est. finish", html);
+        Assert.Contains("Two matching tickets", html);
+        Assert.DoesNotContain("No estimate", html);
+
+        var authored = sprint with { Goal = "Test the core loop" };
+        var (manual, reads) = await Render(Detail([], [WorkSprintActions.Read]), [authored], embedded: true);
+        Assert.Empty(reads);
+        Assert.Contains(authored.Goal, manual);
+        Assert.Contains("Planning horizon", manual);
+        Assert.Null(WorkBoardWorkspacePresentation.SprintGoal($"Draft against accepted scope {digest}. Scope remains provisional until specialist estimates and readiness checks are recorded."));
+    }
+
+    [Fact]
+    public async Task RenderedSprintKeepsOccupancyInTooltipAndHidesUnscheduledCards()
     {
         var sprint = Sprint("Active"); var item = Item("Visible sprint task", sprint.Id);
         var board = Detail([item, Item("Unscheduled task"), Item("Other sprint", Guid.NewGuid())], [WorkSprintActions.Read, WorkItemActions.Move]);
@@ -467,7 +496,9 @@ public sealed class WorkBoardWorkspaceTests
         Assert.Contains("Visible sprint task", html);
         Assert.DoesNotContain("Unscheduled task", html);
         Assert.DoesNotContain("Other sprint", html);
-        Assert.Contains("3 / 12 WIP", html);
+        Assert.DoesNotContain(" WIP", html);
+        Assert.Contains("title=\"Board-wide occupancy", html);
+        Assert.Contains("3 / 12", html);
         Assert.Contains("2 / 8 complete", html);
         Assert.Contains("value=\"25\"", html);
         Assert.Contains("<section class=\"workflow-column", html);
@@ -661,12 +692,12 @@ public sealed class WorkBoardWorkspaceTests
     private static Wire.WorkItemExecutionResponse ExecutionItem(WorkBoardItemResponse item, string reason) => new(Guid.NewGuid(), item.Id, item.Identifier!, "Build", 1, "Blocked", reason, [], DateTimeOffset.UtcNow);
 
     private static async Task<(string Html, List<string> Requests)> Render(WorkBoardDetailResponse board, IReadOnlyList<WorkSprintResponse> sprints,
-        HttpStatusCode response = HttpStatusCode.NotFound, Wire.WorkSprintExecutionResponse? execution = null, Guid? initialSprintId = null, bool embedded = false)
+        HttpStatusCode response = HttpStatusCode.NotFound, Wire.WorkSprintExecutionResponse? execution = null, Guid? initialSprintId = null, bool embedded = false, WorkSprintForecastResponse? forecast = null)
     {
         var requests = new List<string>();
         var services = new ServiceCollection().AddLogging(); services.AddMudServices(); services.AddCSweetLocalization();
         services.AddSingleton<IJSRuntime, NoJavaScript>();
-        services.AddSingleton(new HttpClient(new Handler(requests, response, execution)) { BaseAddress = new Uri("http://localhost") });
+        services.AddSingleton(new HttpClient(new Handler(requests, response, execution, forecast)) { BaseAddress = new Uri("http://localhost") });
         await using var provider = services.BuildServiceProvider();
         await using var renderer = new HtmlRenderer(provider, provider.GetRequiredService<ILoggerFactory>());
         var html = await renderer.Dispatcher.InvokeAsync(async () =>
@@ -678,11 +709,13 @@ public sealed class WorkBoardWorkspaceTests
         if (Environment.GetEnvironmentVariable("CSWEET_DETAIL_PREVIEWS") is string path) await File.WriteAllTextAsync(Path.Combine(path, "detail-board-component.html"), html);
         return (html, requests);
     }
-    private sealed class Handler(List<string> requests, HttpStatusCode status, Wire.WorkSprintExecutionResponse? execution) : HttpMessageHandler
+    private sealed class Handler(List<string> requests, HttpStatusCode status, Wire.WorkSprintExecutionResponse? execution, WorkSprintForecastResponse? forecast) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             requests.Add(request.RequestUri!.AbsolutePath);
+            if (request.RequestUri.Query == "?forecastOnly=true")
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(forecast) });
             return Task.FromResult(new HttpResponseMessage(status) { Content = JsonContent.Create(execution) });
         }
     }

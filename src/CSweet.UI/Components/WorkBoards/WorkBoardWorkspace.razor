@@ -4,6 +4,7 @@
 @using Wire = CSweet.WorkManagement.Contracts
 @implements IDisposable
 @inject HttpClient Http
+@inject UserTime Time
 @inject IAppLocalizer L
 @inject IJSRuntime JS
 
@@ -82,8 +83,8 @@
                     <h2 title="@($"{current.Name} · {Present.SprintLabel(current)}")">
                         @current.Name <span class="status-label @StatusClass(current.Status)">@Present.SprintLabel(current)</span>
                     </h2>
-                    @if (!string.IsNullOrWhiteSpace(current.Goal)) { <p>@current.Goal</p> }
-                    <small>@SprintDates(current)</small>
+                    @if (Present.SprintGoal(current.Goal) is { } goal) { <p>@goal</p> }
+                    <small title="@_forecast?.Basis">@SprintDates(current)</small>
                 </div>
                 <div class="sprint-progress">
                     <strong>@current.CompletedItemCount / @current.ItemCount · @L["WorkBoardWorkspace.SprintCompletion"]</strong>
@@ -166,7 +167,7 @@
                 </details>
             </div>
         </div>
-        @if (_executionError is not null) { <div class="board-error" role="alert">@_executionError <button type="button" @onclick="LoadExecutionAsync">@L["WorkBoardWorkspace.RetryExecution"]</button></div> }
+        @if (_executionError is not null) { <div class="board-error" role="alert">@_executionError <button type="button" @onclick="LoadSprintDetailsAsync">@L["WorkBoardWorkspace.RetryExecution"]</button></div> }
         @if (Busy) { <MudProgressLinear Indeterminate="true" Color="Color.Primary" /> }
         @if (!IsLeadershipView)
         {
@@ -179,7 +180,7 @@
             <div class="sprint-directory">
                 @foreach (var sprint in OrderedSprints)
                 {
-                    <article class="sprint-directory-row" @key="sprint.Id"><div><h3>@sprint.Name</h3><p>@sprint.Goal</p><small>@SprintDates(sprint) · @sprint.CompletedItemCount / @sprint.ItemCount complete</small></div><span class="status-label @StatusClass(sprint.Status)">@Present.SprintLabel(sprint)</span><div class="board-actions"><button type="button" class="quiet-button" @onclick="@(() => OpenSprintAsync(sprint.Id))">@L["WorkBoardWorkspace.ViewSprint"]</button>
+                    <article class="sprint-directory-row" @key="sprint.Id"><div><h3>@sprint.Name</h3>@if (Present.SprintGoal(sprint.Goal) is { } directoryGoal) { <p>@directoryGoal</p> }<small>@SprintDates(sprint) · @sprint.CompletedItemCount / @sprint.ItemCount complete</small></div><span class="status-label @StatusClass(sprint.Status)">@Present.SprintLabel(sprint)</span><div class="board-actions"><button type="button" class="quiet-button" @onclick="@(() => OpenSprintAsync(sprint.Id))">@L["WorkBoardWorkspace.ViewSprint"]</button>
                         @if (CanPlan(sprint)) { <button type="button" class="quiet-button" disabled="@Busy" @onclick="@(() => OnAddTickets.InvokeAsync(sprint))">@L["WorkBoardWorkspace.AddTickets"]</button> }
                         @if (CanStart(sprint)) { <button type="button" class="primary-button" disabled="@Busy" @onclick="@(() => OnStartSprint.InvokeAsync(sprint))">Preflight &amp; start</button> }
                         </div></article>
@@ -471,12 +472,36 @@
         }
         _sprintId = CanReadSprints ? Present.SelectSprint(Sprints, _explicitSprintId) : null;
         if (!ReferenceEquals(_loadedDetail, Detail) || _loadedSprintId != _sprintId)
-            await LoadExecutionAsync();
+            await LoadSprintDetailsAsync();
     }
 
-    private async Task LoadExecutionAsync()
+    private WorkSprintForecastResponse? _forecast;
+    private Task LoadSprintDetailsAsync()
     {
         var request = ++_executionRequest;
+        _forecast = null;
+        return Task.WhenAll(LoadForecastAsync(request), LoadExecutionAsync(request));
+    }
+
+    private async Task LoadForecastAsync(int request)
+    {
+        if (_view != WorkBoardView.Sprint || SelectedSprint is not { Status: "Active" } sprint ||
+            !Detail.Board.AllowedActions.Contains(WorkSprintActions.ReadReports)) return;
+        try
+        {
+            var forecast = await Http.GetFromJsonAsync<WorkSprintForecastResponse>(
+                $"api/organizations/{Detail.Board.OrganizationId:D}/work/boards/{Detail.Board.Id:D}/sprint-report?forecastOnly=true");
+            if (!_disposed && request == _executionRequest && forecast?.SprintId == sprint.Id)
+                _forecast = forecast;
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
+        {
+            // A missing optional estimate must not prevent reading or moving tickets.
+        }
+    }
+
+    private async Task LoadExecutionAsync(int request)
+    {
         _loadedDetail = Detail;
         _loadedSprintId = _sprintId;
         _executionItems = new Dictionary<Guid, Wire.WorkItemExecutionResponse>();
@@ -510,10 +535,10 @@
             _sprintId = Present.SelectSprint(Sprints, null);
         }
         ClearFilters();
-        await LoadExecutionAsync();
+        await LoadSprintDetailsAsync();
     }
     private Task SelectSprintAsync(ChangeEventArgs args) => Guid.TryParse(args.Value?.ToString(), out var id) ? OpenSprintAsync(id) : Task.CompletedTask;
-    private async Task OpenSprintAsync(Guid id) { _explicitSprintId = _sprintId = id; _view = WorkBoardView.Sprint; ClearFilters(); await LoadExecutionAsync(); }
+    private async Task OpenSprintAsync(Guid id) { _explicitSprintId = _sprintId = id; _view = WorkBoardView.Sprint; ClearFilters(); await LoadSprintDetailsAsync(); }
     private void ClearFilters() { _blockedOnly = false; _search = ""; _attentionOnly = false; }
     private string? Attention(WorkBoardItemResponse item) => Present.AttentionReason(item, _executionItems.GetValueOrDefault(item.Id)) ?? DependencyWait(item);
     private string? DependencyWait(WorkBoardItemResponse item) => Present.DependencyWait(item, _dependencyStates);
@@ -521,14 +546,22 @@
     private string TabClass(WorkBoardView view) => _view == view ? "is-active" : "";
     private string? Current(WorkBoardView view) => _view == view ? "page" : null;
     private static string StatusClass(string status) => status switch { "Active" or "Completed" => "is-success", "Paused" or "AwaitingAcceptance" => "is-warning", _ => "" };
-    private static string SprintDates(WorkSprintResponse sprint)
+    private string SprintDates(WorkSprintResponse sprint)
     {
         var start = sprint.StartsAt ?? sprint.StartedAt;
-        var dates = start.HasValue && sprint.EndsAt.HasValue ? $"Planning horizon: {start.Value.ToLocalTime():MMM d}–{sprint.EndsAt.Value.ToLocalTime():MMM d, yyyy}" : "Continuous delivery · No fixed timebox";
-        if (sprint.Status == "Planned") return $"{dates} · Not started";
-        if (sprint.Status == "Paused") return $"{dates} · Paused";
-        if (sprint.Status != "Active" || !sprint.EndsAt.HasValue) return dates;
-        return dates;
+        var legacyWindow = sprint.EndsAt - sprint.StartsAt == TimeSpan.FromDays(14) &&
+            !string.IsNullOrWhiteSpace(sprint.Goal) && Present.SprintGoal(sprint.Goal) is null;
+        var dates = !legacyWindow && start.HasValue && sprint.EndsAt.HasValue
+            ? $"Planning horizon: {Time.Format(start, "d")} – {Time.Format(sprint.EndsAt, "d")}" : null;
+        if (sprint.Status == "Active" && _forecast is { } forecast && forecast.SprintId == sprint.Id)
+        {
+            var finish = forecast.BlockingItemCount > 0 ? L["Portfolio.OnHold"] :
+                forecast is { EarliestCompletionAt: { } from, LatestCompletionAt: { } to, RemainingPoints: > 0 }
+                    ? Present.FinishRange(Time, from, to) : L["Portfolio.Unavailable"];
+            var estimate = $"{L["Portfolio.Finish"]} · {finish}";
+            return dates is null ? estimate : $"{estimate} · {dates}";
+        }
+        return dates ?? "Continuous delivery · No fixed timebox";
     }
     private bool CanRetry(WorkBoardItemResponse item) => OnRetryItem.HasDelegate && !Detail.Board.IsArchived &&
         Present.CanRetry(item, Detail.Board.AllowedActions);

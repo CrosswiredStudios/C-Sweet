@@ -1,11 +1,9 @@
 <section class="workflow-column @(Compact ? "is-compact" : "") @(DropTarget ? "is-drop-target" : "")" data-column="@ColumnKey"
          @ondragover:preventDefault="@OnDrop.HasDelegate" @ondragenter="OnDragEnter" @ondrop="OnDrop">
     <header class="workflow-column-header">
-        <div><span class="column-dot @Category"></span><h3>@Name</h3><span class="count">@Count</span></div>
-        @if (WipLimit.HasValue)
-        {
-            <small class="@(Occupancy >= WipLimit ? "attention-text" : "")" title="Board-wide occupancy · @WipPolicy">@Occupancy / @WipLimit WIP</small>
-        }
+        <span class="column-dot @Category"></span>
+        <h3 title="@Name">@Name</h3>
+        <span class="count" title="@(WipLimit.HasValue ? $"Board-wide occupancy · {Occupancy} / {WipLimit} · {WipPolicy}" : null)">@Count</span>
     </header>
     @ChildContent
     @if (Count == 0)

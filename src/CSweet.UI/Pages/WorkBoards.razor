@@ -646,7 +646,7 @@
                 <MudStack Row="true" Justify="Justify.SpaceBetween" AlignItems="AlignItems.Center">
                     <div>
                         <MudText Typo="Typo.subtitle1">@sprint.Name</MudText>
-                        <MudText Typo="Typo.body2">@sprint.Goal</MudText>
+                        @if (WorkBoardWorkspacePresentation.SprintGoal(sprint.Goal) is { } goal) { <MudText Typo="Typo.body2">@goal</MudText> }
                         <MudText Typo="Typo.caption" Color="Color.Secondary">
                             @WorkBoardWorkspacePresentation.SprintLabel(sprint) · @sprint.CompletedItemCount/@sprint.ItemCount completed
                         </MudText>

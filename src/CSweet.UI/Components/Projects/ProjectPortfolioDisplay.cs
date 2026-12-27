@@ -1,5 +1,6 @@
 using CSweet.Contracts.Core;
 using CSweet.UI.Localization;
+using CSweet.UI.Components.WorkBoards;
 
 namespace CSweet.UI.Components.Projects;
 
@@ -40,10 +41,7 @@ internal readonly struct ProjectPortfolioDisplay(IAppLocalizer localizer, UserTi
         if (sprint.Forecast?.BlockingItemCount > 0) return localizer["Portfolio.OnHold"];
         if (sprint.Forecast is not { EarliestCompletionAt: { } start, LatestCompletionAt: { } end })
             return localizer["Portfolio.Unavailable"];
-        var from = time.ToUser(start);
-        var to = time.ToUser(end);
-        var format = from.Year == to.Year ? "MMM d" : "MMM d, yyyy";
-        return from.Date == to.Date ? time.Format(from, format) : $"{time.Format(from, format)} – {time.Format(to, format)}";
+        return WorkBoardWorkspacePresentation.FinishRange(time, start, end);
     }
 
     public string Spend(ProjectUsage u)

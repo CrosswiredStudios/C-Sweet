@@ -1033,15 +1033,17 @@ public static class WorkBoardEndpoints
         });
 
         group.MapGet("/{boardId:guid}/sprint-report", async (
-            Guid organizationId, Guid boardId, HttpContext http,
+            Guid organizationId, Guid boardId, bool? forecastOnly, HttpContext http,
             IWorkSprintService service, CancellationToken cancellationToken) =>
         {
             var userId = http.User.GetApplicationUserId();
             if (!userId.HasValue) return Results.Unauthorized();
             try
             {
-                return Results.Ok(await service.GetReportAsync(
-                    organizationId, boardId, userId.Value, cancellationToken));
+                var report = await service.GetReportAsync(
+                    organizationId, boardId, userId.Value, cancellationToken);
+                if (forecastOnly == true) return Results.Ok(report.ActiveForecast);
+                return Results.Ok(report);
             }
             catch (UnauthorizedAccessException) { return Results.Forbid(); }
             catch (KeyNotFoundException) { return Results.NotFound(); }
