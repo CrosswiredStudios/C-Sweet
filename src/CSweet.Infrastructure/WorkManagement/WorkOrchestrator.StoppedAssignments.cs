@@ -38,16 +38,16 @@ public sealed partial class WorkOrchestrator
                 stop.Summary != error || RetryAttemptCount(stage) >= policy.Stages.Single(s => s.Key == stage.StageKey).MaximumAttempts)
                 continue;
 
+            var last = stage.Attempts.Single(a => a.Id == stop.AttemptId);
             var kind = stage.StageKey switch
             {
-                "technical-review" when InterruptedReview(stop) => BusyReviewRecovery,
+                "technical-review" when await BusyReviewCallAsync(run, stage, last, stop, ct) != null => BusyReviewRecovery,
                 "technical-review" when ReviewProcessingStop(stop) => InferenceRecovery,
                 "technical-review" when OwnerReview(stop) => DirectionRecovery,
                 "specialist-execution" or "development" when CheckpointStop(stop) => CheckpointRecovery,
                 _ => null
             };
             if (kind == null) continue;
-            var last = stage.Attempts.Single(a => a.Id == stop.AttemptId);
             PublishedRecovery? published = null;
             Direction? direction = null;
             try
@@ -117,10 +117,10 @@ public sealed partial class WorkOrchestrator
 
     private sealed record WorkspaceRead(Guid WorkspaceId, long AssignmentRevision, string? Direction, string? PushedCommitSha);
     private sealed record WorkspaceAudit(WorkspaceRead? Arguments, JsonElement Result);
-    private sealed record ToolMetadata(string Capability);
+    private sealed record ToolMetadata(string Capability, int? RecoverySchema, string? FailureCode, bool? Retryable);
 
     private sealed record BusyCall(Guid Id, string Capability, string Payload, string Error, Guid RuntimeInstanceId,
-        DateTimeOffset ClaimedAt, DateTimeOffset OccurredAt);
+        DateTimeOffset ClaimedAt, DateTimeOffset OccurredAt, bool Structured);
 
     private async Task<BusyCall?> LastBusyCallAsync(WorkSprintExecution run, Guid installation,
         WorkExecutionAttempt last, CancellationToken ct)
@@ -135,9 +135,50 @@ public sealed partial class WorkOrchestrator
             .OrderByDescending(e => e.OccurredAt).ThenByDescending(e => e.Sequence).FirstOrDefaultAsync(ct);
         if (audit is not { Outcome: "Failed", IdentityVerified: true, PayloadTruncated: false, PayloadPreview: { } payload,
                 MetadataJson: { } metadata, ErrorMessage: { } message } ||
-            !CSweet.TrustedServices.WorkspaceOperationErrors.IsRepositoryBusyDiagnostic(message) ||
             JsonSerializer.Deserialize<ToolMetadata>(metadata, JsonOptions) is not { } tool) return null;
-        return new(audit.Id, tool.Capability, payload, message, lease.RuntimeInstanceId, lease.ClaimedAt, audit.OccurredAt);
+        if (tool.RecoverySchema != null)
+        {
+            // A clock window alone cannot distinguish concurrent work on one runtime.
+            // The broker captured the unique active lease before issuing the call.
+            if (tool is not { RecoverySchema: 1, Retryable: true,
+                    FailureCode: CSweet.TrustedServices.WorkspaceOperationErrors.RepositoryBusyCode } ||
+                audit.ParentEventId is not Guid started ||
+                !await db.AuditEvents.AsNoTracking().AnyAsync(o => o.Id == started && o.EntityId == lease.Id &&
+                    o.IdentityVerified && o.EventType == "agent.capability.started" &&
+                    o.OrganizationId == run.OrganizationId && o.ActorInstallationId == installation &&
+                    o.ActorRuntimeInstanceId == lease.RuntimeInstanceId && o.OccurredAt >= lease.ClaimedAt &&
+                    o.OccurredAt <= audit.OccurredAt && o.CorrelationId == audit.CorrelationId, ct)) return null;
+        }
+        else if (!CSweet.TrustedServices.WorkspaceOperationErrors.IsRepositoryBusyDiagnostic(message)) return null;
+        return new(audit.Id, tool.Capability, payload, message, lease.RuntimeInstanceId, lease.ClaimedAt, audit.OccurredAt,
+            tool.RecoverySchema != null);
+    }
+
+    private async Task<bool> BusyQaInspectionAsync(WorkSprintExecution run, WorkStageExecution stage,
+        WorkExecutionAttempt last, W.WorkExecutionOutcomeV1 stop, CancellationToken ct)
+    {
+        if (PolicyKey(stage) != "quality" || stage is not { StageType: WorkOrchestrationStageType.AgentExecution,
+                PrincipalKind: WorkOrchestrationPrincipalKind.AgentInstallation, AgentInstallationId: { } installation,
+                ItemExecution.WorkItem: { MergeCommitSha: { Length: > 0 } commit } ticket } ||
+            stop is not { Disposition: W.WorkExecutionDispositions.Blocked, OutcomeCode: "blocked", Evidence: [],
+                Diagnostics: [var reason], Output: { ValueKind: JsonValueKind.Object } output } ||
+            reason != stop.Summary || reason == W.WorkExecutionDiagnostics.DecisionRequired ||
+            output.EnumerateObject().Count() != 1 || !output.TryGetProperty("qaProcessingError", out var error) ||
+            error.ValueKind != JsonValueKind.String || !error.ValueEquals(reason)) return false;
+        try
+        {
+            if (await LastBusyCallAsync(run, installation, last, ct) is not { Capability: GitWorkspaceCapabilities.Inspect } call ||
+                (!call.Structured && (!IsBusyQaInspection(stage, stop) || !stop.Summary.Contains(call.Error, StringComparison.Ordinal))) ||
+                JsonSerializer.Deserialize<WorkspaceAudit>(call.Payload, JsonOptions) is not { Arguments: { } request } ||
+                request.AssignmentRevision != ticket.AssignmentRevision ||
+                request.PushedCommitSha != null && request.PushedCommitSha != commit ||
+                !await ProjectPipelines.GrantedAsync(db, installation, run.OrganizationId, call.Capability, ct)) return false;
+            return await db.SourceControlWorkspaces.AsNoTracking().AnyAsync(w => w.Id == request.WorkspaceId &&
+                w.OrganizationId == run.OrganizationId && w.WorkItemId == ticket.Id && w.AgentInstallationId == installation &&
+                w.Status == SourceControlWorkspaceStatus.Ready && w.AssignmentRevision == ticket.AssignmentRevision &&
+                w.BaseCommitSha == commit, ct);
+        }
+        catch (JsonException) { return false; }
     }
 
     private async Task<string?> BusyAuthorInspectionAsync(WorkSprintExecution run, WorkStageExecution stage,
@@ -149,7 +190,8 @@ public sealed partial class WorkOrchestrator
             stop is not { Disposition: W.WorkExecutionDispositions.Blocked, OutcomeCode: "blocked" } || !CheckpointStop(stop)) return null;
         try
         {
-            if (await LastBusyCallAsync(run, installation, last, ct) is not { Capability: GitWorkspaceCapabilities.Inspect } call ||
+            if (await LastBusyCallAsync(run, installation, last, ct) is not { Capability: GitWorkspaceCapabilities.Inspect or GitWorkspaceCapabilities.Publish or GitWorkspaceCapabilities.Sync } call ||
+                (call.Capability == GitWorkspaceCapabilities.Sync && !call.Structured) ||
                 JsonSerializer.Deserialize<W.WorkItemDeliverySpecification>(spec, JsonOptions) is not
                     { DeliveryKind: "Code", DeliveryPlanId: not null } delivery) return null;
             return await BusyCheckpointAsync(run, ticket, installation, delivery.RepositoryId, stop, call, ct) is null
@@ -161,16 +203,23 @@ public sealed partial class WorkOrchestrator
     private async Task<RecoveryProof?> BusyCheckpointAsync(WorkSprintExecution run, WorkTask ticket, Guid installation,
         Guid repository, W.WorkExecutionOutcomeV1 stop, BusyCall? audit, CancellationToken ct)
     {
-        if (audit is not { Capability: GitWorkspaceCapabilities.Sync or GitWorkspaceCapabilities.Inspect } ||
+        if (audit is not { Capability: GitWorkspaceCapabilities.Sync or GitWorkspaceCapabilities.Inspect or GitWorkspaceCapabilities.Publish } ||
             JsonSerializer.Deserialize<WorkspaceAudit>(audit.Payload, JsonOptions) is not { Arguments: { } request } call ||
             request.AssignmentRevision != ticket.AssignmentRevision) return null;
 
         var inspect = audit.Capability == GitWorkspaceCapabilities.Inspect;
-        if (inspect)
+        if (audit.Capability == GitWorkspaceCapabilities.Publish)
+        {
+            // A generic provider conflict or lost response cannot authorize a second send.
+            if (!audit.Structured || request.Direction != null ||
+                await SourceControl.WorkspacePublicationJournal.Unconfirmed(db, run.OrganizationId, ticket.Id).AnyAsync(ct))
+                return null;
+        }
+        else if (inspect)
         {
             if (request.Direction != null || call.Result.ValueKind != JsonValueKind.Object ||
                 !call.Result.TryGetProperty("error", out var error) || error.ValueKind != JsonValueKind.String ||
-                !error.ValueEquals(audit.Error) || !JsonElement.DeepEquals(call.Result, JsonSerializer.Deserialize<JsonElement>(stop.Summary)) ||
+                !error.ValueEquals(audit.Error) || (!audit.Structured && !JsonElement.DeepEquals(call.Result, JsonSerializer.Deserialize<JsonElement>(stop.Summary))) ||
                 !await ProjectPipelines.GrantedAsync(db, installation, run.OrganizationId, GitWorkspaceCapabilities.Inspect, ct)) return null;
         }
         else if (request.Direction != "checkpoint" || request.PushedCommitSha == null) return null;

@@ -9,12 +9,14 @@ using Wire = CSweet.WorkManagement.Contracts;
 namespace CSweet.Infrastructure.WorkManagement;
 
 /// <summary>Current facts about the failed owner's operation. A read never grants execution or changes work.</summary>
-public sealed class WorkRecoveryService(CSweetDbContext db, IPersonalTodoService todos,
+public sealed partial class WorkRecoveryService(CSweetDbContext db, IPersonalTodoService todos,
     IScopedActionAuthorizationService authorization, WorkIssueService issues, IEnumerable<IWorkRecoveryAuthorizationPolicy>? policies = null)
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     public async Task<Wire.WorkRecoveryFacts> ReadAsync(Guid org, PersonalTodoActor actor, Wire.ReadWorkRecoveryRequest request, CancellationToken ct)
     {
+        if (request.StageExecutionId is Guid stageId)
+            return await ReadStageAsync(org, actor, request.ItemId, stageId, ct);
         var directory = await todos.ListAsync(org, actor, cancellationToken: ct);
         var view = directory.Boards.SingleOrDefault(b => b.Items.Any(w => w.Id == request.ItemId))
             ?? throw new UnauthorizedAccessException("Recovery requires current access to the assigned work.");
@@ -32,7 +34,7 @@ public sealed class WorkRecoveryService(CSweetDbContext db, IPersonalTodoService
                     (source.Recovery == null ? "Check the worker's current assignment and approved input before retrying." :
                         source.VerifiedRead.HasValue ? "The worker read that revision and completed the stage." :
                         "The original stage has a recovery record. Verify its next result before taking further action.") +
-                    " Requeuing this investigation cannot grant document access.");
+                    " Requeuing this investigation cannot grant document access.") { Operation = source.Operation(org) };
         }
         return (await AssessVisibleItemAsync(org, item, ct)).Facts;
     }

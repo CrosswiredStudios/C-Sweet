@@ -36,6 +36,7 @@ internal sealed partial class FreshTeamSprintPlatform(bool useSoftwareDeveloper 
     private McpAgentSession session = null!;
     private readonly EphemeralDataProtectionProvider protection = new();
     private WorkManagementCapabilityHandler work = null!;
+    private WorkRecoveryCapabilityHandler recovery = null!;
     private ArtifactCapabilityHandler artifacts = null!;
     private WorkstreamGovernanceCapabilityHandler governance = null!;
     public Guid PitchId { get; } = Guid.NewGuid();
@@ -207,6 +208,8 @@ internal sealed partial class FreshTeamSprintPlatform(bool useSoftwareDeveloper 
         governance = new(Db, new TestAuditEventWriter(), new AgentEmployeeIdentityResolver(Db), clock,
             new CSweet.Infrastructure.Communications.CommunicationHubService(Db, new TestAuditEventWriter(), turns, decisions), decisions);
         artifacts = new(Db, new ArtifactDocumentService(Db, new TestAuditEventWriter(), TimeProvider.System), new TestAuditEventWriter(), clock);
+        recovery = new(Db, new WorkRecoveryService(Db, new PersonalTodoService(Db, clock), authorization,
+            new WorkIssueService(Db, authorization, clock)));
         work = new(Db, authorization, new TestAuditEventWriter(), new WorkOrchestrationService(Db, TimeProvider.System, authorization, studio.Client));
     }
 
@@ -411,6 +414,17 @@ internal sealed partial class FreshTeamSprintPlatform(bool useSoftwareDeveloper 
 
     public bool LoseNextChangeSetReply { get; set; }
 
+    public async Task<W.WorkOperationFacts> ReadOperationAsync(Guid itemId, Guid stageId)
+    {
+        var data = await InvokeAsync(Gabriel, W.WorkRecoveryCapabilities.Read,
+            JsonSerializer.SerializeToElement(new W.ReadWorkRecoveryRequest(itemId) { StageExecutionId = stageId }, JsonSerializerOptions.Web));
+        var facts = data.Deserialize<W.WorkRecoveryFacts>(JsonSerializerOptions.Web)!;
+        Assert.False(facts.CanResume);
+        Assert.Equal(itemId, facts.ItemId);
+        Assert.Equal(stageId, facts.Operation!.StageExecutionId);
+        return facts.Operation;
+    }
+
     private async Task<JsonElement> InvokeAsync(AgentCoordinationParticipant actor, string action, JsonElement input)
     {
         if (action == C.WorkOrchestrationActions.Preflight && BeforePreflight != null) await BeforePreflight();
@@ -420,9 +434,9 @@ internal sealed partial class FreshTeamSprintPlatform(bool useSoftwareDeveloper 
             new(new HashSet<string>(), new HashSet<string>(), new HashSet<string> { action }, 1));
         var request = new RequestCapability { RequestId = Guid.NewGuid().ToString(), Capability = action, Payload = JsonPayload.From(JsonSerializer.SerializeToUtf8Bytes(input)) };
         // Exercise the same wire validation as the gateway before dispatching approval requests and reads.
-        if (action is PlatformCapabilities.ArtifactRead or W.DecisionCapabilityNames.ReadV1 or W.DecisionCapabilityNames.RequestV1)
+        if (action is W.WorkRecoveryCapabilities.Read or PlatformCapabilities.ArtifactRead or W.DecisionCapabilityNames.ReadV1 or W.DecisionCapabilityNames.RequestV1)
             JsonSchemaValidator.Validate(input, McpToolCatalog.Registered.Single(t => t.Capability == action).InputSchema);
-        IPlatformCapabilityHandler handler = artifacts.CanHandle(action) ? artifacts : governance.CanHandle(action) ? governance : work;
+        IPlatformCapabilityHandler handler = recovery.CanHandle(action) ? recovery : artifacts.CanHandle(action) ? artifacts : governance.CanHandle(action) ? governance : work;
         await foreach (var response in handler.HandleAsync(session, request, default))
         {
             if (action is C.WorkItemActions.Cancel or C.WorkItemActions.ApplyChangeSet && !response.Succeeded)

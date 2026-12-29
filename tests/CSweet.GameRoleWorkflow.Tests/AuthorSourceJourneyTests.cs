@@ -55,6 +55,8 @@ public sealed class AuthorSourceJourneyTests
             AgentInstallationId = installation, QueuedAt = now, RuntimeDeadlineAt = now.AddMinutes(30) };
         db.AddRange(instance, new AgentInstallation { Id = installation, BusinessId = f.Org.ToString(), IsEnabled = true,
             InstallationKey = Guid.NewGuid(), RevisionStatus = PluginRevisionStatus.Active, SetupState = PluginSetupState.Ready,
+            Grant = new() { Id = Guid.NewGuid(), AgentInstallationId = installation, ProvidedCapabilitiesJson = """["work.execution.run"]""",
+                RequiredCapabilitiesJson = """["artifact.read","artifact.create","work.item.read"]""" },
             PackageVersion = new() { Id = Guid.NewGuid(), ManifestJson = """{"provides":[{"name":"work.execution.run"}]}""" } });
         db.WorkstreamTeamAssignments.Add(new() { Id = Guid.NewGuid(), OrganizationId = f.Org,
             WorkstreamId = f.Project, TeamId = f.Board.TeamId!.Value, StartsAt = now });
@@ -117,6 +119,7 @@ public sealed class AuthorSourceJourneyTests
         db.AddRange(sprint, policy, run);
         await db.SaveChangesAsync();
         var inbox = new AgentWorkInbox(db, new EphemeralDataProtectionProvider(), TimeProvider.System);
+        string? originalRead = null;
         var wake = new WorkDispatchRecoveryTests.Runtime(db);
         var session = new McpAgentSession { Id = Guid.NewGuid(), OrganizationId = f.Org.ToString(), AgentInstallationId = installation,
             RuntimeInstanceId = instance.Id, TickId = instance.TickId };
@@ -127,7 +130,9 @@ public sealed class AuthorSourceJourneyTests
             db.ChangeTracker.Clear();
         }
         await Pulse();
-        var first = Assert.IsType<ClaimedAgentWork>(await inbox.ClaimAsync(session, default));
+        var first = await inbox.ClaimAsync(session, default);
+        var initial = await db.WorkStageExecutions.SingleAsync(x => x.Id == stage.Id);
+        Assert.True(first != null, $"Initial assignment {initial.Status}, {initial.LastOutcomeCode}, {initial.LastError}");
         var firstAssignment = first.Payload.Deserialize<W.WorkExecutionAssignment>(Json)!;
         Assert.Equal(stage.Id, firstAssignment.StageExecutionId);
         var legacy = scenario is not ("fresh" or "development");
@@ -274,6 +279,8 @@ public sealed class AuthorSourceJourneyTests
                     var denied = await new WorkRecoveryService(db, todos, null!, null!).ReadAsync(f.Org,
                         new(f.Technical.Id, supervisor), new(investigation), default);
                     Assert.False(denied.CanResume);
+                    Assert.Equal(W.WorkOperationFacts.Stopped, denied.Operation!.State);
+                    Assert.Null(denied.Operation.ReceiptId);
                     Assert.Equal(Sdk.PlatformCapabilities.ArtifactRead, denied.FailedCapability);
                     Assert.Contains(pins[0].ArtifactId.ToString(), denied.Explanation);
                     await todos.ReconcileAsync();
@@ -290,6 +297,10 @@ public sealed class AuthorSourceJourneyTests
             var facts = await new WorkRecoveryService(db, todos, null!, null!).ReadAsync(f.Org,
                 new(f.Technical.Id, supervisor), new(investigation), default);
             Assert.False(facts.CanResume);
+            Assert.Equal(W.WorkOperationFacts.Waiting, facts.Operation!.State);
+            Assert.Equal(recovery.Id, facts.Operation.ProviderOperationId);
+            Assert.Null(facts.Operation.ReceiptId);
+            originalRead = facts.Operation.OperationKey;
             Assert.Equal(Sdk.PlatformCapabilities.ArtifactRead, facts.FailedCapability);
             Assert.Contains(pins[0].ArtifactId.ToString(), facts.Explanation);
             claim = Assert.IsType<ClaimedAgentWork>(await inbox.ClaimAsync(session, default));
@@ -351,6 +362,12 @@ public sealed class AuthorSourceJourneyTests
                 ActorInstallationId = installation, ActorOrganizationUserId = f.Author.Id,
                 OccurredAt = (await db.WorkExecutionAttempts.SingleAsync(a => a.Id == assignment.AttemptId)).StartedAt!.Value.AddTicks(1) });
             await db.SaveChangesAsync();
+            var verified = await new WorkRecoveryService(db, todos, null!, null!).ReadAsync(f.Org,
+                new(f.Technical.Id, supervisor), new(investigation), default);
+            Assert.Equal(W.WorkOperationFacts.Confirmed, verified.Operation!.State);
+            Assert.Equal(originalRead, verified.Operation.OperationKey);
+            Assert.NotNull(verified.Operation.ReceiptId);
+            Assert.False(verified.CanResume);
             for (var pass = 0; pass < 3; pass++)
             {
                 db.ChangeTracker.Clear();

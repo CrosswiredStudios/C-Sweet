@@ -129,16 +129,28 @@ public sealed partial class WorkDeliveryService
                     await ValidateComputeWaitAsync(plan, execution, CurrentDeliveryStage(execution), wait, ct);
                     return;
                 }
-                else if (operations.Any(x => x.Status is "Pending" or "Dispatching") && wait.RetryAt > now) return;
+                else
+                {
+                    await ValidateComputeWaitAsync(plan, execution, CurrentDeliveryStage(execution), wait, ct);
+                    // A due time is permission to read, never proof of completion. A
+                    // missing or unknown provider outcome cannot authorize a new send.
+                    if (operations.Any(x => !OperationReconciliation.ReadyForReview(x))) return;
+                }
                 await CreateReviewAsync(plan, execution, scope, execution.CurrentStageKey, ct);
             }
             else
             {
                 var pending = retained.Output.Deserialize<WorkDeliveryBuildPending>(Json)!;
+                if (retained.OutcomeCode != "awaiting-build" || pending.CandidateDigest != Candidate(execution)!.Digest)
+                    throw new InvalidOperationException("Reconcile the retained operation against the current candidate before continuing.");
+                await ValidateBuildIdentitiesAsync(plan, execution, pending.BuildIds, false, ct);
                 var builds = await db.DeliveryBuilds.AsNoTracking().Where(x => pending.BuildIds.Contains(x.Id) && x.OrganizationId == plan.OrganizationId).ToListAsync(ct);
                 if (builds.Count != pending.BuildIds.Count) throw new InvalidOperationException("The pending candidate build is unavailable.");
-                if (builds.Any(x => x.Status is "Queued" or "Claimed" or "Running")) return;
-                if (builds.Any(x => x.Status != "Succeeded")) throw new InvalidOperationException("A candidate build failed; inspect its certified-provider evidence and authorize remediation.");
+                var observed = OperationReconciliation.ProviderState(builds.Select(x => x.Status), compute: false);
+                if (observed == WorkOperationFacts.Failed)
+                    throw new InvalidOperationException("A candidate build failed; inspect its certified-provider evidence and authorize remediation.");
+                if (observed != WorkOperationFacts.Confirmed) return;
+                await ValidateBuildIdentitiesAsync(plan, execution, pending.BuildIds, true, ct);
                 await CreateReviewAsync(plan, execution, scope, execution.CurrentStageKey, ct);
             }
         }

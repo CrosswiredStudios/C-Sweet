@@ -23,7 +23,7 @@ public sealed class WorkRecoveryCapabilityHandler(CSweetDbContext db, WorkRecove
             // not a retry grant. Unchanged notifications retain the same recovery basis.
             var tool = facts.FailedCapability is { } capability
                 ? new McpToolCatalog([]).List(new HashSet<string> { capability }).SingleOrDefault() : null;
-            facts = facts with {
+            if (facts.Operation is null) facts = facts with {
                 Basis = MutationContent.Digest(new { facts.Basis,
                     schema = tool?.InputSchema.GetRawText(), implementation = typeof(WorkManagementCapabilityHandler).Module.ModuleVersionId }),
                 Explanation = facts.Explanation + " Recorded failure: " + facts.FailureCode +

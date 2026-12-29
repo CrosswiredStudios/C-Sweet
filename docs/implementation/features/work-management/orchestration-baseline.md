@@ -277,3 +277,71 @@ Use published WorkManagement.Contracts 5.32.0, then SDK and Testing 5.76.0. Rebu
 | RealtyLeadsAI Acquisitions Manager | 0.1.3 |
 
 Only install updates for agents in use. All verification here was local to the harness and package output. No publishing, live installation or change to company data was performed.
+
+## P4 · Recovery and receipts
+
+The nine repositories through P3 were merged and their builds published. The Headquarters image workflow passed once NuGet served all three dependencies. Deployment to a local company is separate.
+
+### What a recovery read can establish
+
+- A project manager or the assigned employee can call `PlatformCapabilityClient.ReadStageRecoveryAsync` with a task or delivery execution ID and the exact current stage ID. Headquarters checks organization, project, active assignment, board visibility and capability grants. A stale traversal or unrelated item is rejected. The SDK rejects an old host that returned unrelated or missing stage facts.
+- `WorkOperationFacts` distinguishes a receipt from an intent, a current provider operation from a timer, and a known failure from an unknown response. The operation key identifies a stage occurrence and its inputs. The basis also reflects current authority, assignment, attempts and observed result. A read cannot release a hold, renew a lease or spend a retry.
+- Use `AttemptsUsed` and `MaximumAttempts` from the owning policy. An absent maximum means this observation does not specify a limit. The caller cannot infer unlimited retries. A prerequisite wait leaves the existing work budget intact.
+- For a denied document read, the personal investigation refers to the underlying stage. Its recovery event is evidence that the platform responded. A confirmation additionally requires the worker's authenticated read of the pinned revision inside the successful successor attempt. The original decision is retained.
+
+### Restart boundaries
+
+| Interruption | What the next host checks |
+| --- | --- |
+| Git inspection, checkpoint, publication or review lock | `LastBusyCallAsync` verifies the broker's typed outcome, authenticated start, lease, runtime and target. Current grants, retained source and remaining attempts still apply. The compatibility path for old audits remains limited to previous diagnostic forms. |
+| Publication | `WorkspacePublicationJournal` records intent and a unique send claim. A prepared intent can resume. A proven pre-write lock releases the send claim. Core saves the provider response before replying. A local projection or cleanup failure can then reuse that response. A send without confirmation stays suspended pending independent reconciliation. |
+| Office and build waits | `OperationReconciliation` reads exact operations in their current environment generation. The scheduler rereads the existing wait when a result arrives or a timer expires. It rechecks candidate, recipe, provider, build outputs and provenance before continuing. Unknown results cannot be treated as successful builds or product defects. |
+| Replacement and revoked permission | An old lease cannot consume the new assignment. Replacement, inventory, approved dependency scope and authority are checked against current records. Expired or revoked access stays stopped. |
+
+A receipt concerns its own operation only. Successful compilation grants no QA verdict. In particular, an uncertain provider result may require an operator to inspect the external system if no authenticated confirmation survived. Never clear the journal to force a replay.
+
+### Regression coverage
+
+Run `scripts/Test-OrchestrationBaseline.ps1 -IncludePostgres` with the isolated database, package feed and Director checkout described above. It includes `AgentDeliveryJourneyTests` for Office capacity, approved restores, worker replacement, software holds and the real Git review and QA loop. The production Game Designer journey checks lost access and proof of the next read. Both developer implementations must keep one logical repair across repeated wakeups and reach independent review with the two validation records.
+
+Run `scripts/Test-OrchestrationLive.ps1` against the approved inference endpoint and saved planning inputs. P4 adds the second checkout interruption and the final authorized QA lease. To verify a historical seventeen-case archive use `-VerifyReports <directory> -P3Archive`. Archive flags are disallowed on a fresh run.
+
+### Building the QA compatibility run
+
+The published QA project keeps its own release pins. Its standalone test project can resolve those older packages even when a sibling root is supplied. To test a candidate, pack Contracts, SDK and Testing into the isolated feed, then supply its NuGet configuration with the following test-only import. The platform live script independently validates the resolved versions in the three output directories and freezes the assemblies before inference.
+
+```powershell
+dotnet test ../CSweet.Agent.QA.VideoGame/tests/CSweet.Agent.QA.VideoGame.Tests -c Release `
+    "-p:RestoreConfigFile=$candidateConfig" `
+    "-p:CustomAfterMicrosoftCommonTargets=$PWD/scripts/OrchestrationQaCandidate.targets" `
+    -p:OrchestrationSdkVersion=5.77.0 -p:OrchestrationTestingVersion=5.77.0 `
+    -p:OrchestrationWorkVersion=5.33.0 --filter "Category!=LiveModel"
+```
+
+### Test boundaries and deployment
+
+The isolated harness runs production callbacks. The deterministic suite controls broker faults, model replies, test credentials, provider confirmations, Office placement and time. The live suite runs the production prompts for the named judgments against the approved endpoint. It still uses controlled projects, saved planning inputs, surrounding fixture decisions and simulated services. A simulated GitHub acknowledgement tests the broker receipt path without creating a remote pull request. These checks do not exercise a running company, a live Office fleet or a real external provider outage.
+
+For deployment, publish Work Management Contracts 5.33.0 and verify NuGet availability before publishing SDK and Testing 5.77.0. Rebuild Headquarters and AgentHost together and restart from Visual Studio. The new selector is optional. Existing employees can benefit from platform recovery without new P4 agent packages. A new agent using the selector must request `work.recovery.read.v1` and have current board access. Keep the existing Installed Agents flow for any earlier releases still pending.
+
+### Final P4 deterministic run
+
+`artifacts/orchestration/d7157e80e0a44104882406a02a242cbe` passed all 1,201 cases with no skips. The reports cover nine starter tests, three independent first-contact tests, 1,073 platform tests, 68 game-role journeys and 48 delivery journeys. The database was a disposable loopback PostgreSQL instance.
+
+- `ReviewPatchPublicationTests` passed five cases including an interrupted confirmation, a lost response and a PostgreSQL review-patch round trip. `P4_core_retains_provider_confirmation_before_returning_to_the_agent_host` passed both internal and GitHub adapter cases.
+- `Busy_inspection_resumes_the_saved_workspace_once` passed 17 cases, `Review_lock_retry_preserves_direction_and_budget` passed 12, and `Only_a_busy_QA_repository_inspection_spends_a_retry` passed seven. Each requires the proper assignment and a bounded retry.
+- `P4_stage_facts_bind_exact_candidate_and_current_authority` passed nine cases. `AuthorSource_access_follows_the_lease_and_recovers_the_original_stage_once` passed 13. A replacement employee, a wrong candidate or a revoked grant cannot turn an earlier observation into authority.
+- The expanded suite initially caught a scheduler error. A recorded dispatch denial awaiting review was treated as a pending provider request. `ReadyForReview` now lets the agent evaluate that denial while the existing broker enforces the actual restore grant. All 16 `Owner_recovers_a_scoped_restore_after_verified_dispatch_history` cases passed. The test fixtures now supply current Office placement, execution grants and the tracked QA employee after a restart.
+
+### Live P4 trials on December 29, 2026
+
+Both runs used `muse-glimmer-1.5` and the same saved Prism Break inputs. The verifier checked the 62 assembly hashes and all 18 test identities in each archive. All 36 execution IDs were distinct. The baseline rebuilt the unit test support DLL between runs. All production hashes matched across runs. The package and project-reference builds used inside each run have different file hashes. Their method names and IL bytes matched across 3,026 QA, 18,278 SDK, 253 Testing and 9,865 Contracts method bodies.
+
+| Run under `artifacts/orchestration` | QA | SDK | Workflow | Sprint 3 | Sprint 3 with a retained fault | Second checkout stop |
+| --- | --- | --- | --- | --- | --- | --- |
+| `live-f16bae550de44a9f9320cc1d8182f1ab` | 4/4 | 4/4 | 10/10 | 16.3 s | 31.4 s | 17.1 s |
+| `live-400d0ce9842044cf9d7e5d9e799ff8d4` | 4/4 | 4/4 | 10/10 | 17.1 s | 31.4 s | 17.3 s |
+
+All four planning trials started Sprint 3, preserved 24 records and 19 findings, and leased new work on attempt one. Each checkout recovery required scope from the manager before the final QA lease. The Engineer and Software Developer each resumed the same stage on attempt three, proved both targets and handed the result to independent review. These timings include live inference and apply to the isolated test scenarios.
+
+The separate contract suite passed 127 tests. SDK verification passed 1,115 deterministic tests plus the two HelloAgent tests. Its four deferred model cases passed in both live runs. The QA suite passed 275 deterministic tests against the candidate packages. The isolated Release API build succeeded with sibling SDK and contract references disabled. It reported the existing nullable warning in `BuildPackageRestore`.

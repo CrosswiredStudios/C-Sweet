@@ -30,12 +30,13 @@ public sealed partial class WorkOrchestrator
     {
         if (stage is not { StageKey: "technical-review", StageType: WorkOrchestrationStageType.AgentExecution,
                 PrincipalKind: WorkOrchestrationPrincipalKind.AgentInstallation, AgentInstallationId: { } installation,
-                ItemExecution.WorkItem: { } ticket } || !InterruptedReview(outcome)) return null;
+                ItemExecution.WorkItem: { } ticket } || !ReviewProcessingStop(outcome)) return null;
         try
         {
             if (await LastBusyCallAsync(run, installation, last, ct) is not
                     { Capability: GitMergeCapabilities.Review or GitWorkspaceCapabilities.History } call ||
-                !outcome.Summary.Contains(call.Error, StringComparison.Ordinal) ||
+                (!call.Structured && (!InterruptedReview(outcome) || !outcome.Summary.Contains(call.Error, StringComparison.Ordinal))) ||
+                !await ProjectPipelines.GrantedAsync(db, installation, run.OrganizationId, call.Capability, ct) ||
                 JsonSerializer.Deserialize<ReviewCall>(call.Payload, JsonOptions)?.Arguments is not { } args) return null;
             var scope = call.Capability == GitWorkspaceCapabilities.History ? args.Assignment : args;
             return scope?.WorkItemId == ticket.Id && scope.AssignmentRevision == ticket.AssignmentRevision ? call : null;

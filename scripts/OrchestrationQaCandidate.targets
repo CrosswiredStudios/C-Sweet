@@ -1,0 +1,9 @@
+<Project>
+  <!-- Only imported explicitly during QA compatibility verification. Keep the
+       released agent's manifest and default package references unchanged. -->
+  <ItemGroup Condition="'$(MSBuildProjectName)' == 'CSweet.Agent.QA.VideoGame' Or '$(MSBuildProjectName)' == 'CSweet.Agent.QA.VideoGame.Tests'">
+    <PackageReference Update="CSweet.Agent.SDK" Version="$(OrchestrationSdkVersion)" />
+    <PackageReference Update="CSweet.Agent.Testing" Version="$(OrchestrationTestingVersion)" />
+    <PackageReference Update="CSweet.WorkManagement.Contracts" Version="$(OrchestrationWorkVersion)" />
+  </ItemGroup>
+</Project>

@@ -411,7 +411,7 @@ public sealed partial class WorkOrchestrator(
                 new { stage.RetryAt, attempt.Attempt });
             return;
         }
-        var busyOperation = IsBusyQaInspection(stage, outcome) ? CSweet.Agent.SDK.GitWorkspaceCapabilities.Inspect :
+        var busyOperation = await BusyQaInspectionAsync(execution, stage, attempt, outcome, cancellationToken) ? CSweet.Agent.SDK.GitWorkspaceCapabilities.Inspect :
             (await BusyReviewCallAsync(execution, stage, attempt, outcome, cancellationToken))?.Capability ??
             await BusyAuthorInspectionAsync(execution, stage, attempt, outcome, cancellationToken);
         if (busyOperation != null &&

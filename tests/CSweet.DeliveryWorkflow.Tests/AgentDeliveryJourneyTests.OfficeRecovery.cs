@@ -80,7 +80,22 @@ public sealed partial class AgentDeliveryJourneyTests
         await recovery.PulseAsync();
         Assert.Null(await restarted.ClaimAsync(session, default));
         Assert.Equal("WaitingForEvidence", (await db.WorkDeliveryExecutions.AsNoTracking().SingleAsync(e => e.Id == current.ExecutionId)).Status);
-        var receipt = await db.ComputeOperations.SingleAsync();
+        // Approval can clear while the original provider request is still in flight.
+        // Expired hints, reconnection and duplicate pulses must not spend another review.
+        foreach (var status in new[] { "Pending", "Running", "Reconciling", "Unknown" })
+        {
+            var active = await db.ComputeOperations.AsTracking().SingleAsync();
+            active.Status = status;
+            active.FailureCode = null;
+            await db.SaveChangesAsync();
+            clock.Now = clock.Now.AddMinutes(10);
+            await recovery.PulseAsync();
+            await recovery.PulseAsync();
+            Assert.Null(await restarted.ClaimAsync(session, default));
+            Assert.Equal(first.WorkId, (await db.AgentWorkItems.SingleAsync(w => w.SourceType == "WorkDeliveryStage")).Id);
+            Assert.Equal(op.Id, (await db.ComputeOperations.SingleAsync()).Id);
+        }
+        var receipt = await db.ComputeOperations.AsTracking().SingleAsync();
         receipt.Status = "Completed";
         receipt.Attempts = 1;
         receipt.CompletedAt = clock.Now;

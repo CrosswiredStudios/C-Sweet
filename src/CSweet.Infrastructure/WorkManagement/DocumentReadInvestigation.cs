@@ -13,6 +13,14 @@ namespace CSweet.Infrastructure.WorkManagement;
 internal sealed record DocumentReadInvestigation(Guid Decision, Guid Stage, Guid Attempt,
     Guid Document, Guid? Revision, Guid Worker, Guid? Recovery, Guid? VerifiedRead)
 {
+    public int AttemptsUsed { get; init; }
+    public W.WorkOperationFacts Operation(Guid org) => new(Stage,
+        MutationContent.Digest(new { org, Stage, Attempt, Document }),
+        MutationContent.Digest(new { org, Document, Revision }),
+        VerifiedRead.HasValue ? W.WorkOperationFacts.Confirmed :
+            Recovery.HasValue ? W.WorkOperationFacts.Waiting : W.WorkOperationFacts.Stopped,
+        Recovery, VerifiedRead, AttemptsUsed, null, null);
+
     private sealed record RecoveryData(Guid Artifact, Guid Revision, Guid User, Guid Installation, string Action);
     private sealed record ReadData(Guid RevisionId);
 
@@ -51,7 +59,8 @@ internal sealed record DocumentReadInvestigation(Guid Decision, Guid Stage, Guid
                     !stopped.Summary.Contains("artifact.read", StringComparison.Ordinal) ||
                     await WorkOrchestrator.DeniedReadAsync(db, org, executor, worker, original, true, ct) is not { EntityId: Guid document } ||
                     !stopped.Summary.Contains(document.ToString("D"), StringComparison.OrdinalIgnoreCase)) return null;
-                return new(decision, stage.Id, original.Id, document, null, worker, null, null);
+                return new(decision, stage.Id, original.Id, document, null, worker, null, null)
+                    { AttemptsUsed = WorkOrchestrator.RetryAttemptCount(stage) };
             }
             if (stopped.Summary != WorkOrchestrator.LegacyDocumentDenial || stage.ItemExecutionId != receipt.ItemExecutionId ||
                 JsonSerializer.Deserialize<RecoveryData>(receipt.DataJson, JsonSerializerOptions.Web) is not { Action: "artifact.read" } recovered ||
@@ -73,7 +82,8 @@ internal sealed record DocumentReadInvestigation(Guid Decision, Guid Stage, Guid
                 verified = reads.FirstOrDefault(r => r.MetadataJson is { } metadata &&
                     JsonSerializer.Deserialize<ReadData>(metadata, JsonSerializerOptions.Web)?.RevisionId == recovered.Revision)?.Id;
             }
-            return new(decision, stage.Id, original.Id, recovered.Artifact, recovered.Revision, recovered.User, receipt.Id, verified);
+            return new(decision, stage.Id, original.Id, recovered.Artifact, recovered.Revision, recovered.User, receipt.Id, verified)
+                { AttemptsUsed = WorkOrchestrator.RetryAttemptCount(stage) };
         }
         catch (JsonException) { return null; }
     }

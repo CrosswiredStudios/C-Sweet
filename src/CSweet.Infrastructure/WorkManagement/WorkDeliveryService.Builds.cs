@@ -7,7 +7,11 @@ namespace CSweet.Infrastructure.WorkManagement;
 public sealed partial class WorkDeliveryService
 {
     private async Task ValidateBuildIdentitiesAsync(WorkDeliveryPlan plan, WorkDeliveryExecution execution,
-        IReadOnlyList<Guid> ids, bool complete, CancellationToken ct)
+        IReadOnlyList<Guid> ids, bool complete, CancellationToken ct) =>
+        await ValidateBuildIdentitiesAsync(db, plan, execution, ids, complete, ct);
+
+    internal static async Task ValidateBuildIdentitiesAsync(Persistence.CSweetDbContext db, WorkDeliveryPlan plan,
+        WorkDeliveryExecution execution, IReadOnlyList<Guid> ids, bool complete, CancellationToken ct)
     {
         var candidate = Candidate(execution)!;
         var branches = Branches(plan).Where(x => x.Scope == execution.Scope && x.ItemId == execution.WorkItemId).ToArray();
