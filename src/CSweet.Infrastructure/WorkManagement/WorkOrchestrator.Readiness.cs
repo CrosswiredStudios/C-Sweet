@@ -54,32 +54,37 @@ public sealed partial class WorkOrchestrator
 
     internal const string ReplanWait = "waiting-for-prerequisites";
 
-    private void ReleaseReplannedItems(WorkSprintExecution run, DateTimeOffset now)
+    private void RefreshPrerequisites(WorkSprintExecution run, WorkItemExecution item, WorkStageExecution stage, DateTimeOffset now)
     {
-        foreach (var item in run.Items.Where(i => i.Status == WorkItemExecutionStatus.Pending))
+        if (item.Status != WorkItemExecutionStatus.Pending) return;
+        var waiting = stage.LastOutcomeCode == ReplanWait && stage.Status == WorkStageExecutionStatus.Backoff;
+        if (!waiting && (stage.Status != WorkStageExecutionStatus.Pending || stage.LastOutcomeCode != null ||
+                stage.Attempts.Count != 0 || item.WorkItem!.WaitingDependencyJson != null)) return;
+        var ticket = item.WorkItem!;
+        var remaining = run.Items.Where(other => other.Status != WorkItemExecutionStatus.Completed &&
+            ticket.Dependencies.Any(d => d.DependsOnWorkItemId == other.WorkItemId))
+            .OrderBy(other => other.WorkItem!.Identifier).ToList();
+        if (remaining.Count > 0)
         {
-            var stage = WorkOrchestrationBoardState.CurrentStage(item);
-            if (stage.LastOutcomeCode != ReplanWait || stage.Status != WorkStageExecutionStatus.Backoff) continue;
-            var ticket = item.WorkItem!;
-            var remaining = run.Items.Where(other => other.Status != WorkItemExecutionStatus.Completed &&
-                ticket.Dependencies.Any(d => d.DependsOnWorkItemId == other.WorkItemId))
-                .Select(other => other.ItemIdentifier).Order().ToArray();
-            if (remaining.Length > 0)
-            {
-                var reason = "Waiting for " + string.Join(", ", remaining);
-                if (reason == ticket.BlockReason) continue;
-                ticket.BlockReason = stage.LastSummary = reason;
-                stage.UpdatedAt = item.UpdatedAt = ticket.UpdatedAt = now;
-                ticket.Revision++;
-                run.Revision++;
-                continue;
-            }
+            var reason = "Waiting for " + string.Join(", ", remaining.Select(i =>
+                string.IsNullOrEmpty(i.ItemIdentifier) ? i.WorkItem!.Identifier : i.ItemIdentifier));
+            if (remaining.Any(i => i.Status is WorkItemExecutionStatus.Cancelled or WorkItemExecutionStatus.Failed))
+                reason += ". The board manager must replace the prerequisite, change scope or cancel this work.";
+            if (waiting && reason == ticket.BlockReason) return;
+            stage.LastOutcomeCode = ReplanWait;
+            stage.Status = WorkStageExecutionStatus.Backoff;
+            stage.LastSummary = ticket.BlockReason = reason;
+        }
+        else
+        {
+            if (!waiting) return;
             stage.Status = WorkStageExecutionStatus.Pending;
-            stage.LastOutcomeCode = stage.LastSummary = null;
-            stage.UpdatedAt = item.UpdatedAt = now;
-            run.Revision++;
+            stage.LastOutcomeCode = stage.LastSummary = ticket.BlockReason = null;
             AddEvent(run, item.Id, stage.Id, null, "stage.prerequisites.completed", new { item.WorkItemId });
         }
+        stage.UpdatedAt = item.UpdatedAt = ticket.UpdatedAt = now;
+        ticket.Revision++;
+        run.Revision++;
     }
 
     internal static Guid? CurrentInputSource(WorkItemExecution item) =>

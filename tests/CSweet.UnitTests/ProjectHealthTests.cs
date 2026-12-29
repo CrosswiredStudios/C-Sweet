@@ -783,12 +783,22 @@ public sealed partial class ProjectHealthTests
         var expected = personal
             ? $"/organizations/{f.Org}/employees/{f.Producer.Id}?tab=personal-board&item={ticket.Id}"
             : $"/organizations/{f.Org}/projects/boards/{f.Board.Id}?item={ticket.Id}";
-        var attention = Assert.Single(await f.Service.ReadAttentionAsync(f.Org, f.Ceo.Id, default));
-        Assert.Equal(expected, attention.InvestigateUri);
-        Assert.Equal("Open blocked item", attention.InvestigateLabel);
-        Assert.Contains($"[Open blocked item]({expected})", Assert.Single(f.Db.CoreConversationMessages).Content);
-        Assert.Contains("Open the affected item", attention.RecommendedAction);
-        Assert.EndsWith($"/communications/{f.Db.CoreConversations.Single().Id}", attention.ActionUri);
+        if (personal)
+        {
+            Assert.Empty(await f.Service.ReadAttentionAsync(f.Org, f.Ceo.Id, default));
+            Assert.Equal(f.Producer.Id, incident.CurrentRecipientId);
+            Assert.Empty(f.Db.ExecutiveDecisions);
+            Assert.Equal(expected, (await f.Service.PresentAsync(incident, default)).Link);
+        }
+        else
+        {
+            var attention = Assert.Single(await f.Service.ReadAttentionAsync(f.Org, f.Ceo.Id, default));
+            Assert.Equal(expected, attention.InvestigateUri);
+            Assert.Equal("Open blocked item", attention.InvestigateLabel);
+            Assert.Contains($"[Open blocked item]({expected})", Assert.Single(f.Db.CoreConversationMessages).Content);
+            Assert.Contains("Open the affected item", attention.RecommendedAction);
+            Assert.EndsWith($"/communications/{f.Db.CoreConversations.Single().Id}", attention.ActionUri);
+        }
 
         // Read current membership rather than the original owner/board captured by the alert.
         var transferredBoard = new WorkBoard { Id = Guid.NewGuid(), OrganizationId = f.Org,

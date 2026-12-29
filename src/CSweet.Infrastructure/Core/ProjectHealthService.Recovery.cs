@@ -10,6 +10,7 @@ public sealed partial class ProjectHealthService
 {
     private async Task RetainManagerRecoveryAsync(ProjectIncident incident, Guid manager, CancellationToken token)
     {
+        if (await ReviewReminderAsync(incident, token)) return;
         await WithdrawIncidentAttentionAsync(incident, token);
         var technicalDiagnostic = await TechnicalPlanningDiagnosticAsync(incident, token);
         if (technicalDiagnostic is not null) RetainTechnicalPlanningDiagnosis(incident, technicalDiagnostic);

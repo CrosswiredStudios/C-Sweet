@@ -233,6 +233,50 @@ public static class WorkBoardEndpoints
             catch (UnauthorizedAccessException) { return Results.Forbid(); }
         });
 
+        orchestrationGroup.MapPost("/policy/preview", async (
+            Guid organizationId, Guid boardId, SaveWorkOrchestrationPolicyRequest request, HttpContext http,
+            IWorkOrchestrationService service, CancellationToken cancellationToken) =>
+        {
+            if (http.User.GetApplicationUserId() is not Guid userId) return Results.Unauthorized();
+            try
+            {
+                return Results.Ok(await service.PreviewPolicyAsync(organizationId, boardId, userId, request, cancellationToken));
+            }
+            catch (UnauthorizedAccessException) { return Results.Forbid(); }
+            catch (WorkBoardManagerRequiredException) { return Results.Conflict(new { error = "board_manager_required" }); }
+        });
+
+        orchestrationGroup.MapGet("/policy/audit", async (
+            Guid organizationId, Guid boardId, Guid? afterExecutionId, HttpContext http,
+            IWorkOrchestrationService service, CancellationToken cancellationToken) =>
+        {
+            if (http.User.GetApplicationUserId() is not Guid userId) return Results.Unauthorized();
+            try
+            {
+                return Results.Ok(await service.AuditPolicyAsync(
+                    organizationId, boardId, userId, afterExecutionId, cancellationToken));
+            }
+            catch (UnauthorizedAccessException) { return Results.Forbid(); }
+            catch (WorkBoardManagerRequiredException) { return Results.Conflict(new { error = "board_manager_required" }); }
+        });
+
+        orchestrationGroup.MapPost("/executions/{executionId:guid}/repair-queue", async (
+            Guid organizationId, Guid boardId, Guid executionId, RepairRetainedQueueRequest request, HttpContext http,
+            IWorkOrchestrationService service, CancellationToken cancellationToken) =>
+        {
+            if (http.User.GetApplicationUserId() is not Guid userId) return Results.Unauthorized();
+            try
+            {
+                var receipt = await service.RepairRetainedQueueAsync(organizationId, boardId, executionId, userId, request, cancellationToken);
+                return Results.Ok(new { receipt });
+            }
+            catch (UnauthorizedAccessException) { return Results.Forbid(); }
+            catch (WorkBoardManagerRequiredException) { return Results.Conflict(new { error = "board_manager_required" }); }
+            catch (KeyNotFoundException) { return Results.NotFound(); }
+            catch (Microsoft.EntityFrameworkCore.DbUpdateConcurrencyException) { return Results.Conflict(new { error = "execution_changed" }); }
+            catch (InvalidOperationException) { return Results.Conflict(new { error = "queue_repair_unavailable" }); }
+        });
+
         orchestrationGroup.MapPost("/policy/revisions", async (
             Guid organizationId,
             Guid boardId,
@@ -247,6 +291,10 @@ public static class WorkBoardEndpoints
             {
                 return Results.Ok(await service.SavePolicyRevisionAsync(
                     organizationId, boardId, userId.Value, request, cancellationToken));
+            }
+            catch (WorkOrchestrationValidationException ex)
+            {
+                return Results.BadRequest(new { error = "invalid_orchestration_policy", message = ex.Message, errors = ex.Errors });
             }
             catch (UnauthorizedAccessException) { return Results.Forbid(); }
             catch (KeyNotFoundException) { return Results.NotFound(); }
@@ -274,6 +322,10 @@ public static class WorkBoardEndpoints
             {
                 return Results.Ok(await service.PublishPolicyRevisionAsync(
                     organizationId, boardId, userId.Value, request, cancellationToken));
+            }
+            catch (WorkOrchestrationValidationException ex)
+            {
+                return Results.BadRequest(new { error = "invalid_orchestration_policy", message = ex.Message, errors = ex.Errors });
             }
             catch (UnauthorizedAccessException) { return Results.Forbid(); }
             catch (KeyNotFoundException) { return Results.NotFound(); }

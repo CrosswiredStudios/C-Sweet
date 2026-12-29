@@ -1,4 +1,4 @@
-﻿using CSweet.Contracts.Communications;
+using CSweet.Contracts.Communications;
 using CSweet.Contracts.Compute;
 using CSweet.Contracts.Core;
 using CSweet.Contracts.Realtime;
@@ -49,7 +49,7 @@ public static class OverviewAttentionItems
 
     public static IReadOnlyList<PendingAgentQuestionResponse> StandaloneQuestions(IReadOnlyList<PendingAgentQuestionResponse>? questions,
         IReadOnlyList<ProjectIncidentAttentionResponse>? incidents) => (questions ?? []).Where(x =>
-            x.Decision.IncidentId is not { } id || !(incidents ?? []).Any(i => i.Id == id)).ToArray();
+            x.Decision.IncidentId is null || incidents is null).ToArray();
 
     // Used while the full issue directory is unavailable. Only join records with an explicit link.
     public static OverviewIssueDirectory FallbackIssues(IReadOnlyList<BlockedWorkAttentionResponse>? work,
@@ -81,6 +81,7 @@ public static class OverviewAttentionItems
         }
         foreach (var q in (questions ?? []).Where(q => IsPending(q.Decision.Status)))
         {
+            if (q.Decision.IncidentId.HasValue && incidents?.Any(i => i.MatchesPendingQuestion(q)) != true) continue;
             var key = keys.GetValueOrDefault(q.Decision.IncidentId ?? q.Decision.Id) ?? "question:" + q.Decision.Id.ToString("N");
             rows.Add(new(key, null, null, "", q.Decision.Prompt, "", q.AgentName, "", true, false, [], [q], [], "")
                 { OwnerOrganizationUserId = q.AgentOrganizationUserId });

@@ -153,9 +153,8 @@ public sealed partial class WorkDispatchRecoveryTests
         string[] capabilities = review ? [Sdk.GitMergeCapabilities.Review] :
             [Sdk.GitWorkspaceCapabilities.Prepare, Sdk.GitWorkspaceCapabilities.Publish, Sdk.GitWorkspaceCapabilities.Sync];
         if (inspection is not (null or "revoked")) capabilities = [.. capabilities, Sdk.GitWorkspaceCapabilities.Inspect];
+        state.Installation.Grant!.RequiredCapabilitiesJson = scenario == "revoked" ? "[]" : JsonSerializer.Serialize(capabilities);
         db.AddRange(state.Installation.PackageVersion, supervisor, manager, worker, assignment, process,
-            new AgentInstallationGrant { Id = Guid.NewGuid(), AgentInstallationId = installation,
-                RequiredCapabilitiesJson = scenario == "revoked" ? "[]" : JsonSerializer.Serialize(capabilities) },
             new TeamRepositoryPolicy { Id = Guid.NewGuid(), OrganizationId = org, TeamId = team, RepositoryId = repo },
             new TeamMembership { Id = Guid.NewGuid(), OrganizationId = org, OrganizationUserId = worker.Id, TeamId = team },
             new WorkSprint { Id = run.SprintId, OrganizationId = org, BoardId = board.Id, Status = WorkSprintStatus.Active });
@@ -219,7 +218,8 @@ public sealed partial class WorkDispatchRecoveryTests
         }
         await Inbox().CompleteAsync(session, claim.WorkId, claim.Attempt, claim.LeaseToken, new(true, blocked.Value, null), default);
         await Restart().PulseAsync();
-        Assert.Equal(advisory ? WorkStageExecutionStatus.Completed : WorkStageExecutionStatus.Blocked, stage.Status);
+        Assert.Equal(advisory ? WorkStageExecutionStatus.Completed : WorkStageExecutionStatus.Blocked,
+            (await db.WorkStageExecutions.AsNoTracking().SingleAsync(s => s.Id == stage.Id)).Status);
         var decisionId = Guid.NewGuid();
         if (review && !advisory)
         {
@@ -302,7 +302,7 @@ public sealed partial class WorkDispatchRecoveryTests
             var receiver = new AgentTestHost(new AssignedWorker(assignments[1].OrganizationUserId!.Value), new Sdk.AgentTestRuntime(),
                 businessId: org.ToString(), installationId: successor.AgentInstallationId.ToString());
             var receipt = await receiver.ExecuteCapabilityAsync(lease.Name, lease.Payload);
-            Assert.Equal(handed.AttemptId, receipt.Value!.Value.GetProperty("accepted").GetGuid());
+            Assert.Equal(handed.AttemptId, receipt.Value!.Value.GetProperty("attemptId").GetGuid());
             await Pulse();
             Assert.Equal(advisory ? 0 : 1, await db.WorkOrchestrationEvents.CountAsync(e => e.EventType == "stage.review.correction-directed"));
             Assert.Equal(2, await db.WorkExecutionAttempts.CountAsync());
@@ -349,7 +349,7 @@ public sealed partial class WorkDispatchRecoveryTests
                 var updated = new AgentTestHost(new AssignedWorker(assignments[1].OrganizationUserId!.Value), new Sdk.AgentTestRuntime(),
                     businessId: org.ToString(), installationId: successor.AgentInstallationId.ToString());
                 var acceptedWork = await updated.ExecuteCapabilityAsync(newLease.Name, newLease.Payload);
-                Assert.Equal(resumedAuthor.AttemptId, acceptedWork.Value!.Value.GetProperty("accepted").GetGuid());
+                Assert.Equal(resumedAuthor.AttemptId, acceptedWork.Value!.Value.GetProperty("attemptId").GetGuid());
                 await Pulse();
                 Assert.Single(await db.WorkOrchestrationEvents.Where(e => e.EventType == "stage.executor-update.recovery").ToListAsync());
                 Assert.Null(await Inbox().ClaimAsync(successor, default));
@@ -382,7 +382,7 @@ public sealed partial class WorkDispatchRecoveryTests
             var receiver = new AgentTestHost(new AssignedWorker(assignments[1].OrganizationUserId!.Value), new Sdk.AgentTestRuntime(),
                 businessId: org.ToString(), installationId: reviewer!.AgentInstallationId.ToString());
             var receipt = await receiver.ExecuteCapabilityAsync(lease.Name, lease.Payload);
-            Assert.Equal(reviewAssignment.AttemptId, receipt.Value!.Value.GetProperty("accepted").GetGuid());
+            Assert.Equal(reviewAssignment.AttemptId, receipt.Value!.Value.GetProperty("attemptId").GetGuid());
             await Pulse();
             var recovered = await db.WorkOrchestrationEvents.SingleAsync(e => e.EventType == "stage.publication.recovered");
             Assert.Equal(original.AttemptId, recovered.AttemptId);
@@ -429,7 +429,7 @@ public sealed partial class WorkDispatchRecoveryTests
         var fresh = new AgentTestHost(new AssignedWorker(worker.Id), new Sdk.AgentTestRuntime(),
             businessId: org.ToString(), installationId: installation.ToString());
         var accepted = await fresh.ExecuteCapabilityAsync(next.Name, next.Payload);
-        Assert.Equal(resumed.AttemptId, accepted.Value!.Value.GetProperty("accepted").GetGuid());
+        Assert.Equal(resumed.AttemptId, accepted.Value!.Value.GetProperty("attemptId").GetGuid());
         await Pulse();
         Assert.Equal(WorkStageExecutionStatus.Running, (await db.WorkStageExecutions.SingleAsync()).Status);
         Assert.Equal(2, await db.WorkExecutionAttempts.CountAsync());
@@ -480,7 +480,7 @@ public sealed partial class WorkDispatchRecoveryTests
         var afterRepair = new AgentTestHost(new AssignedWorker(worker.Id), new Sdk.AgentTestRuntime(),
             businessId: org.ToString(), installationId: installation.ToString());
         var pickedUp = await afterRepair.ExecuteCapabilityAsync(later.Name, later.Payload);
-        Assert.Equal(laterReview.AttemptId, pickedUp.Value!.Value.GetProperty("accepted").GetGuid());
+        Assert.Equal(laterReview.AttemptId, pickedUp.Value!.Value.GetProperty("attemptId").GetGuid());
         await Pulse();
         Assert.Single(await db.WorkOrchestrationEvents.Where(e => e.EventType == "stage.review.direction-received").ToListAsync());
         Assert.Null(await Inbox().ClaimAsync(session, default));

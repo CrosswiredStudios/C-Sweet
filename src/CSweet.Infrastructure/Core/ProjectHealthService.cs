@@ -179,6 +179,9 @@ public sealed partial class ProjectHealthService(CSweetDbContext db, ProjectHeal
                 : "Authoritative project evidence confirms recovery.", token);
             else
             {
+                if (await db.CoreOrganizationUsers.AsNoTracking().AnyAsync(u => u.Id == incident.CurrentRecipientId &&
+                        u.EmployeeType == EmployeeType.Human, token) && await ReviewReminderAsync(incident, token))
+                    continue;
                 var observations = new Dictionary<Guid, HealthObservation> { [project.Id] = observation };
                 if (!await IncidentRequiresOwnerInputAsync(incident, token, observations))
                     await WithdrawIncidentAttentionAsync(incident, token);
@@ -265,6 +268,7 @@ public sealed partial class ProjectHealthService(CSweetDbContext db, ProjectHeal
             incident.MissingEvidence = "No active human owner or valid next manager is available. Delivery remains pending.";
             incident.Revision++; return;
         }
+        if (next.EmployeeType == EmployeeType.Human && await ReviewReminderAsync(incident, token)) return;
         history.Add(new(incident.CurrentRecipientId, next.Id, clock.GetUtcNow(), ProjectHealthReader.Safe(reason)));
         incident.HistoryJson = JsonSerializer.Serialize(history, Json);
         incident.CurrentRecipientId = next.Id; incident.Revision++;

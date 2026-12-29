@@ -115,7 +115,10 @@ public sealed class BootstrapTeamRosterTests
         db.OrganizationTeams.Add(new() { Id = teamId, OrganizationId = organization, Name = "Game", LeadOrganizationUserId = leadId });
         db.TeamMemberships.Add(new() { Id = Guid.NewGuid(), OrganizationId = organization, TeamId = teamId, OrganizationUserId = leadId });
         db.AgentInstallations.Add(new() { Id = leadInstallation, BusinessId = organization.ToString("D"), IsEnabled = true,
-            PackageVersion = new() { Id = Guid.NewGuid(), AgentId = "producer", ManifestJson = "{}" },
+            PackageVersion = new() { Id = Guid.NewGuid(), AgentId = "producer", ManifestJson = """
+                {"provides":[{"name":"work.execution.run","idempotency":"work-item"},
+                 {"name":"consult.review.v1","idempotency":"caller-key"}]}
+                """ },
             RevisionStatus = PluginRevisionStatus.Active,
             Grant = new() { Id = Guid.NewGuid(), AgentInstallationId = leadInstallation,
                 ProvidedCapabilitiesJson = "[\"work.execution.run\"]", RequiredCapabilitiesJson = "[\"platform.artifact.read.v1\"]" },
@@ -135,6 +138,11 @@ public sealed class BootstrapTeamRosterTests
             // The CD is deliberately not a member and no Workstream exists yet.
             Assert.DoesNotContain(db.TeamMemberships, x => x.OrganizationUserId == actor);
             var json = response.Payload.ToStringUtf8();
+            var peer = Assert.Single(JsonSerializer.Deserialize<TeamRosterV2Response>(json, JsonSerializerOptions.Web)!.Team!.Members);
+            Assert.True(TeamDiscovery.Assess(peer, "work.execution.run").Eligible);
+            Assert.Equal("grant_required", TeamDiscovery.Assess(peer, "consult.review.v1").Gap);
+            Assert.False(TeamDiscovery.Assess(peer, "platform.artifact.read.v1").Eligible);
+            Assert.False(TeamDiscovery.Assess(peer, "consult.review.v2").Eligible);
             Assert.True(json.Contains("work.execution.run"), json);
             Assert.Contains("platform.artifact.read.v1", json);
         }

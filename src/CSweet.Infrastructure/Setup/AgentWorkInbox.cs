@@ -766,8 +766,23 @@ public sealed partial class AgentWorkInbox(
         attempt.LastConfirmedAt = now;
         attempt.FinishedAt = now;
         attempt.CompletionHash = completionHash;
+        // Bind validation to the protected assignment. An old client may omit the local check.
+        // Keep the original completion hash for idempotent redelivery even on rejection.
+        if (completion.Succeeded && item.SourceType == "WorkStageExecution" &&
+            item.Name == Shared.WorkManagementCapabilityNames.ExecutionRun)
+        {
+            using var payload = JsonDocument.Parse(_protector.Unprotect(item.ProtectedPayload));
+            if (payload.RootElement.TryGetProperty("resultContract", out var contractJson) &&
+                contractJson.ValueKind != JsonValueKind.Null &&
+                payload.RootElement.Deserialize<Shared.WorkExecutionAssignment>(JsonSerializerOptions.Web) is { ResultContract: { } contract } task &&
+                contract.CheckSubmission(task, completion.Value) is { } issue)
+            {
+                completion = new(false, null, issue.ToString(), Shared.WorkResultContract.RejectionCode, false);
+                bytes = JsonSerializer.SerializeToUtf8Bytes(completion);
+            }
+        }
         item.ProtectedResult = _protector.Protect(bytes);
-        item.ResultHash = completionHash;
+        item.ResultHash = Convert.ToHexString(SHA256.HashData(bytes));
         item.Status = AgentWorkStatus.Completed;
         attempt.WorkSucceeded = completion.Succeeded;
         item.CompletedAt = now;

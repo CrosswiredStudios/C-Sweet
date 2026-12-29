@@ -91,6 +91,7 @@ public sealed partial class WorkItemMutationEngine(CSweetDbContext db, TimeProvi
         await ReconcileRequirementInvestigationsAsync(now, cancellationToken);
         await WakeResolvedManagerReviewsAsync(now, cancellationToken);
         await RecoverBlockedCoordinationCommitmentsAsync(now, cancellationToken);
+        await RetireCompletionTrackersAsync(now, cancellationToken);
         await RecoverAgentUpdatedBlockedWorkAsync(now, cancellationToken);
         await RecoverProviderBlockedWorkAsync(now, cancellationToken);
         await RecoverAgentFailureWithBackoffAsync(now, cancellationToken);

@@ -18,6 +18,17 @@ public interface IWorkOrchestrationService
         Guid organizationId, Guid boardId, Guid applicationUserId,
         CancellationToken cancellationToken = default);
 
+    Task<WorkPolicyAnalysis> PreviewPolicyAsync(
+        Guid organizationId, Guid boardId, Guid applicationUserId, SaveWorkOrchestrationPolicyRequest request,
+        CancellationToken cancellationToken = default);
+
+    Task<Guid> RepairRetainedQueueAsync(Guid organizationId, Guid boardId, Guid executionId, Guid applicationUserId,
+        RepairRetainedQueueRequest request, CancellationToken cancellationToken = default);
+
+    Task<WorkPolicyAudit> AuditPolicyAsync(
+        Guid organizationId, Guid boardId, Guid applicationUserId, Guid? afterExecutionId = null,
+        CancellationToken cancellationToken = default);
+
     Task<WorkOrchestrationPolicyRevision> SavePolicyRevisionAsync(
         Guid organizationId, Guid boardId, Guid applicationUserId,
         SaveWorkOrchestrationPolicyRequest request,

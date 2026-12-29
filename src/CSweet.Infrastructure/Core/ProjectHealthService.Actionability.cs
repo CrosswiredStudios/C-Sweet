@@ -15,11 +15,11 @@ public sealed partial class ProjectHealthService
         if (incident.Status != "Open" ||
             incident.Disposition is IncidentDispositions.Investigating or IncidentDispositions.AwaitingRecovery &&
             incident.ReviewAt > clock.GetUtcNow()) return false;
-        if (OwnerReport(incident) is { } report &&
-            report.SourceHash != (await CurrentIncidentStateAsync(incident, token)).Hash) return false;
-        // A failure is evidence for manager recovery, not by itself a request for human input.
-        // Legacy reports must be reassessed; never infer authority from their prose or choices.
-        if (OwnerReport(incident) is not { RequiresOwnerInput: true, OwnerInputReason: { Length: > 0 } }) return false;
+        if (OwnerReport(incident) is not { RequiresOwnerInput: true, OwnerInputReason: { Length: > 0 },
+                DecisionTarget: { } target } report || incident.ReporterOrganizationUserId is not Guid reporter ||
+            target.RequiredRespondentId is Guid required && required != incident.CurrentRecipientId ||
+            !MatchesTarget(report, await CurrentIncidentStateAsync(incident, token)) ||
+            !await CurrentAuthorityAsync(incident, reporter, token)) return false;
         if (await IsPlanningReplyRecoveryAsync(incident, token)) return false;
         return await HasCurrentIncidentFailureAsync(incident, token, observations);
     }

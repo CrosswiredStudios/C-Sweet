@@ -240,9 +240,9 @@ public sealed partial class WorkOrchestrator
             { wait.Request.Need, response.Id, response.Revision, response.Body }, JsonOptions), "application/json"));
     }
 
-    private async Task ReconcileInputsAsync(WorkSprintExecution run, WorkOrchestrationPolicyRevision policy, DateTimeOffset now, CancellationToken ct)
+    private async Task ReconcileInputsAsync(WorkSprintExecution run, WorkOrchestrationPolicyRevision policy, DateTimeOffset now, CancellationToken ct, Guid onlyItem)
     {
-        foreach (var item in run.Items.Where(i => i.Status == WorkItemExecutionStatus.Pending && i.WorkItem!.WaitingDependencyJson != null))
+        foreach (var item in run.Items.Where(i => i.Id == onlyItem && i.Status == WorkItemExecutionStatus.Pending && i.WorkItem!.WaitingDependencyJson != null))
         {
             var stage = WorkOrchestrationBoardState.CurrentStage(item);
             if (stage.Status != WorkStageExecutionStatus.Backoff || stage.LastOutcomeCode != WorkInputRequest.OutcomeCode ||

@@ -103,8 +103,8 @@ public sealed partial class WorkDispatchRecoveryTests
         var session = new McpAgentSession { Id = Guid.NewGuid(), OrganizationId = org.ToString(), AgentInstallationId = state.Installation.Id,
             RuntimeInstanceId = process.Id, TickId = process.TickId };
         var capabilities = new[] { Sdk.GitWorkspaceCapabilities.Prepare, Sdk.GitWorkspaceCapabilities.Inspect, Sdk.GitWorkspaceCapabilities.Cleanup };
-        db.AddRange(process, reviewer, new AgentInstallationGrant { Id = Guid.NewGuid(), AgentInstallationId = state.Installation.Id,
-            RequiredCapabilitiesJson = scenario == "revoked" ? "[]" : JsonSerializer.Serialize(capabilities) },
+        state.Installation.Grant!.RequiredCapabilitiesJson = scenario == "revoked" ? "[]" : JsonSerializer.Serialize(capabilities);
+        db.AddRange(process, reviewer,
             new TeamRepositoryPolicy { Id = Guid.NewGuid(), OrganizationId = org, TeamId = team, RepositoryId = repo },
             new TeamMembership { Id = Guid.NewGuid(), OrganizationId = org, OrganizationUserId = reviewer.Id, TeamId = team,
                 EndedAt = scenario == "removed" ? now : null },
@@ -172,7 +172,8 @@ public sealed partial class WorkDispatchRecoveryTests
             Assert.True(blocked.Succeeded, blocked.Error);
             await Inbox().CompleteAsync(session, claim.WorkId, claim.Attempt, claim.LeaseToken, new(true, blocked.Value, null), default);
             await Restart().PulseAsync();
-            Assert.Equal(WorkStageExecutionStatus.Blocked, stage.Status);
+            Assert.Equal(WorkStageExecutionStatus.Blocked, (await db.WorkStageExecutions.SingleAsync(s => s.Id == stage.Id)).Status);
+            ticket = await db.CoreWorkTasks.SingleAsync(t => t.Id == ticket.Id);
             if (scenario == "operator-hold") { ticket.BlockReason = "Paused by manager"; await db.SaveChangesAsync(); }
             db.ChangeTracker.Clear();
             var replay = await Inbox().EnqueueAssignmentAsync(old, attempt.IdempotencyKey, default);
@@ -202,7 +203,7 @@ public sealed partial class WorkDispatchRecoveryTests
             businessId: org.ToString(), installationId: state.Installation.Id.ToString());
         var accepted = await fresh.ExecuteCapabilityAsync(next.Name, next.Payload);
         Assert.True(accepted.Succeeded, accepted.Error);
-        Assert.Equal(assignment.AttemptId, accepted.Value!.Value.GetProperty("accepted").GetGuid());
+        Assert.Equal(assignment.AttemptId, accepted.Value!.Value.GetProperty("attemptId").GetGuid());
         db.ChangeTracker.Clear();
         await Restart().PulseAsync();
         Assert.Equal(WorkStageExecutionStatus.Running, (await db.WorkStageExecutions.SingleAsync()).Status);

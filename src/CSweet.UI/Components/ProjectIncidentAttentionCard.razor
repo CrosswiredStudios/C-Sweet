@@ -27,7 +27,7 @@ else
         {
             <details class="incident-diagnostics"><summary>@L["ProjectIncidentAttentionCard.TechnicalDetails"]</summary><pre>@Incident.DiagnosticDetails</pre></details>
         }
-        @if (ShowDecision && Incident.ResolutionDecision is { } decision && Incident.ReportConversationId is { } chat)
+        @if (ShowDecision && Incident.HasPendingDecision && Incident.ResolutionDecision is { } decision && Incident.ReportConversationId is { } chat)
         {
             <DecisionPrompt Content="@decision.Prompt" />
             <IncidentResolutionChoices @key="decision.Id" OrganizationId="OrganizationId" ConversationId="chat" Decision="decision" Answered="RefreshRequested" />

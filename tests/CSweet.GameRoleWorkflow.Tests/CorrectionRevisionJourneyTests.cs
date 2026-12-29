@@ -36,8 +36,18 @@ public sealed partial class FreshTeamSprintJourneyTests
     public Task Returned_plan_starts_third_sprint_and_leases_only_new_work_once(bool alternate) =>
         RunRevisionJourneyAsync(false, alternate);
 
+    [SavedReviewFact, Trait("Category","LiveModel"), Trait("Category","AgentHarness")]
+    public Task Live_returned_plan_isolates_a_retained_queue_during_pickup() =>
+        RunRevisionJourneyAsync(true, isolate: true);
+
+    [Theory, Trait("Category","AgentHarness")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task P2_returned_plan_leases_beside_a_retained_fault(bool alternate) =>
+        RunRevisionJourneyAsync(false, alternate, isolate: true);
+
     private sealed record BoardRow(Guid Id, string Title, string Identifier, string Status, string Description, string Kind, bool IsExecutable);
-    private async Task RunRevisionJourneyAsync(bool live, bool alternate = false)
+    private async Task RunRevisionJourneyAsync(bool live, bool alternate = false, bool isolate = false)
     {
         var json = JsonSerializerOptions.Web;
         T Load<T>(string name) => JsonSerializer.Deserialize<T>(File.ReadAllText(Path.Combine(
@@ -94,11 +104,18 @@ public sealed partial class FreshTeamSprintJourneyTests
         var task = Assert.Single(all,t => t.IsExecutable && !prior.ContainsKey(t.Id));
         Assert.Equal(sprint.Id,task.SprintId);
         Assert.NotNull(task.EstimateProvenanceJson);
+        // Inject only the historical fault and its control in the isolated fixture.
+        // Leave the producer's published task, policy and assignment unchanged.
+        if (isolate) await platform.AddRetainedCursorsAsync(sprint.Id, column);
         var lease = Assert.IsType<CSweet.Infrastructure.Setup.ClaimedAgentWork>(await platform.ClaimAsync(platform.Engineer));
         var assignment = lease.Payload.Deserialize<WorkExecutionAssignment>(json)!;
+        Assert.NotNull(assignment.ResultContract);
+        Assert.Equal(WorkSchema.Version, assignment.ResultContract.Version);
+        Assert.NotEmpty(assignment.PermittedOutcomes);
         Assert.Equal(task.Id,assignment.ItemId);
         Assert.Equal(sprint.Id,assignment.SprintId);
         Assert.Equal(1,lease.Attempt);
+        if (isolate) await platform.VerifyIsolatedPickupAsync(sprint.Id, task.Id, lease.WorkId);
         output.WriteLine($"Sprint {sprint.Sequence} active, {task.Title}, attempt {lease.Attempt}. Preserved {old.Length} records, {findings.Length} findings.");
     }
 

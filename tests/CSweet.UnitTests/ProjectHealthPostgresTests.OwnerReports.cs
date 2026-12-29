@@ -57,7 +57,7 @@ public sealed partial class ProjectHealthPostgresTests
                 "No confirmed recovery.", "Coordinate a brief revision.",
                 [new("reconcile", "Reconcile the brief", "Coordinate the accepted direction", "Coordinate a revision with the accountable employee."),
                  new("evidence", "Collect facts", "Identify missing evidence", "Identify and request the missing logistics facts.")], "reconcile", current.Hash)
-                { RequiresOwnerInput = true, OwnerInputReason = "Confirm the budget needed for delivery." };
+                { DecisionTarget = current.DecisionTarget, RequiresOwnerInput = true, OwnerInputReason = "Confirm the budget needed for delivery." };
             await health.ReportAsync(organization.Id, reporter.Id, new(incident.Id, incident.Revision, "report", "Current blocker", "Recorded direction needs reconciliation",
                 "Missing logistics facts", report.NextStep) { OwnerReport = report }, default);
             await db.Database.ExecuteSqlRawAsync("""

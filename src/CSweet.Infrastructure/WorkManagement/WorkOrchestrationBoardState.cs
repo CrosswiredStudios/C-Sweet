@@ -113,9 +113,9 @@ internal static partial class WorkOrchestrationBoardState
     /// ticket needs, and moving the card back to a ready column retries it.
     /// </summary>
     internal static async Task ParkBlockedCardsAsync(
-        CSweetDbContext db, WorkSprintExecution execution, DateTimeOffset now, CancellationToken token)
+        CSweetDbContext db, WorkSprintExecution execution, DateTimeOffset now, CancellationToken token, Guid? onlyItem = null)
     {
-        var parked = execution.Items.Where(x => x.WorkItem is not null &&
+        var parked = execution.Items.Where(x => (onlyItem == null || x.Id == onlyItem) && x.WorkItem is not null &&
                 CurrentStage(x) is
                     { Status: WorkStageExecutionStatus.Blocked or WorkStageExecutionStatus.Failed })
             .ToList();

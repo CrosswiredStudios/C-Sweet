@@ -19,15 +19,10 @@ public sealed partial class WorkOrchestrationService
         var delivery = JsonSerializer.Deserialize<WorkItemDeliverySpecification>(item.DeliverySpecificationJson!, JsonOptions)!;
         if (delivery.DeliveryKind == "Artifact" && stage.StageKey is "development" or "specialist-execution")
         {
-            if (request.OutcomeCode != "artifact-delivered" ||
-                !WorkDeliveryService.TryDocument(request.Output, out var artifactId, out var revisionId, out var digest))
+            if (request.OutcomeCode != "artifact-delivered")
                 throw new InvalidOperationException("Deliver an exact document revision and digest for independent QA.");
-            var authored = await db.ArtifactRevisions.AsNoTracking().Include(x => x.Artifact).SingleOrDefaultAsync(x =>
-                x.Id == revisionId && x.ArtifactId == artifactId && x.OrganizationId == item.OrganizationId, ct);
-            if (authored?.Artifact is not { ArchivedAt: null } artifact || artifact.OriginWorkItemId != item.Id ||
-                authored.CreatedByOrganizationUserId != stage.OrganizationUserId || authored.CreatedByAgentInstallationId is not null ||
-                authored.ContentSha256 != digest || Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(authored.Content))) != digest)
-                throw new InvalidOperationException("The document revision does not match the current task, author or content digest.");
+            if (await WorkArtifactProof.ValidateAsync(db, item.OrganizationId, item.BoardId!.Value, stage, request.Output, ct) is { } error)
+                throw new InvalidOperationException(error);
             return;
         }
         var authors = stage.ItemExecution.Stages.Where(x => x.StageKey is "development" or "specialist-execution").ToArray();

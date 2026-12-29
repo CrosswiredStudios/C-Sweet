@@ -105,8 +105,10 @@ public sealed partial class WorkDispatchRecoveryTests
             installation.ConfigurationSyncStatus = AgentConfigurationSyncStatus.Current;
             installation.RevisionStatus = PluginRevisionStatus.Active;
             var skill = stage == "technical-review" ? Shared.ReviewVerification.ReviewerSkill : Shared.ReviewVerification.VerifierSkill;
-            installation.PackageVersion = new() { Id = Guid.NewGuid(), ManifestJson = scenario == "fresh"
-                ? JsonSerializer.Serialize(new { rolePolicy = new { specializationKeys = new[] { skill } } }) : "{}" };
+            installation.Grant ??= ExecutionGrant();
+            installation.PackageVersion = new() { Id = Guid.NewGuid(), ManifestJson = JsonSerializer.Serialize(new {
+                provides = new[] { new { name = "work.execution.run" } },
+                rolePolicy = new { specializationKeys = scenario == "fresh" ? new[] { skill } : Array.Empty<string>() } }) };
             db.Add(installation.PackageVersion);
             if (installation != state.Installation) db.Add(installation);
             db.AddRange(employee, new TeamMembership { Id = Guid.NewGuid(), TeamId = team, OrganizationId = org, OrganizationUserId = employee.Id });
@@ -119,9 +121,8 @@ public sealed partial class WorkDispatchRecoveryTests
         var reviewer = Assign("technical-review", "game-technical-director", state.Installation);
         var verifier = Assign("quality", "game-quality-assurance", new() { Id = Guid.NewGuid() });
         if (journey != null)
-            db.Add(new AgentInstallationGrant { Id = Guid.NewGuid(), AgentInstallationId = verifier.AgentInstallationId!.Value,
-                RequiredCapabilitiesJson = JsonSerializer.Serialize(new[] { CSweet.Agent.SDK.GitWorkspaceCapabilities.Prepare,
-                    CSweet.Agent.SDK.GitWorkspaceCapabilities.Inspect }) });
+            db.Set<AgentInstallationGrant>().Local.Single(g => g.AgentInstallationId == verifier.AgentInstallationId).RequiredCapabilitiesJson =
+                JsonSerializer.Serialize(new[] { CSweet.Agent.SDK.GitWorkspaceCapabilities.Prepare, CSweet.Agent.SDK.GitWorkspaceCapabilities.Inspect });
         var author = Assign("specialist-execution", "game-engineer", new() { Id = Guid.NewGuid() });
         var assignments = new[] { reviewer, verifier, author };
         state.Stage.OrganizationUserId = reviewer.OrganizationUserId;

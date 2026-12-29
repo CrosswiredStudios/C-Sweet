@@ -1,8 +1,9 @@
 # Universal work management
 
 The [orchestration and work management refactoring plan](orchestration-refactoring-plan.md)
-is a draft for review. It covers outcome tracking, failure isolation, safe recovery, scheduling,
-human decisions, migration and end-to-end acceptance.
+covers outcome tracking, failure isolation, safe recovery, scheduling, human decisions, migration
+and end-to-end acceptance. See [orchestration verification](orchestration-baseline.md) for implementation
+status, the isolated production-agent trials and deployment order.
 
 See [increment evidence and missing work](increment-evidence.md) for research acceptance, deferred findings, and corrective planning against the approved brief.
 
@@ -244,6 +245,8 @@ are now implemented for both human APIs and agent MCP tools under separate
 grants. Durable scope/status metric points now drive per-sprint burndown history
 and a conservative active-sprint forecast based on completed-sprint velocity;
 both are available through the human and agent report surfaces.
+
+For the scheduler's per-item save boundaries, fault diagnostics and manager-approved repair of a retained queue, see [P2 isolation](orchestration-baseline.md#p2--isolating-sprint-transitions).
 
 `WorkOrchestrationService.StartAsync`/`ControlAsync` and sprint completion in
 `WorkOrchestrator.PulseAsync` enqueue a grant-filtered `WorkBoardChanged` refresh

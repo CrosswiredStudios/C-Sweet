@@ -1,0 +1,279 @@
+# Orchestration baseline and regression gate
+
+P0 preserves the starting behavior from the [reliability review](../../workflow-reliability-review-2026-12-28.md). Use the [implementation sequence](orchestration-refactoring-plan.md#10-implementation-sequence) to identify which assertions should change. A passing characterization test reproduces the observed defect. When the fix lands, keep the input and reverse only the affected defect expectation. Continue testing historical records separately from new admission rules.
+
+## Run the gate
+
+From the platform checkout run `./scripts/Test-OrchestrationBaseline.ps1`. Use `-GameDirectorRepositoryRoot` if the Director is outside the sibling checkout directory. Use `-RestoreSource` for an alternate local NuGet feed. The script requires .NET 10, the game workflow suite's sibling repositories, Git, Node and a Chromium installation that the test process can launch. A blocked browser is a failed run. Keep both developer implementations in the suite.
+
+Each run creates a unique `artifacts/orchestration` directory containing test reports, the generated SDK project, its isolated template registry and the agent manifest inventory. The runner checks the exit code, test outcomes and minimum counts for required cases. It uses the public package in the new project, then explicit local SDK and contract references across the cross-repository build. Keep the raw files local. Test runs use disposable work and scripted judgment. No launch of Debug, company mutations, installations in a business or live inference are needed.
+
+## Failure and control pairs
+
+On December 29, 2026 the baseline at platform revision `d0c1d8bd` plus the new tests passed 508 distinct cases with zero failures or skips. That includes 7 generated starter tests, 452 platform cases and 49 cross-agent journeys. A separate repeat of 136 platform cases tagged `AgentHarness` passed. Those 136 are already in the platform total. The first sandbox attempt could not launch Chromium in either developer implementation. Both passed with browser startup available and identical assertions. All model decisions in the counted tests were deterministic.
+
+| Starting point | Defect observed before refactoring | Control or release check | Owner |
+|---|---|---|---|
+| `Queue_publication` and `P2_retained_queue_and_unrelated_completed_score_review` | A queue with only an `other` exit is legal at publication. The server emits `ready`. Two fresh contexts lose the unrelated terminal transition. | Changing only the exit to `ready` advances both items without worker attempts. Retain the malformed historical run when publication is fixed. | P1 policy, P2 scheduler |
+| `Independent_review_loop` | A bounded inspection detour hides an unlimited author and review cycle. | A bare unlimited cycle fails and a genuinely bounded return passes. | P1 policy |
+| `Brick_review_submission_is_reconciled_once_after_host_restart` | Empty collections, empty strings and whitespace satisfy the old scoring proof check. | Missing evidence and a numeric item fail. A valid observation reaches exactly one review. Replay the real lease through two fresh hosts, complete through the inbox and inspect accepted events. | P1 contracts and runtime |
+| `P3_audio_choice_can_be_attached_to_a_completed_items_unrelated_QA_reminder` | A fresh sound budget question from a manager can be shown on the failed personal reminder for completed keyboard QA. | The same question belongs on the actual release issue. Neither case answers it or alters completed QA. This is a synthetic reproduction of the #11 and #20 mismatch. | P3 decisions |
+| `P5_continuously_active_plans_hide_the_last_business_until_a_slot_opens` | Two passes both examine plans 1–100 and miss the other business. | Pausing plan 1 admits plan 101 on the third pass in the disposable store. The later fix must reach it without a pause. | P5 scheduling |
+| `P7_scoring_file_ownership_from_prose` | A read-only mention and a longer filename both conflict with the reviewed target. | A declared shared writer conflicts, a distinct declaration succeeds and publication still rejects an out-of-scope edit. Re-read after the other task closes. | P7 planning and workspace |
+
+## State, integrations and waits
+
+The table maps the write paths used by the fixtures. The [ownership rules](orchestration-refactoring-plan.md#32-one-fact-one-writer) apply to replacement paths too.
+
+| State | Writer and closure boundary | Outstanding condition and next check |
+|---|---|---|
+| Policy and assignment | `WorkOrchestrationService.SavePolicyRevisionAsync`, `PublishPolicyRevisionAsync`, `PreflightCoreAsync` and `StartAsync`. A running sprint keeps its original revision and assignment snapshot. | Invalid graph, unsupported proof, unstaffed stage or missing input. Recheck the exact revision and resource before admission. |
+| Delegation, personal work and replies | `TrackedDelegationService`, `PersonalTodoService` and `AgentCoordinationService.RespondAsync`. An accepted reply wakes the originating participant. | Unavailable participant, incompatible reply, missing permission or stale decision. Re-read the original session, actor and authority. |
+| Attempt, inbox and lease | `WorkOrchestrator` and `AgentWorkInbox.ClaimAsync` / `CompleteAsync`. Delivery acknowledgment and accepted stage output have separate receipts. | Permit, Office capacity, detached work, interrupted runtime, overdue lease or retry delay. Reconcile accepted effects first. |
+| Source, build and evidence | Workspace broker, `WorkEvidenceOwnership`, Git provider and `ProjectPipelineWorker`. Keep one publication per operation and independent QA observations. | Repository lock, changed target, missing grant or source, failed dependency restore, pending build or missing evidence. Check the exact candidate and provider receipt. |
+| Incident and decision | `ProjectHealthService` writes the report and attention projection. `ExecutiveDecisionService` records an authorized answer. | Resolve a specific prerequisite. A retired reminder cannot decide outstanding product scope. |
+| Task, sprint and delivery | `WorkOrchestrator` advances stages. It and `WorkSprintService` can close sprints. `SprintAcceptance` and `WorkDeliveryService` reconcile candidates and corrections. | Outstanding verification, failed integration, returned finding, unanswered approval or scope change. A completed sprint can still leave obligations. |
+| Project completion | `WorkstreamDeliveryCompletionService.CompleteAsync` and `WorkstreamManagedActionExecutor` use `WorkstreamDeliveryCompletionValidator`. | Verify the approved scope and final candidate on both routes. Deployment and external effects keep separate authority. |
+
+## Reproducible inputs and coverage limits
+
+Use an original brick-breaking project with scoring, paddle input, independent QA and a release sound decision. The starting controls include a new setup brief, an incompatible offline requirement, saved capacity holds, a returned plan, missed notifications, retained browser evidence and a verified release candidate. The two deterministic Sprint 3 cases use a reduced board with a completed scoring task, an open investigation and the same review handed to two different qualified developer implementations in separate runs. Each must preserve previous work, activate exactly one third sprint, estimate just the new work and lease it once. The retained release cases test independent acceptance separately.
+
+Baseline package pins are SDK and Testing 5.74.0 and work contracts 5.31.0. The tested source manifests include Director 0.21.0, Producer 6.48.5, Technical Director 6.27.4, Engineer 4.17.1, Software Developer 2.16.1, QA 5.19.1, Chief of Staff 2.22.0, Game Designer 3.3.2, Creative Director 4.3.2 and Accessibility Designer 3.2.2. The machine-readable matrix records offered operations, requested access and manifest digests. It describes the test team. A deployment comparison must read the target business's actual installations, current grants and provider bindings again.
+
+At P0 the starter exercised its declared action and rejected an unsupported action. It inherited a blocked coordination callback. The P1 tests below cover first contact with an independently built consumer.
+
+For later trials preserve the [historical Prism Break observations](../../run-reviews/qwen-games-prism-break-30eabad9-2026-12-26.md) separately from synthetic results. The original return had 19 findings and a first lease on #27. This gate cannot certify closure of that full set, production throughput or autonomous model judgment. Use the [registered trial matrix](orchestration-refactoring-plan.md#123-trial-matrix-and-evidence) for the live comparison. Freeze model revisions, authorized inputs, time and cost ceilings, hidden checks and a disposable deployment target before counting live trials. The baseline has zero external model budget and no production target.
+
+### Deterministic trial register
+
+The test methods own these fixtures and assertions. The assertions stay outside agent inputs. Each variant starts in its own disposable environment. Keep the production retry limits and reject missing or skipped variants. No case can substitute a scripted answer for a live trial.
+
+| Work requested | Input and interruption | Check after the callback |
+|---|---|---|
+| Staff and start an original browser brick game | `FreshTeamSprintJourneyTests` with a fresh brief or an incompatible provider | Follow the actual handoff to the first worker lease. Stop the incompatible handoff without scheduling the affected task. |
+| Revisit a saved scheduling decision | [Saved hold](../../../../tests/CSweet.GameRoleWorkflow.Tests/QwenSavedHoldTests.cs) and `qwen-saved-capacity-hold.json`. Vary approval, pause, review, invalid preflight and replacement during preflight. | Only current, eligible work can start. No decision is silently overruled. |
+| Address a returned plan | [Sprint 3 revision](../../../../tests/CSweet.GameRoleWorkflow.Tests/CorrectionRevisionJourneyTests.cs) with a finished scoring task and an open investigation | Check the original task, assignment, sprint and new lease identity with each developer. |
+| Resume a browser verification | [Author recovery](../../../../tests/CSweet.GameRoleWorkflow.Tests/BrowserRecordRecoveryJourneyTests.cs) after an upgrade or an integration conflict | Keep earlier evidence, verify both targets and hand the candidate to review once after restart. |
+| Verify the retained correction | [Independent QA](../../../../tests/CSweet.GameRoleWorkflow.Tests/RetainedCorrectionJourneyTests.cs) with revocation, missing evidence, outdated commits or an interrupted finalization | Confirm that only an eligible candidate proceeds and no duplicate acceptance occurs. |
+
+## P1 policy checks
+
+The [policy validator](../../../../src/CSweet.Infrastructure/WorkManagement/WorkOrchestrationPolicyValidator.cs) now checks the exits emitted by queues and manager decisions. Terminal stages must have no exits. The same rules apply when registering a workstream profile, saving, publishing and starting work. Removing every transition with a traversal limit must leave a graph without cycles. A failure reports a specific path. The small-graph test compares 729 combinations with a separate check. These are iterations in a single test.
+
+Managers have two read-only checks under `/api/organizations/{organizationId}/work/boards/{boardId}/orchestration`.
+
+| Request | Result |
+|---|---|
+| `POST /policy/preview` with the save request | Returns `isValid`, structured `errors` and a `definition` for valid proposals. Its fingerprint, schema version, stage outcomes and execution requirements can be compared with the audited revision. Saving and publishing repeat validation. |
+| `GET /policy/audit` | Reports the published revision and up to 25 open sprint executions, including pauses and pending acceptance. Pass `nextAfterExecutionId` as `afterExecutionId` for the next page. The result includes validation errors for each distinct revision in scope, even if a new revision superseded it. An unresolved reference returns `policy.missing_revision`. |
+
+The [queued assignment regression](../../../../tests/CSweet.UnitTests/WorkDispatchRecoveryTests.AssignedTasks.cs) verifies rejection before dispatch, then publishes a corrected revision in the isolated board. Replaying start produces one attempt and one claim. The previous revision remains intact. An audit never rewrites a running sprint, transfers a pin or adds an attempt. The P2 tests below cover malformed stages on retained revisions.
+
+### Verification on December 29, 2026
+
+Before the production change, the stricter assertions in `Queue_publication`, `Independent_review_loop` and `Queue_policy_rejects_unrunnable_exits_before_dispatch_and_leases_the_repaired_task_once` all failed. All three passed after the change. No test in the two complete runs below failed or skipped.
+
+| Local run under `artifacts/orchestration` | Starter | Platform | Cross-agent | Distinct total | Tagged `AgentHarness` subset |
+|---|---:|---:|---:|---:|---:|
+| P0 · `e7cff6cf49aa4947a4b3ef6e0fea1ae9` | 7 | 452 | 49 | 508 | 185 |
+| P1 policy checks · `14aa93cd655f4704942fc57e6fb8898c` | 7 | 493 | 49 | 549 | 186 |
+
+All P0 cases were present on rerun, accounting for the corrected expected result in the detour case. The two manifest inventories matched byte for byte. The targeted rerun of 137 tagged platform cases is part of the 549. A separate 11 cases in `ProfileArtifactMetadataTests` and `ProjectIntakeMigrationTests` passed outside that total.
+
+| Harness method | P1 cases | Observed result |
+|---|---:|---|
+| `Queue_policy_rejects_unrunnable_exits_before_dispatch_and_leases_the_repaired_task_once` | 1 | No work issued for the malformed policy. One lease on the replacement. |
+| `Returned_plan_starts_third_sprint_and_leases_only_new_work_once` | 2 | Each developer kept the completed task and leased the new task once. Test durations were 2.59 and 2.24 seconds at baseline, then 2.51 and 2.14 seconds. These are harness timings only. |
+| `Browser_target_upgrade_resumes_attempt_two_once_and_hands_both_receipts_to_review` | 2 | Both developer implementations resumed the retained attempt with browser evidence. |
+| `Existing_integration_conflict_recovers_once_after_restart_and_returns_verified_candidate` | 2 | Both implementations returned a verified candidate after the restart. |
+| `Brick_review_submission_is_reconciled_once_after_host_restart` | 6 | Each accepted result reached one review across redelivery. The three empty or blank proof cases still reached review. |
+
+The first increment covered graph admission and inspection. The empty-proof results above describe that intermediate build.
+
+### P1 proof, authority and cooperation
+
+The shared packages are WorkManagement.Contracts 5.32.0, Agent.SDK 5.75.0 and Agent.Testing 5.75.0. The QA verification target is 5.19.2. A package version in a project file does not prove which assembly executed. The runners compare the DLL metadata to the platform pins and the corresponding agent manifests before crediting results.
+
+- `WorkOrchestrationPolicyValidator.Analyze` sorts stages and exits before hashing the rules with the schema version. Exact schema text is significant. The audit reads the original pins, including superseded policies. It leaves every running assignment intact. `TrustedActionCatalog` registers platform executors with their legal outcomes. New actions must register an implementation, a success outcome and any alternatives.
+- `WorkSchema` checks both schema definitions and submitted data. Unknown constraints fail even on unused properties. Required evidence rejects missing, empty and blank values. The SDK validates against the contract on the assigned task. `CorrectTaskResultAsync` has at most one opportunity to repair the representation. It has no authority to execute the work again. The inbox independently reads the protected assignment and checks the response, including results from older clients. The scheduler checks the pinned policy at acceptance. Verification and compute receipts keep their specialized validation paths.
+- `WorkArtifactProof` checks the candidate against the retained task, employee, installation, team, project, revision and actual content digest before review. Submission of a well-formed reference alone cannot advance the task. The author owns the candidate. The reviewer does not rewrite it.
+- `TeamOfferProjection` shows versioned offers separately from outbound permissions. `TeamDiscovery` reads one roster revision and reports eligibility gaps. A missing or revoked execution grant is a staffing problem. Review the selected installation or reassign the stage. The scheduler rechecks eligibility before creating an attempt. A permission hold preserves the original task and attempt budget. Rechecking after restored authority does not authorize a second execution.
+- The generated specialist and `samples/FirstContact` compile separately against packages. Only the test host loads the specialist. The requester submits its own question through the SDK. A simulated roster puts an incompatible peer first. The recipient processes the same turn with two new hosts. One response identity is accepted. Missing permission and unavailable runtime produce zero requests. This covers the package portion of T11. Real installation, notification loss, lease fencing and multi-model trials remain separate gates.
+
+### Live verification
+
+After the deterministic baseline and Release builds for the SDK and QA test projects, use [Test-OrchestrationLive.ps1](../../../../scripts/Test-OrchestrationLive.ps1) with `-ModelUrl`, `-Model` and `-PlanningInput`. Use only a server authorized to receive the saved planning inputs. Keep the snapshot and generated reports out of source control. The runner checks the model list, shared package versions and the manifests for QA, Producer, Technical Director, Engineer and Software Developer. Each suite runs in a separate process. Every selected live judgment requires model inference.
+
+To audit a saved run offline, pass `-VerifyReports <run-directory>` to the same script. It checks all three TRX files, including exact test names, unique test and execution identities, assembly names and both developer variants. Missing, skipped, failed and duplicated results fail the check. This mode checks coverage only. It cannot establish which model answered, prove the source revision or replace a fresh run after changes.
+
+| Suite | Cases | What the live decision covers |
+| --- | ---: | --- |
+| SDK | 4 | Review of focused measurements and continuous journeys, grouping correction work, distinguishing a status inquiry from planning |
+| QA | 4 | Eight clean checkout obligations, development launch, correction strength and selection of the record runner |
+| Workflow | 6 | Third sprint from a returned plan, routing a software report with and without a hold, tooling review and two integration repairs |
+
+The live runs use production callbacks for the selected judgments. The harness supplies controlled company state, tools and transport where the scenario requires them. A successful planning case proves the new lease and preservation of completed work in the isolated replay. It does not certify a complete company run or change the live business. The P1 verification record below covers the prerequisite for P2.
+
+### Verification record for the P1 candidate
+
+The isolated December 29 run `b7c9a0e7d94744aa815ccded103e4033` repeated the same cases as `340e792118c8457fa58d7050885df0ac` after the QA change. It generated nine passing starter tests and three passing independent first-contact cases. The platform suite passed 546 cases including 150 confirmed with a separate `Category=AgentHarness` filter. All 49 cross-agent cases passed. The baseline total was 607 with zero skips. Counts below are subsets.
+
+| Test | Passed | Durable outcome |
+| --- | ---: | --- |
+| `Queue_policy_rejects_unrunnable_exits_before_dispatch_and_leases_the_repaired_task_once` | 1 | Preview and save agree. Incompatible pins and absent grants prevent pickup. The corrected policy produced one lease. Its audited fingerprint matched the preview. |
+| `Audit_pages_retained_pins_without_changing_work_or_disclosing_foreign_graphs` | 2 | Both SQLite pages retain old pins and exclude foreign definitions. |
+| `Unsupported_nested_constraints_prevent_a_publishable_definition` | 2 | Nested unsupported constraints fail before publication. |
+| `TrustedMergeOutputSurvivesPersistenceAndScopedBrokerRead` | 3 | Completed, blocked and failed merge receipts survive a fresh scoped read. |
+| `Brick_review_submission_is_reconciled_once_after_host_restart` | 6 | The valid observation reaches review once. Five invalid submissions cannot advance, including compatibility submissions that omit the local check. |
+| `Brick_review_repairs_only_the_result_once_within_the_attempt` | 2 | One callback and one correction. Only the valid repair advances. |
+| `Brick_document_requires_current_scoped_proof_before_review` | 8 | Only the current candidate with the correct author, scope and content reaches review. |
+| `Brick_review_rechecks_execution_permission_before_dispatch_and_resumes_once` | 3 | Invalid offers or permissions hold across two restarts with zero attempts. Restoring authority yields one attempt and one review. |
+| `Returned_plan_starts_third_sprint_and_leases_only_new_work_once` | 2 | Both developer implementations preserved completed work and received one new first-attempt lease with a result contract. |
+| `Browser_target_upgrade_resumes_attempt_two_once_and_hands_both_receipts_to_review` | 2 | Both implementations retained the earlier work and passed the resulting evidence to review. |
+| `Existing_integration_conflict_recovers_once_after_restart_and_returns_verified_candidate` | 2 | Both repairs satisfied the contract on the actual lease and reached independent review. |
+
+Separate package suites passed 126 contract tests, 1,111 deterministic SDK tests (81 tagged harness cases) and 275 deterministic QA tests (54 tagged harness cases). The seven reports contain 2,119 passing non-live cases, excluding repeat counts from filtered runs. The browser record test used Chrome and Playwright. The generated agent self-test, QA self-test, Linux bundle verification and package-only API build passed. The compiler crashed during earlier builds. The successful isolated platform build used restricted CPU affinity with optional analyzers disabled. NuGet reported the existing preview dependency on the QA shell package.
+
+### Live repeatability and regression evidence
+
+An earlier run mixed SDK 5.70.0 into the standalone QA checks and failed the eight-obligation audit. The runner also detected a stale QA assembly in the workflow suite. After rebuilding and restoring inference, run `live-92701087a056474a998e9e9776c897df` passed all 14 checks. Repeating the full run in `live-3d95b0fe86bd4ad98f2abaa5560291a4` exposed an intermittent failure in `VerificationDeliveryTests.Live_QA_selects_the_committed_record_runner`. It passed only once in three further isolated trials. The five-turn selection limit belongs to the test. The failure showed that the model was spending turns on conflicting planning instructions.
+
+`GameQaHarness.CreateOptions` now selects the tools and instructions together. Source-backed standalone artifact assignments have an approved plan, a working note and a durable journal. They no longer ask for another plan or offer a separate to-do list. Ordinary QA work keeps its planning tools. The entry point inspection, source identity, evidence validation and independent review requirements are unchanged.
+
+All three deterministic record-delivery cases detected the old tool list and passed with the new one. They cover lost submission, rejected capture and mismatched content. Five consecutive fresh live trials selected the committed verifier within the original limit. In this scenario the model chooses the tools, then a fixture supplies the report and audit reply. The agent records the full seven checks, verifies the submitted revision and replays delivery across restarts with one artifact, one submission, one readback and one comment.
+
+### P1 verification result
+
+Both runs below used `muse-glimmer-1.5` after the QA change. The standalone and workflow copies of QA 5.19.2 matched byte for byte. The live workflow also loaded Producer 6.48.5, Technical Director 6.27.4, Engineer 4.17.1 and Software Developer 2.16.1. The two runs had identical case names and distinct execution IDs. No cases were skipped.
+
+| Run under `artifacts/orchestration` | QA | SDK | Workflow | Sprint 3 replay |
+| --- | ---: | ---: | ---: | --- |
+| `live-0482de6fef2442a8bb2ad4fae7cb785d` | 4/4 | 4/4 | 6/6 | 23.7 seconds, first attempt |
+| `live-7c1639adac264211b30cdbbbec339079` | 4/4 | 4/4 | 6/6 | 20.0 seconds, first attempt |
+
+In both runs, `Live_returned_plan_starts_third_sprint_and_leases_only_new_work` retained 24 board records and 19 findings. The producer published the revision, Sprint 3 became active and the engineer claimed the single new executable task with the pinned result contract. Replay required no additional planning calls. Both developer implementations also verified both integration targets and resubmitted. These timings measure isolated scenarios with controlled inputs and platform services. Surrounding fixture decisions remain scripted. No live company state was changed.
+
+The two live archives passed offline validation. Separate controls failed as intended for missing and skipped results, a duplicate developer variant, a mismatched assembly and a reused execution identity. The earlier failure remains recorded above. The live checks and baseline satisfy the P1 harness gate.
+
+### Deployment order
+
+Verification used local packages and isolated production agent builds. Publish WorkManagement.Contracts 5.32.0 first, then Agent.SDK and Agent.Testing 5.75.0. Rebuild and restart Headquarters in Visual Studio once the dependencies are available. Deploy the published QA 5.19.2 release through Installed Agents. These checks do not publish packages, update installations or require a fresh business.
+
+## P2 · Isolating sprint transitions
+
+`WorkOrchestrator.PulseAsync` pages active executions and `CandidatesAsync` reads at most 64 candidate IDs at a time for each reconciliation pass. Discovery grants no authority. `TryStepAsync` starts with a fresh EF identity map in the scope shared with the inbox and action executors. It checks the active execution, policy, item, stage and traversal. On PostgreSQL, a scheduler claims the item before reading its cursor. The claim spans provider work without holding a database transaction open. A competing scheduler leaves a busy item to its current worker. A failed transaction loses its tracked objects before the next item runs.
+
+Recovery, attempt acceptance, queue and terminal transitions, trusted actions, readiness and dispatch have separate save boundaries. The inbox retains its dispatch transaction. Capacity is checked again immediately before reservation under a PostgreSQL transaction lock. The final sprint join re-reads current work under its own lock, rechecks delivery acceptance and saves completion, snapshot and wakes together. The execution revision protects these writes against concurrent edits. Existing manager approvals, activation and replanning stay atomic.
+
+### Faults and waits
+
+`RecordFaultAsync` discards the failed unit and checks that the recorded cursor still matches. It writes `stage.faulted` with a diagnostic ID, the board manager, policy pin, task revision and attempt context. Where a stage exists, the existing authorized notification path routes the incident. The operator log carries the exception. The ticket carries a short explanation. A faulted stage is excluded from automatic retries. Provider or storage interruptions log an operational failure and preserve the last committed cursor for a later pass. A completed predecessor stays committed if its dependent fails at dispatch.
+
+`RefreshPrerequisites` names the outstanding tickets and keeps waiting work out of dispatch. Only completed prerequisites release a wait. Failure or cancellation calls for a manager to replace the prerequisite, change scope or cancel the affected work. A dependent wait does not create another incident.
+
+### Repairing the retained queue defect
+
+Use the board orchestration API under `/api/organizations/{organizationId}/work/boards/{boardId}/orchestration`. The assigned manager can inspect `GET /policy/audit` for the execution, its current revision and the pinned policy. Saving and publishing a valid revision alone leaves ongoing work unchanged.
+
+After reviewing the correction, the manager can call `POST /executions/{executionId}/repair-queue` with `pinnedRevisionId`, `publishedRevisionId` and `executionRevision`. `WorkOrchestrationService.RepairRetainedQueueAsync` checks the board, manager, active pin and current publication. The permitted change corrects a single outgoing outcome per affected queue to `ready` while retaining the destination and traversal bound. All stages, other edges, concurrency limits and retry budgets must agree. The repair applies only to faulted queues with no attempts. A conflicting change requires a new review. Replaying the same approved request returns the original receipt. The scheduler takes over on the next pulse. No business data migration or new agent release is required for P2.
+
+### Running the P2 checks
+
+- Use `Test-OrchestrationBaseline.ps1 -IncludePostgres` with the same local package feed and checkout roots as P1. Set `CSWEET_P2_DATABASE` to a disposable loopback PostgreSQL server that allows database creation. The test creates and removes its own unique database. Without that switch the portable run omits PostgreSQL and cannot establish the two-host guarantee.
+- `OrchestrationIsolationPostgresTests` installs a deferred PostgreSQL trigger that raises a commit failure once. The test requires that precise failure, verifies rollback of the failed item's refresh, checks the sibling's committed refresh and races two new connections through recovery and replay.
+- `Test-OrchestrationLive.ps1` requires 15 cases. The original 14 stay in the suite. `Live_returned_plan_isolates_a_retained_queue_during_pickup` adds an invalid historical cursor, an independent score review and its own waiting control in the isolated fixture before pickup. The logger accepts one expected failure only for that specific queue and step. All other errors fail the test. The scheduler must save the fault, retain the named wait, finish the independent item and give the developer one real lease for the producer's task across replay. Use `-VerifyReports <directory> -P1Archive` only for historical 14-case archives.
+
+### P2 verification on December 29, 2026
+
+The first complete deterministic run passed 612 cases in `f3a38769243d44eabfa207914feb8396`. Expanding coverage to 15 more suites exposed 30 failing tests among 179 additional cases. The old fixtures omitted worker grants or artifact team scope, called a private reconciliation method or asserted against an earlier EF object after a fresh read. These cases now use the required authority, the public scheduler entry point and persisted results. All 179 passed separately. The baseline now includes them.
+
+| Regression | Cases | Observed result |
+| --- | ---: | --- |
+| `P2_retained_queue_and_unrelated_completed_score_review` | 2 | The valid queue advances. The retained bad exit produces one fault across two passes, no attempt, a named wait and one unrelated completion. The repair rejects an unauthorized caller, stale revision and changed concurrency limit. Approved repair plus replay yields one receipt, one released wait and a completed sprint. |
+| `P2_stopped_prerequisite_holds_only_its_dependents_across_pages` | 2 | A cancelled or failed prerequisite keeps its dependents waiting across page boundaries. Other work continues. |
+| `Terminal_completion_is_durable_even_when_a_dependent_dispatch_fails` | 1 | The missing installation blocks the dependent. Its predecessor stays complete and the fault ID survives replay. |
+| `P2_rollback_keeps_the_sibling_and_two_hosts_close_the_recovered_sprint_only_once` | 1 | A genuine commit failure leaves one item pending and its sibling complete. Two competing schedulers recover once and emit one completion event, snapshot and refresh. Also passed three independent repetitions. |
+| `P2_returned_plan_leases_beside_a_retained_fault` | 2 | The production producer and each of two developer implementations use the same contract. Each replay keeps one accepted work ID, one isolated fault and zero attempts on the three retained controls. |
+| `Live_returned_plan_isolates_a_retained_queue_during_pickup` | 1 per live run | The producer acts on the saved project history. The developer leases only the new work on attempt one. The test rechecks the fault, independent completion, named wait and work ID after another scheduler pass. |
+
+The first database test did not reliably inject the rollback. Requiring the injected error at commit exposed a race in which competing schedulers could both write a refresh before the execution revision check. The item claim now precedes the cursor read. A separate lock serializes closure. A database outage still requires restoration of the database service before a worker can persist progress.
+
+An early concurrent build could not replace a DLL held by the Windows test runner. `Test-OrchestrationLive.ps1` now takes private copies before inference, records C-Sweet assembly hashes and verifies the copies on completion and offline review. The verifier rejected a missing test assembly, a changed inventory and the failed QA report. Reports from before snapshots are identified as report-only checks.
+
+### Live evidence and test boundaries
+
+Each run uses the approved model `muse-glimmer-1.5` and the production agent code in an isolated harness. The SDK and QA decisions described in P1 still run live. The workflow suite adds the seventh case above. The harness supplies the board, the malformed historical cursor, service responses and browser measurements. It scripts setup and tool sequences where necessary to reach the judgment under test. No live business, installation or project record is changed. A lease demonstrates pickup. This check does not run an entire sprint through delivery.
+
+The first run `live-99d76ea407f4460ea0ed3aa537edd1a9` passed 15 of 15. The repeat `live-12bf64b018b7472896b36be3e8866b9b` passed 14 of 15. In `Live_independent_audit_checks_all_eight_clean_checkout_obligations`, QA challenged a synthetic checkout claiming zero tracked files and a placeholder lock hash. The fixture now includes its setup inputs, hashes the archived files and passes through the candidate identity. It checks the resulting receipt and surfaces unexpected follow-up requests outside the agent error boundary. The browser remains simulated in this audit. The live reviewer, criteria, validation and retry limits are unchanged. The five deterministic launch cases and the full 275-case non-live QA suite passed. QA 5.19.2 passed its self-test, package build and Linux bundle verification.
+
+### Final P2 runs
+
+- The expanded baseline `cd365c41e43c4227a9c67fa4ef3a9a1d` passed 791 of 791 with no skips. The total comprises 9 starter, 3 independent consumer, 728 platform including PostgreSQL and 51 cross-agent cases. Comparing platform test names confirmed that the expanded run retained all earlier cases.
+- The two consecutive live runs below passed after the fixture correction. Offline review checked 62 assembly hashes and all 15 test identities in each. A rebuild between runs changed only the workflow and unit test assemblies in this inventory. All production assemblies matched across runs. The QA and SDK suites used local packages, and the workflow suite used sibling SDK project builds. The latter differed in file hash. The compiled method bodies matched in all 18,235 SDK and 253 testing methods checked.
+
+| Run under `artifacts/orchestration` | QA | SDK | Workflow | Sprint 3 control | Sprint 3 with retained fault |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `live-28574492990e481b8ff84bdc19b269f3` | 4/4 | 4/4 | 7/7 | 22.9 s | 48.3 s |
+| `live-ab74846855404cee9e069d7a1ae3f0c8` | 4/4 | 4/4 | 7/7 | 22.4 s | 36.9 s |
+
+Both planning paths in both runs retained 24 records and 19 findings. Each reached one lease for the new bottom-plane change on attempt one. Durations include inference and are observations from the harness, not scheduler benchmarks.
+
+### Build and rollout
+
+The isolated Headquarters Release build succeeded with `UseLocalCSweetAgentSdk=false` and `UseLocalCSweetWorkManagementContracts=false`. The API assets file confirmed package resolution for Agent.SDK 5.75.0 and WorkManagement.Contracts 5.32.0. Verification used restricted CPU affinity with optional analyzers disabled. The existing nullable warning in `BuildPackageRestore.cs` remains. QA packaging retained the preview shell dependency warning.
+
+P2 needs a Headquarters rebuild and restart to affect a running company. It adds no database migration or new production agent version. The QA edits in P2 are harness-only. Follow the P1 deployment order above for any pending package publications and the QA update through Installed Agents. No release or installation was performed by this verification.
+
+## P3 · Decision integrity
+
+### Scope and recovery
+
+- `ProjectHealthService.CurrentIncidentStateAsync` follows the affected operation and its explicit source references. Project history outside that evidence chain cannot create a question or change its fingerprint. `DecisionTargetAsync` supplies one current prerequisite, source revision, permitted effect and any required respondent. A named human request and a clarification about the blocked work use this path. Native approval and dependency requests keep their own answer paths.
+- SDK `ManagerIncidentCoordinator.BindReport` attaches the current target to the agent’s judgment. The model sees the requirement and decides whether to ask and how to explain the options. Headquarters independently checks the link, evidence, assignments and active grants. A missing or inconsistent link produces a status for the manager. A direction alone gives no new rights to spend money, approve work or execute an operation.
+- `WorkItemMutationEngine.RetireCompletionTrackersAsync` acts only on explicit completion observers. It checks the organization, board, workstream and completed source. It records the source revision and an audit event without changing the completed work. Claimed work, independent checks and ambiguous reminders retain their own assignments. `ReviewReminderAsync` routes missing linkage to the accountable manager. A shared title or ticket number never closes work.
+- `IncidentRequiresOwnerInputAsync` and `ExecutiveDecisionService.CurrentIncidentDecisionAsync` protect delivery, inbox, overview and answers. A stale incident menu cannot become a standalone question while the overview refreshes. The client disables stale submissions. The platform withdraws obsolete pending choices and dismisses the associated action notification. Saved answers retain their original disposition.
+- `ReadResolutionAsync` and `UpdatePresentationAsync` check the authenticated turn, reporter and current prerequisite. A delayed report cannot reopen an answered question on unchanged evidence. A separate follow-up must still belong to that manager, turn and project to record further progress. The initial reply remains replayable while current. Recovery stays open until the source actually clears.
+- Existing reports from the old evidence policy require fresh assessment. Old clients without the new binding cannot publish an owner action. Install the matching manager releases promptly after Headquarters. There is no data migration or manual task reset. Avoid interpreting a suppressed reminder as successful verification.
+
+### Verification boundaries
+
+`IncidentScopeJourneyTests.cs` exercises both production implementations through `AgentTestHost`. The deterministic theory `P3_manager_binds_only_the_reserved_direction_and_replays_once` deliberately submits the wrong audio judgment on both reminders. The live cases `Live_producer_separates_reminders_from_the_release_decision` and `Live_director_separates_reminders_from_the_release_decision` check the model’s raw classification before SDK fallback. The isolated board has completed keyboard work (#11), an unmatched cleanup reminder (#17), a release budget decision (#20) and unrelated history. The simulated owner chooses to keep the existing budget. These trials do not commit funds, modify a running company or finish the entire sprint.
+
+The first P3 live run (`live-86beb9e29b0e4acbacbd9de19e5aca78`) passed 16 of 17. The QA verifier-selection trial rejected a compound shell inspection. Both file tools and the general shell had advertised inspection. QA now directs directory and file inspection to read-only tools and reserves the general command for separate checks. The command allowlist, verifier checks and turn budget are unchanged. Run `live-f2edcc57411c4ca69697aaf69523d0d0` then passed 17 of 17 through the authenticated manager turn. The final gate extends this through the manager’s saved result and redelivery.
+
+### Final P3 runs
+
+The deterministic gate in `artifacts/orchestration/b86febff0c90465aa0133e7c5bdc526c` passed 815 of 815 with no skips. The counts are 9 starter tests, 3 independent first-contact checks, 748 platform tests and 55 agent journeys. Both manager implementations passed the deterministic restart test. Each accepted three separate reports, produced one valid human choice, started one turn for the right manager and saved one reply. Redelivery on a new host produced no duplicate inference, action or turn.
+
+Both live runs used `muse-glimmer-1.5`. Offline verification checked all 17 test identities, zero skips and 62 matching C-Sweet assembly hashes per run. Times include model calls.
+
+| Directory under `artifacts/orchestration` | QA | SDK | Workflows | Producer | Director | Sprint 3 control | Sprint 3 with retained fault |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `live-38f8b517f49846078f6d86107bdfa8c3` | 4/4 | 4/4 | 9/9 | 5.1 s | 6.8 s | 23.9 s | 40.3 s |
+| `live-5a6dd66649854aea8990b7643937075b` | 4/4 | 4/4 | 9/9 | 4.8 s | 7.1 s | 18.9 s | 38.8 s |
+
+Both Sprint 3 scenarios reached one first-attempt lease for new work in each run, preserving 24 records and 19 findings. The two manager cases exercised eight live judgments per run, covering two reminders, the genuine requirement and the authenticated reply for each manager. Every persisted reply matched the actual model response.
+
+### P3 release checks
+
+- The P0 audio reproduction is now `P3_audio_choice_belongs_only_to_the_release_prerequisite`. Its two controls distinguish an unrelated reminder from the release task. The first pre-fix run failed one of two. The suite also checks two independent questions, withdrawal, authority loss, a status change before application and redelivery of a previously answered question. The three `ProjectHealthPostgresTests` cases include transaction rollback, concurrent answers and scoped evidence.
+- SDK tests passed 1,111 cases plus two HelloAgent cases. Four model checks deferred in that invocation ran separately in the live gate. The individual production agent suites passed 1,924 cases. Five deferred live methods expanded to ten passing cases across Producer, Director and Chief of Staff. The Producer reviewed an artifact exported by a fresh isolated QA replay. A separate Chrome startup timeout cleared on rerunning the full 275-case QA suite with more CPU capacity.
+- All six agent manifests, package versions, self-tests, Linux bundles and release notes were checked. Both SDK package versions and cache hashes were checked against the locally packed files. The API assets file resolved `CSweet.Agent.SDK` 5.76.0 and `CSweet.WorkManagement.Contracts` 5.32.0 from packages with sibling references disabled. The API build passed with one existing nullable warning in `BuildPackageRestore.cs`. QA packaging retained NU5104 for the preview shell dependency. Platform compilation used bounded CPU affinity and optional analyzers disabled.
+- To reproduce, build the SDK and affected agents in Release, then run `Test-OrchestrationBaseline.ps1 -IncludePostgres` with a disposable PostgreSQL endpoint in `CSWEET_P2_DATABASE`. Run `Test-OrchestrationLive.ps1` with `-PlanningInput`, `-ModelUrl` and `-Model` for the approved isolated setup. Both scripts take `-GameDirectorRepositoryRoot` for a Director checkout outside the sibling directory. Use `-VerifyReports` with the saved live directory for offline verification. For historical runs add `-P1Archive` or `-P2Archive` as appropriate.
+- The live gate exercises the specific decisions documented in P1 and P2 plus classification and reply generation for both P3 managers. Fixtures provide the workspace, services, test board, owner answer and the tool observations specified in those trials. Production inference supplies the judgments under test. A manager’s stored response proves receipt and handling of direction. The integration does not interpret prose as evidence of completed delivery or payment.
+
+### P3 deployment order
+
+Use published WorkManagement.Contracts 5.32.0, then SDK and Testing 5.76.0. Rebuild and restart Headquarters from Visual Studio once those packages are available. Publish verified agent releases and apply the applicable updates through Installed Agents. QA 5.19.2 includes the unreleased earlier phases.
+
+| Agent | Version |
+| --- | --- |
+| Video Game Producer | 6.48.6 |
+| Video Game Director | 0.21.1 |
+| Chief of Staff | 2.22.1 |
+| Video Game QA | 5.19.2 |
+| Software Product Manager | 4.4.1 |
+| RealtyLeadsAI Acquisitions Manager | 0.1.3 |
+
+Only install updates for agents in use. All verification here was local to the harness and package output. No publishing, live installation or change to company data was performed.

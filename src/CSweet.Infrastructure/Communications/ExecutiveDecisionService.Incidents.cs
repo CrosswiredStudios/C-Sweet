@@ -25,7 +25,7 @@ public sealed partial class ExecutiveDecisionService
         if (!await CurrentIncidentChoiceAsync(binding, command.OrganizationId, incident.CurrentRecipientId, reporter.Id, token))
             throw new InvalidOperationException("The incident report changed.");
         var report = ProjectHealthService.OwnerReport(incident)!;
-        if (command.RecommendedOptionId != report.RecommendedOptionId ||
+        if (command.Prompt != report.OwnerInputReason || command.RecommendedOptionId != report.RecommendedOptionId ||
             !report.Options.Select(x => (x.Id, x.Label, (string?)x.Description)).SequenceEqual(command.Options.Select(x => (x.Id, x.Label, x.Description))))
             throw new ArgumentException("The card must display the persisted manager options.");
     }
@@ -37,20 +37,6 @@ public sealed partial class ExecutiveDecisionService
         if (incident is null || incident.Status != "Open" || incident.CurrentRecipientId != actor ||
             incident.ReportRevision != binding.ReportRevision || incident.ReporterOrganizationUserId != reporterId)
             return false;
-        var reporter = await db.CoreOrganizationUsers.Include(x => x.AgentInstallation)!.ThenInclude(x => x!.Grant)
-            .SingleOrDefaultAsync(x => x.Id == reporterId && x.OrganizationId == organization && x.IsActive, token);
-        if (reporter?.AgentInstallation is not { IsEnabled: true, RevisionStatus: PluginRevisionStatus.Active, Grant: not null } installation)
-            return false;
-        var capabilities = JsonSerializer.Deserialize<string[]>(installation.Grant.RequiredCapabilitiesJson, JsonOptions) ?? [];
-        if (!capabilities.Contains(ProjectHealthCapabilities.Presentation) || !capabilities.Contains(ProjectHealthCapabilities.Resolution)) return false;
-        try
-        {
-            await IncidentHealth.ReadIncidentsAsync(organization, actor, new(IncidentId: incident.Id), token);
-            await IncidentHealth.ReadIncidentsAsync(organization, reporterId, new(IncidentId: incident.Id), token);
-        }
-        catch (UnauthorizedAccessException) { return false; }
-        if (!await db.CoreOrganizationUsers.AnyAsync(x => x.Id == actor && x.OrganizationId == organization && x.IsActive &&
-            x.EmployeeType == EmployeeType.Human, token)) return false;
         return ProjectHealthService.OwnerReport(incident) is not null &&
             await IncidentHealth.IncidentRequiresOwnerInputAsync(incident, token);
     }

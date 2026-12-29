@@ -163,7 +163,8 @@ public static class WorkstreamProfileDefinitionValidator
                 throw new ArgumentException($"Profile board column '{column.Key}' requires a positive WIP limit.");
         }
         var columnKeys = board.Columns.Select(x => x.Key).ToHashSet(StringComparer.Ordinal);
-        if (orchestration.Stages.Count is < 1 or > 64 ||
+        if (orchestration.Stages is null || orchestration.Stages.Count is < 1 or > 64 ||
+            orchestration.Stages.Any(x => x is null) ||
             orchestration.Stages.Select(x => x.Key).Distinct(StringComparer.Ordinal).Count() != orchestration.Stages.Count)
             throw new ArgumentException("Profile orchestration requires one to 64 uniquely keyed stages.");
         var stageKeys = orchestration.Stages.Select(x => x.Key).ToHashSet(StringComparer.Ordinal);
@@ -171,10 +172,20 @@ public static class WorkstreamProfileDefinitionValidator
             throw new ArgumentException("Profile orchestration initial stage is not declared.");
         if (orchestration.Stages.Any(x => x.ColumnKey is not null && !columnKeys.Contains(x.ColumnKey)))
             throw new ArgumentException("Profile orchestration references an unknown board column key.");
-        if (orchestration.Transitions.Count > 256 || orchestration.Transitions.Any(x =>
-                !stageKeys.Contains(x.FromStageKey) || !stageKeys.Contains(x.ToStageKey) ||
+        if (orchestration.Transitions is null || orchestration.Transitions.Count > 256 || orchestration.Transitions.Any(x =>
+                x is null || !stageKeys.Contains(x.FromStageKey) || !stageKeys.Contains(x.ToStageKey) ||
                 x.FromStageKey == x.ToStageKey))
             throw new ArgumentException("Profile orchestration transitions are invalid.");
+
+        // Profile columns are still symbolic here. The key check above takes the place
+        // of the board's ID check until the profile is instantiated.
+        var stages = orchestration.Stages.Select(s => new Wire.WorkOrchestrationStageDefinition(
+            s.Key, s.Name, s.StageType, null, s.Instructions, s.InputSchemaJson, s.OutputSchemaJson,
+            s.TimeoutSeconds, s.ConcurrencyLimit, s.RetryPolicy, s.PlatformAction, s.IsSuccessfulTerminal)).ToArray();
+        var errors = WorkOrchestrationPolicyValidator.Validate(orchestration.InitialStageKey,
+            orchestration.MergeMode, orchestration.Concurrency, stages, orchestration.Transitions, new HashSet<Guid>());
+        if (errors.Count > 0)
+            throw new ArgumentException($"Invalid profile orchestration ({errors[0].Code}). {errors[0].Message}");
     }
 
     private static void ValidateAssignmentPolicy(JsonElement root)

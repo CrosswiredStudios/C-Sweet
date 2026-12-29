@@ -186,6 +186,7 @@ public sealed class AgentEmployeeIdentityResolver(CSweetDbContext db)
             .OrderBy(x => x.OrganizationUserId == team.LeadOrganizationUserId ? 0 : 1)
             .ThenBy(x => x.TeamRole?.Name ?? x.OrganizationUser?.Role?.Name, StringComparer.OrdinalIgnoreCase)
             .ThenBy(x => x.OrganizationUser!.DisplayName, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(x => x.OrganizationUserId)
             .ToList();
         var installationIds = members.Select(x => x.OrganizationUser!.AgentInstallationId)
             .Where(x => x.HasValue).Select(x => x!.Value).Distinct().ToList();
@@ -193,7 +194,7 @@ public sealed class AgentEmployeeIdentityResolver(CSweetDbContext db)
             .Include(x => x.Grant)
             .Include(x => x.Schedule)
             .Include(x => x.PackageVersion)
-            .Where(x => installationIds.Contains(x.Id))
+            .Where(x => installationIds.Contains(x.Id) && x.BusinessId == organizationId.ToString("D"))
             .ToDictionaryAsync(x => x.Id, cancellationToken);
         var pageMembers = ordered
             .Skip((page - 1) * pageSize)
@@ -238,6 +239,7 @@ public sealed class AgentEmployeeIdentityResolver(CSweetDbContext db)
                 return teammate with
                 {
                     EffectiveCapabilities = capabilities,
+                    Offers = TeamOfferProjection.Read(installation),
                     DeclaredRoleKeys = rolePolicy.DeclaredRoleKeys,
                     SpecializationKeys = rolePolicy.SpecializationKeys,
                     RuntimeEligibility = eligible ? "Eligible" : "Unavailable",

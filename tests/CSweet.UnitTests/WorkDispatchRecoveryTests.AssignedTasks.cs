@@ -26,20 +26,30 @@ public sealed partial class WorkDispatchRecoveryTests
             var assignment = request.Arguments.Deserialize<Shared.WorkExecutionAssignment>(JsonOptions)!;
             return Task.FromResult(assignment.OrganizationUserId == expected &&
                 assignment.AgentInstallationId.ToString() == context.InstallationId
-                ? Sdk.AgentWorkResult.Success(new { accepted = assignment.AttemptId })
+                ? Sdk.AgentWorkResult.Success(new Shared.WorkExecutionOutcomeV1(assignment.StageExecutionId,
+                    // This probe verifies pickup only. It cannot attest to execution or select a successful exit.
+                    assignment.AttemptId, "Blocked", "blocked", "Lease received by the assigned worker.",
+                    JsonSerializer.SerializeToElement(new { }), [], []))
                 : Sdk.AgentWorkResult.Failure("Wrong employee or installation."));
         }
     }
 
     [Fact, Trait("Category", "AgentHarness")]
-    public async Task General_assigned_task_preflights_and_leases_once_without_a_repository()
+    public Task General_assigned_task_preflights_and_leases_once_without_a_repository() =>
+        RunAssignedTaskAsync(false);
+
+    [Fact, Trait("Category", "AgentHarness")]
+    public Task Queue_policy_rejects_unrunnable_exits_before_dispatch_and_leases_the_repaired_task_once() =>
+        RunAssignedTaskAsync(true);
+
+    private static async Task RunAssignedTaskAsync(bool queued)
     {
         await using var db = CreateDb();
         var org = Guid.NewGuid();
         var principal = Guid.NewGuid();
         var manager = new OrganizationUser { Id = Guid.NewGuid(), OrganizationId = org,
             IsActive = true, ApplicationUserId = principal, EmployeeType = EmployeeType.Human };
-        var installation = new AgentInstallation { Id = Guid.NewGuid(), BusinessId = org.ToString(),
+        var installation = new AgentInstallation { Id = Guid.NewGuid(), Grant = ExecutionGrant(), BusinessId = org.ToString(),
             PackageVersion = new AgentPackageVersion { Id = Guid.NewGuid(),
                 ManifestJson = """{"provides":[{"name":"work.execution.run"}]}""" } };
         var agent = new OrganizationUser { Id = Guid.NewGuid(), OrganizationId = org, IsActive = true,
@@ -52,7 +62,8 @@ public sealed partial class WorkDispatchRecoveryTests
         var sprint = new WorkSprint { Id = Guid.NewGuid(), OrganizationId = org, BoardId = board.Id };
         var ticket = new WorkTask { Id = Guid.NewGuid(), OrganizationId = org, BoardId = board.Id,
             SprintId = sprint.Id, Identifier = "STUDIO-4", Kind = WorkItemKind.Task,
-            TypeKey = Shared.WorkItemTypeKeys.GeneralTaskV1, Title = "Create a lighthouse image",
+            TypeKey = Shared.WorkItemTypeKeys.GeneralTaskV1,
+            Title = queued ? "Check the score survives game over" : "Create a lighthouse image",
             Status = WorkTaskStatus.Ready, IsExecutable = true, AccountableOrganizationUserId = agent.Id,
             AssignmentRevision = 1, StageAssignments = [new() { Id = Guid.NewGuid(), StageKey = "execute",
                 PrincipalKind = WorkOrchestrationPrincipalKind.AgentInstallation, AgentInstallationId = installation.Id }] };
@@ -62,11 +73,66 @@ public sealed partial class WorkDispatchRecoveryTests
         db.AddRange(manager, installation, agent, board, sprint, ticket, process);
         await db.SaveChangesAsync();
         var service = new WorkOrchestrationService(db, clock);
-        var policy = await service.SavePolicyRevisionAsync(org, board.Id, principal,
-            CSweet.Contracts.WorkManagement.AssignedTaskPolicy.Create(working, done, "assigned-policy"));
+        var definition = CSweet.Contracts.WorkManagement.AssignedTaskPolicy.Create(working, done, "assigned-policy");
+        if (queued)
+        {
+            definition = definition with
+            {
+                InitialStageKey = "queued",
+                Stages = [new("queued", "Queued", Shared.WorkOrchestrationStageTypes.Queue, working,
+                    "", "{}", "{}", 60, null, new()), .. definition.Stages],
+                Transitions = [new("queued", "ready", "execute"), .. definition.Transitions]
+            };
+            var invalid = definition with { Transitions = [new("queued", "other", "execute"), .. definition.Transitions.Skip(1)] };
+            var preview = await service.PreviewPolicyAsync(org, board.Id, principal, invalid);
+            var valid = await service.PreviewPolicyAsync(org, board.Id, principal, definition);
+            Assert.True(valid.IsValid);
+            Assert.Null(preview.Definition);
+            Assert.Equal(Shared.WorkSchema.Version, valid.Definition!.SchemaVersion);
+            Assert.Equal(["ready"], valid.Definition.Stages.Single(s => s.StageKey == "queued").Outcomes);
+            Assert.Equal(Shared.WorkManagementCapabilityNames.ExecutionRun, valid.Definition.Stages.Single(s => s.StageKey == "execute").RequiredAgentCapability);
+            var reversed = definition with { Stages = definition.Stages.Reverse().ToArray() };
+            Assert.Equal(valid.Definition.DefinitionSha256, (await service.PreviewPolicyAsync(org, board.Id, principal, reversed)).Definition!.DefinitionSha256);
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+                service.PreviewPolicyAsync(org, board.Id, installation.Id, definition));
+            var error = await Assert.ThrowsAsync<WorkOrchestrationValidationException>(() =>
+                service.SavePolicyRevisionAsync(org, board.Id, principal, invalid));
+            Assert.Equal(preview.Errors, error.Errors);
+            Assert.Contains(error.Errors, e => e.Code == "transition.missing_outcome" && e.StageKey == "queued");
+            Assert.Empty(await db.WorkOrchestrationPolicyRevisions.ToArrayAsync());
+            Assert.Empty(await db.WorkOrchestrationEvents.ToArrayAsync());
+        }
+        var policy = await service.SavePolicyRevisionAsync(org, board.Id, principal, definition);
         await service.PublishPolicyRevisionAsync(org, board.Id, principal, new(policy.RevisionId, "publish-policy"));
         async Task<Shared.WorkSprintPreflightResult> Check() =>
             await service.PreflightAsync(org, board.Id, sprint.Id, principal);
+
+        if (queued)
+        {
+            // Simulate an existing pin produced by an older host in this isolated store.
+            var pin = await db.WorkOrchestrationPolicyRevisions.Include(x => x.Transitions).SingleAsync();
+            pin.Transitions.Single(t => t.FromStageKey == "queued").OutcomeCode = "other";
+            await db.SaveChangesAsync();
+            var audit = await service.AuditPolicyAsync(org, board.Id, principal);
+            Assert.Equal(pin.Id, audit.PublishedRevisionId);
+            Assert.Empty(audit.Pins);
+            Assert.Contains(Assert.Single(audit.Revisions).Errors, e => e.Code == "transition.missing_outcome");
+            var error = await Assert.ThrowsAsync<WorkOrchestrationValidationException>(() =>
+                service.PublishPolicyRevisionAsync(org, board.Id, principal, new(pin.Id, "republish")));
+            Assert.Contains(error.Errors, e => e.Code == "transition.missing_outcome");
+            Assert.Contains((await Check()).Errors, e => e.Code == "transition.missing_outcome");
+            await Assert.ThrowsAsync<WorkOrchestrationValidationException>(() =>
+                service.StartAsync(org, board.Id, sprint.Id, principal, new(sprint.Revision, "invalid-start")));
+            Assert.Empty(await db.WorkSprintExecutions.ToArrayAsync());
+            Assert.Empty(await db.AgentWorkItems.ToArrayAsync());
+            Assert.Empty(await db.WorkExecutionAttempts.ToArrayAsync());
+
+            var repaired = await service.SavePolicyRevisionAsync(org, board.Id, principal,
+                definition with { IdempotencyKey = "corrected-policy" });
+            await service.PublishPolicyRevisionAsync(org, board.Id, principal, new(repaired.RevisionId, "publish-corrected"));
+            Assert.NotEqual(pin.Id, repaired.RevisionId);
+            Assert.Equal("other", pin.Transitions.Single(t => t.FromStageKey == "queued").OutcomeCode);
+        }
 
         var capacity = sprint.CapacityPoints;
         var estimate = ticket.EstimatePoints;
@@ -88,7 +154,21 @@ public sealed partial class WorkDispatchRecoveryTests
         await db.SaveChangesAsync();
         Assert.Contains((await Check()).Errors, e => e.Code == "item.delivery_not_finalized");
         board.ProfileKey = Shared.WorkBoardProfileKeys.GeneralWorkV1;
+        // The brief-only shortcut is reserved for the two-stage assigned-task policy.
+        if (queued)
+            ticket.DeliverySpecificationJson = JsonSerializer.Serialize(new Shared.WorkItemDeliverySpecification(
+                Guid.NewGuid(), [], ["The final score remains visible."]) { BaseBranch = "main" }, JsonOptions);
         await db.SaveChangesAsync();
+        if (queued)
+        {
+            installation.Grant!.ProvidedCapabilitiesJson = "[]";
+            await db.SaveChangesAsync();
+            var denied = await Check();
+            Assert.Contains(denied.Errors, e => e.Code == "assignment.agent" && e.StageKey == "execute");
+            Assert.Empty(await db.WorkExecutionAttempts.ToArrayAsync());
+            installation.Grant.ProvidedCapabilitiesJson = ExecutionOffers;
+            await db.SaveChangesAsync();
+        }
         var preflight = await Check();
         Assert.True(preflight.IsValid, string.Join(", ", preflight.Errors));
         var revision = sprint.Revision;
@@ -110,10 +190,19 @@ public sealed partial class WorkDispatchRecoveryTests
             businessId: org.ToString(), installationId: installation.Id.ToString());
         var result = await host.ExecuteCapabilityAsync(claim.Name, claim.Payload);
         Assert.True(result.Succeeded, result.Error);
-        Assert.Equal(assignment.AttemptId, result.Value!.Value.GetProperty("accepted").GetGuid());
+        Assert.Equal(assignment.AttemptId, result.Value!.Value.GetProperty("attemptId").GetGuid());
         Assert.Null(await inbox.ClaimAsync(session, default));
 
         var execution = await db.WorkSprintExecutions.SingleAsync();
+        if (queued)
+        {
+            var audit = await service.AuditPolicyAsync(org, board.Id, principal);
+            Assert.Equal(execution.PolicyRevisionId, Assert.Single(audit.Pins).PolicyRevisionId);
+            Assert.Empty(Assert.Single(audit.Revisions).Errors);
+            var current = await service.PreviewPolicyAsync(org, board.Id, principal, definition);
+            Assert.Equal(current.Definition!.DefinitionSha256, Assert.Single(audit.Revisions).Definition!.DefinitionSha256);
+            Assert.Single(await db.WorkExecutionAttempts.ToListAsync());
+        }
         var cancel = new CSweet.Contracts.WorkManagement.WorkOrchestrationControlRequest(execution.Revision, "cancel-once", "Replan");
         await service.ControlAsync(org, board.Id, sprint.Id, principal, "cancel", cancel);
         db.ChangeTracker.Clear();
@@ -160,7 +249,7 @@ public sealed partial class WorkDispatchRecoveryTests
             businessId: org.ToString(), installationId: installation.Id.ToString());
         var result = await host.ExecuteCapabilityAsync(claim.Name, claim.Payload);
         Assert.True(result.Succeeded, result.Error);
-        Assert.Equal(assignment.AttemptId, result.Value!.Value.GetProperty("accepted").GetGuid());
+        Assert.Equal(assignment.AttemptId, result.Value!.Value.GetProperty("attemptId").GetGuid());
     }
 
     private sealed class PrerequisiteWorker(bool blocked) : Sdk.CSweetAgentBase
@@ -184,7 +273,7 @@ public sealed partial class WorkDispatchRecoveryTests
     public async Task Active_replan_leases_the_new_input_then_resumes_the_original_attempt_chain_once(bool agentManager)
     {
         await using var db = CreateDb();
-        var installation = new AgentInstallation { Id = Guid.NewGuid(),
+        var installation = new AgentInstallation { Id = Guid.NewGuid(), Grant = ExecutionGrant(),
             PackageVersion = new AgentPackageVersion { Id = Guid.NewGuid(),
                 ManifestJson = """{"provides":[{"name":"work.execution.run"}]}""" } };
         var org = Guid.NewGuid();
@@ -241,6 +330,8 @@ public sealed partial class WorkDispatchRecoveryTests
         }
         await Restart().PulseAsync();
         var first = await Deliver(consumer.Id, true);
+        consumer = await db.CoreWorkTasks.SingleAsync(t => t.Id == consumer.Id);
+        sprint = await db.WorkSprints.SingleAsync(s => s.Id == sprint.Id);
         var source = Ticket("STUDIO-23", null);
         db.Add(source);
         var second = Ticket("STUDIO-24", null);

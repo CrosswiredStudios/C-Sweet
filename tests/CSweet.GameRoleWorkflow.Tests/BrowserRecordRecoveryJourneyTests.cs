@@ -111,6 +111,8 @@ public sealed partial class FreshTeamSprintJourneyTests
         await team.DeliverStoppedAsync(wake);
         var lease = Assert.IsType<ClaimedAgentWork>(await platform.ClaimAsync(platform.Engineer));
         var delivery = lease.Payload.Deserialize<WorkExecutionAssignment>(JsonSerializerOptions.Web)!;
+        Assert.NotNull(delivery.ResultContract);
+        Assert.Equal(WorkSchema.Version, delivery.ResultContract.Version);
         Assert.Equal(ticket.Id, delivery.TaskItemId);
         Assert.Equal(stopped.Id, delivery.StageExecutionId);
         Assert.Equal(8, delivery.AssignmentRevision);
@@ -123,6 +125,8 @@ public sealed partial class FreshTeamSprintJourneyTests
             CorrelationId = stopped.Id, Reason = AgentAttentionReasons.StateChanged });
         var repaired = substitute ? await DeveloperIncident.ExecuteAsync(delivery, output, live)
             : await EngineerIncident.ExecuteAsync(delivery, output, live);
+        Assert.True(repaired.Succeeded, repaired.Error);
+        Assert.Null(delivery.ResultContract.CheckSubmission(delivery, repaired.Value));
         await platform.ReportExecutionAsync(lease, repaired);
         var review = Assert.IsType<ClaimedAgentWork>(await platform.ClaimAsync(platform.Victor));
         var published = Assert.Single(review.Payload.Deserialize<WorkExecutionAssignment>(JsonSerializerOptions.Web)!.PriorOutcomes!,

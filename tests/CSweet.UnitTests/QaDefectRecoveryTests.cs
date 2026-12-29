@@ -237,6 +237,7 @@ public class QaDefectRecoveryTests
         {
             var install = new AgentInstallation { Id = Guid.NewGuid(), BusinessId = f.Org.ToString(), IsEnabled = true,
                 RevisionStatus = PluginRevisionStatus.Active, SetupState = PluginSetupState.Ready,
+                Grant = new AgentInstallationGrant { Id = Guid.NewGuid(), ProvidedCapabilitiesJson = """["work.execution.run"]""" },
                 PackageVersion = new AgentPackageVersion { Id = Guid.NewGuid(), ManifestJson = """{"provides":[{"name":"work.execution.run"}]}""" } };
             employee.AgentInstallationId = install.Id;
             employee.EmployeeType = EmployeeType.Agent;

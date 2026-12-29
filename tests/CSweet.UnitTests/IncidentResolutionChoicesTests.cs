@@ -62,6 +62,13 @@ public sealed class IncidentResolutionChoicesTests
         Assert.Equal(employee, Assert.Single(f.Capture.Avatars).EmployeeId);
         var questions = new[] { new PendingAgentQuestionResponse(f.Chat, employee, report.ReporterName, f.Decision) };
         Assert.Empty(OverviewAttentionItems.StandaloneQuestions(questions, [report]));
+        Assert.Empty(OverviewAttentionItems.StandaloneQuestions(questions, []));
+        Assert.Single(OverviewAttentionItems.StandaloneQuestions(questions, null));
+        Assert.Single(OverviewAttentionItems.FallbackIssues([], questions, [report]).Items.SelectMany(x => x.Questions));
+        Assert.Empty(OverviewAttentionItems.FallbackIssues([], questions, []).Items);
+        var changed = report with { ResolutionDecision = f.Decision with { IncidentReportRevision = 2 } };
+        Assert.Empty(OverviewAttentionItems.FallbackIssues([], questions, [changed]).Items.SelectMany(x => x.Questions));
+        Assert.Empty(OverviewAttentionItems.FallbackIssues([], questions, [report with { IsStatusReport = true }]).Items.SelectMany(x => x.Questions));
     }
 
     [Theory]
@@ -80,6 +87,20 @@ public sealed class IncidentResolutionChoicesTests
         await using var f = new Fixture(); f.Decision = f.Decision with { Status = "Cancelled" };
         var root = await f.Render(); var html = await f.Renderer.Dispatcher.InvokeAsync(root.ToHtmlString);
         Assert.Contains("No response is needed", html); Assert.Null(f.Capture.Options); Assert.Empty(f.Handler.Requests);
+    }
+
+    [Fact]
+    public async Task Stale_answer_disables_the_old_menu_and_prevents_a_second_submission()
+    {
+        await using var f = new Fixture();
+        f.Handler.Stale = true;
+        var root = await f.Render();
+        await f.Renderer.Dispatcher.InvokeAsync(() => f.Capture.Options!.SelectedChanged.InvokeAsync("reconcile"));
+        var button = Assert.Single(f.Capture.Buttons, b => b.Variant == Variant.Filled);
+        for (var n = 0; n < 2; n++)
+            await f.Renderer.Dispatcher.InvokeAsync(() => button.OnClick.InvokeAsync(new MouseEventArgs()));
+        Assert.Single(f.Handler.Requests);
+        Assert.Contains("blocker changed", await f.Renderer.Dispatcher.InvokeAsync(root.ToHtmlString));
     }
 
     private sealed class Fixture : IAsyncDisposable
@@ -121,6 +142,7 @@ public sealed class IncidentResolutionChoicesTests
     }
     private sealed class Handler : HttpMessageHandler
     {
+        public bool Stale;
         public bool Fail; public List<AnswerExecutiveDecisionRequest> Requests { get; } = [];
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
@@ -129,6 +151,8 @@ public sealed class IncidentResolutionChoicesTests
             if (request.RequestUri!.AbsolutePath.EndsWith("/explain"))
                 return new(HttpStatusCode.OK) { Content = JsonContent.Create(new DecisionExplanationResponse("The team will update its plan.")) };
             Requests.Add((await request.Content!.ReadFromJsonAsync<AnswerExecutiveDecisionRequest>(token))!);
+            if (Stale) return new(HttpStatusCode.Conflict) {
+                Content = JsonContent.Create(new AnswerExecutiveDecisionResponse(false, "decision_not_pending", "Refresh")) };
             return new(Fail ? HttpStatusCode.Conflict : HttpStatusCode.OK) { Content = JsonContent.Create(new AnswerExecutiveDecisionResponse(!Fail, null,
                 Fail ? "Try again" : "Submitted")) };
         }

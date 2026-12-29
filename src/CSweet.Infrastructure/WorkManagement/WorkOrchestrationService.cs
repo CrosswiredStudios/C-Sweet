@@ -38,12 +38,7 @@ public sealed partial class WorkOrchestrationService(
         var member = await RequireManagerAsync(
             organizationId, boardId, applicationUserId, cancellationToken);
         ValidateIdempotencyKey(request.IdempotencyKey);
-        var board = await db.WorkBoards.Include(x => x.Columns)
-            .SingleAsync(x => x.Id == boardId && x.OrganizationId == organizationId, cancellationToken);
-        var errors = WorkOrchestrationPolicyValidator.Validate(
-            request.InitialStageKey, request.MergeMode, request.Concurrency,
-            request.Stages, request.Transitions,
-            board.Columns.Select(x => x.Id).ToHashSet());
+        var errors = (await ValidateProposalAsync(boardId, request, cancellationToken)).Errors;
         if (errors.Count > 0) throw new WorkOrchestrationValidationException(errors);
 
         var policy = await db.WorkOrchestrationPolicies
@@ -375,6 +370,8 @@ public sealed partial class WorkOrchestrationService(
                     "The retry idempotency key is already bound to a different stage execution.");
             return ToResponse(stage);
         }
+        if (stage.LastOutcomeCode == WorkOrchestrator.Faulted && stage.StageType == WorkOrchestrationStageType.Queue)
+            throw new InvalidOperationException("Review the retained workflow and approve its queue repair before retrying.");
         var workItem = stage.ItemExecution!.WorkItem!;
         if (workItem.AssignmentRevision != request.ExpectedRevision)
             throw new DbUpdateConcurrencyException(
@@ -555,7 +552,7 @@ public sealed partial class WorkOrchestrationService(
             throw new UnauthorizedAccessException("Only the current manager assigned to this approval stage may decide it.");
         if (string.IsNullOrWhiteSpace(request.Summary))
             throw new ArgumentException("An approval decision requires a review summary.");
-        var outcome = request.Approved ? "approved" : "rejected";
+        var outcome = request.Approved ? PlatformStageOutcomes.Approved : PlatformStageOutcomes.Rejected;
         var prior = await db.WorkOrchestrationEvents.AsNoTracking().SingleOrDefaultAsync(x =>
             x.OrganizationId == organizationId && x.EventType == "stage.completed" &&
             x.IdempotencyKey == request.IdempotencyKey, cancellationToken);
@@ -574,7 +571,7 @@ public sealed partial class WorkOrchestrationService(
             stage.ItemExecution.CurrentStageKey != stage.StageKey || stage.ItemExecution.Traversal != stage.Traversal ||
             stage.ItemExecution.SprintExecution!.Status != WorkSprintExecutionStatus.Active)
             throw new InvalidOperationException("Only the current waiting approval in an active sprint may be decided.");
-        await CompleteStageAsync(stage, "Completed", request.Approved ? "approved" : "rejected",
+        await CompleteStageAsync(stage, "Completed", outcome,
             request.Summary, "{}", member.Id, request.IdempotencyKey, cancellationToken);
         return ToResponse(stage);
     }
@@ -761,16 +758,14 @@ public sealed partial class WorkOrchestrationService(
                     stage.Type == WorkOrchestrationStageType.MemberExecution && assignment.PrincipalKind == WorkOrchestrationPrincipalKind.AgentInstallation)
                 {
                     var installation = assignment.AgentInstallationId.HasValue
-                        ? await db.AgentInstallations.AsNoTracking().Include(x => x.PackageVersion).SingleOrDefaultAsync(x =>
-                            x.Id == assignment.AgentInstallationId && x.IsEnabled &&
-                            x.RevisionStatus == PluginRevisionStatus.Active && x.BusinessId == organizationId.ToString(), cancellationToken)
+                        ? await ReadExecutorAsync(db, organizationId, assignment.AgentInstallationId.Value, cancellationToken)
                         : null;
-                    if (installation is null || !ProvidesExecutionCapability(installation.PackageVersion?.ManifestJson))
-                        errors.Add(new("assignment.agent", "Assigned installation is inactive or does not provide work.execution.run.", item.Id, stage.Key, assignment.Id));
+                    if (ExecutionGap(installation) is { } gap)
+                        errors.Add(new("assignment.agent", gap, item.Id, stage.Key, assignment.Id));
                     else
                     {
                         var eligibility = await ValidateAssignmentEvidenceAsync(
-                            organizationId, board, assignment, installation, cancellationToken);
+                            organizationId, board, assignment, installation!, cancellationToken);
                         if (eligibility is not null)
                             errors.Add(new("assignment.eligibility", eligibility, item.Id, stage.Key, assignment.Id));
                     }
@@ -831,6 +826,9 @@ public sealed partial class WorkOrchestrationService(
         var execution = stage.ItemExecution!.SprintExecution!;
         var policy = await db.WorkOrchestrationPolicyRevisions.Include(x => x.Stages).Include(x => x.Transitions)
             .SingleAsync(x => x.Id == execution.PolicyRevisionId, cancellationToken);
+        var rule = policy.Stages.Single(x => x.Key == stage.StageKey);
+        if (Shared.WorkSchema.Check(rule.OutputSchemaJson, JsonSerializer.Deserialize<JsonElement>(outputJson)) is { } rejected)
+            throw new WorkOrchestrationValidationException([new("stage.output", rejected.ToString(), StageKey: stage.StageKey)]);
         var transition = policy.Transitions.SingleOrDefault(x => x.FromStageKey == stage.StageKey && x.OutcomeCode == outcomeCode)
             ?? throw new InvalidOperationException($"Outcome '{outcomeCode}' is not valid for stage '{stage.StageKey}'.");
         var now = timeProvider.GetUtcNow();
@@ -961,7 +959,7 @@ public sealed partial class WorkOrchestrationService(
         var member = await ResolveMemberAsync(organizationId, applicationUserId, cancellationToken);
         var manager = await db.WorkBoards.AsNoTracking().Where(x => x.Id == boardId && x.OrganizationId == organizationId)
             .Select(x => x.ManagerOrganizationUserId).SingleOrDefaultAsync(cancellationToken);
-        if (!manager.HasValue) throw new InvalidOperationException("The board does not have a manager.");
+        if (!manager.HasValue) throw new WorkBoardManagerRequiredException();
         if (manager != member.Id) throw new UnauthorizedAccessException("Only the assigned board manager may perform this action.");
         return member;
     }
@@ -1015,17 +1013,31 @@ public sealed partial class WorkOrchestrationService(
         return itemIds.Any(Visit);
     }
 
-    private static bool ProvidesExecutionCapability(string? manifestJson)
+    internal static Task<AgentInstallation?> ReadExecutorAsync(CSweetDbContext db, Guid organizationId,
+        Guid installationId, CancellationToken token) =>
+        db.AgentInstallations.AsNoTracking().Include(x => x.PackageVersion).Include(x => x.Grant)
+            .SingleOrDefaultAsync(x => x.Id == installationId && x.IsEnabled &&
+                x.RevisionStatus == PluginRevisionStatus.Active && x.BusinessId == organizationId.ToString(), token);
+
+    internal static string? ExecutionGap(AgentInstallation? installation)
     {
-        if (string.IsNullOrWhiteSpace(manifestJson)) return false;
+        const string capability = Shared.WorkManagementCapabilityNames.ExecutionRun;
+        if (installation?.PackageVersion?.ManifestJson is not { Length: > 0 } manifest)
+            return "Assign an active installation with a published execution capability.";
         try
         {
-            using var document = JsonDocument.Parse(manifestJson);
-            return document.RootElement.TryGetProperty("provides", out var provides) &&
-                provides.ValueKind == JsonValueKind.Array && provides.EnumerateArray().Any(x =>
-                    x.TryGetProperty("name", out var name) && name.GetString() == Shared.WorkManagementCapabilityNames.ExecutionRun);
+            using var document = JsonDocument.Parse(manifest);
+            if (document.RootElement.ValueKind != JsonValueKind.Object ||
+                !document.RootElement.TryGetProperty("provides", out var provides) ||
+                provides.ValueKind != JsonValueKind.Array || provides.EnumerateArray().Count(x =>
+                    x.ValueKind == JsonValueKind.Object && x.TryGetProperty("name", out var name) &&
+                    name.ValueKind == JsonValueKind.String && name.GetString() == capability) != 1)
+                return "Assign a package that declares work.execution.run exactly once.";
+            var offers = JsonSerializer.Deserialize<string[]>(installation.Grant?.ProvidedCapabilitiesJson ?? "[]");
+            return offers?.Contains(capability, StringComparer.Ordinal) == true ? null :
+                "This installation lacks permission to run assigned work (work.execution.run). Check Installed Agents or reassign the work.";
         }
-        catch (JsonException) { return false; }
+        catch (JsonException) { return "The installation manifest or permissions cannot be read. Check Installed Agents."; }
     }
 
     internal async Task<string?> ValidateAssignmentEvidenceAsync(
@@ -1079,7 +1091,8 @@ public sealed partial class WorkOrchestrationService(
         using var manifest = JsonDocument.Parse(installation.PackageVersion.ManifestJson);
         var provided = manifest.RootElement.TryGetProperty("provides", out var capabilities)
             ? capabilities.EnumerateArray().Select(c => c.GetProperty("name").GetString()).ToHashSet(StringComparer.Ordinal) : [];
-        var grant = await db.AgentInstallationGrants.AsNoTracking().SingleOrDefaultAsync(g => g.AgentInstallationId == installation.Id, cancellationToken);
+        var grant = installation.Grant ?? await db.AgentInstallationGrants.AsNoTracking()
+            .SingleOrDefaultAsync(g => g.AgentInstallationId == installation.Id, cancellationToken);
         var granted = grant is null ? [] : JsonSerializer.Deserialize<string[]>(grant.RequiredCapabilitiesJson, JsonOptions) ?? [];
         var approvedProvided=grant is null?[]:JsonSerializer.Deserialize<string[]>(grant.ProvidedCapabilitiesJson,JsonOptions)??[];
         provided.IntersectWith(approvedProvided);
@@ -1138,7 +1151,10 @@ public sealed partial class WorkOrchestrationService(
 
     private static IReadOnlyList<Shared.WorkOrchestrationValidationError> ValidateRevision(
         WorkOrchestrationPolicyRevision revision, IReadOnlySet<Guid> columns) =>
-        WorkOrchestrationPolicyValidator.Validate(
+        AnalyzeRevision(revision, columns).Errors;
+
+    private static WorkPolicyAnalysis AnalyzeRevision(WorkOrchestrationPolicyRevision revision, IReadOnlySet<Guid> columns) =>
+        WorkOrchestrationPolicyValidator.Analyze(
             revision.InitialStageKey, revision.MergeMode,
             new(revision.GlobalConcurrencyLimit, revision.OrganizationConcurrencyLimit,
                 revision.BoardConcurrencyLimit, revision.DefaultStageConcurrencyLimit,
@@ -1234,6 +1250,9 @@ public sealed partial class WorkOrchestrationService(
         Guid? OrganizationUserId, Guid? AgentInstallationId, string? PlatformAction,
         string? RequirementsJson, string? SelectionEvidenceJson);
 }
+
+public sealed class WorkBoardManagerRequiredException()
+    : InvalidOperationException("The board does not have a manager.");
 
 public sealed class WorkOrchestrationValidationException(
     IReadOnlyList<Shared.WorkOrchestrationValidationError> errors)

@@ -45,14 +45,26 @@ internal sealed partial class FreshTeamSprintPlatform(bool useSoftwareDeveloper 
     public HierarchicalDeliveryServiceTests.HostProxy Git => studio.Host;
     private WorkOrchestrator Dispatcher(AgentWorkInbox inbox) => new(studio.Db, inbox, new AgentAttentionInvalidationService(Db, clock),
         replayRuntime ?? new WorkDispatchRecoveryTests.Runtime(studio.Db), IntegrateTasks ? [new TaskIntegrationWorkActionExecutor(Db, studio.Client, clock)] : [],
-        clock, new DispatchLogger(), studio.Client);
+        clock, dispatchLogger, studio.Client);
 
+    private readonly DispatchLogger dispatchLogger = new();
     private sealed class DispatchLogger : ILogger<WorkOrchestrator>
     {
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public Guid? ExpectedIsolation { get; set; }
         public bool IsEnabled(LogLevel level) => level >= LogLevel.Error;
         public void Log<TState>(LogLevel level, EventId id, TState state, Exception? exception, Func<TState, Exception?, string> format)
         {
+            // An adversarial scenario may expect one isolated error on one known item.
+            // Continue to fail immediately on any other error, including a repeat.
+            if (level >= LogLevel.Error && ExpectedIsolation is Guid expected && exception is InvalidOperationException &&
+                state is IEnumerable<KeyValuePair<string, object?>> fields &&
+                fields.Any(f => f.Key == "ItemId" && Equals(f.Value, expected)) &&
+                fields.Any(f => f.Key == "Step" && f.Value?.ToString() == "Advance"))
+            {
+                ExpectedIsolation = null;
+                return;
+            }
             if (level >= LogLevel.Error) throw new InvalidOperationException(format(state, exception), exception);
         }
     }

@@ -7,6 +7,23 @@ namespace CSweet.UnitTests;
 public sealed class GameDeliveryProfileHostTests
 {
     [Fact]
+    public void Game_profile_rejects_a_queue_that_cannot_advance_before_installation()
+    {
+        using var stream = typeof(GameDeliveryProfileHostTests).Assembly.GetManifestResourceStream(
+            "CSweet.UnitTests.Fixtures.video-game-production.v2.5.json")!;
+        var profile = System.Text.Json.Nodes.JsonNode.Parse(stream)!;
+        var edges = profile["orchestration"]!["transitions"]!.AsArray();
+        var queue = edges.Single(e => e!["fromStageKey"]!.GetValue<string>() == "ready")!;
+        queue["outcomeCode"] = "other";
+        var error = Assert.Throws<ArgumentException>(() => WorkstreamProfileDefinitionValidator.Validate(
+            new CSweet.Contracts.Plugins.PluginWorkstreamProfileContribution
+            {
+                Key = "video-game-production.v2", Version = 5, DefinitionResource = "profiles/video-game-production.v2.5.json"
+            }, JsonSerializer.SerializeToUtf8Bytes(profile)));
+        Assert.Contains("transition.missing_outcome", error.Message);
+    }
+
+    [Fact]
     public void PackagedGameDeliveryPolicyPassesHostValidation()
     {
         using var stream = typeof(GameDeliveryProfileHostTests).Assembly.GetManifestResourceStream(

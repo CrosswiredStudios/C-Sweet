@@ -9,6 +9,14 @@ namespace CSweet.Infrastructure.WorkManagement;
 
 internal static partial class WorkOrchestrationBoardState
 {
+    // Invalid historical evidence grants nothing. One corrupt record must not
+    // prevent revocation or the independent save of another task.
+    private static T? ReadGrantInput<T>(string json) where T : class
+    {
+        try { return JsonSerializer.Deserialize<T>(json, JsonOptions); }
+        catch (JsonException) { return null; }
+    }
+
     private static async Task SynchronizeTaskArtifactGrantsAsync(CSweetDbContext db, WorkSprintExecution execution,
         DateTimeOffset now, CancellationToken ct, WorkDeliveryPlan? amendedPlan)
     {
@@ -27,7 +35,7 @@ internal static partial class WorkOrchestrationBoardState
         foreach (var item in execution.Items)
         {
             if (execution.Status != WorkSprintExecutionStatus.Active || item.WorkItem?.DeliverySpecificationJson is not { } deliveryJson ||
-                JsonSerializer.Deserialize<WorkItemDeliverySpecification>(deliveryJson, JsonOptions) is not
+                ReadGrantInput<WorkItemDeliverySpecification>(deliveryJson) is not
                     { DeliveryKind: "Artifact", DeliveryPlanId: Guid planId } delivery) continue;
             try
             {
@@ -48,7 +56,7 @@ internal static partial class WorkOrchestrationBoardState
                 author.AgentInstallationId.HasValue && author.AgentInstallationId == qa.AgentInstallationId) continue;
             var delivered = author.Attempts.OrderByDescending(x => x.Attempt).FirstOrDefault();
             if (author.Status != WorkStageExecutionStatus.Completed || delivered?.Status != WorkExecutionAttemptStatus.Completed || delivered.ResultJson is null) continue;
-            var outcome = JsonSerializer.Deserialize<WorkExecutionOutcomeV1>(delivered.ResultJson, JsonOptions);
+            var outcome = ReadGrantInput<WorkExecutionOutcomeV1>(delivered.ResultJson);
             if (outcome is null || outcome.StageExecutionId != author.Id || outcome.AttemptId != delivered.Id ||
                 outcome.Disposition != WorkExecutionDispositions.Completed || outcome.OutcomeCode is not ("completed" or "artifact-delivered") ||
                 !WorkDeliveryService.TryDocument(outcome.Output,

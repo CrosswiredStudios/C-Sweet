@@ -113,7 +113,7 @@ public sealed class WorkOrchestrationRetryTests
         await connection.OpenAsync();
         var capture = new RetryQueries();
         await using var db = new CSweetDbContext(new DbContextOptionsBuilder<CSweetDbContext>()
-            .UseSqlite(connection).AddInterceptors(capture, new RetrySqliteSequence()).Options);
+            .UseSqlite(connection).AddInterceptors(capture, new SqliteRealtimeSequence()).Options);
         await db.Database.EnsureCreatedAsync();
         var seeded = await SeedAsync(db);
         for (var number = 1; number <= 500; number++)
@@ -138,20 +138,6 @@ public sealed class WorkOrchestrationRetryTests
         db.ChangeTracker.Clear();
         Assert.Equal(500, await db.WorkExecutionAttempts.CountAsync());
         Assert.Single(await db.WorkOrchestrationEvents.Where(x => x.EventType == "stage.retry.requested").ToListAsync());
-    }
-
-    private sealed class RetrySqliteSequence : SaveChangesInterceptor
-    {
-        private long sequence;
-        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(DbContextEventData eventData,
-            InterceptionResult<int> result, CancellationToken token = default)
-        {
-            // SQLite cannot generate the PostgreSQL outbox identity column.
-            foreach (var entry in eventData.Context!.ChangeTracker.Entries<CSweet.Domain.Notifications.ApplicationRealtimeOutboxItem>()
-                         .Where(x => x.State == EntityState.Added && x.Entity.Sequence == 0))
-                entry.Entity.Sequence = ++sequence;
-            return ValueTask.FromResult(result);
-        }
     }
 
     private sealed class RetryQueries : DbCommandInterceptor

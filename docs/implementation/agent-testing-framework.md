@@ -94,6 +94,12 @@ Each trial allows one generation. If Victor requests a correction, the test fail
 
 This pilot covers the accepted-pitch checkpoint in the game workflow suite. Capturing an arbitrary running company and selecting other live steps are separate roadmap items.
 
+## Evolving the harness
+
+Change or rearchitect the harness when that improves fidelity, reuse or failure diagnosis. Keep the production callback and its tools under test. Preserve the sending agent’s actual output, authorized platform reads, independent verification, restart over retained state and checks on the count and identity of durable effects. Exercise a substitute implementation through the same contract. Keep deterministic failure injection separate from live model decisions and identify which parts of a journey use fixtures.
+
+When changing a runner, demonstrate that it catches the original failure and rejects missing, duplicated or skipped cases. Keep the attempt budget and success criteria visible. The [orchestration baseline](features/work-management/orchestration-baseline.md) describes the live checks and offline report validation.
+
 ## Regression coverage for flow fixes
 
 `FreshTeamSprintJourneyTests.Adrian_startup_PR_is_reviewed_against_its_six_published_criteria` uses Adrian’s recorded startup brief, six acceptance criteria, five roadmap goals, and Victor’s original eleven-row reply. It checks Gabriel’s published ticket and passes it to Victor’s technical-review callback. Its five cases cover publication, first-pass approval, a legacy ticket with the five goals still attached, a startup defect, and a missing Chromium receipt. The Git candidate, receipts, and inference provider are simulated.

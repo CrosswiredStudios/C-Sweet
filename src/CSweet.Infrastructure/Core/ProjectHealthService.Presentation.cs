@@ -73,10 +73,6 @@ public sealed partial class ProjectHealthService
             {
                 summary = $"{Display(affected.Title)} is {affected.Status.ToString().ToLowerInvariant()}. " +
                     ProjectHealthReader.Safe(affected.BlockReason ?? affected.WaitingReason ?? affected.ResultSummary ?? incident.Reason);
-                var decisions = await db.WorkstreamDecisions.AsNoTracking().Where(x => x.OrganizationId == incident.OrganizationId &&
-                    x.WorkstreamId == project.Id && x.Status != "Superseded" && x.Status != "Cancelled").Select(x => x.Status).Take(20).ToArrayAsync(token);
-                if (decisions.Length > 0)
-                    summary += $" Related project questions: {decisions.Count(x => x == "Decided")} decided; {decisions.Count(x => x == "Pending")} pending. A recorded decision alone does not confirm that the affected work or accepted document has been updated.";
                 next = !string.IsNullOrWhiteSpace(incident.RecommendedAction) && !incident.RecommendedAction.StartsWith("My responsibility", StringComparison.Ordinal) &&
                     !incident.RecommendedAction.StartsWith("Inspect the correlated failure", StringComparison.Ordinal)
                     ? ProjectHealthReader.Safe(incident.RecommendedAction)

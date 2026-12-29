@@ -178,7 +178,7 @@ public sealed partial class WorkDispatchRecoveryTests
             var available = new AgentTestHost(new AssignedWorker(review.OrganizationUserId), new Sdk.AgentTestRuntime(),
                 businessId: review.OrganizationId.ToString(), installationId: session.AgentInstallationId.ToString());
             var accepted = await available.ExecuteCapabilityAsync(retry.Name, retry.Payload);
-            Assert.Equal(assignment.AttemptId, accepted.Value!.Value.GetProperty("accepted").GetGuid());
+            Assert.Equal(assignment.AttemptId, accepted.Value!.Value.GetProperty("attemptId").GetGuid());
             await Pulse();
             Assert.Equal(WorkStageExecutionStatus.Running, (await db.WorkStageExecutions.SingleAsync()).Status);
             Assert.Equal(3, await db.WorkExecutionAttempts.CountAsync());

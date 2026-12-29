@@ -91,6 +91,7 @@ public sealed partial class WorkDispatchRecoveryTests
                 PackageVersion = new AgentPackageVersion { Id = Guid.NewGuid(), ManifestJson =
                     JsonSerializer.Serialize(new { provides = new[] { new { name = capability } } }) },
                 Grant = new AgentInstallationGrant { Id = Guid.NewGuid(), AgentInstallationId = id,
+                    ProvidedCapabilitiesJson = JsonSerializer.Serialize(new[] { capability }),
                     RequiredCapabilitiesJson = JsonSerializer.Serialize(new[] { Shared.ProjectPipelineCapabilities.Propose,
                         Shared.ProjectPipelineCapabilities.Read, Shared.DeliveryEvidenceCapabilityNames.BuildRequestV2 }) } });
             return employee;
@@ -99,8 +100,7 @@ public sealed partial class WorkDispatchRecoveryTests
         var manager = Assign(Shared.ProjectPipelineCapabilities.Coordinate);
         var author = Assign(Shared.WorkManagementCapabilityNames.ExecutionRun);
         board.ManagerOrganizationUserId = manager.Id;
-        db.Add(new AgentInstallationGrant { Id = Guid.NewGuid(), AgentInstallationId = state.Installation.Id,
-            RequiredCapabilitiesJson = JsonSerializer.Serialize(new[] { Shared.ProjectPipelineCapabilities.QaArtifact }) });
+        state.Installation.Grant!.RequiredCapabilitiesJson = JsonSerializer.Serialize(new[] { Shared.ProjectPipelineCapabilities.QaArtifact });
         var item = state.Stage.ItemExecution!;
         var ticket = item.WorkItem!;
         var approved = scenario is "approved-task" or "paused" or "wrong-board" or "cancelled-execution"
@@ -250,8 +250,6 @@ public sealed partial class WorkDispatchRecoveryTests
             // Retain the hold left by the previous version across ordinary scheduler pulses.
             state.Stage.LastOutcomeCode = "prerequisite-unavailable";
             state.Stage.LastSummary = ticket.WaitingReason = "Build recovery needs project owner review in Project Delivery.";
-            state.Installation.PackageVersion = new AgentPackageVersion { Id = Guid.NewGuid(), ManifestJson = "{}" };
-            db.Add(state.Installation.PackageVersion);
             var published = new WorkStageExecution { Id = Guid.NewGuid(), ItemExecutionId = item.Id,
                 StageKey = target, StageType = WorkOrchestrationStageType.AgentExecution,
                 AgentInstallationId = author.AgentInstallationId, OrganizationUserId = author.Id,

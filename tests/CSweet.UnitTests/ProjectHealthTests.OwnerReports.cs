@@ -125,12 +125,71 @@ public sealed partial class ProjectHealthTests
         Assert.Empty(f.Db.ProjectIncidentReceipts); Assert.Equal(facts, incident.Facts); Assert.Null(incident.OwnerReportJson);
     }
 
-    private static async Task<(ProjectIncident Incident, WorkTask Ticket)> PrepareOwnerReport(Fixture f, bool deliver = true,
-        Func<ProjectIncident, Task>? bindSource = null)
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task P3_audio_choice_belongs_only_to_the_release_prerequisite(bool unrelated)
     {
-        var ticket = await f.FailTicket(); ticket.Title = "Reconcile scope, technical backlog and delivery staffing";
-        ticket.BlockReason = "Incorporate recorded authority direction in an updated accepted brief before committing scope.";
+        await using var f = await Fixture.Create();
+        var completed = f.Ticket(WorkTaskStatus.Completed);
+        completed.Identifier = "BRICK-11";
+        completed.Title = "Verify keyboard movement";
+        var release = f.Ticket(unrelated ? WorkTaskStatus.Ready : WorkTaskStatus.Failed);
+        release.Identifier = "BRICK-20";
+        release.Title = "Resolve sound coverage before release";
+        release.BlockReason = unrelated ? null : "An owner must authorize the additional sound budget.";
+        if (!unrelated)
+        {
+            release.WaitingOnOrganizationUserId = f.Ceo.Id;
+            release.WaitingReason = "Confirm the sound budget for BRICK-20.";
+        }
+        f.Db.AddRange(completed, release);
+        var affected = release;
+        if (unrelated)
+        {
+            var personal = new WorkBoard { Id = Guid.NewGuid(), OrganizationId = f.Org, Kind = WorkBoardKind.Personal,
+                OwnerOrganizationUserId = f.Producer.Id, Name = "Personal" };
+            affected = f.Ticket(WorkTaskStatus.Failed);
+            affected.BoardId = personal.Id;
+            affected.AssignedEmployeeId = f.Producer.Id;
+            affected.Title = "Check the QA receipt for BRICK-11";
+            affected.BlockReason = "Could not locate the original QA receipt.";
+            affected.PersonalWorkContextJson = JsonSerializer.Serialize(new { workstreamId = f.Project.Id });
+            f.Db.AddRange(personal, affected);
+        }
         await f.Db.SaveChangesAsync();
+        await f.Review();
+        var (incident, _) = await PrepareOwnerReport(f, source: affected);
+        Assert.Equal($"ticket:{affected.Id:N}", incident.Fingerprint);
+        if (unrelated)
+        {
+            Assert.Empty(await f.Service.ReadAttentionAsync(f.Org, f.Ceo.Id, default));
+            Assert.Empty(f.Db.ExecutiveDecisions);
+            Assert.Empty(f.Db.UserNotifications);
+            Assert.Equal("Open", incident.Status);
+            Assert.Equal(WorkTaskStatus.Failed, affected.Status);
+            Assert.Equal(WorkTaskStatus.Completed, completed.Status);
+            return;
+        }
+        var card = Assert.Single(await f.Service.ReadAttentionAsync(f.Org, f.Ceo.Id, default));
+        Assert.Equal(incident.Id, card.ResolutionDecision!.IncidentId);
+        Assert.Contains("sound budget", card.OwnerReport);
+        Assert.Equal(WorkTaskStatus.Completed, (await f.Db.CoreWorkTasks.AsNoTracking().SingleAsync(t => t.Id == completed.Id)).Status);
+        Assert.Empty(f.Db.ChatTurns);
+    }
+
+    private static async Task<(ProjectIncident Incident, WorkTask Ticket)> PrepareOwnerReport(Fixture f, bool deliver = true,
+        Func<ProjectIncident, Task>? bindSource = null, WorkTask? source = null)
+    {
+        var ticket = source ?? f.Ticket(WorkTaskStatus.Failed);
+        if (source is null)
+        {
+            f.Db.Add(ticket);
+            ticket.Title = "Reconcile scope, technical backlog and delivery staffing";
+            ticket.BlockReason = "Incorporate recorded authority direction in an updated accepted brief before committing scope.";
+        }
+        await f.Db.SaveChangesAsync();
+        if (source is null) await f.Review();
         var incident = Assert.Single(f.Db.ProjectIncidents);
         foreach (var actor in new[] { f.Producer.Id, f.Director.Id })
             await f.Service.ForwardAsync(f.Org, actor, new(incident.Id, incident.Revision, $"forward:{actor}", "Management review"), default);
@@ -148,6 +207,14 @@ public sealed partial class ProjectHealthTests
             [new("reconcile", "Reconcile the accepted brief", "Coordinate the accepted direction with the Producer.", "Coordinate the accepted brief revision with the accountable Producer, preserving approvals."),
              new("evidence", "Collect missing logistics facts", "Identify the remaining contractor and playtest facts.", "Identify and request the missing logistics facts.")], "reconcile", state.Hash)
             { RequiresOwnerInput = true, OwnerInputReason = "Confirm the contractor budget before committing delivery scope." };
+        if (source is not null)
+            report = new IncidentOwnerReport("Sound scope for release",
+                "The sound budget for BRICK-20 needs approval before the team can commit to additional sound effects.",
+                "The existing sound effects remain available.", "Confirm the budget for additional sound effects.",
+                [new("retain", "Keep existing sounds", "Use the current budget.", "Keep the sound scope unchanged."),
+                 new("expand", "Add new sounds", "Authorize the cost.", "Authorize the additional sound budget.")],
+                "retain", state.Hash) { RequiresOwnerInput = true, OwnerInputReason = "Confirm the sound budget for BRICK-20." };
+        report = report with { DecisionTarget = state.DecisionTarget };
         await f.Service.ReportAsync(f.Org, f.Chief.Id, new(incident.Id, incident.Revision, "owner-report", incident.Facts,
             "Recorded scope reconciliation blocker", "Remaining logistics facts", report.NextStep) { OwnerReport = report }, default);
         if (deliver) await f.Service.DeliverAsync(default);
@@ -278,7 +345,7 @@ public sealed partial class ProjectHealthTests
     }
 
     [Fact]
-    public async Task RelatedDecisionsAreCurrentFactsRatherThanRepeatedUnresolvedQuestions()
+    public async Task UnrelatedProjectHistoryCannotCreateOrInvalidateAnOwnerChoice()
     {
         await using var f = await Fixture.Create(); var (incident, _) = await PrepareOwnerReport(f);
         foreach (var summary in new[] { "Audio contractor identity is missing; prototype can proceed.", "Playtest budget is missing; content can proceed." })
@@ -286,14 +353,13 @@ public sealed partial class ProjectHealthTests
                 TypeKey = "planning", Summary = summary, Status = "Decided", Rationale = summary, CreatedAt = f.Clock.Now, UpdatedAt = f.Clock.Now });
         await f.Db.SaveChangesAsync();
         var diagnostics = await f.Service.ReadDiagnosticsAsync(f.Org, f.Chief.Id, new(incident.Id), default);
-        Assert.Equal(2, diagnostics.CurrentState!.Facts.Count(x => x.Kind == "CurrentProjectDecision"));
-        Assert.All(diagnostics.CurrentState.Facts.Where(x => x.Kind == "CurrentProjectDecision"), x => Assert.Contains("Status: Decided", x.Detail));
-        Assert.NotEqual(ProjectHealthService.OwnerReport(incident)!.SourceHash, diagnostics.CurrentState.Hash);
-        Assert.Empty(await f.Service.ReadAttentionAsync(f.Org, f.Ceo.Id, default));
+        Assert.DoesNotContain(diagnostics.CurrentState!.Facts, x => x.Kind == "CurrentProjectDecision");
+        Assert.Equal(ProjectHealthService.OwnerReport(incident)!.SourceHash, diagnostics.CurrentState.Hash);
+        Assert.Single(await f.Service.ReadAttentionAsync(f.Org, f.Ceo.Id, default));
     }
 
     [Fact]
-    public async Task RecoveryOutcomeKeepsFollowUpIncidentBoundAndReplaysItsOwnSavedResult()
+    public async Task RecoveryOutcomeConsumesOneDecisionAndReplaysItsOwnSavedResult()
     {
         await using var f = await Fixture.Create(); var (incident, _) = await PrepareOwnerReport(f);
         var attention = Assert.Single(await f.Service.ReadAttentionAsync(f.Org, f.Ceo.Id, default));
@@ -306,17 +372,10 @@ public sealed partial class ProjectHealthTests
             ResolutionOutcome: "Please provide the contractor identity and playtest recruitment budget.");
         await f.Service.UpdatePresentationAsync(f.Org, f.Chief.Id, request, default);
         await f.Service.DeliverAsync(default);
-        var followUp = Assert.Single(await f.Service.ReadAttentionAsync(f.Org, f.Ceo.Id, default));
-        Assert.Equal("Pending", followUp.ResolutionDecision!.Status);
-        Assert.NotEqual(attention.ResolutionDecision.Id, followUp.ResolutionDecision.Id);
+        Assert.DoesNotContain(await f.Service.ReadAttentionAsync(f.Org, f.Ceo.Id, default), x => x.HasUserAction);
+        Assert.Equal(ExecutiveDecisionStatus.Answered, Assert.Single(f.Db.ExecutiveDecisions).Status);
         var original = await f.Service.ReadResolutionAsync(f.Org, f.Chief.Id, new(attention.ResolutionDecision.Id, answered.Turn!.Id), default);
         Assert.True(original.AlreadyHandled); Assert.Equal(request.ResolutionOutcome, original.RecordedOutcome);
-        f.Db.ChatTurns.Single().Status = ChatTurnStatus.Completed;
-        await f.Db.SaveChangesAsync();
-        var reply = await service.AnswerAsync(f.Org, followUp.ReportConversationId!.Value, followUp.ResolutionDecision.Id, f.Ceo.Id,
-            new(null, "The contractor is confirmed; request a playtest budget approval.", "follow-up"));
-        Assert.True(reply.Succeeded, reply.Message); Assert.Equal("Open", incident.Status);
-        var routed = await f.Service.ReadResolutionAsync(f.Org, f.Chief.Id, new(followUp.ResolutionDecision.Id, reply.Turn!.Id), default);
-        Assert.Contains("contractor is confirmed", routed.IntendedOutcome);
+        Assert.Single(f.Db.ChatTurns);
     }
 }

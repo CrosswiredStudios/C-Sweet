@@ -599,7 +599,7 @@ public sealed class WorkstreamGovernanceCapabilityHandler(
             .Include(x => x.TeamRole).Where(x => x.OrganizationId == organizationId && x.TeamId == teamId &&
                 x.EndedAt == null && x.OrganizationUser != null && x.OrganizationUser.IsActive)
             .OrderBy(x => x.OrganizationUserId == team.LeadOrganizationUserId ? 0 : 1)
-            .ThenBy(x => x.OrganizationUser!.DisplayName).ToListAsync(token);
+            .ThenBy(x => x.OrganizationUser!.DisplayName).ThenBy(x => x.OrganizationUserId).ToListAsync(token);
         var lead = members.SingleOrDefault(x => x.OrganizationUserId == team.LeadOrganizationUserId)?.OrganizationUser
             ?? throw new InvalidOperationException("The team has no active lead.");
         var installationIds = members.Where(x => x.OrganizationUser!.AgentInstallationId.HasValue)
@@ -622,6 +622,9 @@ public sealed class WorkstreamGovernanceCapabilityHandler(
             x.OrganizationUserId == actorId ? "Self" : x.OrganizationUserId == team.LeadOrganizationUserId ? "TeamLead" : "TeamMember", "Active")
         {
             AgentInstallationId = x.OrganizationUser.AgentInstallationId,
+            Offers = x.OrganizationUser.AgentInstallationId is { } offerId && installations.TryGetValue(offerId, out var offer)
+                ? TeamOfferProjection.Read(offer) : [],
+            // Preserve the mixed legacy list for clients that use it to check prerequisites.
             EffectiveCapabilities = x.OrganizationUser.AgentInstallationId is { } capabilityId &&
                                     installations.TryGetValue(capabilityId, out var capabilityInstallation)
                 ? ReadStringArray(capabilityInstallation.Grant?.ProvidedCapabilitiesJson, roleKeys: false)

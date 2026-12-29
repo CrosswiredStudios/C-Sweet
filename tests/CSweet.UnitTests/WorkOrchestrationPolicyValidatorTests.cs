@@ -9,6 +9,60 @@ public sealed class WorkOrchestrationPolicyValidatorTests
 {
     private static readonly WorkOrchestrationRetryPolicy Retry = new();
 
+    [Theory]
+    [InlineData("Queue", "other", "transition.missing_outcome")]
+    [InlineData("ManagerApproval", "approved", "transition.missing_outcome")]
+    [InlineData("ManagerApproval", "rejected", "transition.missing_outcome")]
+    [InlineData("Terminal", "ready", "transition.terminal")]
+    public void Fixed_stages_require_exactly_the_exits_the_runtime_can_take(string kind, string exit, string code)
+    {
+        var errors = WorkOrchestrationPolicyValidator.Validate("start", WorkMergeModes.ManagerApproval,
+            new(4, 4, 2, 1, 1), [Stage("start", kind), Stage("done", "Terminal", successful: true)],
+            [new("start", exit, "done")], new HashSet<Guid>());
+        Assert.Contains(errors, error => error.Code == code && error.StageKey == "start");
+    }
+
+    [Fact]
+    public void Bounded_and_unbounded_edges_are_independent_across_all_three_stage_graphs()
+    {
+        // Each pair can be absent, unlimited or bounded. The oracle enumerates simple cycles
+        // of length two and three instead of calling the production graph traversal.
+        string[] keys = ["author", "inspect", "review"];
+        var pairs = (from a in keys from b in keys where a != b select (a, b)).ToArray();
+        var stages = keys.Select(k => Stage(k, "AgentExecution")).Append(Stage("done", "Terminal", successful: true)).ToArray();
+        for (var shape = 0; shape < 729; shape++)
+        {
+            var edges = keys.Select(k => new WorkOrchestrationTransitionDefinition(k, "finish", "done")).ToList();
+            var unlimited = new HashSet<(string, string)>();
+            var digits = shape;
+            foreach (var (a, b) in pairs)
+            {
+                var mode = digits % 3;
+                digits /= 3;
+                if (mode == 0) continue;
+                if (mode == 1) unlimited.Add((a, b));
+                edges.Add(new(a, b, b, mode == 1 ? null : 2));
+            }
+            var expected = unlimited.Any(edge => unlimited.Contains((edge.Item2, edge.Item1)) ||
+                keys.Any(k => unlimited.Contains((edge.Item2, k)) && unlimited.Contains((k, edge.Item1))));
+            var errors = WorkOrchestrationPolicyValidator.Validate(keys[0], WorkMergeModes.ManagerApproval,
+                new(4, 4, 2, 1, 1), stages, edges, new HashSet<Guid>());
+            Assert.True(expected == errors.Any(e => e.Code == "transition.unbounded_cycle"), $"Graph {shape}");
+        }
+    }
+
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData(1, false)]
+    public void Self_loop_reports_the_exact_cycle_only_when_unbounded(int? limit, bool invalid)
+    {
+        var errors = WorkOrchestrationPolicyValidator.Validate("score", WorkMergeModes.ManagerApproval,
+            new(4, 4, 2, 1, 1), [Stage("score", "AgentExecution"), Stage("done", "Terminal", successful: true)],
+            [new("score", "inspect", "score", limit), new("score", "finish", "done")], new HashSet<Guid>());
+        if (invalid) Assert.Contains("score -> score", Assert.Single(errors).Message);
+        else Assert.Empty(errors);
+    }
+
     [Fact]
     public void Assigned_task_policy_accepts_completion_from_one_agent_without_a_repository()
     {
@@ -69,7 +123,7 @@ public sealed class WorkOrchestrationPolicyValidatorTests
                 Stage("quality", "MemberExecution", quality),
                 Stage("merge-decision", WorkOrchestrationStageTypes.ManagerApproval, readyToMerge),
                 new("governed-merge", "Governed merge", WorkOrchestrationStageTypes.TrustedPlatformAction,
-                    readyToMerge, "", "{}", "{}", 300, 1, Retry, "git.governed-merge.v1"),
+                    readyToMerge, "", "{}", "{}", 300, 1, Retry, GovernedMergeWorkActionExecutor.ActionName),
                 Stage("done", WorkOrchestrationStageTypes.Terminal, done, true),
                 Stage("cancelled", WorkOrchestrationStageTypes.Terminal, done)
             ],
@@ -87,6 +141,17 @@ public sealed class WorkOrchestrationPolicyValidatorTests
 
         Assert.True(errors.Count == 0,
             string.Join(Environment.NewLine, errors.Select(x => $"{x.Code}: {x.Message}")));
+    }
+
+    [Theory]
+    [InlineData("git.governed-merge.v1", "merged", "stage.platform_action")]
+    [InlineData(GovernedMergeWorkActionExecutor.ActionName, "unavailable", "transition.missing_outcome")]
+    public void Unregistered_and_impossible_trusted_actions_fail_before_dispatch(string action, string exit, string expected)
+    {
+        var errors = WorkOrchestrationPolicyValidator.Validate("merge", WorkMergeModes.ManagerApproval,
+            new(2, 2, 2, 1, 1), [Stage("merge", "TrustedPlatformAction") with { PlatformAction = action },
+                Stage("done", "Terminal", successful: true)], [new("merge", exit, "done")], new HashSet<Guid>());
+        Assert.Contains(errors, e => e.Code == expected && e.StageKey == "merge");
     }
 
     [Fact]
@@ -184,6 +249,20 @@ public sealed class WorkOrchestrationPolicyValidatorTests
         Assert.Equal("staffing.assignment_missing", execution.LastError);
         Assert.Equal("staffing.assignment_missing", item.BlockedReason);
         Assert.Equal(WorkTaskStatus.Blocked, workTask.Status);
+    }
+
+    [Theory]
+    [InlineData("""{"type":"object","properties":{"detail":{"type":"string","pattern":"x"}}}""")]
+    [InlineData("""{"type":"array","items":{"$ref":"#/unknown"}}""")]
+    public void Unsupported_nested_constraints_prevent_a_publishable_definition(string schema)
+    {
+        var start = Stage("start", "AgentExecution") with { OutputSchemaJson = schema };
+        var analysis = WorkOrchestrationPolicyValidator.Analyze("start", WorkMergeModes.ManagerApproval,
+            new(4, 4, 2, 1, 1), [start, Stage("done", "Terminal", successful: true)],
+            [new("start", "completed", "done")], new HashSet<Guid>());
+        Assert.False(analysis.IsValid);
+        Assert.Null(analysis.Definition);
+        Assert.Contains(analysis.Errors, error => error.Code == "stage.schema" && error.StageKey == "start");
     }
 
     private static WorkOrchestrationStageDefinition Stage(

@@ -592,8 +592,7 @@ public static class DependencyInjection
         }
         builder.Services.AddSingleton<ISourceControlDecisionSigner,
             DataProtectionSourceControlDecisionSigner>();
-        builder.Services.AddScoped<ITrustedWorkActionExecutor, GovernedMergeWorkActionExecutor>();
-        builder.Services.AddScoped<ITrustedWorkActionExecutor, TaskIntegrationWorkActionExecutor>();
+        TrustedActionCatalog.Register(builder.Services);
         builder.Services.AddScoped<ITaskRunService, TaskRunService>();
         builder.Services.AddScoped<IArtifactService, ArtifactService>();
         builder.Services.AddScoped<IArtifactApprovalService, ArtifactApprovalService>();

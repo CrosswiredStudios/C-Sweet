@@ -436,6 +436,8 @@ Build on the [interoperability guidance](../../agent-interoperability.md). The f
 
 ## 10. Implementation sequence
 
+Start each candidate with the [P0 baseline and regression gate](orchestration-baseline.md). It records the known defects, their controls and the distinction between a reproduced failure and a verified repair.
+
 Each unit includes implementation, migration where needed, tests, diagnostics and a documented way to disable new behavior safely. The lead column identifies engineering responsibility. The autonomous business still chooses its own team and work sequence. Estimate effort after P0 identifies affected consumers and retained versions.
 
 | Unit | Lead and work | Depends on | Demonstration required before enabling |

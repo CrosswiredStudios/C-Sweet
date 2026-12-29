@@ -71,7 +71,9 @@ public sealed partial class ProjectHealthService
             var presentation = await PresentAsync(incident, token);
             if (statusReport) presentation = presentation with { NextStep =
                 "Management has escalated this unresolved issue. This is a status report; no decision is requested. " +
-                "Review the affected work and the recorded recovery status. Managers still own diagnosis and follow-up." };
+                (IncidentSource(incident.Fingerprint, "stage") != null || IncidentSource(incident.Fingerprint, "coordination") != null
+                    ? "The manager will review the next step. " + presentation.NextStep
+                    : "Review the affected work and the recorded recovery status. Managers still own diagnosis and follow-up.") };
             delivery.Markdown = presentation.Markdown;
             var existing = await db.CoreConversationMessages.Where(x => x.ConversationId == chat.Id &&
                 x.CorrelationId == incident.Id && x.SenderOrganizationUserId == sender.Id &&

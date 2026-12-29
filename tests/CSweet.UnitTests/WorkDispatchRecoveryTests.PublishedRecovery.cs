@@ -47,7 +47,7 @@ public sealed partial class WorkDispatchRecoveryTests
         db.AddRange(policy.Stages.Single(s => s.Key == assignment.StageKey), policy.Transitions.Single(),
             reviewer, user, runtime, assignment,
             new TeamMembership { Id = Guid.NewGuid(), OrganizationId = org, TeamId = team, OrganizationUserId = user.Id },
-            new AgentInstallationGrant { Id = Guid.NewGuid(), AgentInstallationId = reviewer.Id,
+            new AgentInstallationGrant { Id = Guid.NewGuid(), AgentInstallationId = reviewer.Id, ProvidedCapabilitiesJson = ExecutionOffers,
                 RequiredCapabilitiesJson = JsonSerializer.Serialize(new[] { Sdk.GitMergeCapabilities.Review,
                     Sdk.GitWorkspaceCapabilities.Publish, Sdk.GitWorkspaceCapabilities.Prepare, Sdk.GitWorkspaceCapabilities.Sync }) });
         return new McpAgentSession { Id = Guid.NewGuid(), OrganizationId = org.ToString(), AgentInstallationId = reviewer.Id,

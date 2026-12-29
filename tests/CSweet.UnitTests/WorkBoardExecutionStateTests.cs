@@ -72,6 +72,8 @@ public sealed partial class WorkDispatchRecoveryTests
             TimeProvider.System, NullLogger<WorkOrchestrator>.Instance);
 
         await orchestrator.PulseAsync();
+        state = await RereadAsync(db, state);
+        item = state.Stage.ItemExecution!.WorkItem!;
         Assert.Equal(ready, item.BoardColumnId);
         Assert.Equal(WorkTaskStatus.Ready, item.Status);
         Assert.Empty(db.AgentWorkItems);
@@ -79,11 +81,15 @@ public sealed partial class WorkDispatchRecoveryTests
         var events = await db.ApplicationRealtimeOutbox.CountAsync();
         Assert.True(events > 0);
         await orchestrator.PulseAsync();
+        state = await RereadAsync(db, state);
+        item = state.Stage.ItemExecution!.WorkItem!;
         Assert.Equal(revision, item.Revision);
         Assert.Equal(events, await db.ApplicationRealtimeOutbox.CountAsync());
 
         await Dispatch(orchestrator, state);
         await orchestrator.PulseAsync();
+        state = await RereadAsync(db, state);
+        item = state.Stage.ItemExecution!.WorkItem!;
         Assert.Equal(ready, item.BoardColumnId);
         Assert.Equal(WorkStageExecutionStatus.Dispatching, state.Stage.Status);
         var work = Assert.Single(db.AgentWorkItems);
@@ -102,14 +108,19 @@ public sealed partial class WorkDispatchRecoveryTests
         Assert.Equal(WorkStageExecutionStatus.Running, state.Stage.Status);
         await db.SaveChangesAsync();
         await orchestrator.PulseAsync();
+        state = await RereadAsync(db, state);
+        item = state.Stage.ItemExecution!.WorkItem!;
         Assert.Equal(active, item.BoardColumnId);
         Assert.Equal(WorkTaskStatus.Running, item.Status);
         Assert.Equal(WorkExecutionAttemptStatus.Running, Assert.Single(db.WorkExecutionAttempts).Status);
 
         // A returned/expired lease is queued again, not falsely shown as active.
+        work = await db.AgentWorkItems.SingleAsync(w => w.Id == work.Id);
         work.Status = AgentWorkStatus.Pending;
         await db.SaveChangesAsync();
         await orchestrator.PulseAsync();
+        state = await RereadAsync(db, state);
+        item = state.Stage.ItemExecution!.WorkItem!;
         Assert.Equal(ready, item.BoardColumnId);
         Assert.Equal(WorkTaskStatus.Ready, item.Status);
     }
@@ -183,8 +194,9 @@ public sealed partial class WorkDispatchRecoveryTests
             new AgentWorkInbox(db, new EphemeralDataProtectionProvider(), TimeProvider.System),
             null!, new Runtime(db), [], TimeProvider.System, NullLogger<WorkOrchestrator>.Instance);
         await orchestrator.PulseAsync();
+        state = await RereadAsync(db, state);
         Assert.Equal(2, await db.WorkStageExecutions.CountAsync());
-        Assert.Equal(ready, state.Stage.ItemExecution.WorkItem.BoardColumnId);
+        Assert.Equal(ready, state.Stage.ItemExecution!.WorkItem!.BoardColumnId);
         Assert.Equal(WorkTaskStatus.Ready, state.Stage.ItemExecution.WorkItem.Status);
         Assert.Empty(db.AgentWorkItems);
     }

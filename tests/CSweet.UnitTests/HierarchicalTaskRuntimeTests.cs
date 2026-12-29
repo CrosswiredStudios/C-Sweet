@@ -1,4 +1,3 @@
-using System.Reflection;
 using System.Text.Json;
 using CSweet.Application.WorkManagement;
 using CSweet.Contracts.SourceControl;
@@ -224,8 +223,16 @@ public sealed class HierarchicalTaskRuntimeTests
         var inbox = new AgentWorkInbox(f.Db, new EphemeralDataProtectionProvider(), clock);
         var runtime = new WorkOrchestrator(f.Db, inbox, null!, claimAs is null ? null! : new WorkDispatchRecoveryTests.Runtime(f.Db),
             [new TaskIntegrationWorkActionExecutor(f.Db, f.Client, clock)], clock, NullLogger<WorkOrchestrator>.Instance);
-        async Task Pulse() => await (Task)typeof(WorkOrchestrator).GetMethod("ReconcileExecutionAsync", BindingFlags.Instance | BindingFlags.NonPublic)!
-            .Invoke(runtime, [execution.Id, CancellationToken.None])!;
+        async Task Pulse()
+        {
+            await runtime.PulseAsync();
+            execution = await f.Db.WorkSprintExecutions.Include(r => r.Items).ThenInclude(i => i.WorkItem)
+                .Include(r => r.Items).ThenInclude(i => i.Stages).ThenInclude(s => s.Attempts)
+                .SingleAsync(r => r.Id == execution.Id);
+            item = execution.Items.Single(i => i.WorkItemId == f.Task.Id);
+            f.Task = item.WorkItem!;
+            sprint = await f.Db.WorkSprints.SingleAsync(s => s.Id == sprint.Id);
+        }
         WorkStageExecution Current() => item.Stages.Single(x => x.StageKey == item.CurrentStageKey && x.Traversal == item.Traversal);
         async Task Complete(OrganizationUser person, string outcome, object output, IReadOnlyList<WorkExecutionEvidence>? evidence = null)
         {
@@ -240,7 +247,7 @@ public sealed class HierarchicalTaskRuntimeTests
                 QueuedAt = clock.GetUtcNow(), RuntimeDeadlineAt = clock.GetUtcNow().AddMinutes(10) };
             f.Db.AgentRuntimeInstances.Add(process);
             await f.Db.SaveChangesAsync();
-            await runtime.PulseAsync();
+            await Pulse();
             var stage = Current();
             Assert.Equal(authorKey, stage.StageKey);
             var lease = await inbox.ClaimAsync(new McpAgentSession { Id = Guid.NewGuid(), RuntimeInstanceId = process.Id, TickId = process.TickId,
@@ -275,7 +282,7 @@ public sealed class HierarchicalTaskRuntimeTests
                 artifactId = Guid.NewGuid(); revisionId = Guid.NewGuid(); var content = "Exact deliverable revision " + cycle;
                 digest = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(content)));
                 f.Db.CoreArtifacts.Add(new() { Id = artifactId, OrganizationId = f.Org, OriginWorkItemId = f.Task.Id, WorkstreamId = f.Project,
-                    CreatedByOrganizationUserId = f.Author.Id, LatestRevisionId = revisionId, Title = "Deliverable" });
+                    TeamId = f.Board.TeamId, CreatedByOrganizationUserId = f.Author.Id, LatestRevisionId = revisionId, Title = "Deliverable" });
                 f.Db.ArtifactRevisions.Add(new() { Id = revisionId, ArtifactId = artifactId, OrganizationId = f.Org, Content = content, ContentSha256 = digest,
                     CreatedByOrganizationUserId = f.Author.Id, Number = 1, IdempotencyKey = "delivered:" + revisionId.ToString("N") });
                 authorOutput = legacyArtifact

@@ -146,6 +146,7 @@ public sealed partial class OverviewIssueReader(CSweetDbContext db, IPersonalTod
         var executive = await db.ExecutiveDecisions.AsNoTracking().Where(d => d.OrganizationId == org && questions.Select(q => q.Decision.Id).Contains(d.Id)).ToListAsync(ct);
         foreach (var q in questions)
         {
+            if (q.Decision.IncidentId.HasValue && !incidents.Any(i => i.MatchesPendingQuestion(q))) continue;
             Guid? decisionId = null;
             var raw = executive.SingleOrDefault(e => e.Id == q.Decision.Id);
             if (raw is not null)

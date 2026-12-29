@@ -11,7 +11,7 @@ else if (Decision.Status == "Cancelled")
 {
     <MudText Typo="Typo.body2">@L["IncidentResolutionChoices.Cancelled"]</MudText>
 }
-else if (Decision.Status != "Pending")
+else if (_stale || Decision.Status != "Pending")
 {
     <MudText Typo="Typo.body2">@L["IncidentResolutionChoices.Changed"]</MudText>
 }
@@ -44,6 +44,7 @@ else
     [Parameter] public Guid ConversationId { get; set; }
     [Parameter, EditorRequired] public ExecutiveDecisionCardResponse Decision { get; set; } = default!;
     [Parameter] public bool ReadOnly { get; set; }
+    private bool _stale;
     [Parameter] public EventCallback Answered { get; set; }
     private readonly string _answerKey = Guid.NewGuid().ToString("N");
     private bool _busy, _confirmed;
@@ -53,7 +54,7 @@ else
     private bool NeedsText => Decision.AllowFreeText && (DecisionChoices.FreeTextOnly(Decision) || _selection == DecisionChoices.Other);
     private async Task SubmitAsync(string? option)
     {
-        if (_busy || _confirmed || ReadOnly || Decision.Status != "Pending" || (option is null && string.IsNullOrWhiteSpace(_direction))) return;
+        if (_busy || _confirmed || _stale || ReadOnly || Decision.Status != "Pending" || (option is null && string.IsNullOrWhiteSpace(_direction))) return;
         _busy = true; _error = null;
         try
         {
@@ -65,7 +66,15 @@ else
                 _confirmed = true;
                 await Answered.InvokeAsync();
             }
-            else _error = result?.Message ?? L["IncidentResolutionChoices.Error.SendFailed"];
+            else
+            {
+                _error = result?.Message ?? L["IncidentResolutionChoices.Error.SendFailed"];
+                if (result?.ErrorCode == "decision_not_pending" || result?.Decision?.Status == "Outdated")
+                {
+                    _stale = true;
+                    await Answered.InvokeAsync();
+                }
+            }
         }
         catch (Exception error) when (error is HttpRequestException or System.Text.Json.JsonException or OperationCanceledException)
         { _error = L["IncidentResolutionChoices.Error.Unconfirmed"]; }

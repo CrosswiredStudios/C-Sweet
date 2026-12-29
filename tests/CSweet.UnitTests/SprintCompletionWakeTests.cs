@@ -32,7 +32,7 @@ public sealed class SprintCompletionWakeTests
         Assert.Equal(Shared.WorkstreamEventNames.SprintChangedV1, wake.EventType);
         var data = JsonSerializer.Deserialize<Shared.GenericResourceEvent>(wake.DataJson, new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
         Assert.Equal(project, data.Context.WorkstreamId); Assert.Equal(board.Id, data.Context.BoardId); Assert.Equal(sprint.Id, data.AggregateId);
-        Assert.Equal(sprint.Revision, data.Revision);
+        Assert.Equal((await db.WorkSprints.SingleAsync()).Revision, data.Revision);
         var refresh = Assert.Single(db.ApplicationRealtimeOutbox.Where(x =>
             x.EventType == CSweet.Contracts.Realtime.AppRealtimeEvents.WorkBoardChanged));
         using var refreshData = JsonDocument.Parse(refresh.DataJson);

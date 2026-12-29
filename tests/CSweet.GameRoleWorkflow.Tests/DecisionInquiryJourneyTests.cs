@@ -43,7 +43,8 @@ public sealed class DecisionInquiryJourneyTests
             ProjectHealthCapabilities.Presentation, PlatformCapabilities.DecisionRead, PlatformCapabilities.ArtifactRead, CommunicationCapabilities.CoordinationStart,
             CommunicationCapabilities.CoordinationRead, CommunicationCapabilities.CoordinationRespond });
         const string detail = "The lab requires an independent repeat measurement.";
-        await studio.AddProductionBriefAsync("The shared measurement plan requires two device readings.".PadRight(4100, ' ') + detail, marcus);
+        var briefText = "The shared measurement plan requires two device readings.".PadRight(4100, ' ') + detail;
+        var brief = await studio.AddProductionBriefAsync(briefText, marcus);
         var restricted = await studio.AddProductionBriefAsync("Restricted unshared draft with a speculative release date.", marcus);
         var restrictedGrant = await db.ScopedActionGrants.SingleAsync(g => g.SubjectId == marcus.AgentInstallationId &&
             g.ScopeId == restricted.Document);
@@ -85,12 +86,21 @@ public sealed class DecisionInquiryJourneyTests
         var incident = new ProjectIncident { Id = Guid.NewGuid(), OrganizationId = org, WorkstreamId = studio.Project,
             AffectedWorkItemId = affected.Id, ProducerEmployeeId = gabriel.OrganizationUserId, ReporterOrganizationUserId = marcus.OrganizationUserId,
             CurrentRecipientId = human.Id, Fingerprint = $"ticket:{affected.Id:N}", ReportRevision = 1, DetectedAt = DateTimeOffset.UtcNow };
+        db.Add(new WorkstreamDecisionRecord { Id = Guid.NewGuid(), WorkstreamId = studio.Project, OrganizationId = org,
+            RequestedByOrganizationUserId = marcus.OrganizationUserId, Summary = "Device measurement plan", Status = "Decided",
+            EvidenceJson = JsonSerializer.Serialize(new[] {
+                new CSweet.WorkManagement.Contracts.EvidenceReference("WorkItem", affected.Id, null, null, "task", "Blocked"),
+                new CSweet.WorkManagement.Contracts.EvidenceReference("Artifact", brief.Document, brief.Revision,
+                    FreshTeamSprintPlatform.Digest(briefText), "video-game.production-plan.v1", "Accepted"),
+                new CSweet.WorkManagement.Contracts.EvidenceReference("Artifact", restricted.Document, restricted.Revision,
+                    FreshTeamSprintPlatform.Digest("Restricted unshared draft with a speculative release date."), "video-game.production-plan.v1", "Accepted")
+            }) });
         db.Add(incident);
         await db.SaveChangesAsync();
         var state = await health.CurrentIncidentStateAsync(incident, default);
         var report = new IncidentOwnerReport("Planning stop", "Planning stopped.", "Measurement pending.", "Review the budget.",
             [new("wait", "Wait", "Keep the current budget.", "Wait for the measurement."), new("review", "Review", "Review the budget.", "Request a budget review.")],
-            "wait", state.Hash) { RequiresOwnerInput = true, OwnerInputReason = "Only the owner can approve a budget change." };
+            "wait", state.Hash) { DecisionTarget = state.DecisionTarget, RequiresOwnerInput = true, OwnerInputReason = message.Content };
         incident.OwnerReportJson = JsonSerializer.Serialize(report, JsonSerializerOptions.Web);
         await db.SaveChangesAsync();
         var projectDecision = new WorkstreamDecisionRecord { Id = Guid.NewGuid(), WorkstreamId = studio.Project,

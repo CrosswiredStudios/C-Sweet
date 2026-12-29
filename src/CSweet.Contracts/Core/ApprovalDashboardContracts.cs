@@ -137,6 +137,14 @@ public sealed record ProjectIncidentAttentionResponse(Guid Id, Guid WorkstreamId
     public bool HasPendingDecision => !IsStatusReport && ResolutionDecision?.Status == "Pending" && ReportConversationId.HasValue;
     [System.Text.Json.Serialization.JsonIgnore]
     public bool HasUserAction => HasPendingDecision || !IsStatusReport && Collaboration?.CanRetry == true && ResolutionDecision is null;
+
+    // These reads can straddle a refresh. Never promote an orphaned incident
+    // question to an independent decision when its authorized report disappears.
+    public bool MatchesPendingQuestion(CSweet.Contracts.Communications.PendingAgentQuestionResponse question) =>
+        HasPendingDecision && question.ConversationId == ReportConversationId &&
+        question.Decision is { Status: "Pending", IncidentReportRevision: { } revision } &&
+        question.Decision.IncidentId == Id && question.Decision.Id == ResolutionDecision!.Id &&
+        revision == ResolutionDecision.IncidentReportRevision;
 }
 
 public sealed record ProjectIncidentCollaborationResponse(Guid SessionId, Guid ConversationId, long Revision,

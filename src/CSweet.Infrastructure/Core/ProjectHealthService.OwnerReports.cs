@@ -79,16 +79,6 @@ public sealed partial class ProjectHealthService
     {
         var project = await db.Workstreams.AsNoTracking().SingleAsync(x => x.Id == incident.WorkstreamId && x.OrganizationId == incident.OrganizationId, token);
         var facts = new List<ProjectDiagnosticEvidence>();
-        var correctivePlans = await db.WorkDeliveryPlans.AsNoTracking().Where(p => p.OrganizationId == incident.OrganizationId &&
-            p.WorkstreamId == project.Id && p.CorrectionsJson != "[]").OrderByDescending(p => p.UpdatedAt).Take(10)
-            .Select(p => new { p.Id, p.Revision, p.Status, p.CorrectionsJson, p.UpdatedAt }).ToArrayAsync(token);
-        foreach (var plan in correctivePlans)
-            foreach (var correction in JsonSerializer.Deserialize<CSweet.WorkManagement.Contracts.WorkDeliveryCorrection[]>(plan.CorrectionsJson, Json)!.Take(5))
-                facts.Add(new("CurrentCorrectiveWork", correction.Id, plan.UpdatedAt, ProjectHealthReader.Safe(
-                    $"Corrective handoff: {correction.Status}. Accountable manager: {correction.OwnerOrganizationUserId}. " +
-                    $"Follow-up plan: {correction.FollowUpPlanId}; corrective tasks: {string.Join(", ", correction.RemediationTaskIds ?? [])}. " +
-                    $"{correction.WaitingReason} Assignment is not proof of execution or completion."),
-                    $"/organizations/{incident.OrganizationId}/projects/{project.Id}?tab=delivery"));
         var dependencyStatus = await DeliveryDependencyStatusAsync(incident, token);
         if (dependencyStatus is not null) facts.Add(dependencyStatus);
         var technicalDiagnostic = await TechnicalPlanningDiagnosticAsync(incident, token);
@@ -98,23 +88,66 @@ public sealed partial class ProjectHealthService
         var affectedId = incident.AffectedWorkItemId ?? IncidentSource(incident.Fingerprint, "ticket") ?? IncidentSource(incident.Fingerprint, "dependency-wait") ?? IncidentSource(incident.Fingerprint, "recovery-wait");
         var ticket = affectedId is { } id ? await db.CoreWorkTasks.AsNoTracking().SingleOrDefaultAsync(x =>
             x.Id == id && x.OrganizationId == incident.OrganizationId, token) : null;
+        if (ticket != null && (ticket.ArchivedAt != null || db.HealthProjectForTask(ticket) != project.Id)) ticket = null;
+        var target = await DecisionTargetAsync(incident, ticket, token);
+        var linked = new HashSet<Guid>();
+        if (ticket != null)
+        {
+            linked.Add(ticket.Id);
+            foreach (var dependencyId in await db.CoreWorkTasks.AsNoTracking().Where(t => t.Id == ticket.Id)
+                         .SelectMany(t => t.Dependencies.Select(d => d.DependsOnWorkItemId)).ToListAsync(token))
+                linked.Add(dependencyId);
+        }
+        var context = ContextOf(ticket);
+        if (context?.WorkItemId is Guid origin && await db.CoreWorkTasks.AsNoTracking().AnyAsync(t =>
+                t.Id == origin && t.OrganizationId == project.OrganizationId && t.Board != null &&
+                t.Board.WorkstreamId == project.Id && t.ArchivedAt == null, token)) linked.Add(origin);
+        var corrections = new List<object>();
+        if (linked.Count != 0)
+        {
+            var plans = db.WorkDeliveryPlans.AsNoTracking().Where(p => p.OrganizationId == incident.OrganizationId &&
+                p.WorkstreamId == project.Id && p.CorrectionsJson != "[]").OrderBy(p => p.Id)
+                .Select(p => new { p.Id, p.CorrectionsJson, p.UpdatedAt });
+            await foreach (var plan in plans.AsAsyncEnumerable().WithCancellation(token))
+            {
+                CSweet.WorkManagement.Contracts.WorkDeliveryCorrection[] records;
+                try { records = JsonSerializer.Deserialize<CSweet.WorkManagement.Contracts.WorkDeliveryCorrection[]>(plan.CorrectionsJson, Json) ?? []; }
+                catch (JsonException) { continue; }
+                foreach (var correction in records.Where(c => c.RemediationTaskIds?.Any(linked.Contains) == true))
+                {
+                    corrections.Add(new { plan.Id, correction });
+                    facts.Add(new("CurrentCorrectiveWork", correction.Id, plan.UpdatedAt, ProjectHealthReader.Safe(
+                        $"Corrective work {correction.Status}. {correction.WaitingReason} Assignment does not confirm completion.")));
+                }
+            }
+        }
         var stopped = await StoppedCollaborationEvidenceAsync(incident, ticket, token);
         facts.AddRange(stopped);
         if (ticket is not null && db.HealthProjectForTask(ticket) == project.Id)
             facts.Add(new("CurrentWorkItem", ticket.Id, ticket.UpdatedAt, ProjectHealthReader.Safe(
                 $"{ticket.Title}: {ticket.Status}. {ticket.BlockReason ?? ticket.WaitingReason ?? ticket.ResultSummary}"),
                 (await ResolveWorkItemDestinationAsync(incident, token))?.Link ?? $"/organizations/{incident.OrganizationId}/projects/{project.Id}"));
-        var decisions = await db.WorkstreamDecisions.AsNoTracking().Where(x => x.OrganizationId == incident.OrganizationId &&
-            x.WorkstreamId == project.Id && x.Status != "Superseded" && x.Status != "Cancelled")
-            .OrderByDescending(x => x.UpdatedAt).ThenBy(x => x.Id).Take(20).ToArrayAsync(token);
-        foreach (var decision in decisions)
-            facts.Add(new("CurrentProjectDecision", decision.Id, decision.UpdatedAt, ProjectHealthReader.Safe(
-                $"{decision.Summary}\nType: {decision.TypeKey}; authority rule: {decision.AuthorityRuleKey}.\nStatus: {decision.Status}; selected option: {decision.SelectedOptionId}. {decision.Rationale}\nImpact: {decision.BlockingImpact}")));
-        var artifacts = await db.CoreArtifacts.AsNoTracking().Where(x => x.OrganizationId == incident.OrganizationId &&
-            x.WorkstreamId == project.Id && x.ArchivedAt == null && x.AcceptedRevisionId != null)
-            .OrderByDescending(x => x.UpdatedAt).ThenBy(x => x.Id).Take(3).ToArrayAsync(token);
-        var revisionIds = artifacts.Select(x => x.AcceptedRevisionId!.Value).ToArray();
-        var revisions = await db.ArtifactRevisions.AsNoTracking().Where(x => revisionIds.Contains(x.Id)).ToArrayAsync(token);
+        var decisions = new List<WorkstreamDecisionRecord>();
+        if (linked.Count > 0 || context?.DecisionId != null)
+        {
+            var scoped = db.WorkstreamDecisions.AsNoTracking().Where(x => x.OrganizationId == incident.OrganizationId &&
+                x.WorkstreamId == project.Id && x.Status != "Superseded" && x.Status != "Cancelled")
+                .OrderByDescending(x => x.UpdatedAt).ThenBy(x => x.Id);
+            await foreach (var decision in scoped.AsAsyncEnumerable().WithCancellation(token))
+            {
+                if (context?.DecisionId != decision.Id)
+                {
+                    CSweet.WorkManagement.Contracts.EvidenceReference[] refs;
+                    try { refs = JsonSerializer.Deserialize<CSweet.WorkManagement.Contracts.EvidenceReference[]>(decision.EvidenceJson, Json) ?? []; }
+                    catch (JsonException) { continue; }
+                    if (!refs.Any(r => r.Kind is "WorkItem" or "WorkTask" && linked.Contains(r.ResourceId))) continue;
+                }
+                decisions.Add(decision);
+                facts.Add(new("CurrentProjectDecision", decision.Id, decision.UpdatedAt, ProjectHealthReader.Safe(
+                    $"{decision.Summary} Status: {decision.Status}. {decision.Rationale} {decision.BlockingImpact}")));
+                if (decisions.Count == 20) break;
+            }
+        }
         var documentReferences = new List<IncidentDocumentReference>();
         foreach (var decision in decisions)
         {
@@ -127,8 +160,7 @@ public sealed partial class ProjectHealthService
             }
             catch (JsonException) { /* Unreadable historical references are not reconstructed. */ }
         }
-        var documents = documentReferences.Concat(artifacts.Select(x => new IncidentDocumentReference(x.Id, x.AcceptedRevisionId!.Value,
-            revisions.Single(r => r.Id == x.AcceptedRevisionId).ContentSha256))).Distinct().Take(8).ToArray();
+        var documents = documentReferences.Distinct().Take(8).ToArray();
         object? operation = null;
         if (IncidentSource(incident.Fingerprint, "coordination") is { } sessionId)
         {
@@ -161,16 +193,16 @@ public sealed partial class ProjectHealthService
         // owner decision. Exact operation incidents do bind their current execution.
         var operationExecution = new[] { "chat", "coordination", "stage", "work" }.Any(kind =>
             IncidentSource(incident.Fingerprint, kind) is not null) ? executionEvidence : null;
-        var serialized = JsonSerializer.SerializeToUtf8Bytes(new { ownerInputPolicy = 5, dependencyStatus = dependencyStatus?.Detail, technicalDiagnostic, project.Id, project.Revision, incident.Fingerprint,
+        var serialized = JsonSerializer.SerializeToUtf8Bytes(new { ownerInputPolicy = 6, target, context, dependencyStatus = dependencyStatus?.Detail, technicalDiagnostic, project.Id, incident.Fingerprint,
             incident.Reason, incident.EvidenceJson, ticket = ticket is null ? null : new { ticket.Id, ticket.Revision, ticket.Status, ticket.BlockReason,
                 ticket.WaitingReason, ticket.ResultSummary, ticket.AssignedEmployeeId, ticket.AccountableOrganizationUserId },
             decisions = decisions.Select(x => new { x.Id, x.Revision, x.Status }), documents, operation, operationExecution,
-            corrections = correctivePlans.Select(p => new { p.Id, p.Revision, p.Status, p.CorrectionsJson }) }, Json);
+            corrections }, Json);
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         hash.AppendData(serialized);
         // Preserve existing decision bindings when the case has no additional collaboration evidence.
         if (stopped.Length != 0) hash.AppendData(JsonSerializer.SerializeToUtf8Bytes(stopped, Json));
-        return new(Convert.ToHexString(hash.GetHashAndReset()), project.Name, facts, documents);
+        return new(Convert.ToHexString(hash.GetHashAndReset()), project.Name, facts, documents) { DecisionTarget = target };
     }
 
     private async Task RequirePresentationAuthorAsync(ProjectIncident incident, Guid actor, CancellationToken token, bool allowClosedRead = false)
@@ -185,8 +217,14 @@ public sealed partial class ProjectHealthService
     private async Task<IncidentOwnerReport> ValidateOwnerReportAsync(ProjectIncident incident, IncidentOwnerReport report, CancellationToken token)
     {
         ManagerIncidentCoordinator.ValidateReport(report);
-        if (report.SourceHash != (await CurrentIncidentStateAsync(incident, token)).Hash)
+        var current = await CurrentIncidentStateAsync(incident, token);
+        if (report.SourceHash != current.Hash)
             throw new ProjectHealthStateException("project-health.stale_evidence", "The report's source evidence changed.");
+        // A delayed rewrite of the same evidence must not strand an answer in flight
+        // or reopen the same question once the continuation has saved its result.
+        if (OwnerReport(incident)?.SourceHash == current.Hash &&
+            (incident.ResolutionOutcome != null || await HasAnsweredReportAsync(incident, token)))
+            throw new ProjectHealthStateException("project-health.stale_revision", "This question already has an answer.");
         if (await TechnicalPlanningFailureAsync(incident, token) is { } failure) report = TechnicalPlanningReport(report, failure);
         else if (await IsPlanningReplyRecoveryAsync(incident, token))
             report = report with { Title = "The team is waiting for planning advice",
@@ -197,6 +235,9 @@ public sealed partial class ProjectHealthService
         if (IncidentSource(incident.Fingerprint, "stage") is { } stageId &&
             await DeliveryDependencyStatusAsync(incident, token) is { } dependencyStatus)
             report = report with { Summary = DependencyOwnerSummary(await StageBlockerTextAsync(stageId, incident.Reason, token), dependencyStatus.Detail) };
+        if (report.RequiresOwnerInput == true && !MatchesTarget(report, current))
+            return ManagerReview(current.Hash);
+        if (report.RequiresOwnerInput != true) report = report with { DecisionTarget = null };
         // Sanitization and bounds also apply to model-generated presentation text.
         report = report with { Title = ValidateText(report.Title), Summary = ValidateText(report.Summary),
             Recovery = ValidateText(report.Recovery), NextStep = ValidateText(report.NextStep),
@@ -243,17 +284,21 @@ public sealed partial class ProjectHealthService
             if (choice?.IncidentId != incident.Id || decision.RequestingInstallationId !=
                 await db.CoreOrganizationUsers.Where(x => x.Id == actor).Select(x => x.AgentInstallationId).SingleAsync(token))
                 throw new UnauthorizedAccessException();
+            var followUp = choice.ReportRevision != incident.ReportRevision;
+            if (incident.CurrentRecipientId != decision.AnsweredByOrganizationUserId ||
+                (followUp ? !await CanRecordFollowUpAsync(incident, actor, decision, choice, request.IdempotencyKey, token)
+                          : !await IncidentRequiresOwnerInputAsync(incident, token)))
+                throw new ProjectHealthStateException("project-health.stale_evidence", "This direction is no longer current.");
             incident.ResolutionOutcome = ValidateText(request.ResolutionOutcome!);
-            ExecutiveDecisionService.RecordIncidentOutcome(decision, incident.ResolutionOutcome);
-            // Keep a bounded, incident-bound way to try another fix or supply missing facts.
-            // Changed source evidence waits for a freshly generated report instead of reusing stale choices.
-            if (OwnerReport(incident) is { } previous && previous.SourceHash == (await CurrentIncidentStateAsync(incident, token)).Hash)
-            {
-                var refreshed = previous with { Recovery = incident.ResolutionOutcome[..Math.Min(1000, incident.ResolutionOutcome.Length)] };
-                incident.OwnerReportJson = JsonSerializer.Serialize(refreshed, Json);
-                incident.ReportRevision++;
-            }
-            else incident.OwnerReportRequestedAt = null;
+            if (!followUp) ExecutiveDecisionService.RecordIncidentOutcome(decision, incident.ResolutionOutcome);
+            // A new question requires new evidence. Preserve the answered record for replay.
+            var previous = OwnerReport(incident)!;
+            var consumed = previous with { Recovery = incident.ResolutionOutcome[..Math.Min(1000, incident.ResolutionOutcome.Length)],
+                RequiresOwnerInput = false, OwnerInputReason = null, Options = [], RecommendedOptionId = "", DecisionTarget = null,
+                NextStep = "The team has your direction and will check the result." };
+            incident.OwnerReportJson = JsonSerializer.Serialize(consumed, Json);
+            if (!followUp) incident.ReportRevision++;
+            await WithdrawIncidentAttentionAsync(incident, token);
         }
         db.ProjectIncidentReceipts.Add(new() { IncidentId = incident.Id, ActorId = actor, IdempotencyKey = request.IdempotencyKey,
             RequestHash = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(request, Json))) });
@@ -282,12 +327,13 @@ public sealed partial class ProjectHealthService
         if (employee.AgentInstallationId != decision.RequestingInstallationId || incident.CurrentRecipientId != decision.AnsweredByOrganizationUserId)
             throw new UnauthorizedAccessException();
         var report = OwnerReport(incident) ?? throw new InvalidOperationException("Report unavailable.");
-        var handled = await db.ProjectIncidentReceipts.AnyAsync(x => x.IncidentId == incident.Id && x.ActorId == actor &&
-            x.IdempotencyKey == $"resolution-result:{decision.Id:N}", token);
+        var handled = ExecutiveDecisionService.RecordedIncidentOutcome(decision) != null;
         var terminal = incident.Status is "Resolved" or "Superseded";
+        if (handled && !terminal && !await CurrentAppliedDirectionAsync(incident, actor, binding, token))
+            throw new InvalidOperationException("This direction is no longer current. Review the affected work before continuing.");
         handled |= terminal;
         if (!handled && incident.ReportRevision != binding.ReportRevision) throw new InvalidOperationException("Report changed.");
-        if (!handled && report.SourceHash != (await CurrentIncidentStateAsync(incident, token)).Hash)
+        if (!handled && !await IncidentRequiresOwnerInputAsync(incident, token))
             throw new InvalidOperationException("The selected fix needs review against changed project evidence.");
         var outcome = ExecutiveDecisionService.IncidentIntendedOutcome(decision);
         var turn = await db.ChatTurns.AsNoTracking().SingleAsync(x => x.Id == decision.NextChatTurnId && x.TargetAgentOrganizationUserId == actor, token);

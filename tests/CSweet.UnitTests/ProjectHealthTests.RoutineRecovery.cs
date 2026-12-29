@@ -22,11 +22,22 @@ public sealed partial class ProjectHealthTests
         if (!f.Db.AgentInstallations.Any(x => x.Id == reporter.AgentInstallation.Id)) f.Db.Add(reporter.AgentInstallation);
         else f.Db.Add(reporter.AgentInstallation.Grant);
         var presentation = await f.Service.PresentAsync(incident, default);
+        var state = await f.Service.CurrentIncidentStateAsync(incident, default);
+        if (state.DecisionTarget is null)
+        {
+            // A status report carries the same operational facts without inventing a decision.
+            incident.OwnerReportJson = JsonSerializer.Serialize(new IncidentOwnerReport(presentation.Title, presentation.Summary,
+                presentation.Recovery, presentation.NextStep, [], "", state.Hash) { RequiresOwnerInput = false }, JsonSerializerOptions.Web);
+            incident.ReporterOrganizationUserId = reporter.Id;
+            incident.ReportRevision++;
+            await f.Db.SaveChangesAsync();
+            return;
+        }
         incident.OwnerReportJson = JsonSerializer.Serialize(new IncidentOwnerReport(presentation.Title, presentation.Summary,
             presentation.Recovery, "Open the affected item and authorize the required repair.", [new("approve", "Authorize repair", "Authorize the required external repair.", "Authorize the repair."),
                 new("defer", "Defer repair", "Leave the affected work paused.", "Defer the repair.")], "approve",
-            (await f.Service.CurrentIncidentStateAsync(incident, default)).Hash) {
-                RequiresOwnerInput = true, OwnerInputReason = presentation.NextStep }, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+            state.Hash) {
+                DecisionTarget = state.DecisionTarget, RequiresOwnerInput = true, OwnerInputReason = presentation.NextStep }, new JsonSerializerOptions(JsonSerializerDefaults.Web));
         incident.ReporterOrganizationUserId = reporter.Id; incident.ReportRevision++;
         await f.Db.SaveChangesAsync();
     }
@@ -171,7 +182,7 @@ public sealed partial class ProjectHealthTests
         Assert.Contains(expected, presentation.Recovery);
         Assert.DoesNotContain("Corrected retry running", presentation.Title);
         Assert.DoesNotContain("in progress", presentation.Summary);
-        var before = (await f.Service.CurrentIncidentStateAsync(incident, default)).Hash;
+        var before = state.Hash;
         work.CorrelationId = Guid.NewGuid().ToString("D"); // a current pointer alone cannot bind unrelated work
         await f.Db.SaveChangesAsync();
         Assert.Contains("No correlated retry", (await f.Service.PresentAsync(incident, default)).Recovery);

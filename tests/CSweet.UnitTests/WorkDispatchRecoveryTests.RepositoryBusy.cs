@@ -48,6 +48,7 @@ public sealed partial class WorkDispatchRecoveryTests
         await worker.PulseAsync();
         if (retry)
         {
+            state = await RereadAsync(db, state);
             Assert.True(state.Stage.Status == WorkStageExecutionStatus.Backoff, $"{state.Stage.Status}: {result.Summary}");
             var due = state.Stage.RetryAt!.Value;
             Assert.InRange((due - clock.GetUtcNow()).TotalSeconds, 30, 36);
@@ -75,6 +76,7 @@ public sealed partial class WorkDispatchRecoveryTests
                 JsonSerializer.SerializeToElement(result with { AttemptId = nextAssignment.AttemptId }, JsonOptions), null), default);
             await worker.PulseAsync();
         }
+        state = await RereadAsync(db, state);
         Assert.Equal(WorkStageExecutionStatus.Blocked, state.Stage.Status);
         Assert.Null(state.Stage.RetryAt);
         Assert.Equal(retry ? 2 : 1, state.Stage.Attempts.Count);

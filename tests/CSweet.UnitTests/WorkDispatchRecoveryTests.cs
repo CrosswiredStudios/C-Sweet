@@ -25,8 +25,6 @@ public sealed partial class WorkDispatchRecoveryTests
         var state = await Seed(db, 1);
         var now = DateTimeOffset.UtcNow;
         var studio = state.Execution.OrganizationId;
-        state.Installation.PackageVersion = new AgentPackageVersion { Id = Guid.NewGuid(), ManifestJson = """{"provides":[{"name":"work.execution.run"}]}""" };
-        db.AgentPackageVersions.Add(state.Installation.PackageVersion);
         var sprint = new WorkSprint { Id = state.Execution.SprintId, OrganizationId = studio, BoardId = state.Execution.BoardId,
             Sequence = 1, StartedAt = now, Status = WorkSprintStatus.Active };
         var leaf = state.Stage.ItemExecution!.WorkItem!;
@@ -85,7 +83,7 @@ public sealed partial class WorkDispatchRecoveryTests
         var host = new CSweet.Agent.Testing.AgentTestHost(new AssignedWorker(engineer.Id), new CSweet.Agent.SDK.AgentTestRuntime(),
             businessId: studio.ToString(), installationId: state.Installation.Id.ToString());
         var answer = await host.ExecuteCapabilityAsync(claim.Name, claim.Payload);
-        Assert.Equal(attempt.Id, answer.Value!.Value.GetProperty("accepted").GetGuid());
+        Assert.Equal(attempt.Id, answer.Value!.Value.GetProperty("attemptId").GetGuid());
         Assert.Equal(leaf.Id, claim.Payload.Deserialize<Shared.WorkExecutionAssignment>(JsonOptions)!.ItemId);
         await orchestrator.PulseAsync();
         Assert.Single(await db.WorkExecutionAttempts.ToListAsync());
@@ -248,6 +246,7 @@ public sealed partial class WorkDispatchRecoveryTests
             JsonSerializer.SerializeToUtf8Bytes(new AgentWorkCompletion(true, JsonSerializer.SerializeToElement(outcome, JsonOptions), null)));
         await db.SaveChangesAsync();
         await orchestrator.PulseAsync();
+        state = await RereadAsync(db, state);
         Assert.Equal(WorkStageExecutionStatus.Blocked, state.Stage.Status);
         Assert.Equal(currentError, state.Stage.LastError);
         Assert.Equal(currentError, state.Stage.ItemExecution!.BlockedReason);
@@ -269,10 +268,7 @@ public sealed partial class WorkDispatchRecoveryTests
         string stageKey, string code, string? heading)
     {
         await using var db = CreateDb();
-        var state = await Seed(db, 1);
-        state.Stage.StageKey = stageKey;
-        state.Policy.Stages.Single().Key = stageKey;
-        state.Execution.AssignmentSnapshotJson = state.Execution.AssignmentSnapshotJson.Replace("specialist-execution", stageKey);
+        var state = await Seed(db, 1, stageKey);
         state.Policy.Stages.Add(new WorkOrchestrationStage
         {
             Id = Guid.NewGuid(), PolicyRevisionId = state.Policy.Id,
@@ -385,7 +381,13 @@ public sealed partial class WorkDispatchRecoveryTests
         Assert.Equal(WorkTaskStatus.Completed,
             (await db.CoreWorkTasks.SingleAsync(x => x.Id == state.Stage.ItemExecution!.WorkItemId)).Status);
         Assert.Empty(await db.AgentWorkItems.ToListAsync());
+        var recorded = await db.WorkOrchestrationEvents.SingleAsync(e => e.EventType == "stage.faulted");
+        Assert.Equal(next.Id, recorded.ItemExecutionId);
+        await orchestrator.PulseAsync();
+        Assert.Equal(recorded.Id, (await db.WorkOrchestrationEvents.SingleAsync(e => e.EventType == "stage.faulted")).Id);
+        Assert.Empty(await db.WorkExecutionAttempts.ToArrayAsync());
     }
+
     private sealed class FailSecondSave : SaveChangesInterceptor
     {
         public bool Armed { get; set; }
@@ -408,10 +410,16 @@ public sealed partial class WorkDispatchRecoveryTests
         .UseInMemoryDatabase(Guid.NewGuid().ToString()).ConfigureWarnings(x => x.Ignore(InMemoryEventId.TransactionIgnoredWarning)).Options);
     private static Task Dispatch(WorkOrchestrator orchestrator, State state) =>
         orchestrator.DispatchAsync(state.Execution, state.Policy, state.Stage, DateTimeOffset.UtcNow, CancellationToken.None);
+    private const string ExecutionOffers = """["work.execution.run"]""";
+
+    private static AgentInstallationGrant ExecutionGrant() =>
+        new() { Id = Guid.NewGuid(), ProvidedCapabilitiesJson = ExecutionOffers };
+
     private static async Task<State> Seed(CSweetDbContext db, long assignmentRevision, string stageKey = "specialist-execution")
     {
         var org = Guid.NewGuid();
-        var installation = new AgentInstallation { Id = Guid.NewGuid(), BusinessId = org.ToString() };
+        var installation = new AgentInstallation { Id = Guid.NewGuid(), BusinessId = org.ToString(), Grant = ExecutionGrant(),
+            PackageVersion = new AgentPackageVersion { Id = Guid.NewGuid(), ManifestJson = """{"provides":[{"name":"work.execution.run"}]}""" } };
         var board = new WorkBoard { Id = Guid.NewGuid(), OrganizationId = org, Name = "Delivery" };
         var policy = new WorkOrchestrationPolicyRevision { Id = Guid.NewGuid(), OrganizationId = org, BoardId = board.Id, Name = "Delivery" };
         var definition = new WorkOrchestrationStage { Id = Guid.NewGuid(), PolicyRevisionId = policy.Id, Key = stageKey, Name = "Execute", Type = WorkOrchestrationStageType.AgentExecution, TimeoutSeconds = 300 };
@@ -426,6 +434,15 @@ public sealed partial class WorkDispatchRecoveryTests
         await db.SaveChangesAsync();
         return new(installation, execution, policy, stage);
     }
+    // A pulse may use several persistence units. Assert on the durable graph read by the next caller.
+    private static async Task<State> RereadAsync(CSweetDbContext db, State seed)
+    {
+        db.ChangeTracker.Clear();
+        var run = await db.WorkSprintExecutions.Include(r => r.Items).ThenInclude(i => i.Stages).ThenInclude(s => s.Attempts)
+            .Include(r => r.Items).ThenInclude(i => i.WorkItem).SingleAsync(r => r.Id == seed.Execution.Id);
+        return seed with { Execution = run, Stage = run.Items.SelectMany(i => i.Stages).Single(s => s.Id == seed.Stage.Id) };
+    }
+
     private sealed record State(AgentInstallation Installation, WorkSprintExecution Execution, WorkOrchestrationPolicyRevision Policy, WorkStageExecution Stage);
     internal sealed class Runtime(CSweetDbContext db) : IAgentRuntimeManager
     {

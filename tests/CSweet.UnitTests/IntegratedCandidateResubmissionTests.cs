@@ -38,9 +38,9 @@ public sealed class IntegratedCandidateResubmissionTests
         sprint.Items.Add(current); f.Db.Add(sprint); await f.Db.SaveChangesAsync();
         var runtime = new WorkOrchestrator(f.Db, null!, null!, null!, [], TimeProvider.System,
             Microsoft.Extensions.Logging.Abstractions.NullLogger<WorkOrchestrator>.Instance, f.Client);
-        await (Task)typeof(WorkOrchestrator).GetMethod("ReconcileExecutionAsync",
-            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
-            .Invoke(runtime, [sprint.Id, CancellationToken.None])!;
+        await runtime.PulseAsync();
+        current = await f.Db.WorkItemExecutions.Include(i => i.Stages).ThenInclude(s => s.Attempts)
+            .SingleAsync(i => i.Id == current.Id);
         Assert.Equal("quality", current.CurrentStageKey);
         Assert.Empty(current.Stages.Single(s => s.StageKey == "development").Attempts);
         Assert.Equal("integrated-candidate-resubmitted", current.Stages.Single(s => s.StageKey == "development").LastOutcomeCode);

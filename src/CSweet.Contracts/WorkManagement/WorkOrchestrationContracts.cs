@@ -30,6 +30,34 @@ public static class WorkFlowMetricActions
     public const string Read = WorkManagementCapabilityNames.FlowMetricsReadV1;
 }
 
+public sealed record WorkPolicyPin(Guid ExecutionId, Guid SprintId, Guid PolicyRevisionId, string Status)
+{
+    public long ExecutionRevision { get; init; }
+}
+
+public sealed record RepairRetainedQueueRequest(Guid PinnedRevisionId, Guid PublishedRevisionId, long ExecutionRevision);
+
+public sealed record WorkPolicyStageRule(string StageKey, string StageType, string? PlatformAction,
+    IReadOnlyList<string> Outcomes, string? RequiredAgentCapability);
+
+public sealed record WorkPolicyDefinitionCheck(int SchemaVersion, string DefinitionSha256,
+    IReadOnlyList<WorkPolicyStageRule> Stages);
+
+public sealed record WorkPolicyAnalysis(IReadOnlyList<WorkOrchestrationValidationError> Errors,
+    WorkPolicyDefinitionCheck? Definition)
+{
+    public bool IsValid => Errors.Count == 0;
+}
+
+public sealed record WorkPolicyRevisionCheck(Guid PolicyRevisionId, int? Revision,
+    IReadOnlyList<WorkOrchestrationValidationError> Errors)
+{
+    public WorkPolicyDefinitionCheck? Definition { get; init; }
+}
+
+public sealed record WorkPolicyAudit(Guid? PublishedRevisionId, IReadOnlyList<WorkPolicyPin> Pins,
+    IReadOnlyList<WorkPolicyRevisionCheck> Revisions, Guid? NextAfterExecutionId);
+
 public sealed record SaveWorkOrchestrationPolicyRequest(
     [property: Required, MaxLength(160)] string Name,
     [property: Required, MaxLength(64)] string InitialStageKey,
