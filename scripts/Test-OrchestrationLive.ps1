@@ -8,6 +8,7 @@ param(
     [Parameter(Mandatory, ParameterSetName = 'Reports')][string]$VerifyReports,
     [Parameter(ParameterSetName = 'Reports')][switch]$P1Archive,
     [Parameter(ParameterSetName = 'Reports')][switch]$P2Archive,
+    [Parameter(ParameterSetName = 'Reports')][switch]$P3Archive,
     [string]$GameDirectorRepositoryRoot = '',
     [string]$SourceRepositoriesRoot = (Split-Path (Split-Path $PSScriptRoot -Parent) -Parent)
 )
@@ -39,6 +40,7 @@ $checks = [ordered]@{
             'FreshTeamSprintJourneyTests.Live_software_report_reaches_independent_QA',
             'FreshTeamSprintJourneyTests.Live_software_report_respects_a_management_hold',
             'FreshTeamSprintJourneyTests.Live_tooling_direction_reaches_the_assigned_independent_reviewer',
+            'FreshTeamSprintJourneyTests.Live_second_checkout_stop_requires_ticket_scope_and_one_final_lease',
             'FreshTeamSprintJourneyTests.Live_integration_repair_verifies_both_targets_and_resubmits(substitute: False)',
             'FreshTeamSprintJourneyTests.Live_integration_repair_verifies_both_targets_and_resubmits(substitute: True)')
     }
@@ -106,7 +108,12 @@ function Assert-OrchestrationLiveReport([string]$directory, [string]$key) {
 }
 
 if ($PSCmdlet.ParameterSetName -eq 'Reports') {
-    if ($P1Archive -and $P2Archive) { throw 'Select only one historical phase.' }
+    if (($P1Archive -and $P2Archive) -or ($P3Archive -and ($P1Archive -or $P2Archive))) { throw 'Select only one historical phase.' }
+    if ($P1Archive -or $P2Archive -or $P3Archive) {
+        $checks.workflow.cases = @($checks.workflow.cases | Where-Object {
+            $_ -ne 'FreshTeamSprintJourneyTests.Live_second_checkout_stop_requires_ticket_scope_and_one_final_lease'
+        })
+    }
     if ($P1Archive -or $P2Archive) {
         $checks.workflow.cases = @($checks.workflow.cases | Where-Object { $_ -notlike '*_separates_reminders_from_the_release_decision' })
     }
@@ -202,4 +209,5 @@ foreach ($key in $checks.Keys) {
 }
 if ($failures.Count) { throw "Live verification incomplete in $run. Check $($failures -join ', ')." }
 Assert-OrchestrationSnapshot $run
-Write-Host 'All 17 live checks passed.'
+$total = ($checks.Values | ForEach-Object { $_.cases.Count } | Measure-Object -Sum).Sum
+Write-Host "All $total live checks passed."

@@ -141,6 +141,18 @@ $platform = @{
     'Queue_policy_rejects_unrunnable_exits' = 1
     'Audit_pages_retained_pins' = 2
     'GameDeliveryProfileHostTests' = 2
+    'P4_core_retains_provider_confirmation_before_returning_to_the_agent_host' = 2
+    'P4_stage_facts_bind_exact_candidate_and_current_authority' = 9
+    'P4_restart_reconciles_a_publication_without_repeating_an_unknown_effect' = 3
+    'Review_lock_retry_preserves_direction_and_budget' = 12
+    'Busy_inspection_resumes_the_saved_workspace_once' = 17
+    'AgentWorkspaceBrokerTests' = 10
+    'GitWorkspaceCapabilityHandlerTests' = 5
+    'DeliveryComputeGenerationTests' = 10
+    'Only_a_busy_QA_repository_inspection_spends_a_retry' = 7
+    'DeliveryBuildRecoveryTests' = 6
+    'ProjectPipelineTests' = 6
+    'WorkspaceOperationDiagnosticsTests' = 10
     'P3_audio_choice' = 2
     'IncidentResolutionChoicesTests' = 6
     'Stale_answer_disables_the_old_menu' = 1
@@ -158,12 +170,14 @@ $platform = @{
     'Publication_rechecks_review_ownership_and_the_actual_edits_after_planning' = 1
 }
 if ($IncludePostgres) {
+    $platform['ReviewPatchPublicationTests'] = 5
     $platform['OrchestrationIsolationPostgresTests'] = 1
     $platform['ProjectHealthPostgresTests'] = 3
 } else {
     Write-Host 'The concurrent PostgreSQL gate requires -IncludePostgres. This run covers portable checks only.'
 }
 $journeys = @{
+    'AuthorSource_access_follows_the_lease_and_recovers_the_original_stage_once' = 13
     'P3_manager_binds_only_the_reserved_direction_and_replays_once' = 2
     'Marcus_checks_the_stopped_session_then_asks_Gabriel_and_returns_to_the_pending_decision' = 2
     'P2_returned_plan_leases_beside_a_retained_fault' = 2
@@ -184,7 +198,7 @@ $journeys = @{
     'Browser_target_upgrade_resumes_attempt_two_once_and_hands_both_receipts_to_review' = 2
 }
 $game = ($journeys.Keys | Sort-Object | ForEach-Object { "FullyQualifiedName~$_" }) -join '|'
-$platformSuites = @('WorkDispatchRecoveryTests', 'ProjectHealthTests', 'AgentCoordinationServiceTests', 'WorkDependencyDocumentTests',
+$platformSuites = @('P4_', 'Checkpoint_retry_publishes_once_and_preserves_review_evidence', 'WorkDispatchRecoveryTests', 'ProjectHealthTests', 'AgentCoordinationServiceTests', 'WorkDependencyDocumentTests',
     'TrustedMergeOutputSurvivesPersistenceAndScopedBrokerRead') +
     @($platform.Keys | Where-Object { $_.EndsWith('Tests') })
 $platformFilter = ($platformSuites | ForEach-Object { "FullyQualifiedName~$_" }) -join '|'
@@ -196,4 +210,12 @@ try {
     $env:CSWEET_COMPUTE_TEST_DATABASE = $previousDatabase
 }
 Invoke-OrchestrationSuite 'CSweet.GameRoleWorkflow.Tests' "Category=AgentHarness&Category!=LiveModel&($game)" $journeys
+Invoke-OrchestrationSuite 'CSweet.DeliveryWorkflow.Tests' 'FullyQualifiedName~AgentDeliveryJourneyTests&Category=AgentHarness&Category!=LiveModel' @{
+    'Victor_waits_for_real_Office_capacity_then_claims_one_review_after_restart' = 3
+    'Software_hold_survives_the_retry_deadline_and_resumes_one_review_on_receipt' = 2
+    'Corrective_readiness_releases_only_the_replaced_undispatched_command_after_restart' = 10
+    'Victor_retries_a_pinned_restore_with_the_owners_grant' = 2
+    'Owner_recovers_a_scoped_restore_after_verified_dispatch_history' = 2
+    'ReviewCorrectionRealIntegrationFailedQaReviewedReworkAndPassedQaReachDone' = 2
+}
 Write-Host 'Deterministic baseline passed. Live model and release trials are separate.'

@@ -10,7 +10,7 @@ public sealed class GitWorkspaceCapabilityHandlerTests
     [InlineData(GitWorkspaceCapabilities.Sync, 409, "workspace.repository_busy", true)]
     [InlineData(GitWorkspaceCapabilities.Sync, 409, "workspace.changed_tip", false)]
     [InlineData(GitWorkspaceCapabilities.Sync, 403, "workspace.repository_busy", false)]
-    [InlineData(GitWorkspaceCapabilities.Publish, 409, "workspace.repository_busy", false)]
+    [InlineData(GitWorkspaceCapabilities.Publish, 409, "workspace.repository_busy", true)]
     [InlineData(GitMergeCapabilities.Review, 409, "workspace.repository_busy", true)]
     [InlineData(GitWorkspaceCapabilities.History, 409, "workspace.repository_busy", true)]
     [InlineData(GitMergeCapabilities.Review, 409, "workspace.changed_tip", false)]

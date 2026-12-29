@@ -214,6 +214,23 @@ public sealed partial class WorkOrchestrator
             case Step.Advance:
                 if (stage.Status == WorkStageExecutionStatus.Backoff && stage.RetryAt <= now)
                 {
+                    if (stage.LastOutcomeCode == "awaiting-compute")
+                    {
+                        var observed = await OperationReconciliation.SprintComputeAsync(db, run, stage, ct);
+                        if (observed is (Shared.WorkOperationFacts.Uncertain, null))
+                        {
+                            Block(stage, "The original compute request or its workspace changed. Verify its result before continuing.", now);
+                            AddEvent(run, item.Id, stage.Id, null, "stage.compute.reconciliation-required", new { stage.Traversal });
+                            break;
+                        }
+                        if (observed.Id != null && observed.State is not (Shared.WorkOperationFacts.Confirmed or Shared.WorkOperationFacts.Failed))
+                        {
+                            // Provider results wake this stage earlier. A missed event only costs another read.
+                            stage.RetryAt = now.AddMinutes(1);
+                            stage.UpdatedAt = now;
+                            break;
+                        }
+                    }
                     stage.Status = WorkStageExecutionStatus.Pending;
                     stage.UpdatedAt = now;
                 }

@@ -267,6 +267,46 @@ public sealed partial class AgentWorkspaceBrokerTests
         Assert.Equal("Refreshed", result.Status); Assert.Equal(host.LatestSha, result.BaseSha); Assert.Null(volumes.Manifest);
     }
 
+    [Theory, Trait("Category", "AgentHarness")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task P4_core_retains_provider_confirmation_before_returning_to_the_agent_host(bool github)
+    {
+        await using var db = CreateDb();
+        var request = await SeedOperationAsync(db, "publish");
+        if (github)
+        {
+            (await db.SourceControlConnections.SingleAsync()).Provider = SourceControlProvider.GitHub;
+            (await db.SourceControlRepositories.SingleAsync()).ExternalRepositoryId = "42";
+            await db.SaveChangesAsync();
+        }
+        var org = request.OrganizationId;
+        var task = request.WorkItemId;
+        const string digest = "pinned-input";
+        await WorkspacePublicationJournal.AppendAsync(db, org, task, request.IdempotencyKey,
+            digest, WorkspacePublicationJournal.Intent, new { request.WorkspaceId }, default);
+        Assert.False(await WorkspacePublicationJournal.Unconfirmed(db, org, task).AnyAsync());
+        await WorkspacePublicationJournal.AppendAsync(db, org, task, request.IdempotencyKey,
+            digest, WorkspacePublicationJournal.Sending, request.WorkspaceId, default);
+        Assert.True(await WorkspacePublicationJournal.Unconfirmed(db, org, task).AnyAsync());
+        var response = await new AgentWorkspaceBroker(db, new FakeHost(), new FakeVolumes(), WorkspaceSyncTestOptions.Value)
+            .ExecuteAsync(request with { ProposedChangeTitle = "Change", ProposedChangeBody = "Reviewed" }, "http://localhost");
+
+        db.ChangeTracker.Clear();
+        Assert.False(await WorkspacePublicationJournal.Unconfirmed(db, org, task).AnyAsync());
+        var proof = await WorkspacePublicationJournal.Entries(db, org, task, request.IdempotencyKey)
+            .SingleAsync(x => x.MutationKey == WorkspacePublicationJournal.Confirmed);
+        Assert.Equal(digest, proof.ContentDigest);
+        var saved = System.Text.Json.JsonSerializer.Deserialize<WorkspacePublicationJournal.Acknowledgement>(
+            proof.ResultJson, System.Text.Json.JsonSerializerOptions.Web)!;
+        Assert.Equal(response.CommitSha, saved.CommitSha);
+        Assert.Equal(response.Provider, saved.Provider);
+        Assert.Equal(response.ReviewUrl, saved.PullRequestUrl!.AbsoluteUri);
+        Assert.Equal(response.ChangedFiles, saved.ChangedFiles);
+        Assert.Equal(response.DiffSummary, saved.DiffSummary);
+        Assert.Empty(await WorkspacePublicationJournal.Entries(db, Guid.NewGuid(), task, request.IdempotencyKey).ToListAsync());
+    }
+
     private static async Task<AgentBrokerWorkspaceOperationRequest> SeedOperationAsync(CSweetDbContext db, string operation)
     {
         await SeedAsync(db);

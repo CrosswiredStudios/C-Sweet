@@ -85,6 +85,22 @@ public sealed class QaBrowserComputeWaitTests
             Assert.Equal(WorkItemExecutionStatus.Pending, itemExecution.Status);
             Assert.Equal(pending.RetryAt, stage.RetryAt);
             Assert.Equal(WorkExecutionAttemptStatus.Completed, attempt.Status);
+            stage.Attempts.Add(attempt);
+            foreach (var (status, expected) in new[] { ("Dispatching", "InFlight"), ("Reconciling", "Uncertain"),
+                ("Blocked", "Waiting"), ("Completed", "Confirmed") })
+            {
+                operation.Status = status;
+                await database.SaveChangesAsync();
+                var facts = await OperationReconciliation.SprintComputeAsync(database, execution, stage, default);
+                Assert.Equal(expected, facts.State);
+                Assert.Equal(operation.Id, facts.Id);
+                Assert.Equal(0, WorkOrchestrator.RetryAttemptCount(stage));
+            }
+            environment.Generation++;
+            await database.SaveChangesAsync();
+            var stale = await OperationReconciliation.SprintComputeAsync(database, execution, stage, default);
+            Assert.Null(stale.Id);
+            Assert.Equal("Uncertain", stale.State);
         }
         else Assert.Equal(WorkStageExecutionStatus.Running, stage.Status);
     }

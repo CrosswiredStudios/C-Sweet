@@ -47,7 +47,14 @@ public sealed class ReviewPatchPublicationTests
         finally { await db.Database.EnsureDeletedAsync(); }
     }
 
-    private static async Task PublishAndReview(DbContextOptions<CSweetDbContext>? options)
+    [Theory, Trait("Category", "AgentHarness")]
+    [InlineData("locked")]
+    [InlineData("lost-response")]
+    [InlineData("after-confirmation")]
+    public Task P4_restart_reconciles_a_publication_without_repeating_an_unknown_effect(string fault) =>
+        PublishAndReview(null, fault);
+
+    private static async Task PublishAndReview(DbContextOptions<CSweetDbContext>? options, string mode = "normal")
     {
         await using var f = new HierarchicalDeliveryServiceTests.Fixture(false, options);
         await f.Seed();
@@ -97,6 +104,35 @@ public sealed class ReviewPatchPublicationTests
 
         var request = new PublishGitWorkspaceRequest(workspace.Id, 5, "checkpoint", "Review", "Verified", "same-delivery",
             [new("node probe.js", true, 0)]) { PushedCommitSha = Commit };
+        Task<GitWorkspacePublication> Send(CancellationToken ct = default) =>
+            Invoke<GitWorkspacePublication>(author, GitWorkspaceCapabilities.Publish, request, ct);
+        if (mode == "lost-response")
+        {
+            fault.PublishFailure = new IOException("provider disconnected");
+            await Assert.ThrowsAsync<IOException>(() => Send());
+            fault.PublishFailure = null;
+            Assert.Contains("unconfirmed", (await Assert.ThrowsAsync<InvalidOperationException>(() => Send())).Message);
+            Assert.Equal(1, fault.PublishCalls);
+            Assert.Empty(await f.Db.SourceControlPublications.ToListAsync());
+            Assert.Equal(1, await CSweet.Infrastructure.SourceControl.WorkspacePublicationJournal.Unconfirmed(f.Db, f.Org, f.Task.Id).CountAsync());
+            return;
+        }
+        if (mode == "locked")
+        {
+            fault.PublishFailure = contention;
+            Assert.Contains("workspace.repository_busy", (await Assert.ThrowsAsync<InvalidOperationException>(() => Send())).Message);
+            fault.PublishFailure = null;
+            Assert.Equal("intent", (await f.Db.DurableMutationReceipts.SingleAsync()).MutationKey);
+        }
+        if (mode == "after-confirmation")
+        {
+            using var interruption = new CancellationTokenSource();
+            fault.AfterSend = interruption.Cancel;
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Send(interruption.Token));
+            fault.AfterSend = null;
+            Assert.Empty(await f.Db.SourceControlPublications.AsNoTracking().ToListAsync());
+            Assert.Equal(3, await f.Db.DurableMutationReceipts.CountAsync());
+        }
         Guid? publicationId = null;
         for (var attempt = 0; attempt < 2; attempt++)
         {
@@ -118,6 +154,14 @@ public sealed class ReviewPatchPublicationTests
             Assert.Equal(Commit, retained.BaseCommitSha);
             Assert.Contains("Cleanup deferred", retained.LastError);
         }
+        var repeated = await Invoke<GitWorkspacePublication>(author, GitWorkspaceCapabilities.Publish,
+            request with { IdempotencyKey = "replacement-worker" }, default);
+        Assert.Equal(publicationId, repeated.PublicationId);
+        Assert.Contains("input changed", (await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            Invoke<GitWorkspacePublication>(author, GitWorkspaceCapabilities.Publish, request with { CommitMessage = "other" }, default))).Message);
+        Assert.Equal(mode == "locked" ? 2 : 1, fault.PublishCalls);
+        Assert.Single(fault.Keys.Distinct());
+        Assert.Equal(3, await f.Db.DurableMutationReceipts.CountAsync());
         Assert.Single(await f.Db.SourceControlPublications.AsNoTracking().ToListAsync());
         fault.CleanupFailure = new WorkspaceOperationException(new("workspace.access_denied", "Denied", "Check assignment", "probe"), 403);
         var denied = await Assert.ThrowsAsync<InvalidOperationException>(() =>
@@ -156,11 +200,21 @@ public sealed class ReviewPatchPublicationTests
     public class PublishedGitHost : DispatchProxy
     {
         public Exception? CleanupFailure { get; set; }
+        public Exception? PublishFailure { get; set; }
+        public Action? AfterSend { get; set; }
+        public List<string> Keys { get; } = [];
+        public int PublishCalls => Keys.Count;
+        private Task<TrustedWorkspacePublication> Send(TrustedWorkspacePublishRequest request)
+        {
+            Keys.Add(request.Workspace.IdempotencyKey);
+            if (PublishFailure != null) throw PublishFailure;
+            AfterSend?.Invoke();
+            return Task.FromResult(new TrustedWorkspacePublication("InternalGit", "BranchOnly", "work/fixture", Commit, null, ["probe.js"], Patch));
+        }
         protected override object? Invoke(MethodInfo? method, object?[]? args) =>
             method?.Name switch
             {
-                nameof(ITrustedGitHostClient.PublishAsync) =>
-                    Task.FromResult(new TrustedWorkspacePublication("InternalGit", "BranchOnly", "work/fixture", Commit, null, ["probe.js"], Patch)),
+                nameof(ITrustedGitHostClient.PublishAsync) => Send((TrustedWorkspacePublishRequest)args![0]!),
                 nameof(ITrustedGitHostClient.CleanupAsync) => throw CleanupFailure!,
                 _ => throw new NotSupportedException(method?.Name)
             };

@@ -24,7 +24,7 @@ public sealed partial class WorkDispatchRecoveryTests
             Sdk.AgentRuntimeContext context, CancellationToken token)
         {
             var a = request.Arguments.Deserialize<W.WorkExecutionAssignment>(JsonOptions)!;
-            var summary = capability == "inference" ? error : $"Technical review could not invoke {capability} (Conflict): " +
+            var summary = capability == "inference" || error == "The review read was interrupted." ? error : $"Technical review could not invoke {capability} (Conflict): " +
                 JsonSerializer.Serialize(new { code = "Conflict", error });
             return Task.FromResult(Sdk.AgentWorkResult.Success(new W.WorkExecutionOutcomeV1(a.StageExecutionId,
                 a.AttemptId, "Blocked", "blocked", summary, JsonSerializer.SerializeToElement(new { reviewProcessingError = summary }),
@@ -42,6 +42,9 @@ public sealed partial class WorkDispatchRecoveryTests
     [InlineData("changed-publication")]
     [InlineData("superseded-direction")]
     [InlineData("manual-hold")]
+    [InlineData("structured")]
+    [InlineData("wrong-lease")]
+    [InlineData("not-retryable")]
     public Task Review_lock_retry_preserves_direction_and_budget(string scenario) =>
         RunStoppedAssignmentAsync("mixed-review", scenario);
 
@@ -76,6 +79,19 @@ public sealed partial class WorkDispatchRecoveryTests
             OccurredAt = clock.GetUtcNow(), EventType = "agent.capability.executed", Outcome = "Failed", ErrorMessage = error,
             MetadataJson = JsonSerializer.Serialize(new { capability }),
             PayloadPreview = JsonSerializer.Serialize(new { arguments = scenario == "history" ? (object)new { assignment = scope } : scope }, JsonOptions) };
+        if (scenario is "structured" or "wrong-lease" or "not-retryable")
+        {
+            var claimed = await db.AgentWorkAttempts.SingleAsync(a => a.AgentWorkItemId == work.WorkId);
+            audit.ParentEventId = Guid.NewGuid();
+            audit.CorrelationId = Guid.NewGuid().ToString();
+            db.Add(new AuditEvent { Id = audit.ParentEventId.Value, OrganizationId = review.OrganizationId, IdentityVerified = true,
+                ActorInstallationId = session.AgentInstallationId, ActorRuntimeInstanceId = session.RuntimeInstanceId,
+                OccurredAt = audit.OccurredAt, EventType = "agent.capability.started", CorrelationId = audit.CorrelationId,
+                EntityId = scenario == "wrong-lease" ? Guid.NewGuid() : claimed.Id });
+            audit.MetadataJson = JsonSerializer.Serialize(new { capability, recoverySchema = 1,
+                failureCode = "workspace.repository_busy", retryable = scenario != "not-retryable" });
+            if (scenario == "structured") error = "The review read was interrupted.";
+        }
         var publication = await db.SourceControlPublications.AsTracking().SingleAsync();
         db.Add(new WorkOrchestrationEvent { Id = Guid.NewGuid(), OrganizationId = review.OrganizationId,
             BoardId = review.BoardId, SprintExecutionId = review.SprintExecutionId!.Value, ItemExecutionId = review.ExecutionId,
@@ -138,7 +154,7 @@ public sealed partial class WorkDispatchRecoveryTests
                 (await db.CoreWorkTasks.AsTracking().SingleAsync(t => t.Id == review.ItemId)).BlockReason = "Operator hold";
             await db.SaveChangesAsync();
         }
-        else if (scenario is "fresh" or "history" or "superseded-direction")
+        else if (scenario is "fresh" or "history" or "structured" or "superseded-direction")
         {
             Assert.Equal(WorkStageExecutionStatus.Backoff, stage.Status);
             Assert.InRange((stage.RetryAt!.Value - clock.GetUtcNow()).TotalSeconds, 60, 72);
@@ -157,7 +173,7 @@ public sealed partial class WorkDispatchRecoveryTests
         await Pulse();
         await Pulse();
         var retry = await Inbox().ClaimAsync(session, default);
-        if (scenario is not ("fresh" or "retained" or "history" or "inference-restored"))
+        if (scenario is not ("fresh" or "structured" or "retained" or "history" or "inference-restored"))
         {
             Assert.Null(retry);
             Assert.Equal(2, await db.WorkExecutionAttempts.CountAsync());

@@ -1,4 +1,6 @@
 using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using CSweet.Agent.SDK;
 using CSweet.Domain.Core;
 using CSweet.Domain.Setup;
 using CSweet.Domain.WorkManagement;
@@ -14,7 +16,7 @@ public sealed partial class WorkDispatchRecoveryTests
 {
     // Used by the real QA callback journey as well as the negative and budget controls below.
     internal static async Task VerifyQaRetryAsync(Func<Guid, Guid, Task<Shared.WorkExecutionOutcomeV1>> run, bool retry,
-        Func<Guid, Guid, Task>? onRetry = null)
+        Func<Guid, Guid, Task>? onRetry = null, string cause = "workspace.repository_busy")
     {
         await using var db = CreateDb();
         var state = await Seed(db, 1, "quality");
@@ -29,6 +31,14 @@ public sealed partial class WorkDispatchRecoveryTests
         var reviewer = new OrganizationUser { Id = Guid.NewGuid(), OrganizationId = org, IsActive = true,
             EmployeeType = EmployeeType.Agent, AgentInstallationId = installation.Id };
         state.Stage.OrganizationUserId = reviewer.Id;
+        var ticket = state.Stage.ItemExecution!.WorkItem!;
+        ticket.MergeCommitSha = new string('d', 40);
+        var workspace = new SourceControlWorkspace { Id = Guid.NewGuid(), OrganizationId = org, WorkItemId = ticket.Id,
+            AgentInstallationId = installation.Id, AssignmentRevision = ticket.AssignmentRevision, Status = SourceControlWorkspaceStatus.Ready,
+            BaseCommitSha = cause == "stale-head" ? new string('a', 40) : ticket.MergeCommitSha };
+        installation.Grant!.RequiredCapabilitiesJson = cause == "revoked" ? "[]" :
+            JsonSerializer.Serialize(new[] { GitWorkspaceCapabilities.Inspect });
+        db.Add(workspace);
         var process = new AgentRuntimeInstance { Id = Guid.NewGuid(), AgentInstallationId = installation.Id,
             TickId = Guid.NewGuid(), QueuedAt = clock.GetUtcNow(), RuntimeDeadlineAt = clock.GetUtcNow().AddMinutes(10) };
         db.AddRange(installation.PackageVersion, reviewer, process);
@@ -44,6 +54,22 @@ public sealed partial class WorkDispatchRecoveryTests
         Assert.NotNull(claim);
         var assignment = claim.Payload.Deserialize<Shared.WorkExecutionAssignment>(JsonOptions)!;
         var result = await run(assignment.StageExecutionId, assignment.AttemptId);
+        var lease = await db.AgentWorkAttempts.SingleAsync(x => x.AgentWorkItemId == claim.WorkId);
+        var start = new AuditEvent { Id = Guid.NewGuid(), OrganizationId = org, IdentityVerified = true, EntityId = lease.Id,
+            ActorInstallationId = installation.Id, ActorRuntimeInstanceId = process.Id, OccurredAt = clock.GetUtcNow(),
+            CorrelationId = Guid.NewGuid().ToString(), EventType = "agent.capability.started" };
+        var failureCode = cause.StartsWith("workspace.", StringComparison.Ordinal) ? cause : "workspace.repository_busy";
+        if (cause != "missing-proof")
+        {
+            db.AddRange(start, new AuditEvent { Id = Guid.NewGuid(), OrganizationId = org, IdentityVerified = true,
+                ActorInstallationId = installation.Id, ActorRuntimeInstanceId = process.Id, OccurredAt = clock.GetUtcNow(),
+                ParentEventId = start.Id, CorrelationId = start.CorrelationId, EventType = "agent.capability.executed",
+                Outcome = "Failed", ErrorMessage = failureCode + ": detail",
+                MetadataJson = JsonSerializer.Serialize(new { capability = GitWorkspaceCapabilities.Inspect, recoverySchema = 1,
+                    failureCode, retryable = true }),
+                PayloadPreview = JsonSerializer.Serialize(new { arguments = new InspectGitWorkspaceRequest(workspace.Id, workspace.AssignmentRevision) }, JsonOptions) });
+            await db.SaveChangesAsync();
+        }
         await inbox.CompleteAsync(session, claim.WorkId, claim.Attempt, claim.LeaseToken, new(true, JsonSerializer.SerializeToElement(result, JsonOptions), null), default);
         await worker.PulseAsync();
         if (retry)
@@ -86,14 +112,17 @@ public sealed partial class WorkDispatchRecoveryTests
     [Theory]
     [InlineData("workspace.repository_busy", true)]
     [InlineData("workspace.assignment_stale", false)]
+    [InlineData("missing-proof", false)]
+    [InlineData("revoked", false)]
+    [InlineData("stale-head", false)]
     [InlineData("workspace.storage_failed", false)]
     [InlineData("workspace.operation_failed", false)]
     public Task Only_a_busy_QA_repository_inspection_spends_a_retry(string code, bool retry) =>
         VerifyQaRetryAsync((stage, attempt) =>
         {
             string reason = "QA could not invoke git.workspace.inspect.v2 (Conflict): " +
-                JsonSerializer.Serialize(new {code = "Conflict", error = code + ": detail"});
+                JsonSerializer.Serialize(new {code = "Conflict", error = (code.StartsWith("workspace.") ? code : "workspace.repository_busy") + ": detail"});
             return Task.FromResult(new Shared.WorkExecutionOutcomeV1(stage, attempt, "Blocked", "blocked",
                 reason, JsonSerializer.SerializeToElement(new { qaProcessingError = reason }), [], [reason]));
-        }, retry);
+        }, retry, cause: code);
 }

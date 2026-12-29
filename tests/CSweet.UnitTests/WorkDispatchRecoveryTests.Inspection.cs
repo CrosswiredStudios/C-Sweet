@@ -20,6 +20,8 @@ public sealed partial class WorkDispatchRecoveryTests
     [InlineData("busy", "retained")]
     [InlineData("alternate-author", "retained")]
     [InlineData("busy", "live")]
+    [InlineData("busy", "publish")]
+    [InlineData("alternate-author", "publish")]
     [InlineData("alternate-author", "git")]
     [InlineData("busy", "different-tip")]
     [InlineData("busy", "revoked")]
@@ -46,7 +48,7 @@ public sealed partial class WorkDispatchRecoveryTests
             await new WorkOrchestrator(db, Inbox(), new AgentAttentionInvalidationService(db, clock),
                 new Runtime(db), [], clock, NullLogger<WorkOrchestrator>.Instance).PulseAsync();
         }
-        var git = scenario is "git" or "different-tip";
+        var git = scenario is "git" or "publish" or "different-tip";
         var digest = new string('a', git ? 40 : 64);
         var summary = JsonSerializer.Serialize(new { sourceFingerprint = new string('c', 64), validations = new[] {
             new { command = "node --test", succeeded = true } } });
@@ -64,7 +66,22 @@ public sealed partial class WorkDispatchRecoveryTests
             OccurredAt = clock.GetUtcNow(), EventType = "agent.capability.executed", Outcome = "Failed", ErrorMessage = result.error,
             MetadataJson = JsonSerializer.Serialize(new { capability = Sdk.GitWorkspaceCapabilities.Inspect }),
             PayloadPreview = JsonSerializer.Serialize(new { arguments, result }, JsonOptions) };
-        var fresh = scenario is "live" or "git" or "changed-tip" or "different-tip" or "exhausted";
+        if (scenario == "publish")
+        {
+            var lease = await db.AgentWorkAttempts.SingleAsync(a => a.AgentWorkItemId == claim.WorkId);
+            audit.ParentEventId = Guid.NewGuid();
+            audit.CorrelationId = Guid.NewGuid().ToString();
+            db.Add(new AuditEvent { Id = audit.ParentEventId.Value, OrganizationId = workspace.OrganizationId,
+                ActorInstallationId = session.AgentInstallationId, ActorRuntimeInstanceId = session.RuntimeInstanceId,
+                IdentityVerified = true, EntityId = lease.Id, EventType = "agent.capability.started",
+                OccurredAt = audit.OccurredAt, CorrelationId = audit.CorrelationId });
+            audit.MetadataJson = JsonSerializer.Serialize(new { capability = Sdk.GitWorkspaceCapabilities.Publish,
+                recoverySchema = 1, retryable = true, failureCode = "workspace.repository_busy" });
+            audit.PayloadPreview = JsonSerializer.Serialize(new { arguments = new Sdk.PublishGitWorkspaceRequest(
+                workspace.Id, workspace.AssignmentRevision, "commit", "review", "details", "key", [new("check", true, 0)])
+                { PushedCommitSha = digest }, result }, JsonOptions);
+        }
+        var fresh = scenario is "live" or "git" or "publish" or "changed-tip" or "different-tip" or "exhausted";
         if (fresh) db.Add(audit);
         await db.SaveChangesAsync();
         var host = new AgentTestHost(new StoppedWorker(digest, false, scenario == "different-stop" ? "Owner decision" : JsonSerializer.Serialize(result)),
@@ -74,7 +91,7 @@ public sealed partial class WorkDispatchRecoveryTests
         await Inbox().CompleteAsync(session, claim.WorkId, claim.Attempt, claim.LeaseToken, new(true, blocked.Value, null), default);
         await Pulse();
         var stage = await db.WorkStageExecutions.SingleAsync();
-        if (scenario is "live" or "git")
+        if (scenario is "live" or "git" or "publish")
         {
             Assert.Equal(WorkStageExecutionStatus.Backoff, stage.Status);
             Assert.False(await db.WorkOrchestrationEvents.AnyAsync(e => e.EventType == "work.owner.alerted"));
@@ -97,7 +114,7 @@ public sealed partial class WorkDispatchRecoveryTests
         Assert.Equal(claim.WorkId, (await Inbox().EnqueueAssignmentAsync(original, first.IdempotencyKey, default)).Id);
         await Pulse();
         var next = await Inbox().ClaimAsync(session, default);
-        if (scenario is not ("live" or "git" or "retained"))
+        if (scenario is not ("live" or "git" or "publish" or "retained"))
         {
             Assert.Null(next);
             Assert.Single(await db.WorkExecutionAttempts.ToListAsync());
@@ -123,7 +140,7 @@ public sealed partial class WorkDispatchRecoveryTests
         var recovery = await db.WorkOrchestrationEvents.SingleAsync(e => e.EventType == "stage.checkpoint.recovered" ||
             e.EventType == "stage.repository-busy.retry-scheduled");
         Assert.Equal(original.AttemptId, recovery.AttemptId);
-        Assert.Contains(fresh ? Sdk.GitWorkspaceCapabilities.Inspect : digest, recovery.DataJson);
+        Assert.Contains(scenario == "publish" ? Sdk.GitWorkspaceCapabilities.Publish : fresh ? Sdk.GitWorkspaceCapabilities.Inspect : digest, recovery.DataJson);
         Assert.Null(await Inbox().ClaimAsync(session, default));
     }
 }

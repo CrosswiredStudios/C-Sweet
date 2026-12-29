@@ -106,6 +106,9 @@ public sealed partial class FreshTeamSprintJourneyTests
         await platform.Db.SaveChangesAsync();
 
         await team.StartHostsAsync();
+        var before = await platform.ReadOperationAsync(ticket.Id, stopped.Id);
+        Assert.Equal(2, before.AttemptsUsed);
+        Assert.True(before.MaximumAttempts >= 3);
         var wake = new AgentAttentionReviewDueEvent(Guid.NewGuid(), now, now.AddMinutes(5),
             substitute ? AgentAttentionReasons.Recovered : AgentAttentionReasons.Startup);
         await team.DeliverStoppedAsync(wake);
@@ -123,6 +126,11 @@ public sealed partial class FreshTeamSprintJourneyTests
         await team.StartHostsAsync();
         await team.DeliverStoppedAsync(wake with { ReviewId = Guid.NewGuid(), TriggerCategory = "work.stage-stopped",
             CorrelationId = stopped.Id, Reason = AgentAttentionReasons.StateChanged });
+        var resumed = await platform.ReadOperationAsync(ticket.Id, stopped.Id);
+        Assert.Equal(before.OperationKey, resumed.OperationKey);
+        Assert.Equal(before.MaximumAttempts, resumed.MaximumAttempts);
+        Assert.Equal(3, resumed.AttemptsUsed);
+        Assert.Equal(WorkOperationFacts.InFlight, resumed.State);
         var repaired = substitute ? await DeveloperIncident.ExecuteAsync(delivery, output, live)
             : await EngineerIncident.ExecuteAsync(delivery, output, live);
         Assert.True(repaired.Succeeded, repaired.Error);

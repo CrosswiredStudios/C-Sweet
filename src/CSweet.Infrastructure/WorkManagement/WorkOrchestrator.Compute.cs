@@ -96,7 +96,7 @@ public sealed partial class WorkOrchestrator
         await RevokeAttemptGrantsAsync(execution, stage, now, token);
         stage.Status = WorkStageExecutionStatus.Backoff; stage.LastOutcomeCode = outcome.OutcomeCode;
         stage.LastSummary = outcome.Summary; stage.LastError = null; stage.UpdatedAt = now;
-        stage.RetryAt = operations.Any(operation => operation.Status is not ("Pending" or "Dispatching" or "Reconciling")) ||
+        stage.RetryAt = operations.Any(operation => OperationReconciliation.ComputeSettled(operation.Status)) ||
             operations.Count == 0 && environment.State is CSweet.Domain.Compute.ComputeLifecycleState.Ready or CSweet.Domain.Compute.ComputeLifecycleState.Failed
                 ? now : wait.RetryAt;
         stage.ItemExecution.Status = WorkItemExecutionStatus.Pending;

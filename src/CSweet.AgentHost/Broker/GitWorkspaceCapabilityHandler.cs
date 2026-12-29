@@ -159,9 +159,9 @@ public sealed partial class GitWorkspaceCapabilityHandler(
             _ => PlatformCapabilityErrorCode.Conflict
         };
         var response = Failure(id, code, exception.Message);
-        // Review reads and verification of an existing push can resume after contention.
+        // Reads, verification and a journaled publication rejected before the first write can resume.
         // Never classify a changed tip or an authorization failure as busy.
-        if (capability is GitWorkspaceCapabilities.Sync or GitWorkspaceCapabilities.Inspect or
+        if (capability is GitWorkspaceCapabilities.Sync or GitWorkspaceCapabilities.Inspect or GitWorkspaceCapabilities.Publish or
                 GitMergeCapabilities.Review or GitWorkspaceCapabilities.History &&
             WorkspaceOperationErrors.IsRepositoryBusy(exception))
         {
@@ -615,7 +615,7 @@ public sealed partial class GitWorkspaceCapabilityHandler(
         var context = await RequireWorkspaceContextAsync(
             organizationId, installationId, input.WorkspaceId,
             input.AssignmentRevision, GitWorkspaceCapabilities.Publish, cancellationToken);
-        var result = await gitHost.PublishAsync(
+        var result = await PublishOnceAsync(context,
             new TrustedWorkspacePublishRequest(
                 Operation(context, input.IdempotencyKey),
                 input.CommitMessage,

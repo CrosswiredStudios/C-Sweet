@@ -642,7 +642,7 @@ public sealed class McpToolCatalog(
 
     private static JsonElement InputFor(string capability)
     {
-        if (capability == W.WorkRecoveryCapabilities.Read) return JsonDocument.Parse("""{"type":"object","required":["itemId"],"properties":{"itemId":{"type":"string","format":"uuid"}},"additionalProperties":false}""").RootElement.Clone();
+        if (capability == W.WorkRecoveryCapabilities.Read) return JsonDocument.Parse("""{"type":"object","required":["itemId"],"properties":{"itemId":{"type":"string","format":"uuid"},"stageExecutionId":{"type":"string","format":"uuid"}},"additionalProperties":false}""").RootElement.Clone();
         if (W.WorkIssueCapabilities.All.Contains(capability)) return WorkIssueToolSchemas.Input(capability);
         if (W.DelegationCapabilities.All.Contains(capability)) return DelegationToolSchemas.Input(capability);
         if (W.WorkDeliveryCapabilities.All.Contains(capability)) return WorkDeliveryToolSchemas.Input(capability);

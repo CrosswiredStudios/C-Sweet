@@ -65,8 +65,9 @@ public sealed partial class AgentWorkspaceBroker
             var review = pushed.Status == "Published"
                 ? $"{publicBaseUrl.TrimEnd('/')}/organizations/{workspace.OrganizationId:D}/source-control/{repository.Id:D}?reference={Uri.EscapeDataString("refs/heads/" + workspace.BranchName)}"
                 : null;
-            return new(pushed.Status, pushed.BaseSha, pushed.ChangedFiles, pushed.DiffSummary, pushed.CommitSha, workspace.BranchName, review,
-                Provider: repository.Connection.Provider.ToString());
+            return await WorkspacePublicationJournal.RecordAsync(db, workspace, request,
+                new(pushed.Status, pushed.BaseSha, pushed.ChangedFiles, pushed.DiffSummary, pushed.CommitSha, workspace.BranchName,
+                    review, Provider: repository.Connection.Provider.ToString()));
         }
         WorkspaceVolumeExport export;
         try { export = await volumes.ExportAsync(lease, cancellationToken); }
@@ -133,10 +134,10 @@ public sealed partial class AgentWorkspaceBroker
         var url = request.Operation == "publish" && result.Status == "Published"
             ? $"{publicBaseUrl.TrimEnd('/')}/organizations/{workspace.OrganizationId:D}/source-control/{repository.Id:D}?reference={Uri.EscapeDataString("refs/heads/" + workspace.BranchName)}"
             : null;
-        return new(result.Status, result.BaseSha, result.ChangedFiles, result.DiffSummary, result.CommitSha, workspace.BranchName, githubReviewUrl ?? url, Provider: repository.Connection!.Provider.ToString())
+        return await WorkspacePublicationJournal.RecordAsync(db, workspace, request, new(result.Status, result.BaseSha, result.ChangedFiles, result.DiffSummary, result.CommitSha, workspace.BranchName, githubReviewUrl ?? url, Provider: repository.Connection!.Provider.ToString())
         {
             History = request.IncludeHistory ? await ReadAssignmentHistoryAsync(workspace, request, cancellationToken) : null
-        };
+        });
     }
 
     private async Task<GitHistoryPage> ReadAssignmentHistoryAsync(SourceControlWorkspace workspace,

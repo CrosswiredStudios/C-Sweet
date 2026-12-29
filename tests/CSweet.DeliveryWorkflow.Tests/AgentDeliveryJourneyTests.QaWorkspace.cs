@@ -24,7 +24,10 @@ public sealed partial class AgentDeliveryJourneyTests
         Func<TrustedWorkspacePrepareRequest, CancellationToken, Task<TrustedWorkspaceMaterialization>>? prepare = null)
     {
         var installation = Guid.Parse("00000000-0000-0000-0000-000000000001");
-        var stage = await f.Db.WorkStageExecutions.SingleAsync(s => s.ItemExecution!.WorkItemId == assignment.TaskItemId &&
+        // Orchestrator pulses clear tracked entities. Bind the actual current employee
+        // for this callback instead of changing the detached fixture object.
+        var qa = await f.Db.CoreOrganizationUsers.AsTracking().SingleAsync(u => u.Id == f.Qa.Id && u.OrganizationId == f.Org);
+        var stage = await f.Db.WorkStageExecutions.AsTracking().SingleAsync(s => s.ItemExecution!.WorkItemId == assignment.TaskItemId &&
             s.StageKey == "quality" && s.Status == WorkStageExecutionStatus.WaitingForHuman);
         var qaWorkspace = new SourceControlWorkspace { Id = workspace, OrganizationId = f.Org, TeamId = f.Board.TeamId!.Value,
             WorkItemId = assignment.TaskItemId, AssignmentRevision = assignment.AssignmentRevision, RepositoryId = publication.RepositoryId,
@@ -43,7 +46,9 @@ public sealed partial class AgentDeliveryJourneyTests
         }
         f.Db.Add(qaWorkspace);
         f.Db.AddRange(grants);
-        f.Qa.AgentInstallationId = stage.AgentInstallationId = installation;
+        var previousInstallation = qa.AgentInstallationId;
+        var previousExecutor = stage.AgentInstallationId;
+        qa.AgentInstallationId = stage.AgentInstallationId = installation;
         stage.Status = WorkStageExecutionStatus.Running;
         await f.Db.SaveChangesAsync();
         try
@@ -95,7 +100,8 @@ public sealed partial class AgentDeliveryJourneyTests
         }
         finally
         {
-            f.Qa.AgentInstallationId = stage.AgentInstallationId = null;
+            qa.AgentInstallationId = previousInstallation;
+            stage.AgentInstallationId = previousExecutor;
             stage.Status = WorkStageExecutionStatus.WaitingForHuman;
             f.Db.RemoveRange(grants);
             f.Db.Remove(qaWorkspace);

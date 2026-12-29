@@ -150,7 +150,7 @@ public sealed partial class WorkDispatchRecoveryTests
             RuntimeInstanceId = process.Id, TickId = process.TickId };
         state.Installation.PackageVersion = new AgentPackageVersion { Id = Guid.NewGuid(),
             ManifestJson = """{"provides":[{"name":"work.execution.run"}]}""" };
-        string[] capabilities = review ? [Sdk.GitMergeCapabilities.Review] :
+        string[] capabilities = review ? [Sdk.GitMergeCapabilities.Review, Sdk.GitWorkspaceCapabilities.History] :
             [Sdk.GitWorkspaceCapabilities.Prepare, Sdk.GitWorkspaceCapabilities.Publish, Sdk.GitWorkspaceCapabilities.Sync];
         if (inspection is not (null or "revoked")) capabilities = [.. capabilities, Sdk.GitWorkspaceCapabilities.Inspect];
         state.Installation.Grant!.RequiredCapabilitiesJson = scenario == "revoked" ? "[]" : JsonSerializer.Serialize(capabilities);
