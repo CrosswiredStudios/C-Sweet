@@ -16,6 +16,110 @@ public sealed class WorkDependencyDocumentTests
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     [Fact]
+    public async Task Publication_rechecks_review_ownership_and_the_actual_edits_after_planning()
+    {
+        await using var db = new CSweetDbContext(new DbContextOptionsBuilder<CSweetDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
+        var board = Guid.NewGuid();
+        var org = Guid.NewGuid();
+        var scope = new CSweet.Agent.SDK.EvidenceWriteScope(["src/engine.ts"],[Guid.NewGuid()]);
+        var task = new WorkTask { Id = Guid.NewGuid(), BoardId = board, OrganizationId = org,
+            PlanningSpecificationJson = JsonSerializer.Serialize(new Shared.WorkItemPlanningSpecification(
+                ["Repair"], ["Verify"], [scope.Constraint()]), Json) };
+        var review = new WorkTask { Id = Guid.NewGuid(), OrganizationId = org, BoardId = board, IsExecutable = false,
+            Status = WorkTaskStatus.Ready, Description = "Review disputed evidence in tests/results.json" };
+        db.CoreWorkTasks.AddRange(task,review);
+        await db.SaveChangesAsync();
+        var issued = await WorkEvidenceOwnership.ReadAsync(db,org,task.Id,default);
+        Assert.NotNull(issued);
+        issued.VerifyChanges(["src/engine.ts"]);
+        Assert.Throws<InvalidOperationException>(()=>issued.VerifyChanges(["src/engine.ts", "tests/results.json"]));
+        await Assert.ThrowsAsync<InvalidOperationException>(()=>WorkEvidenceOwnership.CheckAsync(db,org,board,
+            Guid.Empty,scope with { Targets=["src/other.ts"] },default));
+        review.Description = "Also review SRC/engine.ts";
+        await db.SaveChangesAsync();
+        await Assert.ThrowsAsync<InvalidOperationException>(()=>WorkEvidenceOwnership.ReadAsync(db,org,task.Id,default));
+        review.Status = WorkTaskStatus.Completed;
+        await db.SaveChangesAsync();
+        Assert.NotNull(await WorkEvidenceOwnership.ReadAsync(db,org,task.Id,default));
+    }
+
+    [Fact]
+    public async Task Overlap_favors_ready_independent_edits_without_holding_work_or_delaying_prerequisites()
+    {
+        await using var db = new CSweetDbContext(new DbContextOptionsBuilder<CSweetDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
+        var run = new WorkSprintExecution();
+        var repository = Guid.NewGuid();
+        var worker = Guid.NewGuid();
+        WorkStageExecution Add(string description, string branch = "team")
+        {
+            var ticket = new WorkTask { Id = Guid.NewGuid(), Description = description, DeliverySpecificationJson =
+                JsonSerializer.Serialize(new Shared.WorkItemDeliverySpecification(repository, [], []) { BaseBranch = branch }, Json) };
+            var item = new WorkItemExecution { WorkItem = ticket, WorkItemId = ticket.Id, Status = WorkItemExecutionStatus.Pending };
+            var stage = new WorkStageExecution { ItemExecution = item, AgentInstallationId = worker, StageKey = "development" };
+            item.Stages.Add(stage);
+            run.Items.Add(item);
+            return stage;
+        }
+        var first = Add("Adjust src/main.ts and docs/report.md.");
+        first.AgentInstallationId = Guid.NewGuid();
+        var shared = Add("Planned edits: src/main.ts, ../bad, /root");
+        var separate = Add("Uses src/main.ts\nPlanned edits: src/module.ts");
+        var otherBranch = Add("Planned edits: src/main.ts", "unrelated");
+        var scopes = await WorkChangeScopes.ReadAsync(db, run, default);
+        Assert.Equal(["src/main.ts"], WorkChangeScopes.PlannedPaths(shared.ItemExecution!.WorkItem!.Description!));
+        Assert.Equal([first, shared, separate], scopes.PreferIndependent([first, shared, separate]));
+        first.Status = WorkStageExecutionStatus.Dispatching;
+        Assert.Equal([first, separate, shared], scopes.PreferIndependent([first, shared, separate]));
+        Assert.Equal([first, otherBranch, shared], scopes.PreferIndependent([first, shared, otherBranch]));
+        first.ItemExecution!.Status = WorkItemExecutionStatus.Running;
+        Assert.Equal([shared], scopes.PreferIndependent([shared]));
+        otherBranch.ItemExecution!.WorkItem!.Dependencies.Add(new() { DependsOnWorkItemId = shared.ItemExecution.WorkItemId });
+        Assert.Equal(1, WorkOrchestrator.DownstreamCounts(run)[shared.ItemExecution.WorkItemId]);
+        scopes = await WorkChangeScopes.ReadAsync(db, run, default);
+        Assert.Equal([shared, separate], scopes.PreferIndependent([shared, separate]));
+    }
+
+    [Fact]
+    public async Task Submitted_paths_are_advisory_only_for_the_current_unmerged_assignment()
+    {
+        await using var db = new CSweetDbContext(new DbContextOptionsBuilder<CSweetDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
+        var org = Guid.NewGuid();
+        var repo = Guid.NewGuid();
+        var board = new WorkBoard { Id = Guid.NewGuid(), OrganizationId = org };
+        var run = new WorkSprintExecution { BoardId = board.Id, OrganizationId = org };
+        var spec = JsonSerializer.Serialize(new Shared.WorkItemDeliverySpecification(repo, [], []) { BaseBranch = "shared" }, Json);
+        var peer = new WorkTask { Id = Guid.NewGuid(), OrganizationId = org, BoardId = board.Id,
+            Identifier = "PEER-1", Description = "Planned edits: first.cs", DeliverySpecificationJson = spec, AssignmentRevision = 2 };
+        var own = new WorkTask { Id = Guid.NewGuid(), OrganizationId = org, BoardId = board.Id,
+            Identifier = "OWN-1", Description = "Planned edits: unexpected.cs", DeliverySpecificationJson = spec };
+        var item = new WorkItemExecution { WorkItem = own, WorkItemId = own.Id, Status = WorkItemExecutionStatus.Pending };
+        var stage = new WorkStageExecution { StageKey = "development", ItemExecution = item };
+        run.Items.Add(item);
+        run.Items.Add(new() { WorkItem = peer, WorkItemId = peer.Id, Status = WorkItemExecutionStatus.Running });
+        var workspace = new CSweet.Domain.Setup.SourceControlWorkspace { Id = Guid.NewGuid(), OrganizationId = org,
+            RepositoryId = repo, WorkItemId = peer.Id, AssignmentRevision = 1, IntegrationTargetBranch = "shared" };
+        var published = new CSweet.Domain.Setup.SourceControlPublication { Id = Guid.NewGuid(), OrganizationId = org,
+            RepositoryId = repo, WorkspaceId = workspace.Id, TargetBranch = "shared", ChangedFilesJson = """["unexpected.cs"]""" };
+        db.AddRange(board, peer, workspace, published);
+        async Task<WorkChangeScopes> Read()
+        {
+            await db.SaveChangesAsync();
+            return await WorkChangeScopes.ReadAsync(db, run, default);
+        }
+        var selected = new HashSet<Guid>();
+        Assert.Equal(0, (await Read()).Overlap(stage, selected));
+        workspace.AssignmentRevision = 2;
+        var current = await Read();
+        Assert.Equal(1, current.Overlap(stage, selected));
+        Assert.Null(await current.DescribeAsync(db, run, stage, Guid.NewGuid(), default));
+        published.Status = CSweet.Domain.Setup.SourceControlPublicationStatus.Superseded;
+        Assert.Equal(0, (await Read()).Overlap(stage, selected));
+    }
+
+    [Fact]
     public void ReadyQueueUsesIndependentWorkersAndFavorsPrerequisitesWithinPriority()
     {
         var run = new WorkSprintExecution();

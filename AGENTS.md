@@ -1,5 +1,37 @@
 # C-Sweet contributor instructions
 
+## Fix the workflow at its source
+
+- Prioritize reliable, efficient delivery across the whole workflow. When work stalls or repeats,
+  trace the cause to the earliest decision, handoff or check that could have prevented it.
+  Question the existing design before adding another prompt, retry, exception or approval.
+  Replace or remove inefficient steps, even established ones. Preserve active work and provide
+  a recovery path for existing assignments when changing the process.
+- Prefer agent inference for planning, interpreting evidence, choosing collaborators and deciding
+  how to communicate or adapt. Let agents discover qualified peers by capability and exchange
+  goals, constraints and evidence in their own words. Avoid hard-coded agent identities, role
+  sequences, scripted conversations, exact phrases and task-specific message formats.
+- Use the smallest shared contract needed for interoperability and enforceable guarantees.
+  Keep authorization, human decisions, validation, retry limits and durable effects explicit.
+  Have code capture facts once, check prerequisites early and reuse evidence while its inputs
+  remain valid. Preserve independent verification. Never make a model reconstruct known facts.
+- Review changes against the original failure and a different qualified agent. Show that the
+  workflow reaches the next durable outcome, survives replay and avoids duplicate work.
+  Compare attempts, handoffs and time to verified completion where practical. A recurring
+  failure calls for reassessing the process. Respect the existing retry budget.
+
+## SOLID design and evidence ownership
+
+- Apply SOLID when designing agent behavior, planning deliverables and reviewing changes.
+  Give each responsibility one owner and keep generation, verification and recovery separate.
+  Check existing SDK and platform capabilities before assigning new infrastructure.
+- Extend behavior through small, role-independent contracts. Depend on the contract and
+  test that another qualified implementation can substitute without changing its consumers.
+  Prefer focused interfaces over requiring capabilities a consumer does not use.
+- Give each generated record one writer per target. Derive other views from the same capture.
+  Verification reads the retained candidate or writes to temporary storage. Independent
+  reviewers reproduce observations separately and never overwrite the author's evidence.
+
 ## Agent autonomy and recovery
 
 - Prefer inference for judgment, deterministic code for guarantees, and durable state for continuity.

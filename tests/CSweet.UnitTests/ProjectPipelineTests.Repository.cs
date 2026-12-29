@@ -56,7 +56,7 @@ public sealed partial class ProjectPipelineTests
         ExerciseRepositoryAsync(() => new Builder(), null, scenario);
 
     internal static async Task ExerciseRepositoryAsync(Func<ICSweetAgent> builderFactory, string? guestScript,
-        string scenario = "approve")
+        string scenario = "approve", Func<DbContextOptions<CSweetDbContext>, CSweetDbContext, ProjectPipeline, Guid, Task>? afterQueue = null)
     {
         var options = new DbContextOptionsBuilder<CSweetDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString())
             .ConfigureWarnings(w => w.Ignore(InMemoryEventId.TransactionIgnoredWarning)).Options;
@@ -252,6 +252,11 @@ public sealed partial class ProjectPipelineTests
                 await ProjectPipelines.QueueMergeAsync(db, plan, repo, new string('a', 40), receipt, "Task", true, now, default);
             await db.SaveChangesAsync();
             runId = (await db.Set<PipelineRun>().SingleAsync()).Id;
+            if (afterQueue != null)
+            {
+                await afterQueue(options, db, binding, owner);
+                return;
+            }
             await new DeliveryEvidenceCapabilityHandler(db, TimeProvider.System).AdvancePipelineAsync(runId, default, source);
         }
         await using (var db = new CSweetDbContext(options))
@@ -333,6 +338,8 @@ public sealed partial class ProjectPipelineTests
 
     private sealed class RepositorySource(SoftwareItem[]? inventory) : ITrustedSourceControlHostClient
     {
+        public string? OfficeTemplate { get; init; }
+        public int Snapshots { get; private set; }
         public bool Changed { get; set; }
         public bool UndeclaredTool { get; init; }
         public async Task<InternalGitRepositoryInspection> ExecuteInternalAsync(InternalGitRepositoryRequest request,
@@ -351,6 +358,7 @@ public sealed partial class ProjectPipelineTests
 
         public Task<TrustedWorkspaceSnapshot> PrepareInternalWorkspaceAsync(InternalGitWorkspaceRequest request, CancellationToken cancellationToken = default)
         {
+            Snapshots++;
             using var buffer = new MemoryStream();
             using (var zip = new ZipArchive(buffer, ZipArchiveMode.Create, true))
             {
@@ -359,7 +367,20 @@ public sealed partial class ProjectPipelineTests
                     using var stream = zip.CreateEntry(path).Open();
                     stream.Write(System.Text.Encoding.UTF8.GetBytes(content));
                 }
-                if (UndeclaredTool)
+                if (OfficeTemplate != null)
+                {
+                    var pin = ComputeNodeDependencyTests.Dependencies().Packages.Single();
+                    Add(".csweet/pipeline.json", JsonSerializer.Serialize(new ProjectDeclaration(1, [], [new("site", "static-site", "dist")])
+                    {
+                        Environment = new("linux", "x64", new(2, 2048, 20480)) { TemplateId = OfficeTemplate },
+                        ManagedBuild = RepositoryPipelineRules.OfficeNodeStatic
+                    }, JsonSerializerOptions.Web));
+                    Add("package.json", """{"scripts":{"build":"node build.mjs"}}""");
+                    Add("package-lock.json", JsonSerializer.Serialize(new { lockfileVersion = 3,
+                        packages = new Dictionary<string, object> { ["node_modules/phaser"] =
+                            new { version = "3.90.0", resolved = pin.Url, integrity = pin.Integrity } } }));
+                }
+                else if (UndeclaredTool)
                 {
                     Add(".csweet/pipeline.json", """{"version":1,"steps":[{"id":"build","argv":["node","build.mjs"]}],"outputs":[{"id":"site","kind":"static-site","path":"public"}]}""");
                     Add("public/index.html", "demo");
@@ -395,7 +416,7 @@ public sealed partial class ProjectPipelineTests
             }
             var bytes = buffer.ToArray();
             return Task.FromResult(new TrustedWorkspaceSnapshot("build", new string('a', 40), false, bytes,
-                RepositoryBuild.Manifest(RepositoryBuild.Files(bytes)), 2, bytes.Length));
+                RepositoryBuild.Manifest(RepositoryBuild.Files(bytes)), OfficeTemplate == null ? 2 : 3, bytes.Length));
         }
         public Task<TrustedWorkspaceSnapshot> PrepareWorkspaceAsync(TrustedWorkspaceSnapshotRequest request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<TrustedInstallationDescriptor> DescribeInstallationAsync(long installationId, CancellationToken cancellationToken = default) => throw new NotSupportedException();

@@ -7,6 +7,31 @@ namespace CSweet.UnitTests;
 
 public sealed class HierarchicalGitDeliveryTests : IDisposable
 {
+    [Theory]
+    [InlineData("inspect")]
+    [InlineData("ensure")]
+    public async Task Review_inspection_waits_for_a_checkout_and_honors_cancellation(string operation)
+    {
+        await store.ExecuteAsync(new(org, repository, "create", "main"));
+        const string source = "csweet/task/review";
+        await Ensure(source, "main");
+        var request = Operation(source, "main", operation, "review-refs");
+        var expected = await store.DeliveryBranchAsync(request);
+        Task<DeliveryBranchResult> read;
+        using (File.Open(Path.Combine(root, org.ToString("N"), repository.ToString("N") + ".git.lock"),
+            FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
+        {
+            using var cancel = new CancellationTokenSource();
+            var interrupted = store.DeliveryBranchAsync(request, cancel.Token);
+            cancel.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => interrupted);
+            read = store.DeliveryBranchAsync(request);
+            await Task.Delay(TimeSpan.FromSeconds(3.3));
+            Assert.False(read.IsCompleted);
+        }
+        Assert.Equal(expected, await read);
+    }
+
     [Fact]
     public async Task History_follows_blame_to_the_exact_ancestor_and_denies_other_branches()
     {
@@ -218,11 +243,39 @@ public sealed class HierarchicalGitDeliveryTests : IDisposable
         await Publish("csweet/task/base", "csweet/story/one", "shared.txt", "base\n");
         await Promote("csweet/task/base", "csweet/story/one", "base");
         var task = await Publish("csweet/task/one/r1", "csweet/story/one", "shared.txt", "task feature\n");
+        var pending = Guid.NewGuid();
+        var initial = await store.PrepareAsync(new(org, repository, pending, "csweet/story/one", "csweet/task/snapshot",
+            null, "prepare"), artifacts);
         await Publish("csweet/task/two", "csweet/story/one", "shared.txt", "story feature\n");
         await Promote("csweet/task/two", "csweet/story/one", "two");
         var target = await Head("csweet/story/one");
         var request = Operation("csweet/task/one/r1", "csweet/story/one", "candidate", "conflicted") with
             { ExpectedSourceSha = task.CommitSha, ExpectedTargetSha = target };
+        var inspection = new InternalGitPushedPublication(org, repository, Guid.NewGuid(), task.BaseSha,
+            "csweet/task/one/r1", "csweet/story/one", "preview", task.CommitSha!, VerifyOnly: true);
+        Assert.Equal("Verified", (await store.PublishPushedAsync(inspection)).Status);
+        var preview = await store.PublishPushedAsync(inspection with { PreviewIntegration = true });
+        Assert.Equal("IntegrationConflict", preview.Status);
+        Assert.Contains("shared.txt", preview.DiffSummary);
+        var temp = Path.Combine(root, "inspect-only");
+        await artifacts.ExtractZipAsync(new MemoryStream(initial.Archive), temp);
+        async Task<InternalGitSnapshotResult> InspectSnapshot()
+        {
+            using var bytes = new MemoryStream();
+            var manifest = await artifacts.CreateZipAsync(temp, bytes);
+            return await store.ApplySnapshotAsync(new(org, repository, pending, "inspect", initial.BaseCommitSha,
+                "csweet/task/snapshot", "csweet/story/one", "inspect", bytes.ToArray(), manifest.Sha256,
+                manifest.FileCount, manifest.TotalBytes), artifacts);
+        }
+        await File.WriteAllTextAsync(Path.Combine(temp, "additional.txt"), "independent");
+        Assert.Equal("Modified", (await InspectSnapshot()).Status);
+        await File.WriteAllTextAsync(Path.Combine(temp, "shared.txt"), "task feature\n");
+        var snapshotPreview = await InspectSnapshot();
+        Assert.Equal("IntegrationConflict", snapshotPreview.Status);
+        Assert.Null(snapshotPreview.CommitSha);
+        Assert.Contains("shared.txt", snapshotPreview.DiffSummary);
+        Assert.Equal(task.CommitSha, await Head("csweet/task/one/r1"));
+        Assert.Equal(target, await Head("csweet/story/one"));
         var stopped = await store.DeliveryBranchAsync(request);
         Assert.Equal("integration_conflicts", stopped.ErrorCode);
         Assert.Equal("shared.txt", Assert.Single(stopped.ConflictPaths));

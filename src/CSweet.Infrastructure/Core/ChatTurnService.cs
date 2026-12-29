@@ -7,6 +7,7 @@ using CSweet.Contracts.GenAi;
 using CSweet.Infrastructure.GenAi;
 using Microsoft.Extensions.Options;
 using CSweet.Domain.Core;
+using CSweet.Domain.Communications;
 using CSweet.Domain.Setup;
 using CSweet.Infrastructure.Communications;
 using CSweet.Infrastructure.Persistence;
@@ -53,12 +54,31 @@ public sealed class ChatTurnService(CSweetDbContext db, IOptions<MediaAssetStora
             !await CSweet.Infrastructure.Analytics.BenchmarkHumanPolicy.AllowsAsync(db, organizationId, false, cancellationToken))
             throw new InvalidOperationException("This benchmark does not allow human intervention during delivery.");
         if (string.IsNullOrWhiteSpace(message) && assetIds.Count == 0) return null;
+        var projectStatus = sourceProvider == CommunicationProviderKeys.ProjectStatusRequest;
+        await using var statusLock = projectStatus && senderOrganizationUserId.HasValue
+            ? await DirectConversationCreationLock.AcquireAsync(db, organizationId,
+                [senderOrganizationUserId.Value, targetAgentOrganizationUserId], cancellationToken) : null;
         var assets = await LoadAttachmentAssetsAsync(organizationId, assetIds, cancellationToken);
         var conversation = await db.CoreConversations.SingleOrDefaultAsync(
             x => x.Id == conversationId && x.OrganizationId == organizationId, cancellationToken);
         if (conversation is null) return null;
         if (!await db.CoreOrganizationUsers.AnyAsync(x => x.Id == targetAgentOrganizationUserId &&
             x.OrganizationId == organizationId && x.EmployeeType == EmployeeType.Agent && x.IsActive, cancellationToken)) return null;
+        if (projectStatus)
+        {
+            if (idempotencyKey != null)
+            {
+                var prior = await db.ChatTurns.AsNoTracking().Include(t => t.UserMessage).SingleOrDefaultAsync(t =>
+                    t.OrganizationId == organizationId && t.ConversationId == conversationId &&
+                    t.TargetAgentOrganizationUserId == targetAgentOrganizationUserId &&
+                    t.UserMessage!.SenderOrganizationUserId == senderOrganizationUserId &&
+                    t.UserMessage.SourceProvider == sourceProvider && t.UserMessage.SourceChannelExternalId == sourceChannelExternalId &&
+                    t.UserMessage.IdempotencyKey == idempotencyKey, cancellationToken);
+                if (prior != null) return new(ToResponse(prior), prior.UserMessage!.ToResponse());
+            }
+            await ProjectStatusService.CheckRequestAsync(db, organizationId, conversationId, targetAgentOrganizationUserId,
+                senderOrganizationUserId, sourceChannelExternalId, cancellationToken);
+        }
         if (idempotencyKey is not null && await db.CoreConversationMessages.AnyAsync(x => x.IdempotencyKey == idempotencyKey, cancellationToken)) return null;
         if (await db.ChatTurns.AnyAsync(x => x.ConversationId == conversationId &&
             x.TargetAgentOrganizationUserId == targetAgentOrganizationUserId && ActiveStatuses.Contains(x.Status), cancellationToken))
@@ -102,7 +122,9 @@ public sealed class ChatTurnService(CSweetDbContext db, IOptions<MediaAssetStora
             Id = Guid.NewGuid(), ConversationMessageId = userMessage.Id, Status = MemoryCaptureStatus.Pending,
             CreatedAt = now, NextAttemptAt = now
         });
+        if (projectStatus) NotifyProjectStatus(turn);
         await db.SaveChangesAsync(cancellationToken);
+        if (statusLock != null) await statusLock.CommitAsync(cancellationToken);
         return new ChatTurnStartResponse(ToResponse(turn), userMessage.ToResponse());
     }
 
@@ -407,12 +429,18 @@ public sealed class ChatTurnService(CSweetDbContext db, IOptions<MediaAssetStora
 
     private async Task NotifyFollowUpAsync(ChatTurn turn, CancellationToken token)
     {
-        if (await db.CoreConversationMessages.AnyAsync(m => m.Id == turn.UserMessageId &&
-            m.SourceProvider == DecisionFollowUpService.Provider, token))
+        var source = await db.CoreConversationMessages.Where(m => m.Id == turn.UserMessageId ||
+            m.Id == turn.AssistantMessageId).Select(m => m.SourceProvider).ToArrayAsync(token);
+        if (source.Contains(DecisionFollowUpService.Provider))
             db.QueueCommunicationEvent(turn.OrganizationId, turn.ConversationId,
                 Contracts.Communications.CommunicationEvents.DecisionFollowUpUpdated,
                 new { chatId = turn.ConversationId, turnId = turn.Id });
+        if (source.Contains(CommunicationProviderKeys.ProjectStatusRequest) || source.Contains(CommunicationProviderKeys.ProjectStatusReply))
+            NotifyProjectStatus(turn);
     }
+
+    private void NotifyProjectStatus(ChatTurn turn) => db.QueueCommunicationEvent(turn.OrganizationId, turn.ConversationId,
+        Contracts.Communications.CommunicationEvents.ProjectStatusUpdated, new { chatId = turn.ConversationId, turnId = turn.Id });
 
     private async Task AttachSubmittedArtifactsAsync(
         ChatTurn turn,

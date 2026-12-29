@@ -195,6 +195,8 @@ public sealed partial class AttentionNotificationCardTests
     [InlineData("request-changes")]
     [InlineData("conflict")]
     [InlineData("missing")]
+    [InlineData("hold")]
+    [InlineData("mismatch")]
     public async Task PipelineCardReviewsAndSubmitsOnlyTheDisplayedRevision(string scenario)
     {
         var project = Guid.NewGuid();
@@ -202,20 +204,51 @@ public sealed partial class AttentionNotificationCardTests
         await using var fixture = new Fixture(handler);
         var html = await fixture.RenderAsync(Group() with { Key = $"pipeline:{project:N}", IssueId = null,
             WorkstreamId = project, Title = "Review build pipeline revision 3", PipelineReviewRevision = 3 });
-        foreach (var text in new[] { "Assigned builder", "games/demo", ".csweet/pipeline.json", "Approve",
-            "Request changes", "Reject", "Software and compute permissions stay separate" })
-            Assert.Contains(text, html);
+        if (Environment.GetEnvironmentVariable("CSWEET_UI_PREVIEW_DIRECTORY") is { Length: > 0 } folder)
+            await File.WriteAllTextAsync(Path.Combine(folder, $"pipeline-review-{scenario}.html"), html);
+        var start = html.IndexOf("<details class=\"inspection\"", StringComparison.Ordinal);
+        Assert.True(start > 0);
+        var end = html.LastIndexOf("</details>", StringComparison.Ordinal);
+        var details = html[start..end];
+        var summary = html[..start];
+        Assert.DoesNotContain(" open", details[..details.IndexOf('>')]);
+        Assert.Contains("Allow automatic builds?", summary);
+        Assert.Contains("Assigned builder", summary);
+        Assert.Contains("publish a release", summary);
+        foreach (var text in new[] { "Build details", "Pipeline revision 3", "Owner review required.", "games/demo",
+            ".csweet/pipeline.json", "Software and compute permissions stay separate", "Technical details", "Refresh review", "View delivery" })
+        {
+            Assert.Contains(text, details);
+            Assert.DoesNotContain(text, summary);
+        }
+        foreach (var action in new[] { "Approve", "Request changes", "Reject" })
+            Assert.Contains(action, html[end..]);
         Assert.Empty(handler.Posts);
+        if (scenario == "hold")
+        {
+            Assert.Contains("Restore access", summary);
+            Assert.True(fixture.ApprovalDisabled);
+            return;
+        }
+        Assert.False(fixture.ApprovalDisabled);
         if (scenario == "missing")
         {
-            Assert.Contains("No declaration", html);
+            Assert.Contains("available to review", summary);
+            Assert.Contains("steps the team adds or changes later", summary);
+            Assert.Contains("No declaration", details);
             Assert.DoesNotContain("No build commands declared", html);
             return;
         }
-        Assert.Contains("npm run build", html);
-        Assert.Contains("QA site", html);
-        Assert.Contains("2048 MiB RAM", html);
-        Assert.Contains("dist", html);
+        Assert.Contains("can change without another approval", summary);
+        Assert.Contains("npm run build", details);
+        Assert.Contains("QA site", details);
+        Assert.Contains("2048 MiB RAM", details);
+        Assert.Contains("dist", details);
+        if (scenario == "mismatch")
+        {
+            Assert.Contains("Site output mismatch", summary);
+            return;
+        }
         var after = await fixture.DecidePipelineAsync(scenario);
         var sent = Assert.Single(handler.Posts);
         Assert.Equal("displayed", sent.Digest);
@@ -239,7 +272,8 @@ public sealed partial class AttentionNotificationCardTests
         Assert.DoesNotContain("Use independent source QA", html);
         if (status == "Proposed")
         {
-            Assert.Contains("Review build pipeline revision 3", html);
+            Assert.Contains("Allow automatic builds?", html);
+            Assert.Contains("Pipeline revision 3", html);
             Assert.Contains("npm run build", html);
             Assert.Contains("Approve", html);
             Assert.Contains("Request changes", html);
@@ -275,10 +309,11 @@ public sealed partial class AttentionNotificationCardTests
             }
             return new(HttpStatusCode.OK) { Content = JsonContent.Create(new PipelineReview("displayed",
                 new(repo, 3, "Proposed", null, ".") { Execution = new() },
-                "Assigned builder", "games/demo", "main", "Owner review required.", null, new string('a', 40),
-                scenario == "missing" ? null : new ProjectDeclaration(1, [new("build", ["npm","run","build"])],
+                "Assigned builder", "games/demo", "main", "Owner review required.",
+                scenario == "hold" ? "Restore access before approving." : null, new string('a', 40),
+                scenario is "missing" or "hold" ? null : new ProjectDeclaration(1, [new("build", ["npm","run","build"])],
                     [new("web", "static-site", "dist")]) { Environment = new("linux", "x64", new(2,2048,512)) },
-                scenario == "missing" ? "No declaration" : null)) };
+                scenario switch { "missing" => "No declaration", "mismatch" => "Site output mismatch", _ => null })) };
         }
     }
 
@@ -343,6 +378,7 @@ public sealed partial class AttentionNotificationCardTests
             [new(Agent, Organization, null, null, null, "Evelyn Brooks", null, 1, 0, DateTimeOffset.UtcNow) { AgentInstallationId = Installation }],
             [JsonSerializer.Deserialize<AgentInstallationResponse>($$"""{"Id":"{{Installation}}","AgentId":"external.chief","ImageUrl":"_content/CSweet.UI/images/agents/chief-of-staff-v1.jpg","RoleName":"Chief of Staff"}""")!], []);
         public int Refreshes;
+        public bool ApprovalDisabled => components.Buttons[0].Disabled;
         private HtmlRootComponent root;
         public Fixture(HttpMessageHandler? handler = null)
         {
@@ -365,6 +401,10 @@ public sealed partial class AttentionNotificationCardTests
         public Task<string> DeliveryAsync(Guid project) => renderer.Dispatcher.InvokeAsync(async () =>
             (await renderer.RenderComponentAsync<ProjectPipelinesPanel>(ParameterView.FromDictionary(new Dictionary<string, object?> {
                 ["OrganizationId"] = Organization, ["ProjectId"] = project, ["Owner"] = true }))).ToHtmlString());
+        public Task SelectAllSoftwareAsync() => renderer.Dispatcher.InvokeAsync(() =>
+            Assert.Single(components.Buttons, b => b.UserAttributes?.GetValueOrDefault("data-select-software")?.ToString() == "all")
+                .OnClick.InvokeAsync(new MouseEventArgs()));
+
         public Task<string> DecideSoftwareAsync(string action) => renderer.Dispatcher.InvokeAsync(async () =>
         {
             var button = Assert.Single(components.Buttons, b =>

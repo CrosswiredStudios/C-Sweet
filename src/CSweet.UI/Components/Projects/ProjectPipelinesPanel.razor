@@ -20,7 +20,7 @@
             @foreach (var proposal in data.Definitions.Where(d => d.Status == "Proposed"))
             {
                 <aside class="panel" @key="proposal.Revision">
-                    <h3>Review build pipeline revision @proposal.Revision</h3>
+                    <h3>@PipelineReviewDecisionCard.Question</h3>
                     <PipelineReviewDecisionCard @key="(Api, proposal.Revision, _request)" OrganizationId="OrganizationId"
                         ProjectId="ProjectId" Revision="proposal.Revision" InDelivery="true" RefreshRequested="LoadAsync" />
                 </aside>

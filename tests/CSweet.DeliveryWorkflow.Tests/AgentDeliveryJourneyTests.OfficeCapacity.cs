@@ -110,7 +110,7 @@ public sealed partial class AgentDeliveryJourneyTests
     }
 
     private static async Task<(AgentInstallation, AgentWorkInbox, ReviewClock, WorkDeliveryService, McpAgentSession)>
-        SetUpVictorReviewAsync(HierarchicalDeliveryServiceTests.Fixture f)
+        SetUpVictorReviewAsync(HierarchicalDeliveryServiceTests.Fixture f, IDataProtectionProvider? protection = null)
     {
         var installation = new AgentInstallation { Id = Guid.NewGuid(), BusinessId = f.Org.ToString(),
             SetupState = PluginSetupState.Ready, PackageVersion = new AgentPackageVersion { Id = Guid.NewGuid(),
@@ -132,7 +132,7 @@ public sealed partial class AgentDeliveryJourneyTests
                 Steps = [new("build-readiness", "build-readiness", new("build-readiness", "AgentInstallation", reviewer.Id, installation.Id)), ..w.Steps] } : w).ToArray() };
         await f.Activate(await f.Configure(request));
         await f.CompleteTasks();
-        var inbox = new AgentWorkInbox(f.Db, new EphemeralDataProtectionProvider(), TimeProvider.System);
+        var inbox = new AgentWorkInbox(f.Db, protection ?? new EphemeralDataProtectionProvider(), TimeProvider.System);
         var clock = new ReviewClock();
         var service = new WorkDeliveryService(f.Db, new ScopedActionAuthorizationService(f.Db), f.Client, clock, inbox);
         for (var pass = 0; pass < 20; pass++)

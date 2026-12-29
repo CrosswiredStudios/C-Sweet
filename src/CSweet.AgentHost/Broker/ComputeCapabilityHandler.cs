@@ -71,6 +71,10 @@ public sealed class ComputeCapabilityHandler(IComputeBroker broker, IComputeDefa
                 response = await broker.ChangeLifecycleAsync(organizationId, installationId,
                     new(input.EnvironmentId, input.ExpectedGeneration, request.Capability, input.IdempotencyKey), token);
             }
+            // Installed SDKs wait on Pending and interpret other non-success receipts
+            // as failed tests. Preserve the broker's hold reason on both submit and read.
+            if (response is ComputeOperationView { WaitingForSoftware: true } operation)
+                response = operation with { Status = "Pending" };
             result = new() { RequestId = request.RequestId, Succeeded = true, Payload = JsonPayload.From(response, ComputeProtocol.Json) };
         }
         catch (Exception error) when (error is not OperationCanceledException)

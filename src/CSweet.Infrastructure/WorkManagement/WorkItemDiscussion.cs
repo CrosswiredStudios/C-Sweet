@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using CSweet.Contracts.WorkManagement;
 using CSweet.Domain.Core;
+using CSweet.Domain.Notifications;
 using CSweet.Domain.Security;
 using CSweet.Domain.WorkManagement;
 using CSweet.Infrastructure.Persistence;
@@ -11,7 +12,7 @@ using Microsoft.EntityFrameworkCore;
 namespace CSweet.Infrastructure.WorkManagement;
 
 /// <summary>Ticket discussion notifications are durable wake hints, never execution grants.</summary>
-public static class WorkItemDiscussion
+public static partial class WorkItemDiscussion
 {
     // Coalesce local wakeups. Retained comments and completed inbox entries survive restarts and cross-process delivery.
     private static readonly System.Threading.Channels.Channel<bool> Wakeups =
@@ -30,6 +31,37 @@ public static class WorkItemDiscussion
     public const string Changed = "com.csweet.work.item.discussion.changed.v1";
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
+    internal static async Task PublishAsync(CSweetDbContext db, WorkSprintExecution execution, WorkItemComment comment,
+        Guid? attemptId, CancellationToken token)
+    {
+        var now = comment.CreatedAt;
+        db.WorkItemComments.Add(comment);
+        db.WorkItemActivities.Add(new WorkItemActivity
+        {
+            Id = Guid.NewGuid(), OrganizationId = execution.OrganizationId, BoardId = execution.BoardId,
+            WorkItemId = comment.WorkItemId, EventType = "comment.created", Action = WorkItemActions.Comment,
+            ActorKind = comment.AuthorKind, ActorSubjectId = comment.AuthorSubjectId, ActorDisplayName = comment.AuthorDisplayName,
+            IdempotencyKey = comment.IdempotencyKey, DataJson = JsonSerializer.Serialize(new { commentId = comment.Id, attemptId }, Json),
+            OccurredAt = now
+        });
+        var readers = await db.ScopedActionGrants.Where(g => g.OrganizationId == execution.OrganizationId &&
+            g.SubjectKind == GrantSubjectKind.OrganizationUser && g.RevokedAt == null &&
+            (g.ExpiresAt == null || g.ExpiresAt > now) &&
+            (g.ScopeKind == GrantScopeKind.Organization || g.ScopeKind == GrantScopeKind.Board && g.ScopeId == execution.BoardId) &&
+            g.Action == WorkItemActions.Read).Select(g => g.SubjectId).Distinct().ToListAsync(token);
+        db.ApplicationRealtimeOutbox.Add(new ApplicationRealtimeOutboxItem
+        {
+            Id = Guid.NewGuid(), OrganizationId = execution.OrganizationId,
+            RecipientOrganizationUserIdsJson = JsonSerializer.Serialize(readers),
+            EventType = CSweet.Contracts.Realtime.AppRealtimeEvents.WorkBoardChanged,
+            Subject = $"organizations/{execution.OrganizationId:D}/work/boards/{execution.BoardId:D}",
+            DataJson = JsonSerializer.Serialize(new { boardId = execution.BoardId, itemId = comment.WorkItemId,
+                changeType = "comment.created", revision = comment.Revision }, Json),
+            NextAttemptAt = now, OccurredAt = now
+        });
+        await QueueAsync(db, execution.BoardId, comment, "comment.created", token);
+    }
+
     public static bool Mentions(string body, string name) => !string.IsNullOrWhiteSpace(name) &&
         Regex.IsMatch(body, @"(?<![\w@])@" + Regex.Escape(name) + @"(?=$|[\r\n,:;.!?])", RegexOptions.CultureInvariant);
 
@@ -42,7 +74,7 @@ public static class WorkItemDiscussion
         var item = await db.CoreWorkTasks.SingleAsync(t => t.Id == comment.WorkItemId && t.BoardId == boardId && t.OrganizationId == comment.OrganizationId, token);
         var people = await db.CoreOrganizationUsers.AsNoTracking().Where(p => p.OrganizationId == comment.OrganizationId && p.IsActive).ToListAsync(token);
         var mentions = people.Where(p => comment.DeletedAt is null &&
-            comment.Kind is not ("review.result" or "agent.failure" or "discussion.reply") && (directedRecipient.HasValue ? p.Id == directedRecipient : Mentions(comment.Body, p.DisplayName))).ToList();
+            comment.Kind is not ("review.result" or "review.follow-up" or "agent.failure" or "discussion.reply") && (directedRecipient.HasValue ? p.Id == directedRecipient : Mentions(comment.Body, p.DisplayName))).ToList();
         if (mentions.GroupBy(p => p.DisplayName, StringComparer.Ordinal).Any(g => g.Count() > 1))
             throw new ArgumentException("A mentioned name matches more than one active teammate. Use a unique display name before requesting a reply.");
         var assignments = await db.WorkItemStageAssignments.AsNoTracking().Where(a => a.WorkItemId == item.Id).ToListAsync(token);

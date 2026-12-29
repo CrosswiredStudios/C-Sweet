@@ -210,6 +210,16 @@ public sealed class ApplicationRealtimeEventTests
         Assert.Equal("Updated", Assert.Single(publisher.Publications, x => x.Envelope.EventType == AppRealtimeEvents.EmployeeDirectoryChanged)
             .Envelope.Data.Deserialize<EmployeeDirectoryChangedEvent>(JsonOptions)!.ChangeKind);
 
+        hire.ReportsToOrganizationUserId = member.Id;
+        await db.SaveChangesAsync();
+        publisher = new RecordingPublisher();
+        await new ApplicationRealtimeOutboxDispatcher(db).DispatchBatchAsync(publisher);
+        var reassigned = Assert.Single(publisher.Publications, x => x.Envelope.EventType == AppRealtimeEvents.EmployeeDirectoryChanged);
+        Assert.Equal(new EmployeeDirectoryChangedEvent(organizationId, hire.Id, "Updated"),
+            reassigned.Envelope.Data.Deserialize<EmployeeDirectoryChangedEvent>(JsonOptions));
+        Assert.Contains(member.Id, reassigned.RecipientOrganizationUserIds);
+        Assert.DoesNotContain(otherOrganizationMember.Id, reassigned.RecipientOrganizationUserIds);
+
         hire.IsActive = false;
         await db.SaveChangesAsync();
         publisher = new RecordingPublisher();

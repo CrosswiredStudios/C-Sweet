@@ -525,10 +525,13 @@ public sealed partial class WorkOrchestrationService(
             var attempt = new WorkExecutionAttempt { Id = Guid.NewGuid(), StageExecutionId = stage.Id, Attempt = stage.Attempts.Count + 1,
                 Status = WorkExecutionAttemptStatus.Completed, IdempotencyKey = request.IdempotencyKey,
                 CreatedAt = timeProvider.GetUtcNow(), CompletedAt = timeProvider.GetUtcNow() };
-            attempt.ResultJson = JsonSerializer.Serialize(new Shared.WorkExecutionOutcomeV1(stage.Id, attempt.Id, Shared.WorkExecutionDispositions.Completed,
-                request.OutcomeCode, request.Summary, request.Output, request.Evidence, []), JsonOptions);
+            var result = new Shared.WorkExecutionOutcomeV1(stage.Id, attempt.Id, Shared.WorkExecutionDispositions.Completed,
+                request.OutcomeCode, request.Summary, request.Output, request.Evidence, []);
+            attempt.ResultJson = JsonSerializer.Serialize(result, JsonOptions);
             stage.Attempts.Add(attempt);
             db.WorkExecutionAttempts.Add(attempt);
+            await WorkItemDiscussion.RecordSeparateFindingsAsync(db, stage.ItemExecution.SprintExecution!, stage, attempt,
+                result, attempt.CreatedAt, cancellationToken);
         }
         await CompleteStageAsync(stage, "Completed", request.OutcomeCode, request.Summary,
             request.Output.GetRawText(), member.Id, request.IdempotencyKey, cancellationToken);
@@ -690,7 +693,7 @@ public sealed partial class WorkOrchestrationService(
                 var planning = string.IsNullOrWhiteSpace(item.PlanningSpecificationJson) ? null :
                     JsonSerializer.Deserialize<Shared.WorkItemPlanningSpecification>(item.PlanningSpecificationJson, JsonOptions);
                 if (board.WorkstreamId is Guid workstream && delivery is { DeliveryKind: "Code", DeliveryPlanId: not null } &&
-                    ProjectPipelines.BrowserReview(planning) && !ProjectPipelines.SourceReview(planning) &&
+                    ProjectPipelines.BrowserReview(planning) && !ProjectPipelines.IndependentTask(planning) &&
                     ReachableStageKeys(policy, delivery.DeliveryKind).Contains("quality"))
                 {
                     if (!pipelineGaps.TryGetValue(delivery.RepositoryId, out var gap))

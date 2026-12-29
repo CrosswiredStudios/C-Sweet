@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using CSweet.Agent.SDK;
 using CSweet.Agent.Testing;
+using CSweet.AgentHost.Broker;
 using CSweet.Application.Compute;
 using CSweet.Compute.Contracts;
 using CSweet.Domain.Compute;
@@ -23,7 +24,11 @@ public sealed partial class AgentDeliveryJourneyTests
     [InlineData(true)]
     [InlineData(true, true)]
     [InlineData(true, true, true)]
-    public async Task Victor_retries_a_pinned_restore_with_the_owners_grant_on_an_indefinite_workspace(bool untilRestored, bool project = false, bool changeIntegrity = false)
+    [InlineData(true, true, false, true)]
+    [InlineData(true, true, true, true, true)]
+    [InlineData(true, true, false, true, true)]
+    public async Task Victor_retries_a_pinned_restore_with_the_owners_grant_on_an_indefinite_workspace(bool untilRestored,
+        bool project = false, bool changeIntegrity = false, bool needsSoftware = false, bool softwareOnly = false)
     {
         await using var f = new ComputeDispatchTests.Fixture();
         await f.InitializeAsync();
@@ -35,6 +40,8 @@ public sealed partial class AgentDeliveryJourneyTests
         environment.LeaseExpiresAt = DateTimeOffset.MaxValue;
         environment.ProviderResourceId = Guid.NewGuid().ToString("D");
         environment.State = ComputeLifecycleState.Ready;
+        if (needsSoftware)
+            db.Remove(await db.Set<DomainWork.ProjectSoftware>().SingleAsync(x => x.ItemJson.Contains("phaser")));
         (await db.ComputeOperations.SingleAsync()).Status = "Completed";
         await db.SaveChangesAsync();
         var dependencies = ComputeNodeDependencyTests.Dependencies();
@@ -77,6 +84,19 @@ public sealed partial class AgentDeliveryJourneyTests
             [], [], candidate) { OrganizationUserId = employee, AgentInstallationId = store.Installation };
 
         var runtime = new AgentTestRuntime();
+        var session = new AgentSession("session", "reviewer", store.Installation.ToString(), store.Organization.ToString(),
+            "runtime", "tick", new(new HashSet<string>(), new HashSet<string>(),
+                new HashSet<string> { InfrastructureActions.Execute, InfrastructureActions.Read, InfrastructureActions.Outbound }, 1));
+        async Task<JsonElement> Invoke(string action, JsonElement request)
+        {
+            var response = await ComputeCapabilityTests.Invoke(new ComputeCapabilityHandler(store.Broker), session, action, request);
+            if (!response.Succeeded)
+            {
+                Assert.Equal("compute_authority_denied", response.FailureCode);
+                throw new PlatformCapabilityException(action, PlatformCapabilityErrorCode.Denied, response.Error!);
+            }
+            return JsonSerializer.Deserialize<JsonElement>(response.Payload.Span);
+        }
         var states = new OperatingStateFixture(runtime);
         var epoch = Hash(candidate.Digest + ":initial");
         var key = $"compute-node2:{execution.Id:N}:{epoch}";
@@ -93,19 +113,14 @@ public sealed partial class AgentDeliveryJourneyTests
             if (request.TryGetProperty("defaults", out _))
                 return JsonSerializer.SerializeToElement(new AgentCompute.ComputeDefaults("Ready", store.Workstream, spec.TemplateId, null)
                     { Features = ["guest-execution", "python", "office-npm-restore-v1"], CachedImages = ["csweet/python:3.12"] }, Json);
-            if (request.TryGetProperty("operationId", out var op))
-                return JsonSerializer.SerializeToElement(await store.Broker.ReadOperationAsync(store.Organization, store.Installation, op.GetGuid(), ct), Json);
+            if (request.TryGetProperty("operationId", out _))
+                return await Invoke(InfrastructureActions.Read, request);
             var current = await db.ComputeEnvironments.AsNoTracking().SingleAsync(e => e.Id == environment.Id, ct);
             return JsonSerializer.SerializeToElement(new AgentCompute.ComputeEnvironment(current.Id, current.Revision, current.Generation,
                 "running", current.State.ToString().ToLowerInvariant(), "ephemeral", current.CreatedAt, current.LeaseExpiresAt, null), Json);
         });
-        runtime.RegisterCapability<RequestComputeWorkload, ComputeOperationView>(AgentCompute.ComputeCapabilities.Execute,
-            async (request, ct) =>
-            {
-                try { return await store.Broker.SubmitWorkloadAsync(store.Organization, store.Installation, request, ct); }
-                catch (UnauthorizedAccessException ex)
-                { throw new PlatformCapabilityException(AgentCompute.ComputeCapabilities.Execute, PlatformCapabilityErrorCode.Denied, ex.Message); }
-            });
+        runtime.RegisterCapability<JsonElement, JsonElement>(AgentCompute.ComputeCapabilities.Execute,
+            (request, _) => Invoke(InfrastructureActions.Execute, request));
 
         Guid? approvalId = null;
         if (untilRestored)
@@ -131,7 +146,17 @@ public sealed partial class AgentDeliveryJourneyTests
             var review = new DomainWork.WorkStageExecution { AgentInstallationId = store.Installation, CreatedAt = f.Time.Now.AddSeconds(-1) };
             Task<bool> CanResume() => WorkDeliveryService.ComputeChangedSinceReviewAsync(db, retained, review, f.Time.Now, default);
             Assert.False(await CanResume());
-            await ComputeExplicitNetworkGrantTests.ApprovePendingRestoreAsync(f, approvalId!.Value, project);
+            if (softwareOnly)
+            {
+                var owner = await ComputeSoftwareTests.AddOwnerAsync(store);
+                var reviews = new SoftwareReviews(db, store.Organization, store.Workstream, f.Time.Now);
+                var library = Assert.Single((await reviews.ReadAsync(null, default)).Reviews.Items, x => x.State == "Pending");
+                Assert.Equal(approvalId, library.OperationId);
+                await reviews.DecideAsync(owner, null, new([new(library.Id, library.Revision)], "Approved", "Allow for project"), default);
+                Assert.Equal(owner, (await db.ComputeProjectPackages.SingleAsync()).ApprovedBy);
+                Assert.Equal(approvalId, (await db.ScopedActionGrants.SingleAsync(g => g.Action == InfrastructureActions.Outbound)).Id);
+            }
+            else await ComputeExplicitNetworkGrantTests.ApprovePendingRestoreAsync(f, approvalId!.Value, project);
             Assert.Equal(project, await db.ComputeProjectPackages.AnyAsync());
             Assert.True(await CanResume());
             Assert.Empty(f.Signing.Claims);
@@ -151,6 +176,18 @@ public sealed partial class AgentDeliveryJourneyTests
             Assert.Equal((pending.IdempotencyKey, environment.Id, id), (operation.IdempotencyKey, operation.EnvironmentId, operation.Id));
         }
         var restore = await db.ComputeOperations.SingleAsync(o => o.Action == InfrastructureActions.Execute);
+        if (needsSoftware && !softwareOnly)
+        {
+            Assert.Equal(("Blocked", ComputeSoftware.Pending, 0), (restore.Status, restore.FailureCode, restore.Attempts));
+            Assert.Null(await f.Authorizer().ClaimAsync(restore.Id, default));
+            Assert.Empty(f.Signing.Claims);
+            var owner = await ComputeSoftwareTests.AddOwnerAsync(store);
+            var reviews = new SoftwareReviews(db, store.Organization, store.Workstream, f.Time.Now);
+            var library = Assert.Single((await reviews.ReadAsync(null, default)).Reviews.Items, x => x.State == "Pending");
+            Assert.Equal(restore.Id, library.OperationId);
+            await reviews.DecideAsync(owner, null, new([new(library.Id, library.Revision)], "Approved", "Allow this version"), default);
+            Assert.Equal("Pending", restore.Status);
+        }
         var packet = await f.Authorizer().ClaimAsync(restore.Id, default);
         Assert.NotNull(packet);
         Assert.Equal(dependencies.LockfileSha256, packet.Workload!.NodeDependencies!.LockfileSha256);

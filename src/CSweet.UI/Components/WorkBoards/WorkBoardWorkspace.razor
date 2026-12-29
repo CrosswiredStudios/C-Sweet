@@ -78,6 +78,8 @@
         }
         @if (Embedded && _view == WorkBoardView.Sprint && SelectedSprint is { } current)
         {
+            var progress = TicketProgress(current);
+            var tickets = ScopedItems;
             <section class="project-sprint">
                 <div>
                     <h2 title="@($"{current.Name} · {Present.SprintLabel(current)}")">
@@ -87,11 +89,12 @@
                     <small title="@_forecast?.Basis">@SprintDates(current)</small>
                 </div>
                 <div class="sprint-progress">
-                    <strong>@current.CompletedItemCount / @current.ItemCount · @L["WorkBoardWorkspace.SprintCompletion"]</strong>
-                    <progress max="100" value="@Present.CompletionPercent(current)" aria-label="@L["WorkBoardWorkspace.SprintCompletion"]"></progress>
+                    <strong>@progress.CompletedItemCount / @progress.ItemCount · @L["WorkBoardWorkspace.SprintCompletion"]</strong>
+                    <progress max="100" value="@Present.CompletionPercent(progress)" aria-label="@L["WorkBoardWorkspace.SprintCompletion"]"></progress>
                     <div class="scope-filter">
-                        <button type="button" aria-pressed="@(_blockedOnly.ToString().ToLowerInvariant())" @onclick="() => SetBlocked(true)">@L["LinkedCommitments.Blocked"] · @ScopedItems.Count(IsBlocked)</button>
-                        <button type="button" aria-pressed="@((!_blockedOnly).ToString().ToLowerInvariant())" @onclick="() => SetBlocked(false)">@L["ProjectResourceSection.Group.All"] · @ScopedItems.Count</button>
+                        <button type="button" aria-pressed="@((_holdFilter is null && !_attentionOnly).ToString().ToLowerInvariant())" @onclick="() => FilterByHold(null)">@L["ProjectResourceSection.Group.All"] · @tickets.Count</button>
+                        <button type="button" aria-pressed="@((_holdFilter == WorkTicketHold.Dependencies).ToString().ToLowerInvariant())" @onclick="() => FilterByHold(WorkTicketHold.Dependencies)">@L["ActivityCard.Heading.Dependencies"] · @tickets.Count(i => Hold(i) == WorkTicketHold.Dependencies)</button>
+                        <button type="button" aria-pressed="@((_holdFilter == WorkTicketHold.Blocked).ToString().ToLowerInvariant())" @onclick="() => FilterByHold(WorkTicketHold.Blocked)">@L["LinkedCommitments.Blocked"] · @tickets.Count(IsBlocked)</button>
                     </div>
                 </div>
             </section>
@@ -115,10 +118,11 @@
                         </select>
                     </div>
                 }
-                @if (!Embedded && SelectedSprint is { } progress)
+                @if (!Embedded && SelectedSprint is { } selectedSprint)
                 {
+                    var progress = TicketProgress(selectedSprint);
                     <div class="sprint-progress" tabindex="0" title="@($"{Present.CompletionPercent(progress):0}% complete · {SprintDates(progress)}")" aria-label="@($"{progress.CompletedItemCount} of {progress.ItemCount} complete. {SprintDates(progress)}")">
-                        <strong>@progress.CompletedItemCount / @progress.ItemCount @(progress.Status == "AwaitingAcceptance" ? "tasks complete · Awaiting Acceptance" : "complete")</strong>
+                        <strong>@progress.CompletedItemCount / @progress.ItemCount @(progress.Status == "AwaitingAcceptance" ? "complete · Awaiting Acceptance" : "complete")</strong>
                         <progress max="100" value="@Present.CompletionPercent(progress)" aria-label="@L["WorkBoardWorkspace.SprintCompletion"]"></progress>
                     </div>
                 }
@@ -126,7 +130,7 @@
             @if (_view != WorkBoardView.Sprints && (_view != WorkBoardView.Sprint || SelectedSprint is not null))
             {
                 <label class="board-search"><MudIcon Icon="@Icons.Material.Outlined.Search" Size="Size.Small" /><input type="search" aria-label="@L["WorkBoardWorkspace.SearchVisibleWork"]" placeholder="@SearchPlaceholder" @bind="_search" @bind:event="oninput" /></label>
-                <button type="button" class="quiet-button attention-filter @(_attentionOnly ? "is-selected" : "")" aria-label="@($"{AttentionCount} need attention")" title="@($"{AttentionCount} need attention")" aria-pressed="@_attentionOnly" @onclick="@(() => { _blockedOnly = false; _attentionOnly = !_attentionOnly; })"><MudIcon Icon="@Icons.Material.Outlined.ErrorOutline" Size="Size.Small" />@AttentionCount</button>
+                <button type="button" class="quiet-button attention-filter @(_attentionOnly ? "is-selected" : "")" aria-label="@($"{AttentionCount} need attention")" title="@($"{AttentionCount} need attention")" aria-pressed="@_attentionOnly" @onclick="@(() => { _holdFilter = null; _attentionOnly = !_attentionOnly; })"><MudIcon Icon="@Icons.Material.Outlined.ErrorOutline" Size="Size.Small" />@AttentionCount</button>
                 <details class="display-options" open="@_displayOpen">
                     <summary @ref="_displaySummary" aria-label="@L["WorkBoardWorkspace.DisplayOptions"]" title="@L["WorkBoardWorkspace.DisplayOptions"]" aria-expanded="@_displayOpen" @onclick:preventDefault="true" @onclick="ToggleDisplay"><MudIcon Icon="@Icons.Material.Outlined.Tune" Size="Size.Small" /></summary>
                     <div class="display-options-panel">
@@ -180,7 +184,8 @@
             <div class="sprint-directory">
                 @foreach (var sprint in OrderedSprints)
                 {
-                    <article class="sprint-directory-row" @key="sprint.Id"><div><h3>@sprint.Name</h3>@if (Present.SprintGoal(sprint.Goal) is { } directoryGoal) { <p>@directoryGoal</p> }<small>@SprintDates(sprint) · @sprint.CompletedItemCount / @sprint.ItemCount complete</small></div><span class="status-label @StatusClass(sprint.Status)">@Present.SprintLabel(sprint)</span><div class="board-actions"><button type="button" class="quiet-button" @onclick="@(() => OpenSprintAsync(sprint.Id))">@L["WorkBoardWorkspace.ViewSprint"]</button>
+                    var progress = TicketProgress(sprint);
+                    <article class="sprint-directory-row" @key="sprint.Id"><div><h3>@sprint.Name</h3>@if (Present.SprintGoal(sprint.Goal) is { } directoryGoal) { <p>@directoryGoal</p> }<small>@SprintDates(sprint) · @progress.CompletedItemCount / @progress.ItemCount complete</small></div><span class="status-label @StatusClass(sprint.Status)">@Present.SprintLabel(sprint)</span><div class="board-actions"><button type="button" class="quiet-button" @onclick="@(() => OpenSprintAsync(sprint.Id))">@L["WorkBoardWorkspace.ViewSprint"]</button>
                         @if (CanPlan(sprint)) { <button type="button" class="quiet-button" disabled="@Busy" @onclick="@(() => OnAddTickets.InvokeAsync(sprint))">@L["WorkBoardWorkspace.AddTickets"]</button> }
                         @if (CanStart(sprint)) { <button type="button" class="primary-button" disabled="@Busy" @onclick="@(() => OnStartSprint.InvokeAsync(sprint))">Preflight &amp; start</button> }
                         </div></article>
@@ -333,10 +338,11 @@
     private WorkBoardView _view = WorkBoardView.Sprint;
     private Guid? _boardId, _sprintId, _dropTarget;
     private string _search = "";
-    private bool _blockedOnly;
-    private void SetBlocked(bool value) { _blockedOnly = value; _attentionOnly = false; }
-    private bool IsBlocked(WorkBoardItemResponse item) => item.Status is not ("Completed" or "Cancelled") &&
-        (Present.HasBlocker(item) || DependencyWait(item) is not null || _executionItems.GetValueOrDefault(item.Id)?.Status == "Blocked");
+    private WorkTicketHold? _holdFilter;
+    private void FilterByHold(WorkTicketHold? hold) { _holdFilter = hold; _attentionOnly = false; }
+    private WorkTicketHold Hold(WorkBoardItemResponse item) =>
+        Present.Hold(item, _dependencyStates, _executionItems.GetValueOrDefault(item.Id));
+    private bool IsBlocked(WorkBoardItemResponse item) => Hold(item) == WorkTicketHold.Blocked;
     private RenderFragment Ticket(WorkBoardItemResponse item, WorkBoardColumnResponse? column = null) => @<text>
         @{
             var execution = _executionItems.GetValueOrDefault(item.Id);
@@ -346,11 +352,12 @@
                 .Where(x => x.Field == Wire.WorkItemMentionFields.Title && x.Offset >= titleStart)
                 .Select(x => x with { Offset = x.Offset - titleStart }).ToArray();
             var context = column is null || item.Status == "Cancelled" ? ColumnName(item) : null;
+            var waiting = Hold(item) == WorkTicketHold.Dependencies ? L["ActivityCard.Heading.Dependencies"] : null;
         }
         <WorkBoardKanbanCard @key="item.Id" Title="@title" TitleMentions="mentions" Attention="@Present.AttentionReason(item, execution)"
                              OwnerId="item.AssignedEmployeeId" OwnerName="@item.AssignedDisplayName" OwnerIsAgent="item.AssignedInstallationId.HasValue"
-                             Priority="@item.Priority" EstimatePoints="item.EstimatePoints" Status="@context" Compact="_compact"
-                             OpenLabel="@($"Open {item.Identifier}: {title}")" OnOpen="@(() => OnOpenItem.InvokeAsync(item))"
+                             Priority="@item.Priority" EstimatePoints="@(item.ExecutionMode == Wire.WorkItemExecutionModes.Executable ? item.EstimatePoints : null)" Status="@context" Compact="_compact"
+                             OpenLabel="@($"Open {item.Identifier}: {title}{(waiting is null ? "" : " · " + waiting)}")" OnOpen="@(() => OnOpenItem.InvokeAsync(item))"
                              OnDrop="@(column is null ? default : EventCallback.Factory.Create(this, () => DropAsync(column, item.Id)))"
                              OnDragStart="@(column is not null && CanDrag(item) ? EventCallback.Factory.Create(this, () => _draggedItem = item) : default)"
                              OnDragEnd="EndDrag" DragLabel="@($"Drag {item.Identifier}; open item for Move or assign actions")">
@@ -359,6 +366,10 @@
                 <span class="ticket-number" title="@item.Identifier">@Present.ShortIdentifier(item, Detail.Board.Key)</span>
             </Heading>
             <Details>
+                @if (waiting is not null)
+                {
+                    <span class="ticket-wait"><MudIcon Icon="@Icons.Material.Outlined.Schedule" Size="Size.Small" />@waiting</span>
+                }
                 @if (_showDescriptions && !string.IsNullOrWhiteSpace(item.Description))
                 {
                     <span class="ticket-description">@WorkBoardPresentation.DescriptionPreview(item.Description)</span>
@@ -426,9 +437,9 @@
     private IReadOnlyDictionary<Guid, WorkDependencyState> _dependencyStates = new Dictionary<Guid, WorkDependencyState>();
     private bool CanPlan(WorkSprintResponse sprint) => !Detail.Board.IsArchived && sprint.Status is "Planned" or "Active" && Detail.Board.AllowedActions.Contains(WorkSprintActions.ManageScope);
     private bool CanStart(WorkSprintResponse sprint) => !Detail.Board.IsArchived && sprint.Status == "Planned" && !Sprints.Any(x => x.Status is "Active" or "AwaitingAcceptance" or "Paused") && Detail.Board.AllowedActions.Contains(WorkOrchestrationActions.Start);
-    private static bool IsWaitingForInput(WorkBoardItemResponse item) =>
+    private bool IsWaitingForInput(WorkBoardItemResponse item) =>
         item.Status is not ("Completed" or "Cancelled") && !string.IsNullOrWhiteSpace(item.InputWaitReason) &&
-        (item.WaitingForCompute || !Present.HasBlocker(item));
+        (item.WaitingForCompute || Hold(item) == WorkTicketHold.None);
 
     private bool CanReadSprints => Detail.Board.AllowedActions.Contains(WorkSprintActions.Read);
     private bool CanReadExecution => Detail.Board.AllowedActions.Contains(WorkOrchestrationActions.Read);
@@ -443,18 +454,31 @@
         _view != WorkBoardView.Sprint || SelectedSprint?.Status is not ("Active" or "AwaitingAcceptance" or "Paused") ||
         column.Category != "ToDo" || !string.Equals(column.Name.Trim(), "Backlog", StringComparison.OrdinalIgnoreCase) ||
         ScopedItems.Any(item => item.ColumnId == column.Id));
-    private IReadOnlyList<WorkBoardItemResponse> VisibleItems => ScopedItems.Where(x => Present.Matches(x, _search) && (!_blockedOnly || IsBlocked(x)) && (!_attentionOnly || Attention(x) is not null)).ToList();
+    private IReadOnlyList<WorkBoardItemResponse> VisibleItems => ScopedItems.Where(x => Present.Matches(x, _search) &&
+        (!_holdFilter.HasValue || Hold(x) == _holdFilter) && (!_attentionOnly || Attention(x) is not null)).ToList();
     private int BacklogCount => Present.ScopeItems(Detail.Items, WorkBoardView.Backlog, null).Count;
     private bool IsLeadershipView => _view == WorkBoardView.Leadership;
     private bool IsProjectBoard => Detail.Board.WorkstreamId.HasValue;
     private int AttentionCount => IsLeadershipView ? Detail.LinkedCommitments.Count(LeadershipWorkBoard.NeedsAttention) : ScopedItems.Count(x => Attention(x) is not null);
-    private bool HasFilters => _blockedOnly || _attentionOnly || !string.IsNullOrWhiteSpace(_search);
+    private bool HasFilters => _holdFilter.HasValue || _attentionOnly || !string.IsNullOrWhiteSpace(_search);
     private string ViewTitle => _view switch { WorkBoardView.Backlog => "Product backlog", WorkBoardView.Sprints => "Sprint planning & history", WorkBoardView.Leadership => L["LinkedCommitments.Title"], _ => "All board work" };
     private string ViewDescription => _view switch { WorkBoardView.Backlog => "Unscheduled work for a future sprint.", WorkBoardView.Sprints => "Current commitments, upcoming plans, and completed sprints.", WorkBoardView.Leadership => L["LinkedCommitments.Help"], _ => "Every work item across the board, including unscheduled work." };
     private string SearchPlaceholder => _view switch { WorkBoardView.Backlog => "Search backlog…", WorkBoardView.All => "Search all work…", WorkBoardView.Leadership => L["WorkBoardWorkspace.SearchVisibleWork"], _ => "Search sprint…" };
 
+    // Only the display counts include workflow cards. Planning and execution still receive the
+    // original sprint with its task counts, estimates and velocity.
+    private Dictionary<Guid, (int Total, int Done)> _ticketCounts = [];
+    private WorkSprintResponse TicketProgress(WorkSprintResponse sprint)
+    {
+        if (Detail.Items.Count == 0 && !Detail.Board.AllowedActions.Contains(WorkItemActions.Read)) return sprint;
+        var counts = _ticketCounts.GetValueOrDefault(sprint.Id);
+        return sprint with { ItemCount = counts.Total, CompletedItemCount = counts.Done };
+    }
+
     protected override async Task OnParametersSetAsync()
     {
+        _ticketCounts = Detail.Items.Where(Present.IsSprintTicket).GroupBy(i => i.SprintId!.Value)
+            .ToDictionary(g => g.Key, g => (g.Count(), g.Count(i => i.Status == "Completed")));
         _dependencyStates = Present.DependencyStates(Detail.Items, IsProjectBoard);
         if (_boardId != Detail.Board.Id || _requestedSprintId != InitialSprintId)
         {
@@ -539,9 +563,8 @@
     }
     private Task SelectSprintAsync(ChangeEventArgs args) => Guid.TryParse(args.Value?.ToString(), out var id) ? OpenSprintAsync(id) : Task.CompletedTask;
     private async Task OpenSprintAsync(Guid id) { _explicitSprintId = _sprintId = id; _view = WorkBoardView.Sprint; ClearFilters(); await LoadSprintDetailsAsync(); }
-    private void ClearFilters() { _blockedOnly = false; _search = ""; _attentionOnly = false; }
-    private string? Attention(WorkBoardItemResponse item) => Present.AttentionReason(item, _executionItems.GetValueOrDefault(item.Id)) ?? DependencyWait(item);
-    private string? DependencyWait(WorkBoardItemResponse item) => Present.DependencyWait(item, _dependencyStates);
+    private void ClearFilters() { FilterByHold(null); _search = ""; }
+    private string? Attention(WorkBoardItemResponse item) => Present.AttentionReason(item, _executionItems.GetValueOrDefault(item.Id));
     private string ColumnName(WorkBoardItemResponse item) => item.Status == "Cancelled" ? "Cancelled" : Detail.Columns.FirstOrDefault(x => x.Id == item.ColumnId)?.Name ?? item.Status;
     private string TabClass(WorkBoardView view) => _view == view ? "is-active" : "";
     private string? Current(WorkBoardView view) => _view == view ? "page" : null;

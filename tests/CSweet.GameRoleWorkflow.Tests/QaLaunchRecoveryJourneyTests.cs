@@ -1,0 +1,458 @@
+extern alias Producer;
+
+using System.Text.Json;
+using CSweet.Agent.SDK;
+using CSweet.Domain.WorkManagement;
+using CSweet.WorkManagement.Contracts;
+using Microsoft.EntityFrameworkCore;
+using Production = Producer::CSweet.Agent.Producer.VideoGame;
+
+namespace CSweet.GameRoleWorkflow.Tests;
+
+public sealed partial class FreshTeamSprintJourneyTests
+{
+    [Theory, Trait("Category", "AgentHarness")]
+    [InlineData("permission-restart")]
+    [InlineData("permission-hold")]
+    [InlineData("permission-forged")]
+    [InlineData("permission-other-commit")]
+    [InlineData("permission-other-lock")]
+    [InlineData("permission-stale")]
+    [InlineData("permission-exhausted")]
+    public Task Software_report_reopens_only_the_authorized_QA_lease_once(string scenario) =>
+        ReplayLaunchGapAsync(scenario, false);
+
+    [NeonCascadeLiveFact, Trait("Category", "AgentHarness"), Trait("Category", "LiveModel")]
+    public Task Live_software_report_reaches_independent_QA() => ReplayLaunchGapAsync("permission-restart", true);
+
+    [NeonCascadeLiveFact, Trait("Category", "AgentHarness"), Trait("Category", "LiveModel")]
+    public Task Live_software_report_respects_a_management_hold() => ReplayLaunchGapAsync("permission-hold", true);
+
+    [Theory, Trait("Category", "AgentHarness")]
+    [InlineData("restart")]
+    [InlineData("callback")]
+    [InlineData("hold")]
+    [InlineData("unresolved")]
+    [InlineData("different-commit")]
+    [InlineData("old-tool")]
+    [InlineData("repeated-gap")]
+    [InlineData("reassigned")]
+    [InlineData("exhausted")]
+    public Task Stopped_development_check_uses_peer_investigation_before_one_independent_QA_lease(string scenario) =>
+        ReplayLaunchGapAsync(scenario, false);
+
+    [NeonCascadeLiveFact, Trait("Category", "AgentHarness"), Trait("Category", "LiveModel")]
+    public Task Live_tooling_direction_reaches_the_assigned_independent_reviewer() => ReplayLaunchGapAsync("restart", true);
+
+    [Theory, Trait("Category", "AgentHarness")]
+    [InlineData("final-restart")]
+    [InlineData("final-event")]
+    [InlineData("final-director-hold")]
+    [InlineData("final-old-qa")]
+    [InlineData("final-wrong-source")]
+    [InlineData("final-error")]
+    [InlineData("final-ambiguous")]
+    [InlineData("final-surface")]
+    [InlineData("final-missing-step")]
+    [InlineData("final-measured")]
+    [InlineData("final-no-advice")]
+    [InlineData("final-negative")]
+    [InlineData("final-reassigned")]
+    [InlineData("final-stale-plan")]
+    [InlineData("final-exhausted")]
+    public Task Second_checkout_stop_requires_confirmed_scope_before_the_last_QA_lease(string scenario) =>
+        ReplayLaunchGapAsync(scenario, false);
+
+    [NeonCascadeLiveFact, Trait("Category", "AgentHarness"), Trait("Category", "LiveModel")]
+    public Task Live_second_checkout_stop_requires_ticket_scope_and_one_final_lease() =>
+        ReplayLaunchGapAsync("final-restart", true);
+
+    private async Task ReplayLaunchGapAsync(string scenario, bool live)
+    {
+        var model = new FirstSprintModel(false);
+        await using var platform = new FreshTeamSprintPlatform();
+        await platform.OpenAsync(model.Pitch);
+        var planning = new PlanningTeam(platform, model);
+        await planning.StartHostsAsync();
+        await planning.PlanAsync();
+        var director = await platform.AddProjectDirectorAsync();
+        var digest = FreshTeamSprintPlatform.Digest(model.Pitch);
+        var brief = await platform.AddProductionBriefAsync(model.Pitch, director);
+        var plan = await platform.Db.CoreArtifacts.SingleAsync(a => a.Id == brief.Document);
+        plan.CreatedByOrganizationUserId = platform.Gabriel.OrganizationUserId;
+        plan.StewardOrganizationUserId = director.OrganizationUserId;
+        var handoff = new Production.ProducerAcceptedHandoff(platform.Project, brief.Document, brief.Revision, digest,
+            digest, Guid.NewGuid(), platform.PackageId, 1, DateTimeOffset.UtcNow);
+        var recovery = new FreshTeamPlanningQueue(platform.Gabriel.OrganizationUserId).Add(new(
+            "Recover stopped tickets", "Existing delivery recovery", "Critical", null, "recovery",
+            CorrelationId: $"producer-workflow-recovery:{platform.Board:N}:existing") {
+                WorkContext = new(platform.Project, platform.Team, platform.Board, SourceFingerprint: "existing") });
+        var team = new PlanningTeam(platform, model, handoff, recovery, director.OrganizationUserId, includeQuality: true);
+        var producer = team.ConnectPlanningDecisions();
+        if (scenario == "old-tool") team.WithoutDevelopmentBrowser();
+        var run = await platform.Db.WorkSprintExecutions.Include(x => x.Items).SingleAsync();
+        var item = Assert.Single(run.Items);
+        var ticket = await platform.Db.CoreWorkTasks.SingleAsync(x => x.Id == item.WorkItemId);
+        var now = DateTimeOffset.UtcNow;
+        var final = scenario.StartsWith("final-", StringComparison.Ordinal);
+        var permission = scenario.StartsWith("permission-", StringComparison.Ordinal);
+        if (scenario == "final-old-qa") team.WithoutDevelopmentBrowser(legacyOnly: true);
+        using var input = GetType().Assembly.GetManifestResourceStream("neon-breaker-16.json")!;
+        using var fixture = JsonDocument.Parse(input);
+        using var directionStream = GetType().Assembly.GetManifestResourceStream("checkout-direction-16.json")!;
+        using var retained = JsonDocument.Parse(directionStream);
+        var historical = retained.RootElement;
+        var report = fixture.RootElement.GetProperty("report");
+        var commit = report.GetProperty("SourceCommitSha").GetString()!;
+        const string criterion = "npm run dev launches the local URL and the page loads in Chromium.";
+        var journey = permission ? "Finding is corrected and independently verified: Compute validation failed or its result is unknown: software-approval-required"
+            : "From a clean checkout, npm create vite@latest fixture -- --template vanilla-ts, npm install restoring dependencies from package-lock.json, npm run build and npm run preview succeed, and npm run dev launches the local URL in Chromium. Record the runtime, output and launch method.";
+        var message = final ? historical.GetProperty("message").GetString()! : "QA found no product defect. Chromium could open only the built dist origin. Vite development URL returned HTTP 200 via curl but cannot be verified with the static browser tool.";
+        if (permission) message = "QA found no product defect. No approval record for the exact integrated commit was available.";
+        var spec = JsonSerializer.Deserialize<WorkItemPlanningSpecification>(ticket.PlanningSpecificationJson!, JsonSerializerOptions.Web)!;
+        ticket.PlanningSpecificationJson = JsonSerializer.Serialize(spec with { AcceptanceCriteria = [criterion, journey] }, JsonSerializerOptions.Web);
+        if (final)
+        {
+            ticket.Title = "Clean-checkout neon-breaker setup";
+            ticket.PlanningSpecificationJson = JsonSerializer.Serialize(spec with {
+                Requirements = fixture.RootElement.GetProperty("planning").GetProperty("requirements").Deserialize<string[]>()!,
+                Constraints = fixture.RootElement.GetProperty("planning").GetProperty("constraints").Deserialize<string[]>()!,
+                AcceptanceCriteria = report.GetProperty("Criteria").EnumerateArray().Select(c => c.GetProperty("Criterion").GetString()!).ToArray(),
+                Verifications = scenario == "final-surface" ? [new(WorkItemVerificationKinds.BrowserSmoke)] :
+                    fixture.RootElement.GetProperty("planning").GetProperty("verifications")
+                    .Deserialize<WorkItemVerificationRequirement[]>(JsonSerializerOptions.Web)
+            }, JsonSerializerOptions.Web);
+        }
+        ticket.Status = CSweet.Domain.Core.WorkTaskStatus.Blocked;
+        ticket.AssignmentRevision = final ? 1 : 6;
+        var pinnedPlanningRevision = ticket.PlanningRevision;
+        ticket.MergeCommitSha = commit;
+        ticket.BlockReason = item.BlockedReason = message;
+        item.CurrentStageKey = "quality";
+        item.Status = WorkItemExecutionStatus.Blocked;
+        item.Traversal = 2;
+        var integrated = new WorkStageExecution { Id = Guid.NewGuid(), ItemExecutionId = item.Id, StageKey = "task-integration",
+            StageType = WorkOrchestrationStageType.TrustedPlatformAction, Traversal = item.Traversal, Status = WorkStageExecutionStatus.Completed,
+            LastOutcomeCode = "merged", CreatedAt = now, UpdatedAt = now, CompletedAt = now };
+        var result = new WorkExecutionOutcomeV1(integrated.Id, Guid.NewGuid(), WorkExecutionDispositions.Completed, "merged",
+            "Integrated", JsonSerializer.SerializeToElement(new { mergeCommitSha = scenario == "different-commit" ? new string('c',40) : commit }), [], []);
+        integrated.Attempts.Add(new() { Id = result.AttemptId, StageExecutionId = integrated.Id, Attempt = 1, CreatedAt = now,
+            CompletedAt = now, Status = WorkExecutionAttemptStatus.Completed, IdempotencyKey = "merged",
+            ResultJson = JsonSerializer.Serialize(result, JsonSerializerOptions.Web) });
+        var stage = new WorkStageExecution { Id = Guid.NewGuid(), ItemExecutionId = item.Id, StageKey = item.CurrentStageKey,
+            StageType = WorkOrchestrationStageType.AgentExecution, Traversal = item.Traversal, Status = WorkStageExecutionStatus.Blocked,
+            PrincipalKind = WorkOrchestrationPrincipalKind.AgentInstallation, AgentInstallationId = platform.Quality.AgentInstallationId,
+            OrganizationUserId = platform.Quality.OrganizationUserId, LastOutcomeCode = "blocked", LastError = message, LastSummary = message,
+            CreatedAt = now, UpdatedAt = now };
+        var verdict = new WorkExecutionOutcomeV1(stage.Id, Guid.NewGuid(), WorkExecutionDispositions.Blocked, "blocked",
+            message, JsonSerializer.SerializeToElement(new { Passed = false, Summary = message, SourceCommitSha = commit, Findings = Array.Empty<string>(),
+                Criteria = new[] { criterion, journey }.Select(Criterion => new { Criterion, Satisfied = false, Unverifiable = true, MissingEvidence = message }) }),
+            [new("commit", "Independently tested source", commit)], [WorkExecutionDiagnostics.DecisionRequired]);
+        if (permission) verdict = verdict with
+        {
+            Output = JsonSerializer.SerializeToElement(new { Passed = false, SourceCommitSha = commit, Findings = Array.Empty<string>(),
+                Criteria = new[] { criterion, journey }.Select(c => new { Criterion = c, Satisfied = c == criterion,
+                    Unverifiable = c == journey, MissingEvidence = c == journey ? message : null }) }),
+            Evidence = [.. verdict.Evidence, new("qa-development-launch", "vite-clean-checkout-v2",
+                JsonSerializer.Serialize(new { SourceCommitSha = commit, LockSha256 = digest }))]
+        };
+        if (scenario == "repeated-gap") verdict = verdict with { Evidence = [.. verdict.Evidence, new("qa-development-launch", "vite-dev-chromium-v1", "failed")] };
+        stage.Attempts.Add(new() { Id = verdict.AttemptId, StageExecutionId = stage.Id, Attempt = 1, CreatedAt = now,
+            CompletedAt = now, Status = WorkExecutionAttemptStatus.Completed, IdempotencyKey = "retained-attempt",
+            ResultJson = JsonSerializer.Serialize(verdict, JsonSerializerOptions.Web) });
+        if (final)
+        {
+            var receipt = fixture.RootElement.GetProperty("receipt").GetString()!;
+            if (scenario == "final-error") receipt = receipt.Replace("\"Errors\":[]", "\"Errors\":[\"page error\"]");
+            if (scenario == "final-wrong-source") receipt = receipt.Replace(commit, new string('c', 40));
+            if (scenario == "final-missing-step") receipt = receipt.Replace("npm run preview", "omitted preview");
+            verdict = verdict with { AttemptId = Guid.NewGuid(), Output = report.Clone(),
+                Diagnostics = historical.GetProperty("diagnostics").Deserialize<string[]>()!,
+                Evidence = [.. verdict.Evidence, new("qa-development-launch",
+                    scenario == "final-measured" ? "vite-clean-checkout-v2" : "vite-dev-chromium-v1", receipt)] };
+            if (scenario == "final-ambiguous") verdict = verdict with { Evidence = [.. verdict.Evidence, verdict.Evidence.Last()] };
+            stage.Attempts.Add(new() { Id = verdict.AttemptId, StageExecutionId = stage.Id, Attempt = 2, CreatedAt = now,
+                CompletedAt = now, Status = WorkExecutionAttemptStatus.Completed, IdempotencyKey = "second-attempt",
+                ResultJson = JsonSerializer.Serialize(verdict, JsonSerializerOptions.Web) });
+        }
+        if (scenario is "exhausted" or "final-exhausted" or "permission-exhausted")
+        {
+            for (var number = final ? 3 : 2; number <= 3; number++)
+            {
+                verdict = verdict with { AttemptId = Guid.NewGuid() };
+                stage.Attempts.Add(new() { Id = verdict.AttemptId, StageExecutionId = stage.Id, Attempt = number,
+                    CreatedAt = now, CompletedAt = now, Status = WorkExecutionAttemptStatus.Completed,
+                    IdempotencyKey = $"exhausted-{number}", ResultJson = JsonSerializer.Serialize(verdict, JsonSerializerOptions.Web) });
+            }
+        }
+        platform.Db.WorkStageExecutions.AddRange(integrated, stage);
+        await platform.Db.SaveChangesAsync();
+        var request = await producer.Platform.RequestDecisionAsync(new(platform.Project, "video-game.management-direction.v1",
+            permission ? "When can QA verify the software approval?" :
+            final ? historical.GetProperty("summary").GetString()! : "How should we verify the development page?", "work-planning",
+            final ? historical.GetProperty("options").Deserialize<DecisionOption[]>(JsonSerializerOptions.Web)! :
+            permission ? [new("choice-0", "Route to build owner for record", "Get the owner's report first. Retry QA after the exact approval record is supplied."),
+                new("choice-1", "Wait for further direction", "Do not retry.")] :
+            [new("choice-0", "Route tooling fix to owner", "Investigate the missing development launch."),
+             new("choice-1", "Keep waiting", "Do not investigate or retry.")], "choice-0",
+            [new("artifact", brief.Document, brief.Revision, digest, "video-game.production-plan.v1", "Accepted")],
+            null, message, null, "tooling-question", JsonSerializer.SerializeToElement(new { contract = RequirementDecisions.Contract,
+                facts = new { boardId = platform.Board, workItemId = item.WorkItemId, stageId = stage.Id, latestOutcome = verdict } }, JsonSerializerOptions.Web)));
+        await AnswerPlanningDecisionAsync(platform, director, model, request, scenario is "hold" or "permission-hold" ? "choice-1" : "choice-0",
+            scenario is "hold" or "permission-hold" ? "Pause. Do not investigate or retry without my approval." :
+            permission ? "Route the missing exact-commit approval check to Victor Lin. First determine whether he can access or produce the record on the exact integrated commit. Return the exact-commit record and approval source or a clear unavailable finding. Do not substitute parent approval. Keep QA open and retry only after Victor reports. No waiver." :
+            final ? historical.GetProperty("direction").GetString()! :
+            "Route the tooling fix to Victor, game-technical-director. Investigate missing access for the Chromium development check, identify tooling versus code, supply the fix or precise blocker and exact commit for retest. If code is needed, Adrian must implement it. QA must independently recheck that exact candidate before closure. No waiver.");
+        var notice = new GenericResourceEvent(Guid.NewGuid(), now, new(platform.Organization, platform.Project, null, null, null, null, null, Guid.NewGuid(), null, null),
+            "Decision", request.Id, request.Revision + 1, request.TypeKey, "decided", JsonSerializer.SerializeToElement(new {}));
+        var legacy = final || permission ? team.RetainLegacyTracker(recovery, request.Id, ticket.Id, permission) : Guid.Empty;
+        var judgments = 0;
+        if (permission)
+        {
+            var endpoint = live ? await CheckpointModelEndpoint.OpenAsync(platform.Db, platform.Gabriel,
+                platform.Organization, team.ProviderId, "CSWEET_NEON_CHECKPOINT") : null;
+            team.SetModel(platform.Gabriel, endpoint?.Model ?? "scripted", async (r, ct) =>
+            {
+                Assert.Contains("software permission evidence", r.GetRawText());
+                Assert.Contains(commit, r.GetRawText());
+                judgments++;
+                if (scenario == "permission-stale")
+                {
+                    (await platform.Db.CoreWorkTasks.SingleAsync(t => t.Id == ticket.Id, ct)).AssignmentRevision++;
+                    await platform.Db.SaveChangesAsync(ct);
+                }
+                if (endpoint != null) return new { text = await endpoint.GenerateTextAsync(r, ct) };
+                return new { text = scenario == "permission-hold" ? """{"action":"hold"}""" : """{"action":"retry"}""" };
+            });
+            CSweet.Domain.WorkManagement.WorkItemComment Entry(string kind, Guid subject, string body, string? cause = null) =>
+                new() { Id = Guid.NewGuid(), OrganizationId = platform.Organization, WorkItemId = ticket.Id, Kind = kind,
+                    AuthorKind = subject == stage.Id ? CSweet.Domain.Security.GrantSubjectKind.AutomationIdentity :
+                        CSweet.Domain.Security.GrantSubjectKind.AgentInstallation,
+                    AuthorSubjectId = subject, AuthorDisplayName = subject == stage.Id ? "C-Sweet build service" : "Victor Lin",
+                    Body = body, CausationId = cause, CreatedAt = DateTimeOffset.UtcNow, IdempotencyKey = Guid.NewGuid().ToString() };
+            var operation = Guid.NewGuid();
+            var question = Entry("build.recovery", stage.Id, "@Victor Lin, please report the package permission status.", operation.ToString("D"));
+            var reply = Entry("discussion.reply", platform.Victor.AgentInstallationId,
+                $"All 64 exact pins are covered for {commit}. Keep QA open until a platform recheck is recorded, then retry QA.",
+                $"{question.Id:D}:1");
+            platform.Db.AddRange(question, reply);
+            await platform.Db.SaveChangesAsync();
+            var startup = new AgentAttentionReviewDueEvent(Guid.NewGuid(), now, now.AddMinutes(5), AgentAttentionReasons.Startup);
+            await team.StartHostsAsync();
+            await team.DeliverStoppedAsync(startup);
+            Assert.Equal(0, judgments);
+            Assert.False(await platform.Db.WorkOrchestrationEvents.AnyAsync(e => e.EventType == "stage.retry.requested"));
+            var check = CSweet.Infrastructure.WorkManagement.WorkOrchestrator.VerifiedSoftwareRecord(question, reply,
+                new(operation, Guid.NewGuid(), 64, 1, reply.AuthorDisplayName, reply.AuthorSubjectId), verdict.AttemptId,
+                scenario == "permission-other-commit" ? new string('c', 40) : commit,
+                scenario == "permission-other-lock" ? new string('b', 64) : digest, DateTimeOffset.UtcNow);
+            if (scenario == "permission-forged")
+            {
+                check.AuthorKind = reply.AuthorKind;
+                check.AuthorSubjectId = reply.AuthorSubjectId;
+            }
+            platform.Db.Add(check);
+            await platform.Db.SaveChangesAsync();
+            await team.StartHostsAsync();
+            await team.DeliverStoppedAsync(startup with { ReviewId = Guid.NewGuid(), Reason = AgentAttentionReasons.Recovered });
+            for (var replay = 0; replay < 2; replay++)
+            {
+                await team.StartHostsAsync();
+                await team.DeliverReviewDecisionAsync(notice);
+            }
+            Assert.Equal(scenario is "permission-restart" or "permission-hold" or "permission-stale" ? 1 : 0, judgments);
+            Assert.Equal(0, team.ReopenedTrackers);
+            var effects = await platform.Db.WorkOrchestrationEvents.Where(e => e.EventType == "stage.retry.requested").ToArrayAsync();
+            if (scenario != "permission-restart")
+            {
+                Assert.Empty(effects);
+                Assert.Null(await platform.ClaimAsync(platform.Quality));
+                return;
+            }
+            Assert.Equal(stage.Id, Assert.Single(effects).StageExecutionId);
+            var pickup = Assert.IsType<CSweet.Infrastructure.Setup.ClaimedAgentWork>(await platform.ClaimAsync(platform.Quality));
+            var work = pickup.Payload.Deserialize<WorkExecutionAssignment>(JsonSerializerOptions.Web)!;
+            Assert.Equal((ticket.Id, stage.Id, platform.Quality.AgentInstallationId, 2),
+                (work.TaskItemId, work.StageExecutionId, work.AgentInstallationId, work.Attempt));
+            Assert.Contains(work.Evidence, e => e.Kind == "manager-direction" && e.Value.Contains(check.Id.ToString("D")));
+            Assert.Null(await platform.ClaimAsync(platform.Quality));
+            return;
+        }
+        foreach (var actor in new[] { platform.Gabriel, platform.Victor })
+        {
+            var endpoint = live ? await CheckpointModelEndpoint.OpenAsync(platform.Db, actor, platform.Organization, team.ProviderId, "CSWEET_NEON_CHECKPOINT") : null;
+            team.SetModel(actor, endpoint?.Model ?? "scripted", async (r, ct) => {
+                judgments++;
+                if (endpoint != null) return new { text = await endpoint.GenerateTextAsync(r, ct) };
+                if (actor == platform.Victor)
+                {
+                    Assert.Contains(commit, r.GetRawText());
+                    Assert.Contains("npm run dev", r.GetRawText());
+                    if (final)
+                    {
+                        Assert.Contains("vite-clean-checkout-v2", r.GetRawText());
+                        Assert.Contains("verify a clean dependency restore", r.GetRawText());
+                        Assert.Contains("Out of scope", r.GetRawText());
+                        return new { text = scenario == "final-negative" ? "No. Do not retry. The tooling is still unavailable."
+                            : $"For {commit}, the old receipt lacked linked clean launch evidence. v2 measures the complete one-run checkout and shell. Gameplay is outside this ticket. Retest this exact commit now under the unchanged setup criteria." };
+                    }
+                    return new { text = scenario == "unresolved" ? "Do not retry. The tooling fix is unavailable."
+                        : $"The old static origin prevented the development URL observation. The new QA runner fixes that. Retest {commit} now with independent Chromium." };
+                }
+                if (r.GetRawText().Contains("zero-based candidate index"))
+                {
+                    var candidates = platform.Roster.Members.Where(m => m.AgentInstallationId != platform.Quality.AgentInstallationId &&
+                        m.AgentInstallationId != platform.Gabriel.AgentInstallationId).OrderBy(m => m.EmployeeId, StringComparer.Ordinal).ToList();
+                    return new { text = scenario == "hold" ? """{"action":"hold","owner":null}""" :
+                        JsonSerializer.Serialize(new { action = "consult", owner = candidates.FindIndex(m => m.AgentInstallationId == platform.Victor.AgentInstallationId) }) };
+                }
+                Assert.Contains("independent retest of this exact integrated commit", r.GetRawText());
+                return new { text = JsonSerializer.Serialize(new { action = scenario is "unresolved" or "final-negative" ? "hold" : "retry", reason = "Tooling investigation reviewed." }) };
+            });
+        }
+        var wake = new AgentAttentionReviewDueEvent(Guid.NewGuid(), now, now.AddMinutes(5), AgentAttentionReasons.Startup);
+        await team.StartHostsAsync();
+        if (scenario == "restart" || final) await team.DeliverStoppedAsync(wake);
+        else await team.DeliverReviewDecisionAsync(notice);
+        Assert.Empty(await platform.Db.WorkOrchestrationEvents.Where(e => e.EventType == "stage.retry.requested").ToListAsync());
+        var investigate = scenario is "callback" or "restart" or "unresolved" or "reassigned" or
+            "final-restart" or "final-event" or "final-director-hold" or "final-negative" or "final-reassigned" or
+            "final-stale-plan" or "final-no-advice";
+        Assert.Equal(investigate ? 1 : 0, team.CoordinationSessionsTo(platform.Victor));
+        if (final && investigate)
+        {
+            Assert.Equal(1, team.ReopenedTrackers);
+            await team.StartHostsAsync();
+            await team.DeliverRecoveryAsync(legacy);
+        }
+        if (investigate && scenario != "final-no-advice")
+        {
+            if (scenario == "reassigned")
+            {
+                (await platform.Db.CoreWorkTasks.SingleAsync(x => x.Id == item.WorkItemId)).AssignmentRevision++;
+                await platform.Db.SaveChangesAsync();
+            }
+            await team.AnswerReviewAsync(platform.Victor, finalize: scenario is not ("restart" or "final-restart"));
+            if (scenario is "restart" or "final-restart")
+            {
+                await team.StartHostsAsync();
+                await team.DeliverStoppedAsync(wake with { ReviewId = Guid.NewGuid(), Reason = AgentAttentionReasons.Recovered });
+            }
+        }
+        var asked = final && investigate && scenario != "final-no-advice";
+        if (asked)
+        {
+            Assert.Empty(await platform.Db.WorkOrchestrationEvents.Where(e => e.EventType == "stage.retry.requested").ToListAsync());
+            var confirmation = Assert.Single(await producer.Platform.ReadDecisionsAsync(new(WorkstreamId: platform.Project)),
+                d => d.Id != request.Id);
+            Assert.Equal(DecisionStatuses.Pending, confirmation.Status);
+            Assert.Contains(commit, confirmation.TypeData.ToString());
+            var option = scenario == "final-director-hold" ? "hold" : "retest-current-scope";
+            await AnswerPlanningDecisionAsync(platform, director, model, confirmation, option, "",
+                live: live ? await CheckpointModelEndpoint.OpenAsync(platform.Db, director, platform.Organization, team.ProviderId, "CSWEET_NEON_CHECKPOINT") : null,
+                provider: team.ProviderId);
+            var recorded = Assert.Single(await producer.Platform.ReadDecisionsAsync(new(WorkstreamId: platform.Project)), d => d.Id == confirmation.Id);
+            Assert.True(option == recorded.SelectedOptionId, recorded.Rationale + " " + confirmation.TypeData);
+            Assert.DoesNotContain("game over", recorded.Rationale);
+            if (scenario == "final-reassigned") (await platform.Db.CoreWorkTasks.SingleAsync(x => x.Id == ticket.Id)).AssignmentRevision++;
+            if (scenario == "final-stale-plan") (await platform.Db.CoreWorkTasks.SingleAsync(x => x.Id == ticket.Id)).PlanningRevision++;
+            await platform.Db.SaveChangesAsync();
+            var confirmed = new GenericResourceEvent(Guid.NewGuid(), now, notice.Context,
+                "Decision", recorded.Id, recorded.Revision, recorded.TypeKey, "decided", JsonSerializer.SerializeToElement(new {}));
+            for (var i = 0; i < 2; i++)
+            {
+                await team.StartHostsAsync();
+                if (scenario == "final-restart") await team.DeliverStoppedAsync(wake);
+                else await team.DeliverReviewDecisionAsync(confirmed);
+            }
+        }
+        for (var replay = 0; replay < 2; replay++)
+        {
+            await team.StartHostsAsync();
+            await team.DeliverReviewDecisionAsync(notice);
+        }
+        Assert.Equal(investigate ? 1 : 0, team.CoordinationSessionsTo(platform.Victor));
+        if (!live && !final) Assert.Equal(scenario == "reassigned" ? 2 : investigate ? 3 : scenario == "hold" ? 1 : 0, judgments);
+        Assert.Equal(asked ? 2 : 1, await platform.Db.WorkstreamDecisions.CountAsync());
+        Assert.Equal(final && investigate ? 1 : 0, team.ReopenedTrackers);
+        var retries = await platform.Db.WorkOrchestrationEvents.Where(e => e.EventType == "stage.retry.requested").ToListAsync();
+        if (scenario is not ("restart" or "callback" or "final-restart" or "final-event"))
+        {
+            Assert.Empty(retries);
+            Assert.Null(await platform.ClaimAsync(platform.Quality));
+            return;
+        }
+        Assert.Equal(stage.Id, Assert.Single(retries).StageExecutionId);
+        var claimed = await platform.ClaimAsync(platform.Quality);
+        if (claimed is null)
+        {
+            var last = await platform.Db.WorkStageExecutions.AsNoTracking().SingleAsync(s => s.Id == stage.Id);
+            Assert.Fail($"Missing QA lease. Stage {last.Status}, {last.LastError}. " +
+                string.Join(" ", await platform.Db.WorkOrchestrationEvents.Where(e => e.StageExecutionId == stage.Id)
+                    .OrderBy(e => e.OccurredAt).Select(e => e.EventType + " " + e.DataJson).ToArrayAsync()));
+        }
+        var lease = Assert.IsType<CSweet.Infrastructure.Setup.ClaimedAgentWork>(claimed);
+        var assignment = lease.Payload.Deserialize<WorkExecutionAssignment>(JsonSerializerOptions.Web)!;
+        Assert.Equal(ticket.Id, assignment.TaskItemId);
+        if (final)
+        {
+            Assert.Equal(pinnedPlanningRevision, assignment.PlanningRevision);
+            var history = assignment.PriorOutcomes!;
+            Assert.Equal(result.AttemptId, Assert.Single(history, o => o.StageExecutionId == integrated.Id).AttemptId);
+            Assert.Equal(stage.Attempts.Where(a => a.Attempt <= 2).Select(a => a.Id).Order(),
+                history.Where(o => o.StageExecutionId == stage.Id).Select(o => o.AttemptId).Order());
+            Assert.Single(history, o => o.AttemptId == verdict.AttemptId && o.OutcomeCode == "blocked");
+        }
+        Assert.Equal("quality", assignment.StageKey);
+        Assert.Equal(stage.Id, assignment.StageExecutionId);
+        Assert.Equal(final ? 3 : 2, assignment.Attempt);
+        if (final)
+        {
+            await team.StartHostsAsync();
+            await team.DeliverRecoveryAsync(legacy);
+            var trackers = (await producer.Platform.PersonalTodo.ListAsync()).Boards.SelectMany(b => b.Items).ToArray();
+            Assert.Equal(PersonalTodoStatuses.Completed, Assert.Single(trackers, c => c.Id == legacy).Status);
+            Assert.Single(trackers, c => c.WorkContext?.DecisionId == request.Id && c.CorrelationId == null);
+        }
+        Assert.Equal(ticket.AssignmentRevision, assignment.AssignmentRevision);
+        Assert.Contains(assignment.Evidence!, e => e.Kind == "manager-direction" && e.Value.Contains(commit));
+        Assert.Null(await platform.ClaimAsync(platform.Quality));
+    }
+
+    internal sealed partial class PlanningTeam
+    {
+        public int ReopenedTrackers { get; private set; }
+
+        public Guid RetainLegacyTracker(PersonalTodoItem recovery, Guid decision, Guid ticket, bool permission = false)
+        {
+            var card = recovery with { Id = Guid.NewGuid(), Status = PersonalTodoStatuses.Blocked, CorrelationId = null,
+                Title = permission ? "Check the exact approval and hold QA pending the report" :
+                    "Route Chromium one-run setup to Victor and hold open pending retest",
+                BlockReason = (permission ? "Repeated issue: I couldn't finish this ticket. " : "") +
+                    "This Producer personal commitment has no supported authoritative correlation.",
+                WorkContext = new(platform.Project, platform.Team, platform.Board, DecisionId: decision, WorkItemId: ticket) };
+            queue.Track(card);
+            platforms[platform.Gabriel.OrganizationUserId].RegisterCapability<ReadPortfolioRequest, PortfolioResponse>(
+                PlatformCapabilities.PortfolioRead, (_, _) => Task.FromResult(new PortfolioResponse([])));
+            queue.Track(card with { Id = Guid.NewGuid(), CreatedByOrganizationUserId = platform.Victor.OrganizationUserId,
+                WorkContext = card.WorkContext with { DecisionId = Guid.NewGuid() } });
+            platforms[platform.Gabriel.OrganizationUserId].RegisterCapability<RequeuePersonalTodoItemRequest, PersonalTodoItem>(
+                PersonalTodoCapabilities.Requeue, (r, _) =>
+                {
+                    Assert.Equal(card.Id, r.ItemId);
+                    Assert.Equal(card.Revision, r.ExpectedRevision);
+                    Assert.True(r.ReconcileOnly);
+                    ReopenedTrackers++;
+                    var ready = card with { Status = PersonalTodoStatuses.Ready, BlockReason = null, Revision = card.Revision + 1 };
+                    queue.Track(ready);
+                    return Task.FromResult(ready);
+                });
+            return card.Id;
+        }
+
+        public void WithoutDevelopmentBrowser(bool legacyOnly = false) =>
+            platforms[platform.Gabriel.OrganizationUserId].RegisterCapability<TeamRosterV2Request, TeamRosterV2Response>(
+                PlatformCapabilities.TeamRosterReadV2, (_, _) => Task.FromResult(new TeamRosterV2Response(
+                    platform.Roster with { Members = platform.Roster.Members.Select(m => m with { SpecializationKeys = legacyOnly ? ["vite-dev-chromium-v1"] : [] }).ToArray() }, platform.Project)));
+    }
+}

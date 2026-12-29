@@ -41,7 +41,14 @@ public static class AttentionQueue
         rows.AddRange(approvals.Where(OverviewAttentionItems.IsActionable).OrderBy(x => x.CreatedAt).Select(x => new AttentionEntry.Approval(x)));
         if (spending > 0) rows.Add(new AttentionEntry.Spending(spending));
         if (preparation is not null) rows.Add(new AttentionEntry.Preparation(preparation));
-        rows.AddRange(compute.Select(x => new AttentionEntry.Compute(x)));
+        // One owner decision can cover both prompts. Keep independent download
+        // requests visible when the software review is gone or belongs to another job.
+        var libraryReviews = rows.OfType<AttentionEntry.Issue>()
+            .SelectMany(x => x.Item.SoftwareReview?.Requests ?? [])
+            .Where(x => x.Item.Kind == "library" && x.OperationId.HasValue)
+            .Select(x => x.OperationId!.Value).ToHashSet();
+        rows.AddRange(compute.Where(x => !OverviewAttentionItems.NeedsPackageRestore(x) ||
+            !libraryReviews.Contains(x.LatestOperation!.Id)).Select(x => new AttentionEntry.Compute(x)));
         rows.AddRange(resources.Where(x => x.NeedsAttention).Select(x => new AttentionEntry.Resource(x)));
         rows.AddRange(matches.Select(x => new AttentionEntry.Match(x)));
         rows.AddRange(hires.OrderBy(x => x.Priority).ThenBy(x => x.CreatedAt).Select(x => new AttentionEntry.Hire(x)));

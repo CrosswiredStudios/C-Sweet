@@ -39,7 +39,8 @@ public static class IntegratedCandidateResubmission
         return true;
     }
 
-    public static async Task<SourceControlPublication?> CurrentPublicationAsync(CSweetDbContext db, WorkTask item, CancellationToken ct)
+    public static async Task<SourceControlPublication?> CurrentPublicationAsync(CSweetDbContext db, WorkTask item, CancellationToken ct,
+        long? exactRevision = null)
     {
         var latest = await (from publication in db.SourceControlPublications
             join workspace in db.SourceControlWorkspaces on publication.WorkspaceId equals workspace.Id
@@ -48,6 +49,7 @@ public static class IntegratedCandidateResubmission
             orderby publication.CreatedAt descending
             select new { Publication = publication, workspace.AssignmentRevision }).FirstOrDefaultAsync(ct);
         if (latest is null) return null;
+        if (exactRevision.HasValue) return latest.AssignmentRevision == exactRevision ? latest.Publication : null;
         if (latest.AssignmentRevision == item.AssignmentRevision) return latest.Publication;
         var events = await db.WorkOrchestrationEvents.AsNoTracking().Where(entry => entry.OrganizationId == item.OrganizationId &&
             entry.BoardId == item.BoardId && db.WorkItemExecutions.Any(execution => execution.Id == entry.ItemExecutionId && execution.WorkItemId == item.Id) && entry.EventType == EventType)

@@ -99,17 +99,20 @@ public static class PlatformWorkTypeCatalog
         if (!profile.PermittedTypeKeys.Contains(typeKey, StringComparer.Ordinal) ||
             !type.CompatibleBoardProfiles.Contains(profileKey, StringComparer.Ordinal))
             throw new ArgumentException($"Work item type '{typeKey}' is not permitted on board profile '{profileKey}'.");
-        if (parentTypeKey is null)
-        {
-            if (type.Kind is not (WorkItemKinds.Initiative or WorkItemKinds.Epic) &&
-                type.PermittedParentTypeKeys.Count > 0)
-                throw new ArgumentException($"Work item type '{typeKey}' requires a compatible parent.");
-        }
-        else if (!type.PermittedParentTypeKeys.Contains(parentTypeKey, StringComparer.Ordinal))
-        {
-            throw new ArgumentException($"Work item type '{typeKey}' cannot be parented by '{parentTypeKey}'.");
-        }
+        RequireCompatibleParent(type, parentTypeKey);
         return type;
+    }
+
+    internal static void RequireCompatibleParent(WorkItemTypeDefinition type, string? parent)
+    {
+        var allowed = type.PermittedParentTypeKeys;
+        if (parent == null ? allowed.Count == 0 || type.Kind is WorkItemKinds.Initiative or WorkItemKinds.Epic
+                           : allowed.Contains(parent, StringComparer.Ordinal)) return;
+        var reason = parent == null ? $"Work item type '{type.Key}' requires a compatible parent."
+            : $"Work item type '{type.Key}' cannot be parented by '{parent}'.";
+        var next = allowed.Count == 0 ? "Omit the parent." :
+            $"Choose an existing parent on this board with one of these types — {string.Join(", ", allowed)}.";
+        throw new ArgumentException($"{reason} {next}");
     }
 
     public static string DefaultTypeKey(string profileKey, string kind) =>

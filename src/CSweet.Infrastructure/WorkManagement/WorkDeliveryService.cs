@@ -65,8 +65,12 @@ public sealed partial class WorkDeliveryService(CSweetDbContext db, IScopedActio
         if (request.Action is "resume" or "retry-validation" or "reconcile-planning" or "reconcile-inputs" &&
             Corrections(plan).Any(c => c.FollowUpPlanId.HasValue && c.Status != "Completed"))
             throw new InvalidOperationException("This rejected delivery has linked corrective work. Continue its follow-up plan; do not restart the superseded candidate writer.");
+        WorkSprintExecution? resumed = null;
         switch (request.Action)
         {
+            case "return-review-criteria" when plan.Status == "Active":
+                resumed = await ReturnReviewCriteriaAsync(plan, actor, request, ct);
+                break;
             case "activate" when plan.Status == "Draft":
                 await ValidateCurrentScopeAsync(plan, ct);
                 var ticketIds = Scopes(plan).Select(s => s.TicketWorkflow!.TicketId).ToArray();
@@ -124,7 +128,10 @@ public sealed partial class WorkDeliveryService(CSweetDbContext db, IScopedActio
         plan.Revision++; plan.UpdatedAt = clock.GetUtcNow();
         foreach (var execution in plan.Executions.Where(e=>e.ScopeRevision==plan.ScopeRevision)) await SynchronizeTicketAsync(plan,execution,ct);
         Receipt(plan, actorId, request.IdempotencyKey, "control", request); Queue(plan, request.Action);
-        await SaveDeliveryAsync(ct); if (tx is not null) await tx.CommitAsync(ct); return Response(plan);
+        if (resumed is null) await SaveDeliveryAsync(ct);
+        else await WorkOrchestrationBoardState.SaveBoardChangesAsync(db, resumed, plan.UpdatedAt, ct, plan);
+        if (tx is not null) await tx.CommitAsync(ct);
+        return Response(plan);
     }
 
     public async Task<WorkDeliveryPlanResponse> AcceptAsync(Guid org, Guid actorId, DecideWorkDeliveryAcceptanceRequest request, CancellationToken ct = default)

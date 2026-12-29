@@ -1,5 +1,9 @@
 # Universal work management
 
+The [orchestration and work management refactoring plan](orchestration-refactoring-plan.md)
+is a draft for review. It covers outcome tracking, failure isolation, safe recovery, scheduling,
+human decisions, migration and end-to-end acceptance.
+
 See [increment evidence and missing work](increment-evidence.md) for research acceptance, deferred findings, and corrective planning against the approved brief.
 
 See [workflow coordination](workflow-coordination.md) for prerequisite checks, parallel dispatch, owner alerts and shared project history.

@@ -60,7 +60,7 @@ internal static class OfficeComputeAccessEndpoints
             if (!await OfficeAllowed(token)) return Results.Unauthorized();
             var result = claim.Action == InfrastructureActions.PublishPort
                 ? await publication.CheckCurrentAsync(claim.OperationId, claim.OrganizationId, claim.NodeId, claim.ProviderId, token)
-                : await dependencies.CheckCurrentAsync(claim.OperationId, claim.OrganizationId, claim.NodeId, claim.ProviderId, token);
+                : await dependencies.CheckOfficeAsync(claim, token);
             return result.Allowed ? Results.NoContent() : Results.StatusCode(403);
         }
         catch (Exception error) when (error is FormatException or JsonException or CryptographicException)

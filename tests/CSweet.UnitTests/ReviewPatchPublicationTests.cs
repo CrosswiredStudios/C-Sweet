@@ -9,6 +9,7 @@ using CSweet.Domain.Security;
 using CSweet.Domain.Setup;
 using CSweet.Infrastructure.Persistence;
 using CSweet.Infrastructure.Security;
+using CSweet.TrustedServices;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 
@@ -63,6 +64,9 @@ public sealed class ReviewPatchPublicationTests
             return id;
         }
         var author = Install(GitWorkspaceCapabilities.Publish);
+        f.Db.ScopedActionGrants.Add(new() { Id = Guid.NewGuid(), OrganizationId = f.Org,
+            SubjectKind = GrantSubjectKind.AgentInstallation, SubjectId = author, Action = GitWorkspaceCapabilities.Cleanup,
+            ScopeKind = GrantScopeKind.WorkItem, ScopeId = f.Task.Id });
         var reviewer = Install(GitMergeCapabilities.Review);
         f.Author.AgentInstallationId = f.Task.AssignedAgentInstallationId = author;
         f.Manager.AgentInstallationId = reviewer;
@@ -74,6 +78,8 @@ public sealed class ReviewPatchPublicationTests
         f.Db.Add(workspace);
         await f.Db.SaveChangesAsync();
         var git = DispatchProxy.Create<ITrustedGitHostClient, PublishedGitHost>();
+        var fault = (PublishedGitHost)git;
+        var contention = new WorkspaceOperationException(new("workspace.repository_busy", "Locked", "Wait", "probe"), 409);
         async Task<T> Invoke<T>(Guid actor, string capability, object input, CancellationToken token)
         {
             f.Db.ChangeTracker.Clear();
@@ -83,7 +89,7 @@ public sealed class ReviewPatchPublicationTests
             var call = new RequestCapability { RequestId = "test", Capability = capability, Payload = JsonPayload.From(input, JsonSerializerOptions.Web) };
             await foreach (var reply in handler.HandleAsync(session, call, token))
             {
-                Assert.True(reply.Succeeded, reply.Error);
+                if (!reply.Succeeded) throw new InvalidOperationException(reply.Error);
                 return reply.Payload.ToElement().Deserialize<T>(JsonSerializerOptions.Web)!;
             }
             throw new InvalidOperationException("Missing capability response.");
@@ -94,16 +100,35 @@ public sealed class ReviewPatchPublicationTests
         Guid? publicationId = null;
         for (var attempt = 0; attempt < 2; attempt++)
         {
+            fault.CleanupFailure = attempt == 0 ? contention : new IOException("Removal failed");
             var runtime = new AgentTestRuntime().RegisterCapability<PublishGitWorkspaceRequest, GitWorkspacePublication>(
                 GitWorkspaceCapabilities.Publish, (input, token) => Invoke<GitWorkspacePublication>(author, GitWorkspaceCapabilities.Publish, input, token));
+            runtime.RegisterCapability<CleanupGitWorkspaceRequest, GitWorkspaceCleanupResult>(
+                GitWorkspaceCapabilities.Cleanup, (input, token) => Invoke<GitWorkspaceCleanupResult>(author, GitWorkspaceCapabilities.Cleanup, input, token));
             var agent = new PublishingAgent();
             var host = new AgentTestHost(agent, runtime, businessId: f.Org.ToString(), installationId: author.ToString());
             var result = await host.DeliverEventAsync("publish-checkpoint", request);
             Assert.True(result.Succeeded, result.Error);
             publicationId ??= agent.Publication!.PublicationId;
             Assert.Equal(publicationId, agent.Publication!.PublicationId);
+            Assert.False(agent.Cleanup!.Removed);
+            Assert.NotNull(agent.Cleanup.RetainUntil);
+            var retained = await f.Db.SourceControlWorkspaces.AsNoTracking().SingleAsync(w => w.Id == workspace.Id);
+            Assert.Equal(SourceControlWorkspaceStatus.Published, retained.Status);
+            Assert.Equal(Commit, retained.BaseCommitSha);
+            Assert.Contains("Cleanup deferred", retained.LastError);
         }
         Assert.Single(await f.Db.SourceControlPublications.AsNoTracking().ToListAsync());
+        fault.CleanupFailure = new WorkspaceOperationException(new("workspace.access_denied", "Denied", "Check assignment", "probe"), 403);
+        var denied = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            Invoke<GitWorkspaceCleanupResult>(author, GitWorkspaceCapabilities.Cleanup,
+                new CleanupGitWorkspaceRequest(workspace.Id, 5), default));
+        Assert.Contains("workspace.access_denied", denied.Message);
+        fault.CleanupFailure = contention;
+        var required = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            Invoke<GitWorkspaceCleanupResult>(author, GitWorkspaceCapabilities.Cleanup,
+                new CleanupGitWorkspaceRequest(workspace.Id, 5, false), default));
+        Assert.Contains("workspace.repository_busy", required.Message);
         var reference = new ReviewGitMergeRequest(f.Task.Id, 5, "read") { IncludePatch = false };
         var review = await Invoke<GitMergeReview>(reviewer, GitMergeCapabilities.Review, reference, default);
         Assert.Equal(publicationId, review.PublicationId);
@@ -119,16 +144,26 @@ public sealed class ReviewPatchPublicationTests
         public override string AgentId => "publisher";
         public override string Version => "1.0.0";
         public GitWorkspacePublication? Publication { get; private set; }
-        public override async Task HandleEventAsync(AgentEventEnvelope envelope, AgentRuntimeContext context, CancellationToken token) =>
-            Publication = await context.Platform.Git.PublishAsync(envelope.Data.Deserialize<PublishGitWorkspaceRequest>(JsonSerializerOptions.Web)!, token);
+        public GitWorkspaceCleanupResult? Cleanup { get; private set; }
+        public override async Task HandleEventAsync(AgentEventEnvelope envelope, AgentRuntimeContext context, CancellationToken token)
+        {
+            var request = envelope.Data.Deserialize<PublishGitWorkspaceRequest>(JsonSerializerOptions.Web)!;
+            Publication = await context.Platform.Git.PublishAsync(request, token);
+            Cleanup = await context.Platform.Git.CleanupAsync(new(request.WorkspaceId, request.AssignmentRevision), token);
+        }
     }
 
     public class PublishedGitHost : DispatchProxy
     {
+        public Exception? CleanupFailure { get; set; }
         protected override object? Invoke(MethodInfo? method, object?[]? args) =>
-            method?.Name == nameof(ITrustedGitHostClient.PublishAsync)
-                ? Task.FromResult(new TrustedWorkspacePublication("InternalGit", "BranchOnly", "work/fixture", Commit, null, ["probe.js"], Patch))
-                : throw new NotSupportedException(method?.Name);
+            method?.Name switch
+            {
+                nameof(ITrustedGitHostClient.PublishAsync) =>
+                    Task.FromResult(new TrustedWorkspacePublication("InternalGit", "BranchOnly", "work/fixture", Commit, null, ["probe.js"], Patch)),
+                nameof(ITrustedGitHostClient.CleanupAsync) => throw CleanupFailure!,
+                _ => throw new NotSupportedException(method?.Name)
+            };
     }
 
     private sealed class PostgresFactAttribute : FactAttribute

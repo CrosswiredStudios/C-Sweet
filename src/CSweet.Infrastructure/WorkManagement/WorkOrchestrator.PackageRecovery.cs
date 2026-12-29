@@ -74,12 +74,13 @@ public sealed partial class WorkOrchestrator
             var last = stage.Attempts.OrderByDescending(a => a.Attempt).FirstOrDefault();
             if (last?.AgentWorkItemId is not { } workId || last.CompletedAt is null) continue;
             var fixture = LegacyQaImageFailure(stage, last);
+            var report = LegacyFixtureReport(stage, last);
             var review = IsLegacyReviewCompaction(stage);
             var response = stage.StageKey == "technical-review" &&
                 IsReviewResponseFailure(WorkOrchestrationService.ReadCompletedOutcome(stage), legacy: true);
             var rejected = stage is { Traversal: 0, StageType: WorkOrchestrationStageType.AgentExecution,
                 LastError: "agent-failure:v1;code=agent.rejected;retryable=false" } && last.ResultJson is null;
-            if (!review && !response && !rejected && fixture is null && !IsPackageRecoverable(stage)) continue;
+            if (!review && !response && !rejected && fixture is null && report is null && !IsPackageRecoverable(stage)) continue;
             var installation = await db.AgentInstallations.Include(i => i.PackageVersion).SingleOrDefaultAsync(i =>
                 i.Id == stage.AgentInstallationId && i.BusinessId == execution.OrganizationId.ToString() && i.IsEnabled &&
                 i.RevisionStatus == PluginRevisionStatus.Active && i.SetupState == PluginSetupState.Ready &&
@@ -113,6 +114,7 @@ public sealed partial class WorkOrchestrator
                 priorVersion = versions[0];
             }
             if (string.IsNullOrWhiteSpace(priorVersion) || BuiltInProfiles.ReleaseRepair.Compare(package.Version, priorVersion) is not > 0) continue;
+            if (report != null && !await CanResumeFixtureReportAsync(execution, policy, stage, report, token)) continue;
             if (response && !await CanResumeReviewResponseAsync(execution, policy, stage, last, token)) continue;
             if (rejected && await ReadRetainedFailureAsync(execution, stage, last, token) is not
                 { FailureCode: "agent.rejected", Error: "Assignment revision, traversal, and attempt must be positive." }) continue;
@@ -139,6 +141,47 @@ public sealed partial class WorkOrchestrator
                 DataJson = JsonSerializer.Serialize(new { previousVersion = priorVersion, package.Version,
                     packageVersionId = package.Id, retainedAssignmentRevision = item.WorkItem!.AssignmentRevision }, JsonOptions) });
         }
+    }
+
+    // Legacy report readers returned the same untyped error for safe fixture arguments
+    // on an already-resolved finding and malformed input. An updated developer must
+    // revalidate the retained candidate. Never turn this diagnostic into acceptance.
+    private static Shared.WorkExecutionOutcomeV1? LegacyFixtureReport(WorkStageExecution stage, WorkExecutionAttempt last)
+    {
+        if (stage is not { StageKey: "specialist-execution" or "development", Status: WorkStageExecutionStatus.Blocked,
+                StageType: WorkOrchestrationStageType.AgentExecution, LastError: { } message,
+                ItemExecution: { Status: WorkItemExecutionStatus.Blocked, WorkItem: { Status: WorkTaskStatus.Blocked,
+                    ArchivedAt: null, WaitingOnOrganizationUserId: null, WaitingDependencyJson: null } task } item } ||
+            task.BlockReason != message || item.BlockedReason != message ||
+            !System.Text.RegularExpressions.Regex.IsMatch(message,
+                @"\AR[0-9]+\.[0-9]+: supply one regressionCommand and literal fixtureArguments without a second command\.\z") ||
+            WorkOrchestrationService.ReadCompletedOutcome(stage) is not { Disposition: "Blocked", OutcomeCode: "blocked" } stop ||
+            stop.AttemptId != last.Id || stop.StageExecutionId != stage.Id || stop.Summary != message || !CheckpointStop(stop)) return null;
+        return stop;
+    }
+
+    private async Task<bool> CanResumeFixtureReportAsync(WorkSprintExecution run, WorkOrchestrationPolicyRevision policy,
+        WorkStageExecution stage, Shared.WorkExecutionOutcomeV1 stop, CancellationToken ct)
+    {
+        var item = stage.ItemExecution!;
+        var ticket = item.WorkItem!;
+        try
+        {
+            if (RetryAttemptCount(stage) >= policy.Stages.Single(s => s.Key == stage.StageKey).MaximumAttempts ||
+                ticket.SprintId != run.SprintId || ticket.BoardId != run.BoardId || ticket.OrganizationId != run.OrganizationId ||
+                JsonSerializer.Deserialize<Shared.WorkItemDeliverySpecification>(ticket.DeliverySpecificationJson ?? "null", JsonOptions)
+                    is not { DeliveryKind: "Code", DeliveryPlanId: not null } delivery ||
+                await ReadReviewAssignmentAsync(run, item, stage, stop, delivery, ct) is not { } prior ||
+                prior.OrganizationUserId != stage.OrganizationUserId ||
+                !await CurrentRepositoryAssignmentAsync(run, prior, stage.AgentInstallationId!.Value, delivery.RepositoryId, ct) ||
+                !await db.WorkItemStageAssignments.AnyAsync(a => a.WorkItemId == ticket.Id && a.StageKey == stage.StageKey &&
+                    a.AgentInstallationId == stage.AgentInstallationId && a.OrganizationUserId == stage.OrganizationUserId, ct)) return false;
+            var (plan, _) = await WorkDeliveryTaskAuthorization.RequireAsync(db, ticket, ct);
+            return plan.WorkstreamId == prior.WorkstreamId && plan.ScopeRevision == prior.ScopeRevision &&
+                (await CorrectionDirectionAsync(run, stage, plan.WorkstreamId, delivery, ct)).Current;
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException or UnauthorizedAccessException or
+                                    System.Security.Cryptography.CryptographicException) { return false; }
     }
 
     private static WorkItemExecution ResumeBlockedStage(WorkSprintExecution execution, WorkStageExecution stage, DateTimeOffset now)

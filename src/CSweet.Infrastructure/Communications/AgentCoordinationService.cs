@@ -628,7 +628,7 @@ public sealed class AgentCoordinationService(
                     x.SourceKind == "Board" && (x.FinalSummary.Contains("exceptionType=AgentModelJsonException") ||
                         x.FinalSummary.Contains("code=llm.response_invalid")) &&
                     x.Turns.Any(t => t.Ordinal == 0 && t.SpeakerOrganizationUserId == x.InitiatorOrganizationUserId &&
-                        t.ArtifactType == WorkContributions.RequestType) &&
+                        (t.ArtifactType == WorkContributions.RequestType || t.ArtifactType == ScopedWorkRefinement.RequestType)) &&
                     db.AgentInstallations.Any(i => i.Id == x.TargetInstallationId && i.UpdatedAt > x.UpdatedAt)))
             .OrderBy(x => x.UpdatedAt).ToListAsync(cancellationToken);
         var recovered = 0;
@@ -696,7 +696,7 @@ public sealed class AgentCoordinationService(
                 var tracker = TrackedCollaboration.Correlation(session.Id);
                 if (session.SourceKind != "Board" || failed.AgentInstallationId != session.TargetInstallationId ||
                     !await db.AgentCoordinationTurns.AnyAsync(t => t.SessionId == session.Id && t.Ordinal == 0 &&
-                        t.SpeakerOrganizationUserId == session.InitiatorOrganizationUserId && t.ArtifactType == WorkContributions.RequestType, cancellationToken) ||
+                        t.SpeakerOrganizationUserId == session.InitiatorOrganizationUserId && (t.ArtifactType == WorkContributions.RequestType || t.ArtifactType == ScopedWorkRefinement.RequestType), cancellationToken) ||
                     !await db.CoreWorkTasks.AnyAsync(t => t.OrganizationId == session.OrganizationId && t.ArchivedAt == null &&
                         t.AssignedEmployeeId == session.InitiatorOrganizationUserId && t.Status == WorkTaskStatus.Blocked &&
                         t.CorrelationId == tracker, cancellationToken)) continue;
@@ -847,7 +847,7 @@ public sealed class AgentCoordinationService(
             (failedDelivery?.LastError?.StartsWith(InferenceAttributionRecovery.Denial, StringComparison.Ordinal) == true ||
              AgentWorkFailure.IsModelReplyFailure(session.FinalSummary) &&
              session.Turns.Any(t => t.Ordinal == 0 && t.SpeakerOrganizationUserId == session.InitiatorOrganizationUserId &&
-                t.ArtifactType == WorkContributions.RequestType)))
+                (t.ArtifactType == WorkContributions.RequestType || t.ArtifactType == ScopedWorkRefinement.RequestType))))
         {
             var prefix = $"coordination-failed:{session.Id:N}:";
             foreach (var notice in await db.UserNotifications.Where(n => n.OrganizationId == organizationId &&

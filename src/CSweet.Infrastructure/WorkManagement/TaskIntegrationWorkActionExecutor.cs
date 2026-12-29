@@ -41,7 +41,7 @@ public sealed partial class TaskIntegrationWorkActionExecutor(CSweetDbContext db
         var staleBinding = reason == MissingBinding && review.Attempts.Count > 1;
         var busy = stop.Output.ValueKind == JsonValueKind.Object &&
             stop.Output.TryGetProperty("failureCode", out var code) && code.ValueKind == JsonValueKind.String &&
-            code.GetString() == "workspace.repository_busy";
+            code.GetString() == WorkspaceOperationErrors.RepositoryBusyCode;
         if (!staleBinding && !busy && !LegacyBranchConflict(reason)) return false;
         return evidence.Count(e => e.Kind == "commit" && !string.IsNullOrWhiteSpace(e.Value)) == 1 &&
                evidence.Count(e => e.Kind == "target-commit" && !string.IsNullOrWhiteSpace(e.Value)) == 1;
@@ -131,7 +131,7 @@ public sealed partial class TaskIntegrationWorkActionExecutor(CSweetDbContext db
                     clock.GetUtcNow(), ct);
             await db.SaveChangesAsync(ct); return Completed(receipt.CandidateCommitSha);
         }
-        catch (WorkspaceOperationException error) when (error is { StatusCode: 409, Failure.Code: "workspace.repository_busy" })
+        catch (WorkspaceOperationException error) when (WorkspaceOperationErrors.IsRepositoryBusy(error))
         { return new(WorkExecutionDispositions.Blocked, "blocked", error.Message,
             JsonSerializer.SerializeToElement(new { failureCode = error.Failure.Code }), [error.Message]); }
         catch (Exception error) when (error is InvalidOperationException or UnauthorizedAccessException or ArgumentException or HttpRequestException)

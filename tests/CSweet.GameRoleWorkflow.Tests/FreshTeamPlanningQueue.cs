@@ -71,8 +71,8 @@ internal sealed class FreshTeamPlanningQueue(Guid owner, Guid? existingBoard = n
             if (item.Status == PersonalTodoStatuses.Blocked &&
                 item.BlockReason?.StartsWith("Repeated issue:", StringComparison.Ordinal) == true)
                 return Task.FromResult(item);
-            Assert.NotNull(item.Wait);
-            return Task.FromResult(cards[item.Id] = item with { Status = PersonalTodoStatuses.Ready, Wait = null,
+            if (item.Status != PersonalTodoStatuses.Blocked || !request.ReconcileOnly) Assert.NotNull(item.Wait);
+            return Task.FromResult(cards[item.Id] = item with { Status = PersonalTodoStatuses.Ready, Wait = null, BlockReason = null,
                 Revision = item.Revision + 1 });
         });
     }

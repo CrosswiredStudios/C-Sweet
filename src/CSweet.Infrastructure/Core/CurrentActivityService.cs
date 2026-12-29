@@ -490,9 +490,23 @@ public sealed partial class CurrentActivityService(CSweetDbContext db, IScopedAc
         {
             InspectionRunId = inspect && run?.InspectionHostId != null ? run.Id : null,
             WaitKind = waitKind,
+            WaitDependency = waitKind == ActivityWaitKind.Dependency ? ReadWaitDependency(c.Ticket) : null,
             RoadmapEpicNumber = ticket.Epic,
             RoadmapStoryNumber = ticket.Story
         };
+    }
+
+    private static PersonalTodoDependency? ReadWaitDependency(WorkTask? ticket)
+    {
+        if (ticket is not { Board.Kind: WorkBoardKind.Personal, WaitingDependencyJson: { } json }) return null;
+        try
+        {
+            var dependency = JsonSerializer.Deserialize<PersonalTodoDependency>(json, JsonSerializerOptions.Web);
+            // Only expose the typed references used to match independently authorized dashboard cards.
+            return dependency?.Kind is ProjectPipelineCapabilities.Changed or PersonalTodoDependencyKinds.ResourceChange
+                or CSweet.Agent.SDK.ResourceCapabilities.Changed ? dependency : null;
+        }
+        catch (JsonException) { return null; }
     }
 
     [GeneratedRegex(@"\Aroadmap-epic-(?<epic>[1-9][0-9]*)(?:\.story-(?<story>[1-9][0-9]*)(?:\.[a-zA-Z0-9_-]+)*)?\z")]

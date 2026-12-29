@@ -139,6 +139,48 @@ public sealed partial class RepositoryBuildTests
         Assert.Equal(3, await db.Set<SoftwareAudit>().CountAsync(x => x.SubjectId == library.Id));
     }
 
+    [Theory]
+    [InlineData("project")]
+    [InlineData("once")]
+    [InlineData("delegated")]
+    [InlineData("wrong-source")]
+    [InlineData("wrong-version")]
+    [InlineData("unpinned")]
+    public async Task Only_owner_project_approval_includes_exact_registry_downloads(string mode)
+    {
+        await using var db = new CSweetDbContext(options);
+        var service = await ArrangeAsync(db);
+        if (mode == "delegated")
+            await service.SetPolicyAsync(owner, new(0, installation, false, true, false, now.AddDays(1)), default);
+        var pin = ComputeNodeDependencyTests.Dependencies().Packages.Single() with
+            { Url = "https://registry.npmjs.org/@scope/pkg/-/pkg-1.2.3.tgz" };
+        var item = ComputeSoftware.Package(pin);
+        item = mode switch
+        {
+            "wrong-source" => item with { Source = "https://example.org/@scope/pkg/-/pkg-1.2.3.tgz" },
+            "wrong-version" => item with { Version = "1.2.4" },
+            "unpinned" => item with { Integrity = new string('a', 64) },
+            _ => item
+        };
+        await service.RequireAsync(requester, Guid.NewGuid(), [item], default);
+        await db.SaveChangesAsync();
+        var row = Assert.Single((await service.ReadAsync(null, default)).Reviews.Items);
+        await service.DecideAsync(mode == "delegated" ? agent : owner, mode == "delegated" ? installation : null,
+            Choose(row, mode == "once" ? "Once" : "Approved"), default);
+        await using var restarted = new CSweetDbContext(options);
+        if (mode != "project")
+        {
+            Assert.Empty(restarted.ComputeProjectPackages);
+            return;
+        }
+        var policy = await restarted.ComputeProjectPackages.SingleAsync();
+        Assert.Equal((org, project, owner, 1L), (policy.OrganizationId, policy.WorkstreamId, policy.ApprovedBy, policy.Revision));
+        Assert.Equal(pin, Assert.Single(JsonSerializer.Deserialize<ComputeNodePackage[]>(policy.PinsJson, ComputeProtocol.Json)!));
+        Assert.Null(await new SoftwareReviews(restarted, org, project, now)
+            .RequireAsync(installation, Guid.NewGuid(), [item], default));
+        Assert.Empty(restarted.ScopedActionGrants);
+    }
+
     [Fact]
     public async Task DelegationDoesNotTransferOutstandingCardsOrPermitUnconfirmedSelfApproval()
     {

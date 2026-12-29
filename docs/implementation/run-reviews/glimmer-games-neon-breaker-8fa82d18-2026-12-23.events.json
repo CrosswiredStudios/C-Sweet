@@ -1,0 +1,1086 @@
+{
+  "organization": "8fa82d18-ea41-40f0-ae30-16ce6bfb7413",
+  "project": "8be54733-d30c-49ac-aa02-b2f83c8a65fc",
+  "events": [
+    {
+      "id": "company",
+      "observedAt": "2026-12-23T22:17:51.864231Z",
+      "from": "Owner",
+      "to": "Glimmer Games",
+      "purpose": "Create company",
+      "result": "Organization persisted.",
+      "nextOwner": "Owner",
+      "source": "CoreOrganizations 8fa82d18-ea41-40f0-ae30-16ce6bfb7413"
+    },
+    {
+      "id": "pitch",
+      "observedAt": "2026-12-23T22:30:34.472786Z",
+      "from": "Owner",
+      "to": "Marcus Vale",
+      "purpose": "Decide the official pitch",
+      "result": "The exact pitch revision was accepted.",
+      "nextOwner": "Marcus Vale",
+      "source": "ArtifactRevisions 657d7e1a-4e99-4b71-b1be-e3cc5f85f16c"
+    },
+    {
+      "id": "brief",
+      "observedAt": "2026-12-23T22:36:24.468143Z",
+      "from": "Production team",
+      "to": "Gabriel Reyes",
+      "purpose": "Establish the approved planning basis",
+      "result": "The production brief was recorded as accepted.",
+      "nextOwner": "Gabriel Reyes",
+      "source": "ArtifactRevisions e7e0c5e3-7e51-400d-a9b2-fe7f95244e93"
+    },
+    {
+      "id": "ticket",
+      "observedAt": "2026-12-23T22:46:29.813731Z",
+      "from": "Gabriel Reyes",
+      "to": "Victor Lin",
+      "purpose": "Publish feasibility evidence",
+      "result": "Task #11 included pending gates and the decisions those gates awaited.",
+      "nextOwner": "Victor Lin",
+      "source": "CoreWorkTasks da22c6ef-21b2-491c-9bb5-0c860e0626b9"
+    },
+    {
+      "id": "qa-1",
+      "observedAt": "2026-12-23T22:48:23.799207Z",
+      "from": "Gabriel Reyes",
+      "to": "Victor Lin",
+      "purpose": "Check the submitted feasibility evidence",
+      "result": "14 of 16 satisfied. Staffing and design decisions still missing.",
+      "nextOwner": "Victor Lin",
+      "source": "WorkStageExecutions 4bca16a1-ada3-4488-bafe-1aa1efef7784"
+    },
+    {
+      "id": "qa-2",
+      "observedAt": "2026-12-23T22:48:59.310048Z",
+      "from": "Gabriel Reyes",
+      "to": "Victor Lin",
+      "purpose": "Check the submitted feasibility evidence",
+      "result": "14 of 16 satisfied. Staffing and design decisions still missing.",
+      "nextOwner": "Victor Lin",
+      "source": "WorkStageExecutions 9a05bcb4-4ca0-4a77-b970-484122d5c960"
+    },
+    {
+      "id": "qa-3",
+      "observedAt": "2026-12-23T22:49:40.153643Z",
+      "from": "Gabriel Reyes",
+      "to": "Victor Lin",
+      "purpose": "Check the submitted feasibility evidence",
+      "result": "14 of 16 satisfied. Staffing and design decisions still missing.",
+      "nextOwner": "Victor Lin",
+      "source": "WorkStageExecutions e7496a96-3ff5-4196-bec0-24ace712a025"
+    },
+    {
+      "id": "qa-4",
+      "observedAt": "2026-12-23T22:50:08.900616Z",
+      "from": "Gabriel Reyes",
+      "to": "Victor Lin",
+      "purpose": "Check the submitted feasibility evidence",
+      "result": "14 of 16 satisfied. The platform stopped repeated rework.",
+      "nextOwner": "Gabriel Reyes",
+      "source": "WorkStageExecutions 68b047ba-c596-4856-8d7c-e4de3fa914a2"
+    },
+    {
+      "id": "direction",
+      "observedAt": "2026-12-23T22:50:55.300902Z",
+      "from": "Marcus Vale",
+      "to": "Gabriel Reyes",
+      "purpose": "Direct the remaining planning work",
+      "result": "Draft all three power-ups for review and keep hiring gated. The two checks stayed on the ticket.",
+      "nextOwner": "Gabriel Reyes",
+      "source": "WorkstreamDecisions 22c515cc-5491-4280-badd-177c3b1b1fec"
+    },
+    {
+      "id": "contracts-release",
+      "observedAt": "2026-12-24T00:54:17Z",
+      "from": "Work Management Contracts release workflow",
+      "to": "Headquarters and agent maintainers",
+      "purpose": "Publish the review amendment contract",
+      "result": "NuGet accepted 5.30.0 and its symbols. GitHub published the matching tag.",
+      "nextOwner": "Headquarters maintainer",
+      "source": "https://github.com/CrosswiredStudios/CSweet.WorkManagement.Contracts/actions/runs/51477204610"
+    },
+    {
+      "id": "technical-director-release",
+      "observedAt": "2026-12-24T00:55:38Z",
+      "from": "Technical Director release workflow",
+      "to": "Installed Agents",
+      "purpose": "Publish planning ownership changes",
+      "result": "Published and verified Technical Director 6.28.1 for Linux x64. Installation remains unverified.",
+      "nextOwner": "Headquarters operator",
+      "source": "https://github.com/CrosswiredStudios/CSweet.Agent.TechnicalDirector.VideoGame/releases/tag/v6.28.1"
+    },
+    {
+      "id": "producer-release",
+      "observedAt": "2026-12-24T00:55:50Z",
+      "from": "Producer release workflow",
+      "to": "Installed Agents",
+      "purpose": "Publish manager recovery of stopped document reviews",
+      "result": "Published and verified Producer 6.41.0 for Linux x64. Installation remains unverified.",
+      "nextOwner": "Headquarters operator",
+      "source": "https://github.com/CrosswiredStudios/CSweet.Agent.Producer.VideoGame/releases/tag/v6.41.0"
+    },
+    {
+      "id": "headquarters-debug",
+      "observedAt": "2026-12-24T04:33:12.9294748Z",
+      "from": "Local build",
+      "to": "Headquarters operator",
+      "purpose": "Prepare the Visual Studio Debug instance for the published agents",
+      "result": "Rebuilt CSweet.slnx with the verified NuGet 5.30.0 package. Headquarters remained stopped. No ticket or installed package was modified.",
+      "nextOwner": "Headquarters operator",
+      "source": "CSweet.slnx Debug build and .tmp/issue-return/hq-debug.log"
+    },
+    {
+      "id": "producer-active",
+      "observedAt": "2026-12-24T05:36:38.185059Z",
+      "from": "Headquarters",
+      "to": "Gabriel Reyes",
+      "purpose": "Apply the updated configuration",
+      "result": "Producer 6.41.0 claimed configuration work. Technical Director 6.28.1 was also installed.",
+      "nextOwner": "Gabriel Reyes",
+      "source": "AuditEvents 203ef953-9ed8-418c-bda9-eeb73ed2645f and AgentInstallations 35b7fb81-1155-481c-ab02-8700b7e88b91"
+    },
+    {
+      "id": "criteria-returned",
+      "observedAt": "2026-12-24T05:36:57.385043Z",
+      "from": "Gabriel Reyes",
+      "to": "Headquarters",
+      "purpose": "Correct the scope of #11",
+      "result": "One manager correction returned the staffing and design checks to existing issues 0118e560-8108-4398-ac80-802f49d927f8 and 5310d355-973c-4c81-9c60-40e013882522. Planning advanced to revision 2.",
+      "nextOwner": "Gabriel Reyes",
+      "source": "WorkOrchestrationEvents 88d83b07-22a8-4bb3-9958-5d16f4a12f65 and WorkDeliveryMutationReceipts 9d2deafd-273f-4df2-8f8c-bab43e31a3e5"
+    },
+    {
+      "id": "review-lease",
+      "observedAt": "2026-12-24T05:36:59.719099Z",
+      "from": "Headquarters",
+      "to": "Gabriel Reyes",
+      "purpose": "Recheck the retained submission",
+      "result": "The original reviewer claimed the only new review lease on the original quality stage.",
+      "nextOwner": "Gabriel Reyes",
+      "source": "AgentWorkItems 1ca2e660-6a4a-453f-8c3d-f1cfbb5cfe90 and WorkOrchestrationEvents 8135642a-ecbc-46b0-b7b0-ace366256f47"
+    },
+    {
+      "id": "review-passed",
+      "observedAt": "2026-12-24T05:37:22.048425Z",
+      "from": "Gabriel Reyes",
+      "to": "Headquarters",
+      "purpose": "Review the feasibility document against its own obligations",
+      "result": "14/14 passed on the same revision and content hash as the stopped review. #11 completed.",
+      "nextOwner": "Headquarters",
+      "source": "WorkExecutionAttempts 15f7df67-c963-4c82-bc85-f939b1f5243a and WorkOrchestrationEvents 06e905ee-907f-4def-b95a-0be6fda910c4"
+    },
+    {
+      "id": "preparation-finished",
+      "observedAt": "2026-12-24T05:37:22.658693Z",
+      "from": "Headquarters",
+      "to": "Gabriel Reyes",
+      "purpose": "Prepare the increment for review",
+      "result": "Source preparation #13 and evidence preparation #14 completed.",
+      "nextOwner": "Gabriel Reyes",
+      "source": "CoreWorkTasks 438140ee-0538-49d8-8f20-6229fcf99830 and 740adb9b-c6df-4f79-9b11-7a41fe0ff49a"
+    },
+    {
+      "id": "increment-review-started",
+      "observedAt": "2026-12-24T05:37:54.286936Z",
+      "from": "Headquarters",
+      "to": "Gabriel Reyes",
+      "purpose": "Review the increment for acceptance",
+      "result": "The quality stage of #15 was running.",
+      "nextOwner": "Gabriel Reyes",
+      "source": "WorkStageExecutions 7ee99f12-9a09-466a-9783-53b2b1d66ed5"
+    },
+    {
+      "id": "increment-quality",
+      "observedAt": "2026-12-24T05:38:35.972532Z",
+      "from": "Gabriel Reyes",
+      "to": "Headquarters",
+      "purpose": "Review the whole candidate for #15",
+      "result": "Quality approved the candidate. Manager review became pending.",
+      "nextOwner": "Gabriel Reyes",
+      "source": "WorkStageExecutions 7ee99f12-9a09-466a-9783-53b2b1d66ed5 and 8cd06d73-c4b3-46ee-ad42-276f735ca490"
+    },
+    {
+      "id": "development-launch-integrated",
+      "observedAt": "2026-12-24T06:10:26.198588Z",
+      "from": "Headquarters",
+      "to": "Rohan Desai",
+      "purpose": "Test the integrated candidate for #16",
+      "result": "Technical review passed and Headquarters integrated 7e910e79cf441802193b522e993b9eff6f4cfcd7.",
+      "nextOwner": "Rohan Desai",
+      "source": "WorkStageExecutions 8d9dbff8-fb3a-4b2f-8165-3560dc4e73d8"
+    },
+    {
+      "id": "development-launch-gap",
+      "observedAt": "2026-12-24T06:17:09.850766Z",
+      "from": "Rohan Desai",
+      "to": "Gabriel Reyes",
+      "purpose": "Report missing development URL verification on #16",
+      "result": "Six of eight criteria satisfied. No defect found. Two checks need the development page in Chromium.",
+      "nextOwner": "Gabriel Reyes",
+      "source": "WorkStageExecutions 45d932c1-c34d-445d-95f8-b2bcdf6c5c0a"
+    },
+    {
+      "id": "development-launch-direction",
+      "observedAt": "2026-12-24T06:20:49.311038Z",
+      "from": "Marcus Vale",
+      "to": "Gabriel Reyes",
+      "purpose": "Keep the approved scope and investigate the QA tooling gap",
+      "result": "Marcus directed an investigation by Victor followed by independent QA. Both follow-up callbacks ended in denied personal task writes.",
+      "nextOwner": "Gabriel Reyes",
+      "source": "WorkstreamDecisions 4010a90f-572b-4be0-8533-3bb698a65d7b and AgentWorkItems 6d15e9b0-9ce4-4a1e-a378-e69195314deb and 9c709bce-e2e6-4063-ab14-309ec40e8a74"
+    },
+    {
+      "id": "development-launch-retry",
+      "observedAt": "2026-12-24T07:18:08.739214Z",
+      "from": "Gabriel Reyes",
+      "to": "Rohan Desai",
+      "purpose": "Retest the integrated commit after Victor's investigation",
+      "result": "One retry request and one dispatch for QA attempt 2 on #16.",
+      "nextOwner": "Rohan Desai",
+      "source": "AgentCoordinationSessions 982d12d0-506e-4622-a400-697b77c71d62 and WorkExecutionAttempts 59c1353f-562b-40da-a3d2-02ad9d47e6e0"
+    },
+    {
+      "id": "development-launch-second-stop",
+      "observedAt": "2026-12-24T07:28:21.452093Z",
+      "from": "Rohan Desai",
+      "to": "Gabriel Reyes",
+      "purpose": "Report the new independent QA outcome",
+      "result": "Chromium rendered the development URL. QA left the two broader clean-checkout requirements unverified and reported zero defects.",
+      "nextOwner": "Gabriel Reyes",
+      "source": "WorkExecutionAttempts 59c1353f-562b-40da-a3d2-02ad9d47e6e0 and WorkItemComments b4a1f7e6-84b3-437e-92b8-39f79ab167d7"
+    },
+    {
+      "id": "development-launch-second-decision",
+      "observedAt": "2026-12-24T07:30:50.79772Z",
+      "from": "Marcus Vale",
+      "to": "Gabriel Reyes",
+      "purpose": "Retain the single-run requirement and ask Victor to investigate",
+      "result": "The direction included gameplay steps that the setup ticket explicitly excludes.",
+      "nextOwner": "Gabriel Reyes",
+      "source": "WorkstreamDecisions 58da8baf-5c24-458e-902c-788c007cabc5"
+    },
+    {
+      "id": "development-launch-follow-up-blocked",
+      "observedAt": "2026-12-24T07:32:02.02303Z",
+      "from": "Gabriel Reyes",
+      "to": "Gabriel Reyes",
+      "purpose": "Track follow-up with the build owner after commenting on #16",
+      "result": "The personal task was accepted but the Producer could not execute it because it lacked a supported correlation.",
+      "nextOwner": "Gabriel Reyes",
+      "source": "WorkItemComments bf858169-b806-41bf-92c4-369d9ad8d3d1 and CoreWorkTasks a2b56b8e-4cce-4804-82f5-a4d98ff3a6dc"
+    },
+    {
+      "id": "checkout-recovery-qa-release",
+      "observedAt": "2026-12-24T08:12:51Z",
+      "from": "QA release workflow",
+      "to": "Headquarters operator",
+      "purpose": "Publish the checkout recovery update for Installed Agents",
+      "result": "Published QA 5.15.0 from fc6aaea. The downloaded Linux x64 bundle passed verification.",
+      "nextOwner": "Headquarters operator",
+      "source": "https://github.com/CrosswiredStudios/CSweet.Agent.QA.VideoGame/releases/tag/v5.15.0"
+    },
+    {
+      "id": "checkout-recovery-director-release",
+      "observedAt": "2026-12-24T08:13:16Z",
+      "from": "Director release workflow",
+      "to": "Headquarters operator",
+      "purpose": "Publish the checkout recovery update for Installed Agents",
+      "result": "Published Director 0.20.0 from 9b89653. The downloaded Linux x64 bundle passed verification.",
+      "nextOwner": "Headquarters operator",
+      "source": "https://github.com/CrosswiredStudios/CSweet.Agent.Director.VideoGame/releases/tag/v0.20.0"
+    },
+    {
+      "id": "checkout-recovery-producer-release",
+      "observedAt": "2026-12-24T08:14:43Z",
+      "from": "Producer release workflow",
+      "to": "Headquarters operator",
+      "purpose": "Publish the checkout recovery update for Installed Agents",
+      "result": "Published Producer 6.43.0 from 41c9f09. The downloaded Linux x64 bundle passed verification.",
+      "nextOwner": "Headquarters operator",
+      "source": "https://github.com/CrosswiredStudios/CSweet.Agent.Producer.VideoGame/releases/tag/v6.43.0"
+    },
+  {
+    "id": "checkout-recovery-consultation",
+    "observedAt": "2026-12-24T08:25:30.199268Z",
+    "from": "Gabriel Reyes",
+    "to": "Victor Lin",
+    "purpose": "Check readiness for independent QA on the unchanged #16 candidate",
+    "result": "Gabriel opened one scoped review for 7e910e79 using the original setup requirements.",
+    "nextOwner": "Victor Lin",
+    "source": "AgentCoordinationSessions 6b3b23ac-6e60-41bc-bf8f-b5549491f85f"
+  },
+  {
+    "id": "checkout-recovery-follow-up",
+    "observedAt": "2026-12-24T08:25:32.834698Z",
+    "from": "Gabriel Reyes",
+    "to": "Gabriel Reyes",
+    "purpose": "Resume oversight of the stopped QA stage",
+    "result": "The previously blocked follow-up resumed on its existing ID at revision 6 and waited for the investigation.",
+    "nextOwner": "Gabriel Reyes",
+    "source": "CoreWorkTasks a2b56b8e-4cce-4804-82f5-a4d98ff3a6dc and AgentWorkItems b59b1390-5cfd-4c51-a610-0ba464a01544"
+  },
+  {
+    "id": "checkout-recovery-advice",
+    "observedAt": "2026-12-24T08:26:32.583424Z",
+    "from": "Victor Lin",
+    "to": "Gabriel Reyes",
+    "purpose": "Identify the proof needed for a fresh run",
+    "result": "Victor excluded later gameplay and recommended vite-clean-checkout-v2 on the existing commit, subject to scope confirmation.",
+    "nextOwner": "Gabriel Reyes",
+    "source": "AgentCoordinationTurns a218c472-4d18-42c0-b1ac-f81580635838"
+  },
+  {
+    "id": "checkout-recovery-request",
+    "observedAt": "2026-12-24T08:26:35.949818Z",
+    "from": "Gabriel Reyes",
+    "to": "Marcus Vale",
+    "purpose": "Clarify the earlier direction against #16",
+    "result": "Gabriel linked the second QA attempt, tooling review, assigned reviewer, planning revision 3 and original commit in one decision request.",
+    "nextOwner": "Marcus Vale",
+    "source": "WorkstreamDecisions 7983a307-870b-47d4-ac21-b469dfa6fef2 (CreatedAt)"
+  },
+  {
+    "id": "checkout-recovery-direction",
+    "observedAt": "2026-12-24T08:27:27.133122Z",
+    "from": "Marcus Vale",
+    "to": "Gabriel Reyes",
+    "purpose": "Decide whether the original scope can be retested",
+    "result": "Marcus authorized one independent retest with all eight criteria intact and the ordered checkout in one run. No waiver or acceptance.",
+    "nextOwner": "Gabriel Reyes",
+    "source": "WorkstreamDecisions 7983a307-870b-47d4-ac21-b469dfa6fef2 (UpdatedAt)"
+  },
+  {
+    "id": "checkout-recovery-retry",
+    "observedAt": "2026-12-24T08:27:59.188044Z",
+    "from": "Gabriel Reyes",
+    "to": "Headquarters",
+    "purpose": "Retry the existing QA stage after scope confirmation",
+    "result": "Gabriel requested a single retry on 7e910e79 referencing the new decision and technical review.",
+    "nextOwner": "Headquarters",
+    "source": "WorkOrchestrationEvents 32c546d1-6ffe-40ea-82d7-08b715a184bb"
+  },
+  {
+    "id": "checkout-recovery-dispatch",
+    "observedAt": "2026-12-24T08:27:59.921208Z",
+    "from": "Headquarters",
+    "to": "Rohan Desai",
+    "purpose": "Dispatch the final QA attempt on #16",
+    "result": "Attempt 3 was dispatched on the original quality stage with a new work item for the same reviewer.",
+    "nextOwner": "Rohan Desai",
+    "source": "WorkOrchestrationEvents 32490150-8918-43bb-8f6c-756b96d642b7 and WorkExecutionAttempts 43f256f2-e10a-44af-a1f1-92c95a893318"
+  },
+  {
+    "id": "checkout-recovery-pickup",
+    "observedAt": "2026-12-24T08:29:20.447226Z",
+    "from": "Rohan Desai",
+    "to": "Headquarters",
+    "purpose": "Claim the dispatched QA work",
+    "result": "Rohan leased the final attempt. The ticket and quality stage entered Running. Two progress records followed by 08:29:41 UTC.",
+    "nextOwner": "Rohan Desai",
+    "source": "AgentWorkAttempts a33544a8-7e2c-4d9b-be71-2fdf3d697a88 for AgentWorkItems 57c2b86a-2f4b-4fe3-831a-ee65a84427e0"
+  },
+  {
+    "id": "checkout-recovery-pass",
+    "observedAt": "2026-12-24T08:31:24.633152Z",
+    "from": "Rohan Desai",
+    "to": "Headquarters",
+    "purpose": "Retest the clean checkout on #16",
+    "result": "All eight checks passed on 7e910e79cf44. #17 and #18 completed by 08:31:26 UTC.",
+    "nextOwner": "Victor Lin",
+    "source": "WorkExecutionAttempts 43f256f2-e10a-44af-a1f1-92c95a893318"
+  },
+  {
+    "id": "acceptance-source",
+    "observedAt": "2026-12-24T08:35:14.378892Z",
+    "from": "Office",
+    "to": "Headquarters",
+    "purpose": "Transfer the release source for #19",
+    "result": "Office confirmed the 41,760-byte transfer for c77eab5db2d0 in generation 2.",
+    "nextOwner": "Victor Lin",
+    "source": "ComputeOperations f27f738c-8db6-4102-af74-0f1c4bf70d7a"
+  },
+  {
+    "id": "acceptance-assembly",
+    "observedAt": "2026-12-24T08:35:20.437033Z",
+    "from": "Victor Lin",
+    "to": "Headquarters",
+    "purpose": "Assemble the transferred release ZIP",
+    "result": "The inventory check blocked generation 3 before dispatch. Workspace 876fad06-437b-4f2a-bece-64a0cc6afebe stayed Busy.",
+    "nextOwner": "Headquarters",
+    "source": "ComputeOperations 0732dc94-a450-47be-a929-e709ac95848c"
+  },
+  {
+    "id": "acceptance-finding",
+    "observedAt": "2026-12-24T08:35:35.436428Z",
+    "from": "Victor Lin",
+    "to": "Delivery orchestration",
+    "purpose": "Report the readiness result",
+    "result": "The original release stopped with software-inventory-required and a remediation finding.",
+    "nextOwner": "Gabriel Reyes",
+    "source": "WorkDeliveryExecutions 2375af20-03b4-4158-b08a-3bd9a8223691"
+  },
+  {
+    "id": "acceptance-correction",
+    "observedAt": "2026-12-24T09:15:27.654821Z",
+    "from": "Delivery orchestration",
+    "to": "Victor Lin",
+    "purpose": "Prepare the corrected increment for #19",
+    "result": "Repair #20 and integration #21 were complete. Build readiness continued on the same ticket.",
+    "nextOwner": "Victor Lin",
+    "source": "CoreWorkTasks 49a5255a-132a-4796-8d4d-b751d58d197b and 723bb51b-1b06-46f0-b2ee-e407b7d9a36b"
+  },
+  {
+    "id": "acceptance-workspace-wait",
+    "observedAt": "2026-12-24T17:19:58.243432Z",
+    "from": "Victor Lin",
+    "to": "Headquarters",
+    "purpose": "Check the corrected candidate's workspace",
+    "result": "79 readiness waits since 09:15:29 UTC. Candidate 0afabb57eb36 remained at generation zero in its own checkpoint while the paused plan held the common workspace.",
+    "nextOwner": "Headquarters",
+    "source": "WorkDeliveryExecutions 4430a723-e481-4306-be36-6ffd8033d21d and matching WorkExecutionAttempts"
+  },
+  {
+    "id": "assembly-superseded",
+    "observedAt": "2026-12-24T17:59:26.128605Z",
+    "from": "Headquarters",
+    "to": "Victor Lin",
+    "purpose": "Reconcile the retained #19 wait after restart",
+    "result": "The old generation 3 assembly was superseded with zero provider attempts.",
+    "nextOwner": "Victor Lin",
+    "source": "ComputeOperations 0732dc94-a450-47be-a929-e709ac95848c"
+  },
+  {
+    "id": "corrected-source-assembled",
+    "observedAt": "2026-12-24T18:00:32.852334Z",
+    "from": "Office",
+    "to": "Victor Lin",
+    "purpose": "Assemble the corrected candidate",
+    "result": "One transfer and one assembly completed for 0afabb57eb36. The assembly exited successfully.",
+    "nextOwner": "Victor Lin",
+    "source": "ComputeOperations ed471bda-7f08-4c1c-933a-05a6b73a4021 and a0456c0c-95cf-41c8-a3a8-b1d3d564e03f"
+  },
+  {
+    "id": "restore-download-request",
+    "observedAt": "2026-12-24T18:00:40.206504Z",
+    "from": "Victor Lin",
+    "to": "Owner",
+    "purpose": "Restore the locked dependencies",
+    "result": "Generation 6 awaited download permission before dispatch.",
+    "nextOwner": "Owner",
+    "source": "ComputeOperations aa08777f-045e-44fa-b125-117b0717c62c"
+  },
+  {
+    "id": "restore-download-allowed",
+    "observedAt": "2026-12-24T18:04:34.840161Z",
+    "from": "Owner",
+    "to": "Compute",
+    "purpose": "Allow pinned project downloads",
+    "result": "Project download revision 1 covered the 64 pinned packages.",
+    "nextOwner": "Owner",
+    "source": "ComputeProjectPackages 8be54733-d30c-49ac-aa02-b2f83c8a65fc"
+  },
+  {
+    "id": "restore-software-partial",
+    "observedAt": "2026-12-24T18:04:51.765728Z",
+    "from": "Owner",
+    "to": "Headquarters",
+    "purpose": "Decide the software requests displayed in Overview",
+    "result": "Four groups of ten distinct libraries were approved for the project. Another 24 were pending.",
+    "nextOwner": "Owner",
+    "source": "ProjectSoftware for operation aa08777f-045e-44fa-b125-117b0717c62c"
+  },
+  {
+    "id": "restore-software-finding",
+    "observedAt": "2026-12-24T18:06:02.130546Z",
+    "from": "Victor Lin",
+    "to": "Delivery orchestration",
+    "purpose": "Recheck restore readiness",
+    "result": "The hold for outstanding approvals was interpreted as failed validation. No restore had executed.",
+    "nextOwner": "Gabriel Reyes",
+    "source": "WorkDeliveryExecutions 4430a723-e481-4306-be36-6ffd8033d21d"
+  },
+  {
+    "id": "correction-quality-blocked",
+    "observedAt": "2026-12-24T18:21:12.388946Z",
+    "from": "Rohan Desai",
+    "to": "Gabriel Reyes",
+    "purpose": "Check #23 on f0445b9b5f1c",
+    "result": "Nine criteria were met. Independent verification still needed an exact-commit approval record.",
+    "nextOwner": "Gabriel Reyes",
+    "source": "WorkStageExecutions 83a69f44-59b1-4029-b610-8d4d523a7e34"
+  },
+  {
+    "id": "correction-report-required",
+    "observedAt": "2026-12-24T18:24:26.51068Z",
+    "from": "Project leadership",
+    "to": "Gabriel Reyes",
+    "purpose": "Route the missing approval check",
+    "result": "Obtain the build owner's report before retrying QA. Integration and #19 remain open.",
+    "nextOwner": "Victor Lin",
+    "source": "WorkstreamDecisions 2940574f-d98d-4ad7-a852-53aec4f40241"
+  },
+  {
+    "id": "remaining-libraries-approved",
+    "observedAt": "2026-12-24T18:59:07.313164Z",
+    "from": "Owner",
+    "to": "Headquarters",
+    "purpose": "Answer the remaining 24 project software choices",
+    "result": "All 64 library identities were approved.",
+    "nextOwner": "Headquarters",
+    "source": "ProjectSoftware for workstream 8be54733-d30c-49ac-aa02-b2f83c8a65fc"
+  },
+  {
+    "id": "approval-check-requested",
+    "observedAt": "2026-12-24T18:59:08.619248Z",
+    "from": "C-Sweet build service",
+    "to": "Victor Lin",
+    "purpose": "Review exact pin coverage for the lockfile QA observed on #23",
+    "result": "One request linked the earlier restore and project download approval revision 1.",
+    "nextOwner": "Victor Lin",
+    "source": "WorkItemComments 4033d013-1c06-4f82-b758-0ab0c9f2495c"
+  },
+  {
+    "id": "approval-check-reported",
+    "observedAt": "2026-12-24T19:00:19.201509Z",
+    "from": "Victor Lin",
+    "to": "Gabriel Reyes",
+    "purpose": "Report which permissions are established for #23",
+    "result": "Confirmed 64 exact pins. Keep QA open pending a recheck on the integrated commit.",
+    "nextOwner": "Gabriel Reyes",
+    "source": "WorkItemComments 1d9a1a5a-961d-4db4-a83a-c954a5eede64"
+  },
+  {
+    "id": "approval-follow-up-stalled",
+    "observedAt": "2026-12-24T19:03:11.837026Z",
+    "from": "Gabriel Reyes",
+    "to": "Headquarters",
+    "purpose": "Continue the decided #23 action",
+    "result": "Personal follow-up blocked on an unsupported correlation. There was no second QA lease.",
+    "nextOwner": "Gabriel Reyes",
+    "source": "CoreWorkTasks 44e8dc67-c029-45b0-ab07-dd2e5c981418"
+  },
+  {
+    "id": "corrective-integration-completed",
+    "observedAt": "2026-12-24T20:20:54.423334Z",
+    "from": "Glimmer Games",
+    "to": "Build readiness",
+    "purpose": "Complete the preceding correction and integration",
+    "result": "The board recorded #23 and #24 as completed.",
+    "nextOwner": "Victor Lin",
+    "source": "CoreWorkTasks VG8BE54733D3-23 and VG8BE54733D3-24"
+  },
+  {
+    "id": "readiness-19-fetch-generation-9",
+    "observedAt": "2026-12-24T20:42:59.621387Z",
+    "from": "Office",
+    "to": "Victor Lin",
+    "purpose": "Restore dependencies for #19",
+    "result": "dependency-fetch-failed after 191176829 verified bytes. No command receipt.",
+    "nextOwner": "Victor Lin",
+    "source": "ComputeOperations 9c5fddc7-7065-4f09-a24f-625620f28714"
+  },
+  {
+    "id": "readiness-19-automatic-retry",
+    "observedAt": "2026-12-24T20:44:51.029460Z",
+    "from": "Victor Lin",
+    "to": "Headquarters",
+    "purpose": "Report the unsuccessful restore",
+    "result": "The first fetch rejection opened one fresh review on the same candidate.",
+    "nextOwner": "Victor Lin",
+    "source": "WorkStageExecutions c7895dc7-8604-4e03-aed1-7c594b956b5b"
+  },
+  {
+    "id": "readiness-19-fetch-generation-12",
+    "observedAt": "2026-12-24T20:46:09.876638Z",
+    "from": "Office",
+    "to": "Victor Lin",
+    "purpose": "Retry the same lockfile under fresh authority",
+    "result": "dependency-fetch-failed after 147152244 verified bytes. No command receipt.",
+    "nextOwner": "Victor Lin",
+    "source": "ComputeOperations 080c8fc0-5d01-4f77-8737-86e2be7eecf7"
+  },
+  {
+    "id": "readiness-19-repeat-stop",
+    "observedAt": "2026-12-24T20:46:22.407731Z",
+    "from": "Headquarters",
+    "to": "Owner",
+    "purpose": "Stop after the repeated fetch failure",
+    "result": "#19 blocked on build readiness with no open finding. The owner processing recovery check matched.",
+    "nextOwner": "Owner",
+    "source": "WorkStageExecutions 51bc6676-fa14-4def-9b0e-dbdcc363e40b and CoreWorkTasks 2264ee2c-4987-4f03-945f-52564e62f3a0"
+  },
+  {
+    "id": "operator-19-office-upgrade-stop",
+    "observedAt": "2026-12-24T21:41:44.125372Z",
+    "from": "Operator",
+    "to": "Office",
+    "purpose": "Stop the idle workspace for the owner-requested Office upgrade",
+    "result": "Generation 13 stopped. The provider resource, disk and indefinite lease were retained.",
+    "nextOwner": "Operator",
+    "source": "ComputeOperations e6140d97-4431-4b1e-bfc9-1616eccac958"
+  },
+  {
+    "id": "operator-19-office-upgrade-complete",
+    "observedAt": "2026-12-24T22:10:12.459554Z",
+    "from": "Operator",
+    "to": "Office",
+    "purpose": "Install the published development update after the owner restarted Headquarters",
+    "result": "The original Office reconnected on 0.20.8 and resumed work. All four interrupted jobs recovered.",
+    "nextOwner": "Operator",
+    "source": "LocalOfficeSetupSessions b8587bcd-77ac-4f0d-b38e-0ad7243936a8 and OfficeUpdateJob"
+  },
+  {
+    "id": "operator-19-office-upgrade-start",
+    "observedAt": "2026-12-24T22:12:11.542242Z",
+    "from": "Operator",
+    "to": "Office",
+    "purpose": "Start the retained test workspace",
+    "result": "Generation 14 reached Ready on the same resource with the original lease and package approvals.",
+    "nextOwner": "Operator",
+    "source": "ComputeOperations dedee686-785f-4d7d-b21f-3663f8e436f7"
+  },
+  {
+    "id": "operator-19-recover-restore",
+    "observedAt": "2026-12-24T22:12:58.228279Z",
+    "from": "Operator",
+    "to": "Headquarters",
+    "purpose": "Request the owner's retry for the retained candidate",
+    "result": "One accepted recovery for build readiness. No acceptance decision was submitted.",
+    "nextOwner": "Victor Lin",
+    "source": "WorkDeliveryMutationReceipts 16edf2ef-7a2d-4d61-8459-4948ce1ae8f4"
+  },
+  {
+    "id": "readiness-19-install-generation-17",
+    "observedAt": "2026-12-24T22:14:11.758970Z",
+    "from": "Office",
+    "to": "Victor Lin",
+    "purpose": "Restore the same approved dependency lockfile",
+    "result": "Generation 17 verified 28164836 bytes and npm added 17 packages with exit code 0.",
+    "nextOwner": "Victor Lin",
+    "source": "ComputeOperations d1f84544-3bf4-4d95-9774-74245e622cbe"
+  },
+  {
+    "id": "readiness-19-approved-after-upgrade",
+    "observedAt": "2026-12-24T22:14:55.296467Z",
+    "from": "Victor Lin",
+    "to": "Headquarters",
+    "purpose": "Return build and validation evidence for #19",
+    "result": "Generation 18 exited 0 and generation 19 published one local test link. Build readiness approved the retained candidate.",
+    "nextOwner": "Technical review",
+    "source": "WorkStageExecutions ebc70526-08a5-4700-9a75-97731dc10962 and b53b2474-22e5-456f-accf-b9909d3508ca"
+  },
+  {
+    "id": "technical-19-evidence-after-upgrade",
+    "observedAt": "2026-12-24T22:16:31.901235Z",
+    "from": "Technical review",
+    "to": "Headquarters",
+    "purpose": "Check independent validation evidence for the retained commit",
+    "result": "Three open findings require one ordered clean-checkout run with build, preview and development server evidence in Chromium. #19 blocked in technical review.",
+    "nextOwner": "Delivery manager",
+    "source": "WorkStageExecutions b53b2474-22e5-456f-accf-b9909d3508ca"
+  },
+  {
+    "id": "technical-19-correction-26",
+    "observedAt": "2026-12-24T22:16:50.876141Z",
+    "from": "Headquarters",
+    "to": "Corrective work",
+    "purpose": "Route the technical review findings while retaining #19 as the acceptance ticket",
+    "result": "#26 Ready, #27 waiting for predecessors and #28 cancelled. The single operator recovery remains recorded.",
+    "nextOwner": "Worker assigned to #26",
+    "source": "CoreWorkTasks 8ffb2108-9659-45f0-8ca9-89514f4c7eb5, 61cd7cc1-1c35-4f2d-a4cf-7ced172b4c00 and 8579804b-a3d0-478b-a59d-ec37fc555228"
+  },
+  {
+    "id": "completed-correction-26",
+    "observedAt": "2026-12-25T03:48:40.515012Z",
+    "from": "Corrective work",
+    "to": "Headquarters",
+    "purpose": "Finish the retained correction",
+    "result": "#26 moved from Running to Completed.",
+    "nextOwner": "Delivery manager",
+    "source": "WorkLifecycleEvents for 8ffb2108-9659-45f0-8ca9-89514f4c7eb5"
+  },
+  {
+    "id": "blocked-correction-29",
+    "observedAt": "2026-12-25T04:09:51.353430Z",
+    "from": "Specialist",
+    "to": "Delivery manager",
+    "purpose": "Clarify the verification obligation",
+    "result": "#29 moved from Running to Blocked.",
+    "nextOwner": "Delivery manager",
+    "source": "WorkLifecycleEvents for 93ce557e-b680-4efe-810b-2178d96be1ec"
+  },
+  {
+    "id": "initial-inventory-29",
+    "observedAt": "2026-12-25T05:27:32.273735Z",
+    "from": "Technical Director",
+    "to": "Producer",
+    "purpose": "Review software inventory for the retained release",
+    "result": "The consultation covered 09d237be only. The earlier commit still needed a separate inventory review. Producer held the correction.",
+    "nextOwner": "Producer",
+    "source": "AgentCoordinationSessions 5d1703d4-2f74-4927-94f7-a13de5a495e9"
+  },
+  {
+    "id": "publish-qa-5.18.0",
+    "observedAt": "2026-12-25T06:54:42Z",
+    "from": "Operator",
+    "to": "GitHub Releases",
+    "purpose": "Publish QA 5.18.0",
+    "result": "Verified release bundle for 110f3bc.",
+    "nextOwner": "Operator",
+    "source": "CSweet.Agent.QA.VideoGame agent-release 51742974676"
+  },
+  {
+    "id": "publish-producer-6.46.0",
+    "observedAt": "2026-12-25T06:55:05Z",
+    "from": "Operator",
+    "to": "GitHub Releases",
+    "purpose": "Publish Producer 6.46.0",
+    "result": "Verified release bundle for 6fa4bd2.",
+    "nextOwner": "Operator",
+    "source": "CSweet.Agent.Producer.VideoGame agent-release 51742979626"
+  },
+  {
+    "id": "installed-qa-5.18.0",
+    "observedAt": "2026-12-25T06:56:02.156446Z",
+    "from": "Operator",
+    "to": "Installed Agents",
+    "purpose": "Update QA",
+    "result": "QA 5.18.0 installed for Rohan Desai.",
+    "nextOwner": "QA",
+    "source": "AgentInstallations e4183e6b-13c5-456e-b762-b64e68ca3c52"
+  },
+  {
+    "id": "installed-producer-6.46.0",
+    "observedAt": "2026-12-25T06:56:35.749548Z",
+    "from": "Operator",
+    "to": "Installed Agents",
+    "purpose": "Update Producer",
+    "result": "Producer 6.46.0 installed for Gabriel Reyes.",
+    "nextOwner": "Producer",
+    "source": "AgentInstallations 2e657eab-3b16-4f1b-a784-1fae7da9d8d8"
+  },
+  {
+    "id": "earlier-inventory-request-29",
+    "observedAt": "2026-12-25T06:58:46.405166Z",
+    "from": "Producer",
+    "to": "Technical Director",
+    "purpose": "Check the earlier software record before a fresh checkout",
+    "result": "The new consultation identified 54835dea separately.",
+    "nextOwner": "Technical Director",
+    "source": "AgentCoordinationTurns 0c280eb6-8735-4b6d-ac84-d39131437439"
+  },
+  {
+    "id": "earlier-inventory-response-29",
+    "observedAt": "2026-12-25T06:59:47.123776Z",
+    "from": "Technical Director",
+    "to": "Producer",
+    "purpose": "Determine whether the earlier inventory supports QA",
+    "result": "The earlier commit was ready for an independent check. Inventory alone did not establish a QA result.",
+    "nextOwner": "Producer",
+    "source": "AgentCoordinationTurns bdb115bc-ba80-4970-976f-e853129e0ef2"
+  },
+  {
+    "id": "verification-request-29",
+    "observedAt": "2026-12-25T07:00:03.581992Z",
+    "from": "Producer",
+    "to": "Headquarters",
+    "purpose": "Reconsider the saved hold using both consultations",
+    "result": "Headquarters recorded a single verification request for assignment 2, planning 1, decision revision 2. It scheduled QA on #29.",
+    "nextOwner": "QA",
+    "source": "WorkOrchestrationEvents 43d0edeb-6694-4244-9e98-33fc1347c46c"
+  },
+  {
+    "id": "leased-verification-29",
+    "observedAt": "2026-12-25T07:00:38.213Z",
+    "from": "Headquarters",
+    "to": "QA",
+    "purpose": "Run the ordered checks on the original ticket",
+    "result": "QA leased the assigned quality attempt.",
+    "nextOwner": "QA",
+    "source": "WorkExecutionAttempts 268dc28c-ad13-44c7-9d80-c881ab997159"
+  },
+  {
+    "id": "checkout-earlier-29",
+    "observedAt": "2026-12-25T07:00:46.565014Z",
+    "from": "QA",
+    "to": "QA evidence journal",
+    "purpose": "Measure ae9bcc12 independently",
+    "result": "12 files verified, five outputs, unchanged lockfile and preview and development renders passed.",
+    "nextOwner": "QA",
+    "source": "qa.vite-launch.v2 bcff5c91-3c5a-469b-870f-cb3b0d3596a1"
+  },
+  {
+    "id": "checkout-current-29",
+    "observedAt": "2026-12-25T07:00:51.403238Z",
+    "from": "QA",
+    "to": "QA evidence journal",
+    "purpose": "Measure 09d237be independently",
+    "result": "12 files verified, five outputs, unchanged lockfile and preview and development renders passed.",
+    "nextOwner": "QA",
+    "source": "qa.vite-launch.v2 999d57fa-a9c9-44a2-9af2-19d7e8e2103a"
+  },
+  {
+    "id": "completed-verification-29",
+    "observedAt": "2026-12-25T07:01:47.566228Z",
+    "from": "QA",
+    "to": "Headquarters",
+    "purpose": "Record the original correction outcome",
+    "result": "Both ordered checkout receipts accepted, 12 of 12 criteria satisfied, #29 completed.",
+    "nextOwner": "Headquarters",
+    "source": "WorkExecutionAttempts 268dc28c-ad13-44c7-9d80-c881ab997159"
+  },
+  {
+    "id": "completed-preparation-19",
+    "observedAt": "2026-12-25T07:01:49.197038Z",
+    "from": "Headquarters",
+    "to": "Release workflow",
+    "purpose": "Confirm dependencies for #19",
+    "result": "Source preparation completed. Release build readiness followed.",
+    "nextOwner": "Technical Director",
+    "source": "WorkDeliveryExecutions fc8db3c9-e0c3-4b2b-bb10-793b9ad3b7ad"
+  },
+  {
+    "id": "release-compute-19",
+    "observedAt": "2026-12-25T07:03:44.891397Z",
+    "from": "Technical Director",
+    "to": "Compute",
+    "purpose": "Transfer, verify, build and serve the current candidate",
+    "result": "The first transfer request started five asynchronous steps. The same candidate digest was used for all five.",
+    "nextOwner": "Technical Director",
+    "source": "WorkDeliveryExecutions 82343c2a-6613-4232-baa6-381173e01597, WorkExecutionAttempts b5106f05-a8c9-4f1b-988b-b56a345cb23d through 05a318fa-0ec7-4f49-b255-ed64304cdae4"
+  },
+  {
+    "id": "release-build-19",
+    "observedAt": "2026-12-25T07:05:30.432730Z",
+    "from": "Technical Director",
+    "to": "Headquarters",
+    "purpose": "Confirm build readiness for 09d237be",
+    "result": "The Compute test application was available and build readiness was approved.",
+    "nextOwner": "Technical Director",
+    "source": "WorkExecutionAttempts aee63f4b-65d2-47bb-8214-36550273a9a3"
+  },
+  {
+    "id": "release-technical-19",
+    "observedAt": "2026-12-25T07:06:36.095175Z",
+    "from": "Technical Director",
+    "to": "Headquarters",
+    "purpose": "Review consistency of the current candidate and evidence",
+    "result": "Approved the source, independent checkout sequence and matching lockfile. No new findings.",
+    "nextOwner": "QA",
+    "source": "WorkExecutionAttempts 636565d3-633d-48a6-882a-419702fbc2fb"
+  },
+  {
+    "id": "release-checkout-19",
+    "observedAt": "2026-12-25T07:07:48.736510Z",
+    "from": "QA",
+    "to": "QA evidence journal",
+    "purpose": "Perform independent release verification on 09d237be",
+    "result": "A new request verified all 12 files and five steps with matching lock hashes and both Chromium renders.",
+    "nextOwner": "QA",
+    "source": "qa.vite-launch.v2 aed41daf-fa6b-4251-a407-37401786eb0b"
+  },
+  {
+    "id": "release-qa-19",
+    "observedAt": "2026-12-25T07:08:42.909512Z",
+    "from": "QA",
+    "to": "Headquarters",
+    "purpose": "Assess #19 against release acceptance criteria",
+    "result": "Approved all six release criteria using the independent release run.",
+    "nextOwner": "Producer",
+    "source": "WorkExecutionAttempts ed68c768-8911-451c-a9d5-d5b111ceebaf"
+  },
+  {
+    "id": "release-manager-19",
+    "observedAt": "2026-12-25T07:09:27.028445Z",
+    "from": "Producer",
+    "to": "Headquarters",
+    "purpose": "Review the full candidate and accepted QA evidence",
+    "result": "Manager review approved the same 69f12b90 candidate.",
+    "nextOwner": "Headquarters",
+    "source": "WorkExecutionAttempts 2dc5ac37-3303-48d4-bfe3-13079d27df2c"
+  },
+  {
+    "id": "accepted-release-19",
+    "observedAt": "2026-12-25T07:09:27.706617Z",
+    "from": "Headquarters",
+    "to": "Producer",
+    "purpose": "Complete #19 with the approved release",
+    "result": "Acceptance recorded and the ticket completed. The only completed release promotion points to 09d237be.",
+    "nextOwner": "Producer",
+    "source": "WorkDeliveryExecutions 82343c2a-6613-4232-baa6-381173e01597, WorkDeliveryPromotions db7db574-f8ae-44b2-a489-999092f4d7fe, WorkLifecycleEvents for 2264ee2c-4987-4f03-945f-52564e62f3a0"
+  },
+  {
+    "id": "resolved-findings-current-19",
+    "observedAt": "2026-12-25T07:09:35.101040Z",
+    "from": "Producer",
+    "to": "Headquarters",
+    "purpose": "Reconcile the current correction with acceptance",
+    "result": "All three findings for 69f12b90 resolved. The rejected execution remains superseded with zero promotions.",
+    "nextOwner": "Producer",
+    "source": "WorkDeliveryFinding for plan f8ebd507-ea7d-4e4c-ba59-5ff0dc2b81ac"
+  },
+  {
+    "id": "resolved-findings-earlier-19",
+    "observedAt": "2026-12-25T07:09:41.881371Z",
+    "from": "Producer",
+    "to": "Headquarters",
+    "purpose": "Reconcile the earlier correction with acceptance",
+    "result": "All three findings for 54d2b8e9 resolved. The rejected execution remains superseded with zero promotions.",
+    "nextOwner": "Producer",
+    "source": "WorkDeliveryFinding for plan 29cee667-1d99-4e07-a876-982ba8f10dfe"
+  },
+  {
+    "id": "sprint-two-remaining-findings",
+    "observedAt": "2026-12-25T07:48:34.519617Z",
+    "from": "Producer",
+    "to": "Headquarters",
+    "purpose": "Reconcile the original two correction plans",
+    "result": "Two older findings remained open. Headquarters rejected the technical approval on the completed repairs because it expected the QA outcome.",
+    "nextOwner": "Headquarters",
+    "source": "Periodic review 18884035-4ffa-e699-295b-192a06f0d285 and captured stages on #20 and #23"
+  },
+  {
+    "id": "sprint-two-isolated-recovery",
+    "observedAt": "2026-12-25T07:53:47.636313Z",
+    "from": "Operator",
+    "to": "Isolated agent harness",
+    "purpose": "Verify restart recovery from the saved closeout",
+    "result": "Both findings resolved. Sprint 2 closed once. A live model deferred #35 and Producer leased #34 in the existing Sprint 3. Redelivery created no duplicate lease.",
+    "nextOwner": "Release operator",
+    "source": "Live_saved_sprint_closes_and_starts_successor, isolated execution 70d61726-722a-4353-af8b-f226c66b7178"
+  },
+  {
+    "id": "sprint-two-live-boundary",
+    "observedAt": "2026-12-25T07:54:00.592418Z",
+    "from": "Operator",
+    "to": "Headquarters",
+    "purpose": "Check the deployment boundary without modifying the company",
+    "result": "The running company still had two open findings. Sprint 2 remained at revision 13 and Sprint 3 at revision 1.",
+    "nextOwner": "Release operator",
+    "source": "WorkSprints and WorkDeliveryFinding read-only query"
+  },
+  {
+    "id": "hq-closeout-pushed",
+    "observedAt": "2026-12-25T08:37:23Z",
+    "from": "Operator",
+    "to": "Headquarters",
+    "purpose": "Commit the tested review and availability fixes",
+    "result": "Committed ad4254a3. GitHub accepted the direct push and reported a pull-request rule bypass.",
+    "nextOwner": "Visual Studio operator",
+    "source": "Headquarters ad4254a3c4ce5ffab18925262187d36b4cbf21c9"
+  },
+  {
+    "id": "producer-closeout-published",
+    "observedAt": "2026-12-25T08:39:05Z",
+    "from": "GitHub Actions",
+    "to": "Installed Agents catalog",
+    "purpose": "Publish Producer 6.46.1",
+    "result": "Tag and both release assets published from 35ffe099.",
+    "nextOwner": "Operator",
+    "source": "https://github.com/CrosswiredStudios/CSweet.Agent.Producer.VideoGame/actions/runs/51756550428"
+  },
+  {
+    "id": "sprint-two-closeout-inner",
+    "observedAt": "2026-12-25T08:40:16.512683Z",
+    "from": "Gabriel Reyes",
+    "to": "Headquarters",
+    "purpose": "Resolve retained corrective evidence",
+    "result": "Finding 2c2094b4 resolved after the Headquarters restart.",
+    "nextOwner": "Gabriel Reyes",
+    "source": "WorkDeliveryFinding 2c2094b4-422f-4f9c-b753-a9db28f8c762"
+  },
+  {
+    "id": "sprint-two-closeout-outer",
+    "observedAt": "2026-12-25T08:40:25.718479Z",
+    "from": "Gabriel Reyes",
+    "to": "Headquarters",
+    "purpose": "Resolve the remaining original finding",
+    "result": "All eight findings resolved.",
+    "nextOwner": "Work orchestrator",
+    "source": "WorkDeliveryFinding 181ebe8f-605e-456e-a005-785184f8c9eb"
+  },
+  {
+    "id": "sprint-two-completed",
+    "observedAt": "2026-12-25T08:40:29.830116Z",
+    "from": "Work orchestrator",
+    "to": "Producer",
+    "purpose": "Complete the held sprint",
+    "result": "Sprint 2 completed at revision 14 with one snapshot and no extra release promotion.",
+    "nextOwner": "Producer",
+    "source": "WorkSprintExecution a7ca3917-dbfc-4f2d-96f2-ecf4d59b9dac"
+  },
+  {
+    "id": "producer-6461-install",
+    "observedAt": "2026-12-25T08:41:47.328367Z",
+    "from": "Operator",
+    "to": "Installed Agents",
+    "purpose": "Apply published Producer 6.46.1",
+    "result": "GitHub release digest matched the installed version and no new permissions were requested.",
+    "nextOwner": "Producer runtime",
+    "source": "AgentPackageVersions 35ffe099e8dabf409af736d81bda4bc60f696e78"
+  },
+  {
+    "id": "producer-6461-session",
+    "observedAt": "2026-12-25T08:44:41.906466Z",
+    "from": "Office",
+    "to": "Gabriel Reyes",
+    "purpose": "Start the released runtime",
+    "result": "After waiting for a slot, the 6.46.1 workload connected at the published digest and applied its pending configuration.",
+    "nextOwner": "Producer",
+    "source": "AgentRuntimeInstance 3dd26479-75f8-422c-b967-bd73680aa0d4"
+  },
+  {
+    "id": "sprint-three-superseded-estimate",
+    "observedAt": "2026-12-25T08:44:56.997403Z",
+    "from": "Gabriel Reyes",
+    "to": "Personal board",
+    "purpose": "Check the superseded planning request",
+    "result": "The older request completed at revision 335 when Producer found the current replacement.",
+    "nextOwner": "Gabriel Reyes",
+    "source": "Reconcile sprint staffing, revision 335"
+  },
+  {
+    "id": "sprint-three-staffed",
+    "observedAt": "2026-12-25T08:45:20.040545Z",
+    "from": "Gabriel Reyes",
+    "to": "Neon Breaker",
+    "purpose": "Prepare the existing draft",
+    "result": "The current commitment completed at revision 22 with one executable item for two points.",
+    "nextOwner": "Gabriel Reyes",
+    "source": "Reconcile sprint staffing, revision 22"
+  },
+  {
+    "id": "sprint-three-start",
+    "observedAt": "2026-12-25T08:45:26.764809Z",
+    "from": "Gabriel Reyes",
+    "to": "Work orchestrator",
+    "purpose": "Start the planned successor after preflight",
+    "result": "The original Sprint 3 activated at revision 3. One execution was created for the sprint, with #34 assigned to Gabriel.",
+    "nextOwner": "Gabriel Reyes",
+    "source": "WorkSprintExecution 7155ad63-d531-4c02-9c91-7fedabd4f9f3"
+  },
+  {
+    "id": "sprint-three-pickup",
+    "observedAt": "2026-12-25T08:49:58.788568Z",
+    "from": "Gabriel Reyes",
+    "to": "Work orchestrator",
+    "purpose": "Claim the first execution of #34",
+    "result": "Producer 6.46.1 picked up the two-point task on its first attempt. No ticket retry, reassignment or forced wake was issued.",
+    "nextOwner": "Gabriel Reyes",
+    "source": "AgentWorkItem bff6ad91-ee8d-409c-9cca-81cac5bb1273 and WorkExecutionAttempt aebe53ad-0ab8-4299-a61a-cef751d32c5c"
+  },
+  {
+    "id": "sprint-three-qa-pickup",
+    "observedAt": "2026-12-25T08:50:25.798395Z",
+    "from": "Gabriel Reyes",
+    "to": "Rohan Desai",
+    "purpose": "Independently check #34",
+    "result": "The specialist stage completed at 08:50:21. QA picked up the submitted work four seconds later.",
+    "nextOwner": "Rohan Desai",
+    "source": "WorkExecutionAttempt c178963f-2173-4714-9580-360fa2713a82"
+  }
+  ]
+}

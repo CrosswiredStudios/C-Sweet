@@ -90,6 +90,7 @@
         <label>Decision note <input maxlength="512" @bind="_reason" /></label>
         @if (queue.Reviews.Items.Any(x => x.State == "Pending"))
         {
+            <p>Project approval includes downloading the exact public npm packages shown, verified against their integrity hashes.</p>
             <MudButton Disabled="_busy" OnClick="SelectPage">Select pending on this page</MudButton>
             <MudButton Disabled="@(_busy || _selected.Count == 0)" OnClick='() => Decide("Approved")'>Approve @_selected.Count for project</MudButton>
             <MudButton Disabled="@(_busy || _selected.Count == 0 || queue.Reviews.Items.Any(x => _selected.Contains(x.Id) && x.OperationId == null))"

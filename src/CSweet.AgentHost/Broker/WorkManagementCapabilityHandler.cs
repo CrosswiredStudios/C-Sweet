@@ -422,8 +422,13 @@ public sealed partial class WorkManagementCapabilityHandler(
         try
         {
             var outcome = JsonSerializer.Deserialize<Wire.WorkExecutionOutcomeV1>(attempt.ResultJson, JsonOptions);
+            // A completed review can stop the stage when the rework budget is spent.
+            // Preserve the accepted verdict without representing the stage as complete.
             return outcome?.StageExecutionId == stage.Id && outcome.AttemptId == attempt.Id &&
-                outcome.Disposition == stage.Status &&
+                (outcome.Disposition == stage.Status ||
+                 stage.Status == "Blocked" && stage.StageKey is "quality" or "technical-review" &&
+                 outcome.Disposition == Wire.WorkExecutionDispositions.Completed &&
+                 outcome.OutcomeCode is "failed" or "changes_requested" or "rejected") &&
                 outcome.OutcomeCode == stage.LastOutcomeCode ? outcome : null;
         }
         catch (JsonException) { return null; }

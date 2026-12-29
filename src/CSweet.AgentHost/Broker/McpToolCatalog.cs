@@ -75,7 +75,7 @@ public sealed class McpToolCatalog(
         Read(W.WorkDeliveryCapabilities.Read, "read_delivery_plans", "Discover bounded, authorized project releases and their exact current scope."),
         Read(W.WorkDeliveryCapabilities.Evidence, "read_delivery_evidence", "Read exact candidate revisions or an authorized immutable repository snapshot."),
         Write(W.WorkDeliveryCapabilities.Configure, "configure_delivery_plan", "Define or amend release scope, assignments and explicit integration branches."),
-        Write(W.WorkDeliveryCapabilities.Control, "control_delivery_plan", "Assigned manager activation, pause, resume or cancellation of a delivery plan."),
+        Write(W.WorkDeliveryCapabilities.Control, "control_delivery_plan", "Assigned manager activation, pause, resume, cancellation or return-review-criteria. For a stalled document review, bind misplaced failed criteria to existing linked open issues and request fresh independent review."),
         Write(W.WorkDeliveryCapabilities.Accept, "accept_delivery_candidate", "Assigned manager decision on the exact epic or release candidate and criteria."),
         Write(W.WorkDeliveryCapabilities.Review, "review_delivery_candidate", "Assigned independent human review with exact candidate and criterion evidence."),
         Write(W.WorkDeliveryCapabilities.Recover, "recover_delivery_promotion", "Resume unfinished delivery operations while preserving successful promotion receipts."),

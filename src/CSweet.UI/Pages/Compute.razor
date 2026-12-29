@@ -60,11 +60,13 @@
                     }
                     </ul>
                 </details>
-                <p>One-time access ends after success. Project approval lets authorized agents reuse these exact packages until revoked.</p>
+                <p>These controls allow downloads only. Approving public npm libraries for this project in
+                    <a href="@($"/organizations/{OrganizationId:D}/command-center")">Overview</a> includes their exact downloads.
+                    One-time access ends after success. Project access covers these exact downloads until revoked.</p>
                 <MudButton Color="Color.Primary" Variant="Variant.Outlined" Disabled="_grantBusy.HasValue"
-                    OnClick="@(() => SetRestoreAsync(resource.Id, resource.LatestOperation!.Id, true, true))">Approve packages for project</MudButton>
+                    OnClick="@(() => SetRestoreAsync(resource.Id, resource.LatestOperation!.Id, true, true))">Allow downloads for project</MudButton>
                 <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="_grantBusy.HasValue"
-                           OnClick="@(() => SetRestoreAsync(resource.Id, resource.LatestOperation!.Id, true))">Allow this package restore</MudButton>
+                           OnClick="@(() => SetRestoreAsync(resource.Id, resource.LatestOperation!.Id, true))">Allow this download once</MudButton>
             </MudAlert>
         }
         @foreach (var policy in dashboard.PackageApprovals)

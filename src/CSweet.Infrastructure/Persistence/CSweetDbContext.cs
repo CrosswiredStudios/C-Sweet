@@ -875,6 +875,7 @@ public sealed partial class CSweetDbContext : IdentityDbContext<ApplicationUser,
         (entry.Property(x => x.IsActive).IsModified ||
          entry.Property(x => x.DisplayName).IsModified ||
          entry.Property(x => x.EmployeeType).IsModified ||
+         entry.Property(x => x.ReportsToOrganizationUserId).IsModified ||
          entry.Property(x => x.RoleId).IsModified);
 
     private IReadOnlyCollection<Guid> ResolveActiveOrganizationRecipients(Guid organizationId)

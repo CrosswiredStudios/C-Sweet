@@ -115,21 +115,6 @@ public sealed partial class InternalGitRepositoryStore
             $"start\nverify refs/heads/{request.SourceBranch} {source}\nupdate refs/heads/{request.TargetBranch} {commit} {target}\ncreate {receiptRef} {commit}\nprepare\ncommit\n");
         return new(source, target, commit, true);
     }
-    private static async Task<FileStream> AcquireRepositoryLockAsync(string repository, CancellationToken ct)
-    {
-        for (var attempt = 0; attempt < 30; attempt++)
-        {
-            ct.ThrowIfCancellationRequested();
-            try { return new FileStream(repository + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
-            catch (IOException error) when (IsSharingViolation(error) && attempt < 29) { await Task.Delay(100, ct); }
-            catch (IOException error) when (IsSharingViolation(error)) { throw new RepositoryBusyException(error); }
-        }
-        throw new InvalidOperationException("Repository integration lock is unavailable.");
-    }
-
-    private static bool IsSharingViolation(IOException error) => OperatingSystem.IsWindows()
-        ? (error.HResult & 0xffff) is 32 or 33 // ERROR_SHARING_VIOLATION or ERROR_LOCK_VIOLATION
-        : (error.HResult & 0xffff) == (OperatingSystem.IsMacOS() ? 35 : 11); // EWOULDBLOCK
 
     private async Task<IReadOnlyList<string>> ManagedBranchesAsync(string repository, CancellationToken ct) =>
         (await RunAsync(repository, ["for-each-ref", "--format=%(symref)", "refs/csweet/managed/"], ct)).Split('\n', StringSplitOptions.RemoveEmptyEntries)

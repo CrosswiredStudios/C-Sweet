@@ -10,71 +10,110 @@
     else if (_review is { } review)
     {
         var definition = review.Definition;
-        <p><strong>@review.Proposer</strong> proposed automatic builds for <strong>@review.Repository</strong>.</p>
-        <p>@review.Reason</p>
-        <div class="facts">
-            @if (definition.Execution is { } execution)
+        <p class="overview">
+            <strong>@(Guid.TryParse(review.Proposer, out _) ? "The team" : review.Proposer)</strong>
+            wants a test version after each update. This won’t publish a release.
+            @if (definition.Execution != null && review.ApprovalHold == null && review.Declaration != null)
             {
-                <div><span>Declaration</span><code>@execution.Path</code></div>
-                <div><span>Compute</span>
-                    @if (execution.EnvironmentId is Guid guest)
+                <span>Build steps can change without another approval.</span>
+            }
+        </p>
+        @if (review.ApprovalHold is { } hold)
+        {
+            <p class="notice" role="status"><MudIcon Icon="@Icons.Material.Outlined.Lock" Size="Size.Small" /> @hold</p>
+        }
+        else if (definition.Execution != null && review.Declaration == null)
+        {
+            <p class="notice">
+                <MudIcon Icon="@Icons.Material.Outlined.WarningAmber" Size="Size.Small" />
+                <span><strong>Build steps aren’t available to review.</strong> Approval covers steps the team adds or changes later.</span>
+            </p>
+        }
+        else if (review.PreviewWarning is { } warning)
+        {
+            <p class="notice"><MudIcon Icon="@Icons.Material.Outlined.WarningAmber" Size="Size.Small" /> @warning</p>
+        }
+        <details class="inspection">
+            <summary><MudIcon Icon="@Icons.Material.Outlined.ExpandMore" Size="Size.Small" /> Build details</summary>
+            <dl class="context">
+                <dt>Pipeline revision @definition.Revision</dt>
+                <dd>@review.Reason</dd>
+                <dt>When it runs</dt>
+                <dd>On future integrations and for QA and release checks. Software and compute permissions stay separate.</dd>
+                @if (definition.Execution != null)
+                {
+                    <dt>What can change</dt>
+                    <dd>Each commit can specify different commands, resources and outputs.</dd>
+                }
+                <dt>Repository</dt>
+                <dd><code>@review.Repository</code>@if (!string.IsNullOrEmpty(review.Branch)) { <span> · @review.Branch</span> }</dd>
+                @if (review.PreviewWarning != null && (review.Declaration == null || review.ApprovalHold != null))
+                {
+                    <dt>Preview</dt>
+                    <dd>@review.PreviewWarning</dd>
+                }
+            </dl>
+            <div class="facts">
+                @if (definition.Execution is { } execution)
+                {
+                    <div><span>Declaration</span><code>@execution.Path</code></div>
+                    <div><span>Compute</span>
+                        @if (execution.EnvironmentId is Guid guest)
+                        {
+                            <span>Dedicated guest @guest · generation @execution.Generation</span>
+                        }
+                        else if (review.Declaration?.Steps.Length == 0)
+                        {
+                            <span>No commands in this snapshot</span>
+                        }
+                        else if (review.Declaration?.Environment is { } env)
+                        {
+                            <span>@env.Os · @env.Architecture · @env.Resources.CpuCount CPU · @env.Resources.MemoryMiB MiB RAM · @env.Resources.DiskMiB MiB disk · @env.LifetimeSeconds s</span>
+                        }
+                        else { <span>Commands require an isolated guest with an approved image</span> }
+                    </div>
+                }
+                else if (definition.Build is { } recipe)
+                {
+                    <div><span>Recipe</span><strong>@recipe.RecipeKey</strong></div>
+                    <div><span>Target</span><code>@recipe.TargetKey</code></div>
+                }
+                <div><span>Site directory</span><span>@Site(definition.WebRoot, definition.Execution != null)</span></div>
+            </div>
+            @if (review.Declaration is { } declaration)
+            {
+                <div class="preview">
+                    <strong>Current preview</strong> · @review.Branch · <code title="@review.Commit">@review.Commit?[..Math.Min(12, review.Commit.Length)]</code>
+                    @if (declaration.Steps.Length > 0)
                     {
-                        <span>Dedicated guest @guest · generation @execution.Generation</span>
+                        <ol aria-label="Build commands">
+                            @foreach (var step in declaration.Steps)
+                            {
+                                <li><code>@string.Join(" ", step.Argv.Select(Argument))</code> · @step.TimeoutSeconds s</li>
+                            }
+                        </ol>
                     }
-                    else if (review.Declaration?.Steps.Length == 0)
+                    else { <p>No build commands declared.</p> }
+                    @foreach (var output in declaration.Outputs)
                     {
-                        <span>No commands in this snapshot</span>
+                        <p>@(output.Kind == "static-site" ? "QA site" : "File") · <code>@output.Path</code></p>
                     }
-                    else if (review.Declaration?.Environment is { } env)
-                    {
-                        <span>@env.Os · @env.Architecture · @env.Resources.CpuCount CPU · @env.Resources.MemoryMiB MiB RAM · @env.Resources.DiskMiB MiB disk · @env.LifetimeSeconds s</span>
-                    }
-                    else { <span>Commands require an isolated guest with an approved image</span> }
+                    @if (declaration.Outputs.Length == 0) { <p>No outputs declared.</p> }
                 </div>
             }
-            else if (definition.Build is { } recipe)
-            {
-                <div><span>Recipe</span><strong>@recipe.RecipeKey</strong></div>
-                <div><span>Target</span><code>@recipe.TargetKey</code></div>
-            }
-            <div><span>Site directory</span><span>@Site(definition.WebRoot, definition.Execution != null)</span></div>
-        </div>
-        @if (review.PreviewWarning != null) { <p class="notice">@review.PreviewWarning</p> }
-        @if (review.Declaration is { } declaration)
-        {
-            <div class="preview">
-                <strong>Current preview</strong> · @review.Branch · <code title="@review.Commit">@review.Commit?[..Math.Min(12, review.Commit.Length)]</code>
-                @if (declaration.Steps.Length > 0)
+            <details class="configuration">
+                <summary>Technical details</summary>
+                <p>Proposed by @review.Proposer</p>
+                <p>Repository ID <code>@definition.RepositoryId</code></p>
+                @if (review.Commit != null) { <p>Preview commit <code>@review.Commit</code></p> }
+                <pre tabindex="0">@(JsonSerializer.Serialize<object?>(definition.Execution ?? (object?)definition.Build, Indented))</pre>
+                @if (review.Declaration != null)
                 {
-                    <ol aria-label="Build commands">
-                        @foreach (var step in declaration.Steps)
-                        {
-                            <li><code>@string.Join(" ", step.Argv.Select(Argument))</code> · @step.TimeoutSeconds s</li>
-                        }
-                    </ol>
+                    <pre tabindex="0">@JsonSerializer.Serialize(review.Declaration, Indented)</pre>
                 }
-                else { <p>No build commands declared.</p> }
-                @foreach (var output in declaration.Outputs)
-                {
-                    <p>@(output.Kind == "static-site" ? "QA site" : "File") · <code>@output.Path</code></p>
-                }
-                @if (declaration.Outputs.Length == 0) { <p>No outputs declared.</p> }
-            </div>
-        }
-        <p>Approval enables builds on future integrations and for QA and release checks. @if (definition.Execution != null)
-            { <span>Each build uses the declaration in that commit. Commands and outputs can change.</span> }
-            Software and compute permissions stay separate. This does not publish a release.</p>
-        <details>
-            <summary>Technical details</summary>
-            <p>Repository <code>@definition.RepositoryId</code> · @review.Branch</p>
-            @if (review.Commit != null) { <p>Preview commit <code>@review.Commit</code></p> }
-            <pre tabindex="0">@(JsonSerializer.Serialize<object?>(definition.Execution ?? (object?)definition.Build, Indented))</pre>
-            @if (review.Declaration != null)
-            {
-                <pre tabindex="0">@JsonSerializer.Serialize(review.Declaration, Indented)</pre>
-            }
+            </details>
+            @ReviewLinks
         </details>
-        @if (review.ApprovalHold != null) { <p class="notice" role="status">@review.ApprovalHold</p> }
         @if (_action == null)
         {
             <div class="actions">
@@ -103,17 +142,28 @@
         }
     }
     else if (_busy) { <p role="status">Reading the proposed pipeline…</p> }
-    @if (_problem != null) { <p role="alert">@_problem</p> }
-    @if (!_saved)
+    @if (_problem != null)
     {
-        <div class="links">
-            <button type="button" disabled="@_busy" @onclick="ReloadAsync">Refresh review</button>
-            @if (!InDelivery) { <a href="@($"/organizations/{OrganizationId}/projects/{ProjectId}?tab=delivery")">View delivery</a> }
-        </div>
+        <p role="alert">@_problem</p>
+        @ReviewLinks
     }
 </section>
 
 @code {
+    public const string Question = "Allow automatic builds?";
+
+    private RenderFragment ReviewLinks => @<div class="links">
+        <button type="button" disabled="@_busy" @onclick="ReloadAsync">
+            <MudIcon Icon="@Icons.Material.Outlined.Refresh" Size="Size.Small" /> Refresh review
+        </button>
+        @if (!InDelivery)
+        {
+            <a href="@($"/organizations/{OrganizationId}/projects/{ProjectId}?tab=delivery")">
+                View delivery <MudIcon Icon="@Icons.Material.Outlined.ArrowForward" Size="Size.Small" />
+            </a>
+        }
+    </div>;
+
     [Parameter] public Guid OrganizationId { get; set; }
     [Parameter] public Guid ProjectId { get; set; }
     [Parameter] public long Revision { get; set; }

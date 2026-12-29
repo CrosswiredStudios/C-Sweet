@@ -1,0 +1,135 @@
+@using CSweet.Contracts.Core
+@inject HttpClient Http
+@inject IAppLocalizer L
+@inject UserTime Time
+@implements IDisposable
+
+<div class="manager-update">
+    <span class="label"><MudIcon Icon="@Icons.Material.Outlined.ChatBubbleOutline" Size="Size.Small" />
+        @L["Portfolio.ManagerUpdate"]</span>
+    <div class="summary" aria-live="polite" aria-atomic="true">
+        @if (Project.LatestLeadUpdate is { } update)
+        {
+            <span>@Preview(update.Data.Summary)</span>
+        }
+        @if (Busy)
+        {
+            <small class="working">@L["Portfolio.GettingUpdate"]</small>
+        }
+        else if (_error != null || Project.StatusChat?.Failed == true)
+        {
+            <small class="error">@L[_error ?? "Portfolio.UpdateFailed"]</small>
+        }
+        else if (Project.LatestLeadUpdate is null)
+        {
+            <small>@L[Project.StatusChat == null ? "Portfolio.UpdateUnavailable" : "Portfolio.NoUpdate"]</small>
+        }
+    </div>
+    <div class="actions">
+        @if (Project.LatestLeadUpdate is { } latest)
+        {
+            @if (Project.StatusChat is { ChatId: Guid chat, MessageId: Guid message })
+            {
+                <a href="@($"/organizations/{OrganizationId:D}/communications/{chat:D}?message={message:D}")"
+                   title="@L["Portfolio.ViewUpdate"]" aria-label="@($"{L["Portfolio.ViewUpdate"]} · {Time.Format(latest.PublishedAt)}")">
+                    <time datetime="@latest.PublishedAt.ToString("O")">@Stamp(latest.PublishedAt)</time>
+                    <MudIcon Icon="@Icons.Material.Outlined.OpenInNew" Size="Size.Small" />
+                </a>
+            }
+            else
+            {
+                <time title="@($"{latest.ReporterName} · {Time.Format(latest.PublishedAt)}")"
+                      datetime="@latest.PublishedAt.ToString("O")">@Stamp(latest.PublishedAt)</time>
+            }
+        }
+        @if (Project.StatusChat is { ChatId: Guid conversation, MessageId: null })
+        {
+            <a href="@($"/organizations/{OrganizationId:D}/communications/{conversation:D}")"
+               title="@L["Portfolio.ViewChat"]" aria-label="@L["Portfolio.ViewChat"]"><MudIcon Icon="@Icons.Material.Outlined.Forum" Size="Size.Small" /></a>
+        }
+        @if (Project.StatusChat != null)
+        {
+            <span title="@ButtonTitle">
+                <button type="button" disabled="@(Busy || CoolingDown)" @onclick="RequestAsync"
+                        aria-label="@($"{ButtonTitle} · {Project.Name}")">
+                    @if (Busy) { <MudProgressCircular Indeterminate="true" Size="Size.Small" aria-hidden="true" /> }
+                    else { <MudIcon Icon="@Icons.Material.Outlined.Refresh" Size="Size.Small" /> }
+                </button>
+            </span>
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public Guid OrganizationId { get; set; }
+    [Parameter, EditorRequired] public ProjectPortfolioItem Project { get; set; } = default!;
+    [Parameter] public EventCallback Changed { get; set; }
+    private readonly CancellationTokenSource _lifetime = new();
+    private Guid? _unconfirmed;
+    private bool _sending;
+    private string? _error;
+    private DateTimeOffset? _until;
+    private bool Busy => _sending || Project.StatusChat?.Pending == true;
+    private bool CoolingDown => _until > DateTimeOffset.UtcNow;
+    private string ButtonTitle => Busy ? L["Portfolio.GettingUpdate"] : CoolingDown
+        ? L.Format("Portfolio.UpdateAfter", new { time = Time.Format(_until, "T") }) : L["Portfolio.RequestUpdate"];
+    private string Stamp(DateTimeOffset value) => $"{Time.Format(value, "MMM d")} · {Time.Format(value, "t")}";
+
+    // Older published dashboard reports may contain paragraphs. Keep their full text in Overview.
+    internal static string Preview(string text)
+    {
+        var trimmed = text.Trim();
+        var end = System.Text.RegularExpressions.Regex.Match(trimmed, @"[.!?](?=\s|$)|[。！？]|\r|\n");
+        if (end.Success) trimmed = trimmed[..(end.Index + 1)].TrimEnd();
+        return trimmed.Length <= 160 ? trimmed : trimmed[..(char.IsHighSurrogate(trimmed[158]) ? 158 : 159)].TrimEnd() + "…";
+    }
+
+    protected override void OnParametersSet()
+    {
+        if (Project.StatusChat?.Pending == true || Project.StatusChat?.NextRequestAt > _until.GetValueOrDefault())
+        {
+            _error = null;
+            _unconfirmed = null;
+        }
+        if (_until != Project.StatusChat?.NextRequestAt)
+        {
+            _until = Project.StatusChat?.NextRequestAt;
+            if (CoolingDown) _ = EnableAfterCooldownAsync(_until!.Value, _lifetime.Token);
+        }
+    }
+
+    private async Task EnableAfterCooldownAsync(DateTimeOffset until, CancellationToken token)
+    {
+        try
+        {
+            var delay = until - DateTimeOffset.UtcNow;
+            if (delay > TimeSpan.Zero) await Task.Delay(delay + TimeSpan.FromMilliseconds(50), token);
+            if (!token.IsCancellationRequested && _until == until) await InvokeAsync(StateHasChanged);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+    }
+
+    private async Task RequestAsync()
+    {
+        if (Busy || CoolingDown || Project.StatusChat == null || Project.AccountableManagerOrganizationUserId is not Guid manager) return;
+        _sending = true;
+        _error = null;
+        var token = _lifetime.Token;
+        try
+        {
+            using var response = await Http.PostAsJsonAsync($"api/core/organizations/{OrganizationId:D}/workstreams/{Project.Id:D}/status-requests",
+                new RequestProjectStatus(_unconfirmed ??= Guid.NewGuid(), manager), token);
+            _unconfirmed = null;
+            if (!response.IsSuccessStatusCode && response.StatusCode != System.Net.HttpStatusCode.TooManyRequests)
+                _error = response.StatusCode == System.Net.HttpStatusCode.Conflict ? "Portfolio.ManagerBusy" : "Portfolio.UpdateFailed";
+        }
+        catch (Exception e) when (e is HttpRequestException or OperationCanceledException)
+        {
+            _error = "Portfolio.UpdateFailed";
+        }
+        finally { _sending = false; }
+        if (!token.IsCancellationRequested) await Changed.InvokeAsync();
+    }
+
+    public void Dispose() { _lifetime.Cancel(); _lifetime.Dispose(); }
+}

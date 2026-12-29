@@ -9,7 +9,8 @@ namespace CSweet.Infrastructure.WorkManagement;
 
 internal static partial class WorkOrchestrationBoardState
 {
-    private static async Task SynchronizeTaskArtifactGrantsAsync(CSweetDbContext db, WorkSprintExecution execution, DateTimeOffset now, CancellationToken ct)
+    private static async Task SynchronizeTaskArtifactGrantsAsync(CSweetDbContext db, WorkSprintExecution execution,
+        DateTimeOffset now, CancellationToken ct, WorkDeliveryPlan? amendedPlan)
     {
         // Claim processing starts with only the leased stage tracked. Missing navigation
         // entries are not evidence that the producer or other active reviews disappeared.
@@ -26,8 +27,18 @@ internal static partial class WorkOrchestrationBoardState
         foreach (var item in execution.Items)
         {
             if (execution.Status != WorkSprintExecutionStatus.Active || item.WorkItem?.DeliverySpecificationJson is not { } deliveryJson ||
-                JsonSerializer.Deserialize<WorkItemDeliverySpecification>(deliveryJson, JsonOptions) is not { DeliveryKind: "Artifact", DeliveryPlanId: not null }) continue;
-            try { await WorkDeliveryTaskAuthorization.RequireAsync(db, item.WorkItem, ct); }
+                JsonSerializer.Deserialize<WorkItemDeliverySpecification>(deliveryJson, JsonOptions) is not
+                    { DeliveryKind: "Artifact", DeliveryPlanId: Guid planId } delivery) continue;
+            try
+            {
+                // A manager may have just repinned the exact task in this transaction. The database
+                // still holds the preceding revision until the grant and delivery outboxes commit.
+                if (amendedPlan is { Status: "Active" } && amendedPlan.Id == planId &&
+                    amendedPlan.OrganizationId == execution.OrganizationId && delivery.RepositoryId == Guid.Empty &&
+                    string.IsNullOrEmpty(delivery.BaseBranch))
+                    await WorkDeliveryTaskAuthorization.RequirePinnedInputsAsync(db, amendedPlan, item.WorkItem, ct);
+                else await WorkDeliveryTaskAuthorization.RequireAsync(db, item.WorkItem, ct);
+            }
             catch (Exception error) when (error is InvalidOperationException or UnauthorizedAccessException or ArgumentException) { continue; }
             var qa = item.Stages.SingleOrDefault(x => x.StageKey == item.CurrentStageKey && x.Traversal == item.Traversal && x.StageKey == "quality" &&
                 x.Status is WorkStageExecutionStatus.Pending or WorkStageExecutionStatus.Dispatching or WorkStageExecutionStatus.Running or WorkStageExecutionStatus.WaitingForHuman);

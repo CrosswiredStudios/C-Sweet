@@ -49,13 +49,7 @@ public static class WorkstreamProfileWorkTypeCatalog
     {
         var type = Read(definitionJson, boardProfileKey).SingleOrDefault(x => x.Key == typeKey)
             ?? throw new ArgumentException($"Unknown Workstream-profile work item type '{typeKey}'.");
-        if (parentTypeKey is null)
-        {
-            if (type.Kind is not (WorkItemKinds.Initiative or WorkItemKinds.Epic) && type.PermittedParentTypeKeys.Count > 0)
-                throw new ArgumentException($"Work item type '{typeKey}' requires a compatible parent.");
-        }
-        else if (!type.PermittedParentTypeKeys.Contains(parentTypeKey, StringComparer.Ordinal))
-            throw new ArgumentException($"Work item type '{typeKey}' cannot be parented by '{parentTypeKey}'.");
+        PlatformWorkTypeCatalog.RequireCompatibleParent(type, parentTypeKey);
         return type;
     }
 

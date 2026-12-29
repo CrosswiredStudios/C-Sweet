@@ -17,23 +17,25 @@ public sealed partial class ComputeBroker(CSweetDbContext db, IComputeTemplateCa
 {
     internal static readonly JsonSerializerOptions Json = ComputeProtocol.Json;
 
-    public Task<ComputeEnvironmentView> RequestAsync(Guid organizationId, Guid installationId,
+    public async Task<ComputeEnvironmentView> RequestAsync(Guid organizationId, Guid installationId,
         RequestComputeEnvironment request, CancellationToken token) =>
-        RequestAuditedAsync(organizationId, installationId, request, false, token);
+        await RequestAuditedAsync(organizationId, installationId, request, null, token)
+            ?? throw new OfficeCapacityUnavailableException();
 
-    internal Task<ComputeEnvironmentView> RequestProjectGuestAsync(Guid org, Guid installation,
-        RequestComputeEnvironment request, CancellationToken token) =>
-        RequestAuditedAsync(org, installation, request, true, token);
+    internal Task<ComputeEnvironmentView?> RequestProjectGuestAsync(Guid org, Guid installation,
+        RequestComputeEnvironment request, Action<DateTimeOffset> onCapacityWait, CancellationToken token) =>
+        RequestAuditedAsync(org, installation, request, onCapacityWait, token);
 
-    private async Task<ComputeEnvironmentView> RequestAuditedAsync(Guid organizationId, Guid installationId,
-        RequestComputeEnvironment request, bool projectGuest, CancellationToken token)
+    private async Task<ComputeEnvironmentView?> RequestAuditedAsync(Guid organizationId, Guid installationId,
+        RequestComputeEnvironment request, Action<DateTimeOffset>? onCapacityWait, CancellationToken token)
     {
+        var projectGuest = onCapacityWait != null;
         try
         {
             if (projectGuest != (request.DesiredEnvironmentKey?.StartsWith(RepositoryGuest.Prefix, StringComparison.Ordinal) == true) ||
                 projectGuest != (request.IdempotencyKey?.StartsWith(RepositoryGuest.Prefix, StringComparison.Ordinal) == true))
                 throw new UnauthorizedAccessException("Reserved project guest key.");
-            return await RequestCoreAsync(organizationId, installationId, request, token);
+            return await RequestCoreAsync(organizationId, installationId, request, onCapacityWait, token);
         }
         catch (Exception error) when (error is UnauthorizedAccessException or ArgumentException or InvalidOperationException)
         {
@@ -48,8 +50,8 @@ public sealed partial class ComputeBroker(CSweetDbContext db, IComputeTemplateCa
         }
     }
 
-    private async Task<ComputeEnvironmentView> RequestCoreAsync(Guid organizationId, Guid installationId,
-        RequestComputeEnvironment request, CancellationToken token)
+    private async Task<ComputeEnvironmentView?> RequestCoreAsync(Guid organizationId, Guid installationId,
+        RequestComputeEnvironment request, Action<DateTimeOffset>? onCapacityWait, CancellationToken token)
     {
         if (request.WorkstreamId == Guid.Empty || !Key(request.DesiredEnvironmentKey) || !Key(request.IdempotencyKey) ||
             request.Specification is not { IsValid: true }) throw new ArgumentException("A bounded compute specification and stable keys are required.");
@@ -123,8 +125,11 @@ public sealed partial class ComputeBroker(CSweetDbContext db, IComputeTemplateCa
                     x.Enabled && x.TemplateId == spec.TemplateId).Select(x => x.TemplateJson).SingleOrDefaultAsync(token);
                 if (definition != null && JsonSerializer.Deserialize<ComputeTemplate>(definition, Json) is { Enabled: true } approved && approved.Matches(spec))
                 {
+                    // Commit the caller's wait and the Office demand together. No provision
+                    // receipt exists yet, so the same request key can resume on availability.
+                    onCapacityWait?.Invoke(now);
                     await WaitForOfficeCapacityAsync(organizationId, installationId, request.WorkstreamId, transaction, token);
-                    throw new OfficeCapacityUnavailableException();
+                    return null;
                 }
             }
             if (registered is null) throw new InvalidOperationException("No approved compute template is available.");
@@ -176,9 +181,17 @@ public sealed partial class ComputeBroker(CSweetDbContext db, IComputeTemplateCa
         if (transaction != null) await transaction.CommitAsync(token);
     }
 
-    internal async Task RequireActorAsync(Guid organizationId, Guid installationId, Guid workstreamId, string action, CancellationToken token, Guid? environmentId = null)
+    internal Task RequireActorAsync(Guid organizationId, Guid installationId, Guid workstreamId, string action, CancellationToken token, Guid? environmentId = null) =>
+        RequireActorActionsAsync(organizationId, installationId, workstreamId, [action], token, environmentId);
+
+    // One fresh actor and project check per request. All capabilities must belong to that same installation.
+    internal async Task RequireActorActionsAsync(Guid organizationId, Guid installationId, Guid workstreamId,
+        IReadOnlyList<string> actions, CancellationToken token, Guid? environmentId)
     {
-        if (action is not (InfrastructureActions.Read or InfrastructureActions.List or InfrastructureActions.Stop or InfrastructureActions.Destroy))
+        if (actions.Count == 0) throw new UnauthorizedAccessException("A compute capability is required.");
+        var requiresProject = actions.Any(action => action is not
+            (InfrastructureActions.Read or InfrastructureActions.List or InfrastructureActions.Stop or InfrastructureActions.Destroy));
+        if (requiresProject)
         {
             // Admissions hold a shared business-row lock until their transaction
             // commits. Persisting deletion intent waits for earlier admissions, and
@@ -191,33 +204,40 @@ public sealed partial class ComputeBroker(CSweetDbContext db, IComputeTemplateCa
             if (organization?.Status is OrganizationStatus.Deleting or OrganizationStatus.DeletionFailed)
                 throw new InvalidOperationException("The business is being deleted; new compute activity is unavailable.");
         }
-        var installation = await db.AgentInstallations.AsNoTracking().Include(x => x.Grant).SingleOrDefaultAsync(x => x.Id == installationId &&
-            x.IsEnabled && x.RevisionStatus == PluginRevisionStatus.Active && x.SetupState == PluginSetupState.Ready, token);
+        var installation = await db.AgentInstallations.AsNoTracking().Where(x => x.Id == installationId &&
+                x.IsEnabled && x.RevisionStatus == PluginRevisionStatus.Active && x.SetupState == PluginSetupState.Ready)
+            .Select(x => new { x.BusinessId, x.Grant!.RequiredCapabilitiesJson }).SingleOrDefaultAsync(token);
         if (installation is null || !Guid.TryParse(installation.BusinessId, out var business) || business != organizationId ||
-            JsonSerializer.Deserialize<string[]>(installation.Grant?.RequiredCapabilitiesJson ?? "[]")?.Contains(action, StringComparer.Ordinal) != true)
+            JsonSerializer.Deserialize<string[]>(installation.RequiredCapabilitiesJson ?? "[]") is not { } capabilities ||
+            !actions.All(action => capabilities.Contains(action, StringComparer.Ordinal)))
             throw new UnauthorizedAccessException("The installation does not have this compute capability.");
-        var actor = await db.CoreOrganizationUsers.AsNoTracking().SingleOrDefaultAsync(x => x.OrganizationId == organizationId &&
-            x.AgentInstallationId == installationId && x.IsActive && x.ArchivedAt == null && x.EmployeeType == EmployeeType.Agent, token)
+        var actor = await db.CoreOrganizationUsers.AsNoTracking().Where(x => x.OrganizationId == organizationId &&
+                x.AgentInstallationId == installationId && x.IsActive && x.ArchivedAt == null && x.EmployeeType == EmployeeType.Agent)
+            .Select(x => new { x.Id, Legacy = environmentId.HasValue && db.LegacyProjectComputeAuthorizations.Any(a =>
+                a.OrganizationId == organizationId && a.InstallationId == installationId && a.EnvironmentId == environmentId) })
+            .SingleOrDefaultAsync(token)
             ?? throw new UnauthorizedAccessException("A current agent employee is required.");
-        var workstream = await db.Workstreams.AsNoTracking().SingleOrDefaultAsync(x => x.Id == workstreamId && x.OrganizationId == organizationId, token)
+        var workstream = await db.Workstreams.AsNoTracking().Where(x => x.Id == workstreamId && x.OrganizationId == organizationId)
+            .Select(x => new {
+                Allowed = x.AccountableManagerOrganizationUserId == actor.Id ||
+                    db.WorkstreamSupervisionAssignments.Any(s => s.WorkstreamId == x.Id &&
+                        s.SupervisorOrganizationUserId == actor.Id && s.EndsAt == null) ||
+                    db.WorkstreamTeamAssignments.Any(t => t.WorkstreamId == x.Id && t.EndsAt == null &&
+                        db.TeamMemberships.Any(m => m.TeamId == t.TeamId && m.OrganizationUserId == actor.Id && m.EndedAt == null))
+            }).SingleOrDefaultAsync(token)
             ?? throw new UnauthorizedAccessException("The Workstream is unavailable.");
         var projectPolicy = new CSweet.Infrastructure.Core.ProjectWorkPolicy(db, clock);
-        var legacyEnvironment = environmentId.HasValue && await db.LegacyProjectComputeAuthorizations.AnyAsync(x => x.OrganizationId == organizationId && x.InstallationId == installationId && x.EnvironmentId == environmentId, token) &&
+        var legacyEnvironment = actor.Legacy &&
             await db.CoreWorkTasks.AnyAsync(t => t.OrganizationId == organizationId && t.AssignedAgentInstallationId == installationId && t.ArchivedAt == null &&
                 t.Status != CSweet.Domain.Core.WorkTaskStatus.Completed && t.Status != CSweet.Domain.Core.WorkTaskStatus.Cancelled &&
                 db.LegacyDevelopmentAuthorizations.Any(a => a.WorkItemId == t.Id && a.OrganizationId == organizationId), token);
-        if (action is not (InfrastructureActions.Read or InfrastructureActions.List or InfrastructureActions.Stop or InfrastructureActions.Destroy) &&
-            !legacyEnvironment && await projectPolicy.RequiresProjectAsync(organizationId, installationId, token))
+        if (requiresProject && !legacyEnvironment && await projectPolicy.RequiresProjectAsync(organizationId, installationId, token))
         {
             var board = await db.WorkBoards.Where(x => x.OrganizationId == organizationId && x.WorkstreamId == workstreamId && x.ArchivedAt == null).Select(x => (Guid?)x.Id).FirstOrDefaultAsync(token);
             if (board is null) throw new InvalidOperationException("project.required: Select an active project before provisioning or executing compute.");
             await projectPolicy.RequireAsync(organizationId, actor.Id, board.Value, token);
         }
-        if (workstream.AccountableManagerOrganizationUserId == actor.Id || await db.WorkstreamSupervisionAssignments.AsNoTracking()
-            .AnyAsync(x => x.WorkstreamId == workstreamId && x.SupervisorOrganizationUserId == actor.Id && x.EndsAt == null, token)) return;
-        var teams = await db.WorkstreamTeamAssignments.AsNoTracking().Where(x => x.WorkstreamId == workstreamId && x.EndsAt == null)
-            .Select(x => x.TeamId).ToListAsync(token);
-        if (!await db.TeamMemberships.AsNoTracking().AnyAsync(x => teams.Contains(x.TeamId) && x.OrganizationUserId == actor.Id && x.EndedAt == null, token))
+        if (!workstream.Allowed)
             throw new UnauthorizedAccessException("The Workstream is outside the employee scope.");
     }
 

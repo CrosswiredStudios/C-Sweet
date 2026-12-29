@@ -16,9 +16,10 @@ namespace CSweet.GameRoleWorkflow.Tests;
 public sealed partial class FreshTeamSprintJourneyTests
 {
     [Theory, Trait("Category", "AgentHarness")]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Planning_question_routes_to_the_team_or_to_one_owner_according_to_the_selected_action(bool changeScope)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task Planning_question_routes_to_the_team_or_to_one_owner_according_to_the_selected_action(bool changeScope, bool large)
     {
         const string requirement = "Keep distinct feedback for a power-up catch.";
         const string direction = "Gabriel owns the package label check. Victor, scope the catch feedback and have Adrian estimate the setup before committing sprint capacity.";
@@ -70,9 +71,23 @@ public sealed partial class FreshTeamSprintJourneyTests
             Assert.Null(source.SupersededByDecisionId);
             return;
         }
-        Assert.Equal(direction, (await RequestAsync()).Rationale);
+        var answered = await RequestAsync();
+        Assert.Equal(direction, answered.Rationale);
+        if (large) team.AddDecisionHistory(answered);
         await team.PlanAsync();
-        Assert.Contains(team.TechnicalPlanningRequests, message => message.Contains(direction, StringComparison.Ordinal));
+        var outline = team.OutlineHandoff.Payload;
+        if (large)
+        {
+            Assert.True(outline.TryGetProperty(DocumentCollection.Field, out var index));
+            Assert.DoesNotContain(direction, outline.GetRawText());
+            Assert.True(outline.GetRawText().Length < 8192);
+            var pin = index.Deserialize<CollaborationDocumentReference>(JsonSerializerOptions.Web)!;
+            var collection = await producer.Platform.Artifacts.ReadIndexAsync(pin, platform.Project);
+            Assert.Equal(12, collection.Sections.Count);
+            Assert.Equal(13, await platform.Db.CoreArtifacts.CountAsync(d =>
+                d.DocumentType == DocumentCollection.PageType || d.DocumentType == DocumentCollection.IndexType));
+        }
+        else Assert.Contains(direction, outline.GetProperty("progressivePlanning").GetProperty("managerDirections")[0].GetString());
         Assert.Equal(1, model.Estimates);
         var sprint = await platform.Db.WorkSprints.SingleAsync();
         Assert.Equal(1, sprint.Sequence);
@@ -112,7 +127,20 @@ public sealed partial class FreshTeamSprintJourneyTests
         new FreshTeamPlanningQueue(marcus.OrganizationUserId).Connect(runtime, marcus.OrganizationUserId);
         runtime.RegisterCapability<JsonElement, JsonElement>(PlatformCapabilities.LlmChatStream, async (input, ct) => {
             if (live is not null) return JsonSerializer.SerializeToElement(new { text = await live.GenerateTextAsync(input, ct) });
+            if (input.GetRawText().Contains("Resolve a prior QA scope conflict"))
+            {
+                Assert.Contains("package-lock.json", input.GetRawText());
+                Assert.Contains("game over", input.GetRawText());
+                Assert.Contains("Out of scope", input.GetRawText());
+                return JsonSerializer.SerializeToElement(new { text = JsonSerializer.Serialize(new { action = optionId == "hold" ? "hold" : "retest" }) });
+            }
             var check = input.GetRawText().Contains("selected immediate action");
+            if (direction.Contains("game over, and restart"))
+            {
+                Assert.Contains("currentTicket", input.GetRawText());
+                Assert.Contains("Out of scope", input.GetRawText());
+                Assert.Contains("verify a clean dependency restore", input.GetRawText());
+            }
             if (!check) Assert.Contains("Adrian", input.GetRawText());
             object reply = check ? new { change = changeScope ? new { acceptedRequirement = requirement, proposedChange = "Remove the distinct catch feedback." } : null }
                 : new { optionId, rationale = changeScope ? "Remove the distinct feedback from the deliverable." : direction };
@@ -137,6 +165,16 @@ public sealed partial class FreshTeamSprintJourneyTests
     internal sealed partial class PlanningTeam
     {
         public IEnumerable<string> TechnicalPlanningRequests => sessions.Values.Where(s => s.Target == platform.Victor).Select(s => s.Turns[0].Content);
+
+        public void AddDecisionHistory(DecisionRecord answered)
+        {
+            var history = Enumerable.Range(0,12).Select(i => answered with
+            {
+                Id = Guid.NewGuid(), Summary = $"Check {i}", Rationale = answered.Rationale + new string('x', 3550)
+            }).ToArray();
+            platforms[platform.Gabriel.OrganizationUserId].RegisterCapability<ReadDecisionRequest,IReadOnlyList<DecisionRecord>>(
+                PlatformCapabilities.DecisionRead, (_,_) => Task.FromResult<IReadOnlyList<DecisionRecord>>(history));
+        }
 
         public AgentRuntimeContext ConnectPlanningDecisions()
         {

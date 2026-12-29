@@ -117,18 +117,7 @@ public sealed partial class ComputeBroker
                     }
                     // Materialize the same single-operation authority as a one-time approval.
                     // The project record alone is never dispatch authority.
-                    var constraints = ComputeGrantConstraints.ForRestore(spec, environment.Id, workload);
-                    if (!constraints.Allows(spec, 0)) throw new UnauthorizedAccessException();
-                    var scoped = new CSweet.Domain.Security.ScopedActionGrant
-                    {
-                        Id = operationId, SubjectId = installationId, OrganizationId = organizationId,
-                        SubjectKind = CSweet.Domain.Security.GrantSubjectKind.AgentInstallation,
-                        ScopeKind = CSweet.Domain.Security.GrantScopeKind.Workstream, ScopeId = environment.WorkstreamId,
-                        GrantedBySubjectKind = CSweet.Domain.Security.GrantSubjectKind.OrganizationUser,
-                        GrantedBySubjectId = policy.ApprovedBy, Action = required, GrantedAt = now,
-                        ExpiresAt = environment.LeaseExpiresAt,
-                        ConstraintsJson = JsonSerializer.Serialize(constraints with { FromProjectPackages = true }, Json)
-                    };
+                    var scoped = ProjectPackageAccess.Grant(environment, operationId, spec, workload, policy.ApprovedBy, now);
                     db.ScopedActionGrants.Add(scoped);
                     grants.Add(scoped);
                 }
@@ -197,7 +186,7 @@ public sealed partial class ComputeBroker
             // The SDK retains the original request on denial. Returning an operation
             // would switch it to read-only receipt recovery and prevent resubmission.
             if (needsRestoreApproval)
-                throw new UnauthorizedAccessException("Package restore requires owner approval.");
+                throw new UnauthorizedAccessException(ProjectPackageAccess.ApprovalRequired);
             return OperationView(operation);
 
             ComputeGrantConstraints? Match(string constraintsJson, string required, DateTimeOffset? grantExpiry)
@@ -302,6 +291,7 @@ public sealed partial class ComputeBroker
     {
         var result = operation.ResultJson is null ? null : JsonSerializer.Deserialize<ComputeWorkloadResult>(operation.ResultJson, Json);
         if (result?.Artifact is { } artifact) result = result with { Artifact = artifact with { Content = null } };
-        return new(operation.Id, operation.EnvironmentId, operation.Generation, operation.Status, operation.FailureCode, result);
+        return new(operation.Id, operation.EnvironmentId, operation.Generation, operation.Status, operation.FailureCode, result)
+            { WaitingForSoftware = ComputeSoftware.WaitingForSoftware(operation) };
     }
 }

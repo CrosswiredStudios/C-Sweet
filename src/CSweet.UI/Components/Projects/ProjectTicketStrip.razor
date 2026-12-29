@@ -18,9 +18,9 @@
             @foreach (var ticket in Sprint.Tickets)
             {
                 var id = $"ticket-{ticket.Id:N}";
-                var label = ColumnLabel(ticket);
-                var assignee = Assignee(ticket);
-                <div @key="ticket.Id" class="ticket" data-state="@ColorKey(ticket)">
+                var label = Display.TicketLabel(ticket);
+                var assignee = Display.Assignee(ticket);
+                <div @key="ticket.Id" class="ticket" data-state="@ProjectPortfolioDisplay.TicketState(ticket)">
                     <button type="button" popovertarget="@id" aria-haspopup="dialog"
                             aria-label="@($"{ticket.Identifier} {ticket.Title} · {label} · {assignee}")"></button>
                     <div class="popup" popover="auto" id="@id" role="dialog" aria-label="@ticket.Title">
@@ -46,13 +46,13 @@
         </div>
         <div class="legend">
             @foreach (var group in Sprint.Tickets.Where(t => t.Status != "Completed")
-                .GroupBy(t => (t.Column?.Id, Color: ColorKey(t), Label: ColumnLabel(t))))
+                .GroupBy(t => (Color: ProjectPortfolioDisplay.TicketState(t), Label: Display.TicketLabel(t))))
             {
                 <span data-state="@group.Key.Color">
                     @group.Count() @group.Key.Label
                     @if (group.Key.Color is not ("ToDo" or "Ready" or "Backlog"))
                     {
-                        <bdi> · @string.Join(", ", group.Select(Assignee).Distinct())</bdi>
+                        <bdi> · @string.Join(", ", group.Select(Display.Assignee).Distinct())</bdi>
                     }
                 </span>
             }
@@ -67,9 +67,7 @@
     private string Href => $"{WorkHref}&board={Sprint.BoardId:D}&sprint={Sprint.Id:D}";
     private ElementReference _element;
 
-    private static string ColorKey(ProjectTicket ticket) => ticket.Column?.Category ?? ticket.Status;
-    private string ColumnLabel(ProjectTicket ticket) => ticket.Column?.Name ?? L["Portfolio." + ticket.Status];
-    private string Assignee(ProjectTicket ticket) => new ProjectPortfolioDisplay(L, Time).Assignee(ticket);
+    private ProjectPortfolioDisplay Display => new(L, Time);
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {

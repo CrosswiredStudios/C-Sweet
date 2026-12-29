@@ -1,0 +1,89 @@
+{
+    "constraints": [
+        "Engine and language are fixed by the accepted stack: framework-free 2D on HTML5 Canvas 2D with a custom fixed-timestep loop and hand-rolled breakout ballistics, in strict TypeScript; the supplied setup notes are implementation suggestions, not requirements.",
+        "Build and test tooling: Vite for dev server and production bundle, Vitest for deterministic unit tests of collision, scoring and audio scheduling, Playwright optional dev-only; Node.js 20 LTS or newer with npm 10+.",
+        "The physics core is a deterministic fixed timestep with sub-stepped sweep; the effect and juice layer is presentation-only and must never write simulation state.",
+        "Verification target is Chromium only; no browser matrix, no real-device certification, and no profiling instrumentation or numeric frame-time target is added.",
+        "Delivery path is a locally served build only; no hosting target, hosted URL or hosting spend is part of this scope.",
+        "Approved criterion f9a4830f3997c157930eb62a9fd18c5932eca26e395a90094fb559e73eb8c57d [roadmap-epic-1.story-1]: Running build (Chromium): paddle tracking is direct with no smoothing that reads as lag, and a reviewer observes input response during normal play, including the visible response on first contact and a one-action restart. | Evidence: live browser interaction on the candidate",
+        "Approved criterion ca0a3171bf30295b3db0df7e7fb6a65463dcb39a0c88199d752ec80e03f84d95 [roadmap-epic-1.story-1]: Acceptance for this slice is a reviewer playing the running build in Chromium from the locally served URL; a plan, screenshot, design document or build log is not accepted, and this slice delivers Phase 0 foundations before any content or juice work. | Evidence: live browser interaction on the candidate",
+        "Approved criterion 2a1d1e82805f344273edb60b40bb4e27015fad85da71917fe8ea3a87d7905aa4 [roadmap-epic-1.story-1]: Acceptance is a reviewer playing the running build in Chromium — a plan, screenshot, design document or build log is not accepted — and Phase 0 foundations are delivered before content and juice work. | Evidence: live browser interaction on the candidate",
+        "Approved criterion f6a140cf3c81babe3978d89f87e3df06b9830b61eb15ae8484937df207e110a0 [roadmap-epic-1.story-1.task-5]: Pass/fail: npm test runs tests/restart.test.ts, which dirties the world (advance tick, move the ball, set launched=true), performs one primary pointerdown or Space keydown and asserts deep equality with the boot pristine snapshot (ball start position and velocity, launched=false, tick=0) and that the trajectory log is truncated; it is proven red by omitting tick from the reset, and a second identical action while the session is already fresh is asserted inert and to change nothing. In the served Chromium build the committed scenario tests/browser-scenarios/restart.json records one Space press or primary click during play returning the session to the fresh unlaunched state without also launching the ball, with roadmap-epic-1.story-1.task-7's baseline draw layer showing the restored state. This ticket binds no cumulative paddle-tracking/first-contact/restart criterion and no 'reviewer playing the running build in Chromium' criterion; that integrated observation is recorded once at story acceptance and a plan, screenshot or build log is not accepted as evidence. | Evidence: live browser interaction on the candidate"
+    ],
+    "deliveryKind": "Code",
+    "personalPlan": null,
+    "requirements": [
+        "Outcome: A guarded restart feature so that during play (world.launched true) one primary pointerdown or Space keydown deep-restores the boot pristine snapshot (ball start position and velocity, launched=false, tick=0) and truncates the trajectory log, while a second identical action while the session is already fresh is inert and changes nothing. Out of scope: pointer-to-paddle mapping (roadmap-epic-1.story-1.task-3), the launch simulation itself (roadmap-epic-1.story-1.task-2), the launch-trigger guard (roadmap-epic-1.story-1.task-8), first-contact feedback (roadmap-epic-1.story-1.task-4), particles, audio, bricks and scoring. On the bound criteria indexes, this ticket emits evidence only for the one-action restore observed in its own recorded scenario: criterion index 0's paddle-tracking and visible-first-contact clauses belong to the sibling outputs roadmap-epic-1.story-1.task-3 and roadmap-epic-1.story-1.task-4 (neither a declared dependency here), and the cumulative 'reviewer playing the running build in Chromium' observations at indexes 1-2 are recorded once at story acceptance; a plan, screenshot or build log is not accepted.\nContext: Consumes roadmap-epic-1.story-1.task-1's committed PrismApp surface, canvas/window event target, WorldState shape and src/features/*.ts registration; roadmap-epic-1.story-1.task-8's src/features/launch-input.ts, which registers the pointerdown/keydown action listeners and fires launch exactly once only while !world.launched; roadmap-epic-1.story-1.task-2's src/core/simulation/trajectory-log.ts (emits the per-tick log and must expose a truncate/reset entry that this ticket calls) and the launch-seeded ball start values; and roadmap-epic-1.story-1.task-7's src/features/baseline-draw.ts, which reads world.paddle.centerX and world.ball and visibly renders the restored state. Shared signal: task-8's guard owns the unlaunched-action launch path and this ticket's listener consumes the same action events only when world.launched is true (the reset path); task-8's file stays untouched and world.paddle.centerX is never read or written except inside the whole-snapshot restore. Planned edits: src/features/restart.ts, tests/restart.test.ts, tests/browser-scenarios/restart.json.\nPseudocode: (1) At feature registration, deep-clone the boot world and hold it as PRISTINE, snapshotting at runtime so no ball constant is hardcoded; (2) register primary-button pointerdown and bare-Space keydown listeners (no modifiers) on task-1's event target through task-1's feature registration, mirroring task-8's event discipline; (3) on each action, if world.launched is false return without touching state, because launch at that moment is task-8's guard's job and a second action while fresh must be inert; (4) if world.launched is true, deep-copy PRISTINE back into world (ball start position and velocity, launched=false, tick=0), invoke task-2's trajectory-log truncate/reset entry, and never call launch, so the next action flows through task-8's now-open guard instead; (5) default-export the feature so no shared file is edited.\nAssumptions: Task-8 delivers the guarded pointer/keyboard action path and world.launched is set by task-2's launch; task-2's trajectory log is importable and supports truncation; task-1 supplies the DOM event target and a mutable WorldState. If any delivered interface differs — in particular if the trajectory log exposes no truncation entry — request a revision in the ticket comments and pause.\nVerification: npm test runs tests/restart.test.ts: dirty the world (advance tick, move the ball, set launched=true), dispatch one primary pointerdown or Space keydown, assert deep equality against the boot pristine snapshot and a truncated trajectory log, prove red by omitting tick from the restore, and assert a second identical action while fresh is inert and changes nothing. In the served Chromium build (npm run build && npm run preview), the committed scenario tests/browser-scenarios/restart.json starts a session through task-8's guard, then during play issues one Space press or primary click and records the session returning to the fresh unlaunched state without re-launching the ball, with task-7's baseline draw layer visibly rendering the restored paddle and ball state."
+    ],
+    "verifications": [
+        {
+            "kind": "browser-smoke",
+            "requireWebGl": false,
+            "requireCanvas": true,
+            "viewportWidths": [
+            ]
+        },
+        {
+            "kind": "browser-interaction",
+            "requireWebGl": false,
+            "requireCanvas": false,
+            "viewportWidths": [
+            ],
+            "criterionIndexes": [
+                0,
+                1,
+                2,
+                3
+            ]
+        }
+    ],
+    "dependencyItemIds": [
+        "a16bb2eb-af90-4c86-9eca-1262a4d0ba5c",
+        "bbe302f1-8c5e-4cad-8353-d1e755cde533",
+        "36572f1e-33d7-4465-ad2b-836142db9c57",
+        "e2ee2b7b-1bf8-4447-9854-6185cd41591f"
+    ],
+    "acceptanceCriteria": [
+        "Running build (Chromium): paddle tracking is direct with no smoothing that reads as lag, and a reviewer observes input response during normal play, including the visible response on first contact and a one-action restart.",
+        "Acceptance for this slice is a reviewer playing the running build in Chromium from the locally served URL; a plan, screenshot, design document or build log is not accepted, and this slice delivers Phase 0 foundations before any content or juice work.",
+        "Acceptance is a reviewer playing the running build in Chromium — a plan, screenshot, design document or build log is not accepted — and Phase 0 foundations are delivered before content and juice work.",
+        "Pass/fail: npm test runs tests/restart.test.ts, which dirties the world (advance tick, move the ball, set launched=true), performs one primary pointerdown or Space keydown and asserts deep equality with the boot pristine snapshot (ball start position and velocity, launched=false, tick=0) and that the trajectory log is truncated; it is proven red by omitting tick from the reset, and a second identical action while the session is already fresh is asserted inert and to change nothing. In the served Chromium build the committed scenario tests/browser-scenarios/restart.json records one Space press or primary click during play returning the session to the fresh unlaunched state without also launching the ball, with roadmap-epic-1.story-1.task-7's baseline draw layer showing the restored state. This ticket binds no cumulative paddle-tracking/first-contact/restart criterion and no 'reviewer playing the running build in Chromium' criterion; that integrated observation is recorded once at story acceptance and a plan, screenshot or build log is not accepted as evidence."
+    ],
+    "delegationRecommendations": [
+        {
+            "stageKey": "specialist-execution",
+            "rationale": "One action restores the pristine session",
+            "requiredRoleKey": "game-engineer",
+            "specialistRequired": true,
+            "parallelizationGroup": null,
+            "requiredCapabilityKeys": [
+                "work.execution.run"
+            ],
+            "requiredSpecializationKeys": [
+            ],
+            "preferredSpecializationKeys": [
+                "gameplay-programming",
+                "runtime-architecture",
+                "gameplay-systems",
+                "automated-testing"
+            ]
+        },
+        {
+            "stageKey": "quality",
+            "rationale": "Independently verify the pinned candidate against the ticket acceptance criteria and record the evidence.",
+            "requiredRoleKey": "game-quality-assurance",
+            "specialistRequired": true,
+            "parallelizationGroup": null,
+            "requiredCapabilityKeys": [
+                "work.execution.run"
+            ],
+            "requiredSpecializationKeys": [
+            ],
+            "preferredSpecializationKeys": [
+                "build-validation",
+                "regression-testing"
+            ]
+        }
+    ],
+    "architectureArtifactDigest": "C33B5C98C618A9AF2ACD8DD88E90F4F381683E222A9F5EF98643858902728E83"
+}

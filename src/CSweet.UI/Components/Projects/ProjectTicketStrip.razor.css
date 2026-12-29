@@ -14,6 +14,7 @@ a:hover { text-decoration:underline; }
 [data-state=Completed],[data-state=Done] { --state:#8962c5; }
 [data-state=Running],[data-state=InProgress],[data-state=Testing] { --state:#489ce7; }
 [data-state=WaitingForApproval] { --state:#eca238; }
+[data-state=Dependencies] { --state:#64769e; }
 [data-state=Blocked],[data-state=Failed] { --state:#df4d70; }
 [data-state=Assigned] { --state:#41a49f; }
 [data-state=Backlog] { --state:#8e91a1; }

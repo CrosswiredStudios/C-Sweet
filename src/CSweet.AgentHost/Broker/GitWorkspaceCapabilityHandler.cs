@@ -139,21 +139,36 @@ public sealed partial class GitWorkspaceCapabilityHandler(
         }
         catch (WorkspaceOperationException exception)
         {
-            var code = exception.StatusCode switch
-            {
-                401 or 403 => PlatformCapabilityErrorCode.Denied,
-                404 => PlatformCapabilityErrorCode.NotFound,
-                400 or 422 => PlatformCapabilityErrorCode.ValidationFailed,
-                >= 500 => PlatformCapabilityErrorCode.Unavailable,
-                _ => PlatformCapabilityErrorCode.Conflict
-            };
-            response = Failure(request.RequestId, code, exception.Message);
+            response = WorkspaceFailure(request.RequestId, request.Capability, exception);
         }
         catch (InvalidOperationException exception)
         {
             response = Failure(request.RequestId, PlatformCapabilityErrorCode.Conflict, exception.Message);
         }
         yield return response;
+    }
+
+    internal static CapabilityResult WorkspaceFailure(string id, string capability, WorkspaceOperationException exception)
+    {
+        var code = exception.StatusCode switch
+        {
+            401 or 403 => PlatformCapabilityErrorCode.Denied,
+            404 => PlatformCapabilityErrorCode.NotFound,
+            400 or 422 => PlatformCapabilityErrorCode.ValidationFailed,
+            >= 500 => PlatformCapabilityErrorCode.Unavailable,
+            _ => PlatformCapabilityErrorCode.Conflict
+        };
+        var response = Failure(id, code, exception.Message);
+        // Review reads and verification of an existing push can resume after contention.
+        // Never classify a changed tip or an authorization failure as busy.
+        if (capability is GitWorkspaceCapabilities.Sync or GitWorkspaceCapabilities.Inspect or
+                GitMergeCapabilities.Review or GitWorkspaceCapabilities.History &&
+            WorkspaceOperationErrors.IsRepositoryBusy(exception))
+        {
+            response.FailureCode = exception.Failure.Code;
+            response.Retryable = true;
+        }
+        return response;
     }
 
     internal static IReadOnlyList<GitValidationResult> ReadPassingQualityEvidence(string json)
@@ -706,20 +721,49 @@ public sealed partial class GitWorkspaceCapabilityHandler(
         var context = await RequireWorkspaceContextAsync(
             organizationId, installationId, input.WorkspaceId,
             input.AssignmentRevision, GitWorkspaceCapabilities.Cleanup, cancellationToken);
-        var result = await gitHost.CleanupAsync(
-            new TrustedWorkspaceCleanupRequest(
-                Operation(context, $"cleanup:{context.Workspace.Revision}"),
-                input.RetainOnFailure),
-            cancellationToken);
+        var workspace = context.Workspace;
+        var request = new TrustedWorkspaceCleanupRequest(
+            Operation(context, $"cleanup:{workspace.Revision}"), input.RetainOnFailure);
+        GitWorkspaceCleanupResult result;
+        try
+        {
+            result = await gitHost.CleanupAsync(request, cancellationToken);
+        }
+        catch (Exception error) when (input.RetainOnFailure && !cancellationToken.IsCancellationRequested &&
+            workspace.Status == SourceControlWorkspaceStatus.Published && CanRetainAfterCleanupFailure(error))
+        {
+            // Cleanup owns only the disposable checkout. A committed publication
+            // must still reach its independent reviewer if removal cannot be confirmed.
+            if (!await db.SourceControlPublications.AnyAsync(p => p.OrganizationId == organizationId &&
+                p.WorkspaceId == workspace.Id && p.RepositoryId == workspace.RepositoryId &&
+                p.TicketBranch == workspace.BranchName && p.CommitSha == workspace.BaseCommitSha &&
+                (p.Status == SourceControlPublicationStatus.AwaitingValidation ||
+                 p.Status == SourceControlPublicationStatus.BranchPublishedExternalMerge), cancellationToken)) throw;
+            workspace.LastError = $"Cleanup deferred ({WorkspaceOperationErrors.Describe(error).Failure.Code}).";
+            result = new(workspace.Id, false, DateTimeOffset.UtcNow.AddDays(7));
+        }
         context.Workspace.Status = result.Removed
             ? SourceControlWorkspaceStatus.Removed
             : context.Workspace.Status;
         context.Workspace.RetainUntil = result.RetainUntil;
+        if (result.Removed) context.Workspace.LastError = null;
         context.Workspace.UpdatedAt = DateTimeOffset.UtcNow;
         context.Workspace.Revision++;
         await db.SaveChangesAsync(cancellationToken);
         return result;
     }
+
+    private static bool CanRetainAfterCleanupFailure(Exception error) => error switch
+    {
+        WorkspaceOperationException { StatusCode: 401 or 403 } => false,
+        WorkspaceOperationException operation => WorkspaceOperationErrors.IsRepositoryBusy(operation) ||
+            operation is { Failure.Code: "workspace.http_failure", StatusCode: >= 500 or 408 or 429 } ||
+            operation.Failure.Code is "workspace.storage_failed" or "workspace.service_unavailable" or
+                "workspace.operation_failed" or "workspace.resource_missing" or "workspace.snapshot_invalid",
+        HttpRequestException request => request.StatusCode is not (System.Net.HttpStatusCode.Forbidden or System.Net.HttpStatusCode.Unauthorized),
+        IOException or TimeoutException or OperationCanceledException or InvalidOperationException => true,
+        _ => false
+    };
 
     internal static string RequireReviewPatch(string? patch)
     {

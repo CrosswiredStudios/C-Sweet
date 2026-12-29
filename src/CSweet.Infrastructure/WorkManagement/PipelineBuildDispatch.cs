@@ -1,8 +1,10 @@
 using System.Text.Json;
 using CSweet.Application.SourceControl;
 using CSweet.Compute.Contracts;
+using CSweet.Domain.Compute;
 using CSweet.Domain.Core;
 using CSweet.Domain.WorkManagement;
+using CSweet.Infrastructure.Compute;
 using CSweet.Infrastructure.Persistence;
 using CSweet.Infrastructure.Setup;
 using CSweet.WorkManagement.Contracts;
@@ -12,9 +14,47 @@ namespace CSweet.Infrastructure.WorkManagement;
 
 public static class PipelineBuildDispatch
 {
+    // Older dispatchers persisted the broker exception as a terminal block.
+    internal const string LegacyOfficeWait = "Waiting for available Office compute capacity.";
+
+    internal static void WaitForOffice(PipelineRun run, DateTimeOffset now)
+    {
+        run.Status = "Building";
+        run.Diagnostic = PipelineAuthority.WaitingForOffice;
+        run.DueAt = now.AddSeconds(30);
+    }
+
+    internal static async Task WakeOfficeBuildsAsync(CSweetDbContext db, Guid org, Guid[] requests,
+        DateTimeOffset now, CancellationToken ct)
+    {
+        // Availability is a hint. Only advance the schedule, never grant a workspace.
+        var waiting = from run in db.Set<PipelineRun>().AsTracking()
+                      join pipeline in db.Set<ProjectPipeline>() on run.PipelineId equals pipeline.Id
+                      join demand in db.Set<OfficeComputeCapacityRequest>()
+                          on new { pipeline.InstallationId, ProjectId = pipeline.WorkstreamId }
+                          equals new { demand.InstallationId, demand.ProjectId }
+                      where demand.OrganizationId == org && requests.Contains(demand.RequestId) &&
+                          pipeline.OrganizationId == org && run.WorkstreamId == pipeline.WorkstreamId &&
+                          pipeline.Engine == ProjectPipelines.RepositoryEngine && pipeline.Status == "Active" &&
+                          run.Status == "Building" && run.Diagnostic == PipelineAuthority.WaitingForOffice &&
+                          run.DueAt > now
+                      orderby run.DueAt, run.Id
+                      select run;
+        foreach (var run in await waiting.Take(16).ToListAsync(ct))
+            run.DueAt = now;
+    }
+
     public static IQueryable<PipelineRun> Due(CSweetDbContext db, DateTimeOffset now) =>
         db.Set<PipelineRun>().Where(r => r.DueAt <= now && (r.Status == "Queued" || r.Status == "Building" ||
-            r.Status == "Blocked" && r.Diagnostic == PipelineAuthority.LegacyCapacityGap));
+            r.Status == "Blocked" && (r.Diagnostic == PipelineAuthority.LegacyCapacityGap ||
+                r.Diagnostic == LegacyOfficeWait &&
+                db.Set<ProjectPipeline>().Any(p => p.Id == r.PipelineId && p.WorkstreamId == r.WorkstreamId &&
+                    p.RepositoryId == r.RepositoryId && p.Engine == ProjectPipelines.RepositoryEngine && p.Status == "Active") &&
+                db.Set<ProjectBuildAttempt>().Any(a => a.RunId == r.Id && a.Id == r.BuildId && a.Retry == r.Retry &&
+                    a.Status == "Building" && a.CompletedAt == null && a.Receipts == "[]") ||
+                r.Diagnostic == ProjectPackageAccess.ApprovalRequired && r.Retry < 3 &&
+                db.Set<QualityReservation>().Any(q => q.RunId == r.Id && q.WorkstreamId == r.WorkstreamId &&
+                    q.Digest == r.CommitSha && q.Status == "Queued"))));
 
     public static string Key(PipelineRun run) => $"pipeline:{run.PipelineId:N}:{run.CommitSha}:{run.Retry}";
 

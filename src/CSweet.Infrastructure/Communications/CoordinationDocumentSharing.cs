@@ -14,57 +14,68 @@ public static class CoordinationDocumentSharing
         Guid authorInstallationId, Guid recipientInstallationId, AgentCoordinationArtifactSubmission? submission,
         CancellationToken token)
     {
-        if (submission?.Payload.ValueKind != JsonValueKind.Object ||
-            !submission.Payload.TryGetProperty("documentReferences", out var references)) return;
-        if (references.ValueKind != JsonValueKind.Array || references.GetArrayLength() > 8)
-            throw new ArgumentException("Coordination document references must contain at most eight exact revisions.");
-        CollaborationDocumentReference[] documents;
-        try
-        {
-            documents = references.Deserialize<CollaborationDocumentReference[]>(new JsonSerializerOptions(JsonSerializerDefaults.Web))
-                ?? throw new ArgumentException("Document references are required.");
-        }
-        catch (JsonException ex)
-        {
-            throw new ArgumentException("Document references must identify exact revisions.", ex);
-        }
-        if (documents.Any(x => x is null || x.DocumentId == Guid.Empty || x.RevisionId == Guid.Empty ||
-            string.IsNullOrWhiteSpace(x.ContentSha256)))
-            throw new ArgumentException("Document references must identify exact revisions.");
+        if (submission?.Payload.ValueKind != JsonValueKind.Object) return;
+        var options = new JsonSerializerOptions(JsonSerializerDefaults.Web);
         var now = DateTimeOffset.UtcNow;
-        var validated = new HashSet<Guid>();
-        foreach (var reference in documents)
+        var pins = new List<CollaborationDocumentReference>();
+        if (submission.Payload.TryGetProperty("documentReferences", out var references))
         {
-            var documentId = reference.DocumentId;
-            var revisionId = reference.RevisionId;
-            var digest = reference.ContentSha256;
-            var document = await db.CoreArtifacts.AsNoTracking().SingleOrDefaultAsync(x =>
-                x.Id == documentId && x.OrganizationId == organizationId && x.ArchivedAt == null, token);
-            // Each refusal names its reason so a stopped handoff is diagnosable from the recorded failure.
-            if (document is null)
-                throw new UnauthorizedAccessException($"Shared document {documentId} is not an active document of this organization.");
-            if (document.CreatedByOrganizationUserId != authorId && document.StewardOrganizationUserId != authorId)
-                throw new UnauthorizedAccessException($"Only the creator or steward of document {documentId} can share it in coordination.");
-            if (!await db.ScopedActionGrants.AnyAsync(x => x.OrganizationId == organizationId &&
-                    x.SubjectKind == GrantSubjectKind.AgentInstallation && x.SubjectId == authorInstallationId &&
-                    x.ScopeKind == GrantScopeKind.Artifact && x.ScopeId == documentId && x.Action == ArtifactActions.Read &&
-                    x.RevokedAt == null && (x.ExpiresAt == null || x.ExpiresAt > now), token))
-                throw new UnauthorizedAccessException($"The sharing installation has no current read access to document {documentId}.");
-            if (!await db.ArtifactRevisions.AnyAsync(x => x.OrganizationId == organizationId && x.ArtifactId == documentId &&
-                x.Id == revisionId && x.ContentSha256 == digest, token))
-                throw new ArgumentException("A shared document reference must identify its exact revision and hash.");
-            validated.Add(documentId);
+            if (references.ValueKind != JsonValueKind.Array || references.GetArrayLength() > 8)
+                throw new ArgumentException("Use a document collection for more than eight direct revisions.");
+            pins.AddRange(references.Deserialize<CollaborationDocumentReference[]>(options)!);
         }
-        foreach (var documentId in validated)
+        if (submission.Payload.TryGetProperty(DocumentCollection.Field, out var field))
         {
-            if (await db.ScopedActionGrants.AnyAsync(x => x.OrganizationId == organizationId &&
-                x.SubjectKind == GrantSubjectKind.AgentInstallation && x.SubjectId == recipientInstallationId &&
-                x.ScopeKind == GrantScopeKind.Artifact && x.ScopeId == documentId && x.Action == ArtifactActions.Read &&
-                x.RevokedAt == null && (x.ExpiresAt == null || x.ExpiresAt > now), token)) continue;
+            var root = field.Deserialize<CollaborationDocumentReference>(options)
+                ?? throw new ArgumentException("Missing document collection reference.");
+            var sourceGrants = ReadGrants(authorInstallationId);
+            var content = await (from d in db.CoreArtifacts.AsNoTracking()
+                                 join r in db.ArtifactRevisions.AsNoTracking() on d.Id equals r.ArtifactId
+                                 where d.OrganizationId == organizationId && r.OrganizationId == organizationId &&
+                                     d.Id == root.DocumentId && d.DocumentType == DocumentCollection.IndexType &&
+                                     d.ArchivedAt == null && r.Id == root.RevisionId && r.ContentSha256 == root.ContentSha256 &&
+                                     (d.CreatedByOrganizationUserId == authorId || d.StewardOrganizationUserId == authorId) &&
+                                     sourceGrants.Contains(d.Id)
+                                 select r.Content).SingleOrDefaultAsync(token);
+            if (content == null) throw new UnauthorizedAccessException("The sender cannot share this collection revision.");
+            pins.Add(root);
+            pins.AddRange(DocumentCollection.Parse(content).Sections.SelectMany(s => s.Pages));
+        }
+        if (pins.Count == 0) return;
+        if (pins.Any(x => x is null || x.DocumentId == Guid.Empty || x.RevisionId == Guid.Empty ||
+            string.IsNullOrWhiteSpace(x.ContentSha256)))
+            throw new ArgumentException("Shared documents require an exact revision and content hash.");
+        var documents = pins.Select(x => x.DocumentId).Distinct().ToArray();
+        var revisions = pins.Select(x => x.RevisionId).Distinct().ToArray();
+        var owned = await db.CoreArtifacts.AsNoTracking().Where(d => d.OrganizationId == organizationId &&
+            documents.Contains(d.Id) && d.ArchivedAt == null &&
+            (d.CreatedByOrganizationUserId == authorId || d.StewardOrganizationUserId == authorId))
+            .Select(d => d.Id).ToListAsync(token);
+        var readable = await ReadGrants(authorInstallationId).Where(id => documents.Contains(id)).Distinct().ToListAsync(token);
+        foreach (var id in documents)
+        {
+            if (!owned.Contains(id)) throw new UnauthorizedAccessException($"Only the creator or steward can share active document {id}.");
+            if (!readable.Contains(id)) throw new UnauthorizedAccessException($"The sharing installation has no current read access to document {id}.");
+        }
+        var exact = await db.ArtifactRevisions.AsNoTracking().Where(r => r.OrganizationId == organizationId &&
+            revisions.Contains(r.Id)).Select(r => new { r.ArtifactId, r.Id, r.ContentSha256 }).ToListAsync(token);
+        if (pins.Any(pin => !exact.Any(r => r.ArtifactId == pin.DocumentId && r.Id == pin.RevisionId &&
+            r.ContentSha256 == pin.ContentSha256)))
+            throw new ArgumentException("A shared document reference must identify its exact revision and hash.");
+        // Validate the entire collection before staging any grant in the caller's transaction.
+        var existing = await ReadGrants(recipientInstallationId).Where(id => documents.Contains(id)).ToListAsync(token);
+        foreach (var documentId in documents.Except(existing))
+        {
             db.ScopedActionGrants.Add(new() { Id = Guid.NewGuid(), OrganizationId = organizationId,
                 SubjectKind = GrantSubjectKind.AgentInstallation, SubjectId = recipientInstallationId,
                 ScopeKind = GrantScopeKind.Artifact, ScopeId = documentId, Action = ArtifactActions.Read,
                 GrantedBySubjectKind = GrantSubjectKind.AgentInstallation, GrantedBySubjectId = authorInstallationId, GrantedAt = now });
         }
+
+        IQueryable<Guid> ReadGrants(Guid installation) => db.ScopedActionGrants.AsNoTracking()
+            .Where(x => x.OrganizationId == organizationId && x.SubjectKind == GrantSubjectKind.AgentInstallation &&
+                x.SubjectId == installation && x.ScopeKind == GrantScopeKind.Artifact &&
+                x.Action == ArtifactActions.Read && x.RevokedAt == null && (x.ExpiresAt == null || x.ExpiresAt > now))
+            .Where(x => x.ScopeId.HasValue).Select(x => x.ScopeId!.Value);
     }
 }

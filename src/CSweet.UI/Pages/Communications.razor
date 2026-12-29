@@ -364,7 +364,7 @@
                         else
                         {
                             <article @key="message.Id" class="hub-message @(groupStart ? "group-start" : "group-continuation") @(groupEnd ? "group-end" : null) @(message.SenderOrganizationUserId == _hub.ViewedOrganizationUserId ? "mine" : null) @(HasMessageAccent(message) ? "agent-accent" : null)"
-                                     style="@MessageAccentStyle(message)">
+                                     id="@($"message-{message.Id:D}")" tabindex="-1" style="@MessageAccentStyle(message)">
                             @if (groupEnd)
                             {
                             <div class="hub-avatar @AvatarClass(message.SenderEmployeeType)"><PersonAvatarContent EmployeeId="message.SenderOrganizationUserId" IsAgent="@(message.SenderEmployeeType == "Agent")" Initials="@Initials(message.SenderDisplayName)" /></div>
@@ -971,6 +971,7 @@
     private Guid _loadedOrganizationId;
     private Guid? _loadedPerspectiveAgentId;
     private Guid? _loadedSourceMessageId;
+    private Guid? _focusedMessageId;
     private bool _workspaceLoaded;
     private string BasePath => $"api/organizations/{OrganizationId}/communications/hub";
     private string PerspectiveApiQuery => PerspectiveAgentId.HasValue
@@ -1104,6 +1105,20 @@
             return;
         }
         if (DecisionId is null) _focusedDecisionId = null;
+        if (SourceMessageId is null) _focusedMessageId = null;
+        if (SourceMessageId is Guid messageId && _focusedMessageId != messageId && _messages.Any(m => m.Id == messageId))
+        {
+            _scrollToBottomPending = false;
+            try
+            {
+                var module = await GetCommunicationsModuleAsync();
+                await module.InvokeVoidAsync("focusCollaboration", $"message-{messageId:D}");
+                _focusedMessageId = messageId;
+            }
+            catch (JSDisconnectedException) { }
+            catch (ObjectDisposedException) { }
+            return;
+        }
         if (!_scrollToBottomPending) return;
         _scrollToBottomPending = false;
 

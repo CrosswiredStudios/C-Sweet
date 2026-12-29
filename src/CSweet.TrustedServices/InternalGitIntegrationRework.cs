@@ -4,6 +4,32 @@ namespace CSweet.TrustedServices;
 
 public sealed partial class InternalGitRepositoryStore
 {
+    // Called under the same repository lock as inspection. Only the broker-selected target
+    // and the uploaded tree participate. No publication, branch, approval or rework ref.
+    private async Task<string?> PreviewIntegrationAsync(string repository, string basis, string tree,
+        string target, CancellationToken ct, string? pushed = null)
+    {
+        using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        budget.CancelAfter(TimeSpan.FromSeconds(5));
+        try
+        {
+            var common = (await RunAsync(repository, ["merge-base", basis, target], budget.Token)).Trim();
+            if (common == target) return null;
+            var source = pushed ?? (await RunAsync(repository, ["commit-tree", tree, "-p", basis,
+                "-m", "Unpublished integration preview"], budget.Token)).Trim();
+            ValidateSha(source);
+            var merge = await ReadIntegrationMergeAsync(repository, target, source, budget.Token);
+            if (merge.Paths.Count == 0) return null;
+            return System.Text.Json.JsonSerializer.Serialize(new
+            {
+                target, conflicts = merge.Paths.Take(16).Select(p => string.Concat(p.EnumerateRunes().Take(160))),
+                count = merge.Paths.Count
+            });
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return null; }
+        catch (InvalidOperationException) { return null; } // Inconclusive preview. Authoritative checks still run.
+    }
+
     private async Task<(string Tree, IReadOnlyList<string> Paths)> ReadIntegrationMergeAsync(
         string repository, string target, string source, CancellationToken ct)
     {

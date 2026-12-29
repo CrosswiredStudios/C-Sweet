@@ -1,0 +1,1026 @@
+{
+  "organization": "676496e3-6fe9-4541-b4a7-4dd230aaf317",
+  "project": "1f147b4f-a632-4b4f-82fe-30db718495da",
+  "events": [
+    {
+      "id": "brief",
+      "observedAt": "2026-12-21T23:45:52.710903Z",
+      "from": "Owner",
+      "to": "Marcus Vale",
+      "purpose": "Set the desktop web scope",
+      "result": "Requested a brick breaker with code-generated effects and music. Profiling and stress testing excluded.",
+      "nextOwner": "Marcus Vale",
+      "source": "CoreConversationMessages cf1970c5-9ba0-4d58-9275-9c6e213e4885"
+    },
+    {
+      "id": "sprint-two",
+      "observedAt": "2026-12-22T00:46:55.070955Z",
+      "from": "Gabriel Reyes",
+      "to": "Headquarters",
+      "purpose": "Start Production Sprint 2",
+      "result": "Activated seven tasks.",
+      "nextOwner": "Adrian Silva",
+      "source": "WorkSprintExecutions 2b6cc422-1515-4cd5-ade0-ef2e19149c0f"
+    },
+    {
+      "id": "shell",
+      "observedAt": "2026-12-22T01:03:36.618307Z",
+      "from": "Headquarters",
+      "to": "Gabriel Reyes",
+      "purpose": "Record #13 completion",
+      "result": "The site shell prerequisite cleared for #14.",
+      "nextOwner": "Adrian Silva",
+      "source": "CoreWorkTasks ac23501c-c1ca-47b8-9bc7-b401b82e7451"
+    },
+    {
+      "id": "harness",
+      "observedAt": "2026-12-22T01:10:32.503542Z",
+      "from": "Adrian Silva",
+      "to": "Victor Lin",
+      "purpose": "Submit #14",
+      "result": "Published the harness and fixture proof.",
+      "nextOwner": "Victor Lin",
+      "source": "WorkExecutionAttempts 6aa46be4-68ea-414d-b9eb-6c4da4858c84"
+    },
+    {
+      "id": "return",
+      "observedAt": "2026-12-22T01:15:45.425388Z",
+      "from": "Victor Lin",
+      "to": "Adrian Silva",
+      "purpose": "Check the observation record",
+      "result": "Returned the empty measured section and missing negative capture.",
+      "nextOwner": "Adrian Silva",
+      "source": "WorkExecutionAttempts dc3d83b8-3275-4286-bbb1-f573edb16e0e"
+    },
+    {
+      "id": "regenerate",
+      "observedAt": "2026-12-22T01:20:55.962543Z",
+      "from": "Adrian Silva",
+      "to": "Victor Lin",
+      "purpose": "Regenerate the measured section",
+      "result": "Recorded both fixture outcomes in Chromium.",
+      "nextOwner": "Victor Lin",
+      "source": "WorkExecutionAttempts 9a13312d-e4d9-4ee9-b890-57cc00cdee80"
+    },
+    {
+      "id": "approve",
+      "observedAt": "2026-12-22T01:24:14.276631Z",
+      "from": "Victor Lin",
+      "to": "Headquarters",
+      "purpose": "Verify corrected evidence",
+      "result": "Approved for integration and independent QA.",
+      "nextOwner": "Rohan Desai",
+      "source": "WorkExecutionAttempts 461498ff-b6dc-4082-8129-655e717669dc"
+    },
+    {
+      "id": "qa-1",
+      "observedAt": "2026-12-22T01:26:30.005508Z",
+      "from": "Rohan Desai",
+      "to": "Headquarters",
+      "purpose": "Verify 03cf177171d8",
+      "result": "1/2 criteria. Fixture behavior worked. The site root ran neon-arena-shell while the record listed fixture-passing.",
+      "nextOwner": "Adrian Silva",
+      "source": "WorkExecutionAttempts 735029a2-3534-47cf-ab12-1d7d11f1d743"
+    },
+    {
+      "id": "scope",
+      "observedAt": "2026-12-22T01:31:37.155554Z",
+      "from": "Adrian Silva",
+      "to": "Victor Lin",
+      "purpose": "Clarify the record scope",
+      "result": "Bound the observation to the fixture and added a check against site substitution.",
+      "nextOwner": "Victor Lin",
+      "source": "WorkExecutionAttempts 9260f64f-806a-470b-b90b-ca0a643208b7"
+    },
+    {
+      "id": "scope-approved",
+      "observedAt": "2026-12-22T01:35:11.397079Z",
+      "from": "Victor Lin",
+      "to": "Headquarters",
+      "purpose": "Review the fixture binding",
+      "result": "Approved for integration.",
+      "nextOwner": "Rohan Desai",
+      "source": "WorkExecutionAttempts 81bc43e1-b836-4f56-b339-4b782ad48ab5"
+    },
+    {
+      "id": "qa-2",
+      "observedAt": "2026-12-22T01:38:49.585343Z",
+      "from": "Rohan Desai",
+      "to": "Headquarters",
+      "purpose": "Verify 3d7671fdcf65",
+      "result": "1/2 criteria. Same comparison across entry points.",
+      "nextOwner": "Adrian Silva",
+      "source": "WorkExecutionAttempts d5fa73dc-a089-458f-b73f-ba0e7e6f5582"
+    },
+    {
+      "id": "resubmit",
+      "observedAt": "2026-12-22T01:41:58.357405Z",
+      "from": "Adrian Silva",
+      "to": "Headquarters",
+      "purpose": "Resubmit with supporting evidence",
+      "result": "Reused the existing integration of 3d7671fdcf65.",
+      "nextOwner": "Rohan Desai",
+      "source": "WorkExecutionAttempts 9de91a41-bad1-4481-b5da-3e7497fb23de and c7fab904-3f45-4859-9e92-440b77fb02cb"
+    },
+    {
+      "id": "qa-3",
+      "observedAt": "2026-12-22T01:46:14.636968Z",
+      "from": "Rohan Desai",
+      "to": "Headquarters",
+      "purpose": "Recheck 3d7671fdcf65",
+      "result": "1/2 criteria. Same mismatch.",
+      "nextOwner": "Adrian Silva",
+      "source": "WorkExecutionAttempts 1de8ccb1-5d6d-4baf-91b2-6f17c7476b60"
+    },
+    {
+      "id": "guard",
+      "observedAt": "2026-12-22T01:49:37.001004Z",
+      "from": "Adrian Silva",
+      "to": "Victor Lin",
+      "purpose": "Declare the fixture directory in the record",
+      "result": "Added a browserBuildDirectory check.",
+      "nextOwner": "Victor Lin",
+      "source": "WorkExecutionAttempts 209564fb-b268-4dab-8b4e-19d8c09e0b89"
+    },
+    {
+      "id": "guard-return",
+      "observedAt": "2026-12-22T01:53:18.139526Z",
+      "from": "Victor Lin",
+      "to": "Adrian Silva",
+      "purpose": "Review the new check",
+      "result": "Returned a false positive when the directory and quoted value appeared separately.",
+      "nextOwner": "Adrian Silva",
+      "source": "WorkExecutionAttempts 4b46a6c3-587c-4ead-9fc5-344fac42d6f5"
+    },
+    {
+      "id": "guard-proof",
+      "observedAt": "2026-12-22T01:57:39.109228Z",
+      "from": "Adrian Silva",
+      "to": "Victor Lin",
+      "purpose": "Submit the final fixture checks",
+      "result": "The fixture runner exited successfully and the wrong-directory negative control was rejected.",
+      "nextOwner": "Victor Lin",
+      "source": "WorkExecutionAttempts bb1861ba-5502-448e-8809-cbe5c15f4ede"
+    },
+    {
+      "id": "guard-approved",
+      "observedAt": "2026-12-22T01:59:48.204615Z",
+      "from": "Victor Lin",
+      "to": "Headquarters",
+      "purpose": "Review the paired check",
+      "result": "Approved the correction and negative control.",
+      "nextOwner": "Rohan Desai",
+      "source": "WorkExecutionAttempts acc67d84-df37-4640-8f14-ab016b70d7f4"
+    },
+    {
+      "id": "qa-4",
+      "observedAt": "2026-12-22T02:02:22.265930Z",
+      "from": "Rohan Desai",
+      "to": "Headquarters",
+      "purpose": "Verify 348d3159ba17",
+      "result": "Fixture 4/4, negative case correctly failed and shell 8/8. The cross-entry comparison still failed. Verdict 1/2.",
+      "nextOwner": "Gabriel Reyes",
+      "source": "WorkExecutionAttempts 1608e798-d15a-4e84-81e1-6d2fcfe54512"
+    },
+    {
+      "id": "stop",
+      "observedAt": "2026-12-22T02:02:22.265930Z",
+      "from": "Headquarters",
+      "to": "Gabriel Reyes",
+      "purpose": "Stop repeated rework",
+      "result": "The quality stage was blocked after three cycles without improvement. Board manager alerted.",
+      "nextOwner": "Gabriel Reyes",
+      "source": "WorkOrchestrationEvents 90f68990-174c-4791-b4b8-54f2a422c1e5 and 897b4c2f-23ed-4123-9264-23f3ff04b631"
+    },
+    {
+      "id": "recovery",
+      "observedAt": "2026-12-22T02:05:06.146010Z",
+      "from": "Gabriel Reyes",
+      "to": "Headquarters",
+      "purpose": "Handle recovery notification",
+      "result": "Callback completed. No retry scheduled.",
+      "nextOwner": "Gabriel Reyes",
+      "source": "AgentWorkItems 1b4ea574-962e-47a5-a7ca-42e4b7bef268"
+    },
+    {
+      "id": "notice",
+      "observedAt": "2026-12-22T02:05:16.978466Z",
+      "from": "Marcus Vale",
+      "to": "Owner",
+      "purpose": "Report the stop",
+      "result": "Five dependent tasks waiting and zero tasks running.",
+      "nextOwner": "Gabriel Reyes",
+      "source": "CoreConversationMessages 0615aa74-2f91-4dd3-a4a8-5ca8c4d4643d"
+    },
+    {
+      "id": "request",
+      "observedAt": "2026-12-22T02:15:41.744849Z",
+      "from": "Gabriel Reyes",
+      "to": "Marcus Vale",
+      "purpose": "Request direction about the mismatch",
+      "result": "Planning facts contain the quality stage summary with a null LatestOutcome.",
+      "nextOwner": "Marcus Vale",
+      "source": "WorkstreamDecisions 08152a9c-7bf3-4c7d-87b3-ae45ae50d401"
+    },
+    {
+      "id": "decision",
+      "observedAt": "2026-12-22T02:17:08.063288Z",
+      "from": "Marcus Vale",
+      "to": "Gabriel Reyes",
+      "purpose": "Reconcile the evidence first",
+      "result": "Paused retries. Requested QA and technical reconciliation without changing scope or gates.",
+      "nextOwner": "Gabriel Reyes",
+      "source": "WorkstreamDecisions 08152a9c-7bf3-4c7d-87b3-ae45ae50d401"
+    },
+    {
+      "id": "plan",
+      "observedAt": "2026-12-22T02:17:17.556500Z",
+      "from": "Gabriel Reyes",
+      "to": "Victor Lin",
+      "purpose": "Review direction against existing scope",
+      "result": "Requested a technical planning proposal. No parallel QA investigation was issued.",
+      "nextOwner": "Victor Lin",
+      "source": "AgentCoordinationTurns 24bd0223-296f-44d0-9d27-783cfcc3a841"
+    },
+    {
+      "id": "review",
+      "observedAt": "2026-12-22T02:18:15.154350Z",
+      "from": "Victor Lin",
+      "to": "Gabriel Reyes",
+      "purpose": "Assess planning impact",
+      "result": "Returned unchanged tasks, criteria and dependencies.",
+      "nextOwner": "Gabriel Reyes",
+      "source": "AgentCoordinationTurns d1dca497-0097-4c9a-b41c-ccefdc4e5a86"
+    },
+    {
+      "id": "receipt",
+      "observedAt": "2026-12-22T02:18:15.674427Z",
+      "from": "Gabriel Reyes",
+      "to": "Headquarters",
+      "purpose": "Acknowledge the proposal",
+      "result": "Closed the planning conversation. #14 remained blocked.",
+      "nextOwner": "Gabriel Reyes",
+      "source": "AgentCoordinationTurns 19c84ecd-e609-411d-ac15-20ee0e084ea6"
+    },
+    {
+      "id": "escalate",
+      "observedAt": "2026-12-22T02:26:42.040541Z",
+      "from": "Gabriel Reyes",
+      "to": "Marcus Vale",
+      "purpose": "Report unhandled stage",
+      "result": "Reported that no recovery step applied and requested investigation.",
+      "nextOwner": "Marcus Vale",
+      "source": "CoreConversationMessages c9bfdfe7-107b-489d-a3f0-688a7be0f7b0"
+    },
+    {
+      "id": "follow-up",
+      "observedAt": "2026-12-22T02:28:16.393050Z",
+      "from": "Marcus Vale",
+      "to": "Gabriel Reyes",
+      "purpose": "Track delivery recovery",
+      "result": "Created a follow-up to verify a worker start.",
+      "nextOwner": "Marcus Vale",
+      "source": "CoreConversationMessages 96dd24c6-018f-4388-9e8f-8b51ab1bc889"
+    },
+    {
+      "id": "recheck",
+      "observedAt": "2026-12-22T02:28:17.035781Z",
+      "from": "Marcus Vale",
+      "to": "Gabriel Reyes",
+      "purpose": "Ask for new evidence",
+      "result": "Requested a prerequisite check and report of any attempt or outstanding decision.",
+      "nextOwner": "Gabriel Reyes",
+      "source": "CoreConversationMessages d152c9e5-ab8f-4cdc-9123-df0608f3eca7"
+    },
+    {
+      "id": "status",
+      "observedAt": "2026-12-22T02:28:32.204084Z",
+      "from": "Gabriel Reyes",
+      "to": "Marcus Vale",
+      "purpose": "Reply about delivery",
+      "result": "Reported project approval and unconfirmed setup. No investigation resulted.",
+      "nextOwner": "Gabriel Reyes",
+      "source": "CoreConversationMessages 2b0a8b9a-c8db-4bf6-bfc5-8be3923b9081"
+    },
+    {
+      "id": "director-wait",
+      "observedAt": "2026-12-22T03:41:55.651090Z",
+      "from": "Marcus Vale",
+      "to": "Headquarters",
+      "purpose": "Verify the current execution",
+      "result": "Still waiting for a worker start or terminal ticket state.",
+      "nextOwner": "Gabriel Reyes",
+      "source": "CoreWorkTasks af5094b5-1e0f-49cb-aa0b-ab3df8771545"
+    },
+    {
+      "id": "producer-wait",
+      "observedAt": "2026-12-22T03:42:36.905248Z",
+      "from": "Gabriel Reyes",
+      "to": "Headquarters",
+      "purpose": "Recheck stopped tickets",
+      "result": "Delivery recovery still waiting for a retry or decision. The card has no linked decision.",
+      "nextOwner": "Gabriel Reyes",
+      "source": "CoreWorkTasks cdf3c1c7-7557-4351-8b46-cce9bfadc1f6"
+    },
+    {
+      "id": "update",
+      "observedAt": "2026-12-22T03:47:02.416370Z",
+      "from": "Headquarters",
+      "to": "Gabriel Reyes",
+      "purpose": "Update the installed Producer",
+      "result": "Deployed 6.37.0 over 6.36.1. No recovery observed at capture.",
+      "nextOwner": "Gabriel Reyes",
+      "source": "AuditEvents a33aef8d-1289-4973-96c7-21d35944d4cc"
+    },
+    {
+      "id": "deploy-qa",
+      "observedAt": "2026-12-23T15:49:46.128518Z",
+      "from": "Headquarters",
+      "to": "Rohan Desai",
+      "purpose": "Deploy QA 5.13.2",
+      "result": "Updated the installed QA agent from 5.13.1.",
+      "nextOwner": "Rohan Desai",
+      "source": "AuditEvents e8ca46dd-da7b-4f72-9197-c43256ad3151"
+    },
+    {
+      "id": "deploy-producer",
+      "observedAt": "2026-12-23T15:49:50.796327Z",
+      "from": "Headquarters",
+      "to": "Gabriel Reyes",
+      "purpose": "Deploy Producer 6.38.0",
+      "result": "Updated the installed Producer from 6.37.0.",
+      "nextOwner": "Gabriel Reyes",
+      "source": "AuditEvents 845fdae2-a3e9-4c69-8177-b679ea7e0629"
+    },
+    {
+      "id": "reconciliation",
+      "observedAt": "2026-12-23T15:57:18.223455Z",
+      "from": "Gabriel Reyes",
+      "to": "Marcus Vale",
+      "purpose": "Reconcile the retained verdict on #14",
+      "result": "Recorded assessments from Rohan Desai and Victor Lin identifying different site and fixture targets.",
+      "nextOwner": "Marcus Vale",
+      "source": "WorkItemComments b5ece770-5ee9-458a-a9c7-b21e922bbf33"
+    },
+    {
+      "id": "authorize-site-record",
+      "observedAt": "2026-12-23T15:58:31.808398Z",
+      "from": "Marcus Vale",
+      "to": "Gabriel Reyes",
+      "purpose": "Decide whether to resume rework",
+      "result": "Authorized one site record correction with independent QA still required.",
+      "nextOwner": "Gabriel Reyes",
+      "source": "WorkstreamDecisions 2ee1a838-372e-43b9-9b6a-71555ecced45"
+    },
+    {
+      "id": "quality-retry",
+      "observedAt": "2026-12-23T15:58:32.900191Z",
+      "from": "Gabriel Reyes",
+      "to": "Headquarters",
+      "purpose": "Return #14 to its author",
+      "result": "One retry requested for quality stage abfe7ed4-7efd-40f0-a0d1-7b2a8c7cf5cf.",
+      "nextOwner": "Adrian Silva",
+      "source": "WorkOrchestrationEvents 86aa70a1-3dbc-473b-a69c-72f53b63579b"
+    },
+    {
+      "id": "author-lease",
+      "observedAt": "2026-12-23T15:59:14.301421Z",
+      "from": "Headquarters",
+      "to": "Adrian Silva",
+      "purpose": "Resume the original ticket",
+      "result": "Adrian claimed the revision 7 assignment.",
+      "nextOwner": "Adrian Silva",
+      "source": "AgentWorkAttempts 79c9aae0-7c25-4918-8458-3cfb54d23574"
+    },
+    {
+      "id": "site-record",
+      "observedAt": "2026-12-23T16:10:58.593702Z",
+      "from": "Adrian Silva",
+      "to": "Victor Lin",
+      "purpose": "Submit site evidence",
+      "result": "Published 8751ec83d60b953cba53386b8a0dd1a3b9c975be for technical review.",
+      "nextOwner": "Victor Lin",
+      "source": "WorkOrchestrationEvents 2cf5ce21-206c-4011-b2dd-a2622c86b58e"
+    },
+    {
+      "id": "site-review",
+      "observedAt": "2026-12-23T16:14:02.289338Z",
+      "from": "Victor Lin",
+      "to": "Adrian Silva",
+      "purpose": "Review the site report",
+      "result": "Returned the report for 1,101 versus 1,084 colors in the same sample.",
+      "nextOwner": "Adrian Silva",
+      "source": "WorkExecutionAttempts 9c7fe208-93f5-4f11-9247-e3828ffbe44a"
+    },
+    {
+      "id": "correction-lease",
+      "observedAt": "2026-12-23T16:14:43.437375Z",
+      "from": "Headquarters",
+      "to": "Adrian Silva",
+      "purpose": "Correct the inconsistent measurements",
+      "result": "Adrian claimed revision 8 on specialist traversal 7.",
+      "nextOwner": "Adrian Silva",
+      "source": "AgentWorkAttempts baff4969-1d4b-4c4a-9b9a-4dad7a53e9e5"
+    },
+    {
+      "id": "correction-checkpoint",
+      "observedAt": "2026-12-23T16:22:50.015830Z",
+      "from": "Adrian Silva",
+      "to": "Headquarters",
+      "purpose": "Save the candidate",
+      "result": "Checkpoint 1762d4681c81a5a7bdb6e1cb8d1266b0d8e151f1 shows 1,084 in both sections with no final validation receipts.",
+      "nextOwner": "Adrian Silva",
+      "source": "SourceControlWorkspaces e5591e0c-b75e-4f19-9ad0-32e2cb6281a3"
+    },
+    {
+      "id": "verification-stop",
+      "observedAt": "2026-12-23T16:22:50.286939Z",
+      "from": "Adrian Silva",
+      "to": "Gabriel Reyes",
+      "purpose": "Report the verification failure",
+      "result": "The site generator rewrote evidence during final verification. Attempt 1 blocked before publication.",
+      "nextOwner": "Gabriel Reyes",
+      "source": "WorkExecutionAttempts e6fc6c45-cada-4870-90b4-3ba2435b2e01"
+    },
+    {
+      "id": "verification-escalation",
+      "observedAt": "2026-12-23T16:46:29.689558Z",
+      "from": "Gabriel Reyes",
+      "to": "Marcus Vale",
+      "purpose": "Escalate the unresolved verification stop",
+      "result": "No automatic correction applied. Requested retry direction after a change.",
+      "nextOwner": "Marcus Vale",
+      "source": "CoreConversationMessages 4abba79a-23f6-49e6-ad94-6e95efd3c0eb"
+    },
+    {
+      "id": "verification-recheck",
+      "observedAt": "2026-12-23T16:48:30.173742Z",
+      "from": "Marcus Vale",
+      "to": "Gabriel Reyes",
+      "purpose": "Request a recheck",
+      "result": "Required new evidence before resumption and preserved independent QA.",
+      "nextOwner": "Gabriel Reyes",
+      "source": "CoreConversationMessages 0258679e-d4a2-4fec-9d5a-8ad7ca967e9f"
+    },
+    {
+      "id": "approval-status",
+      "observedAt": "2026-12-23T16:48:46.836994Z",
+      "from": "Gabriel Reyes",
+      "to": "Marcus Vale",
+      "purpose": "Respond to the recheck",
+      "result": "Reported project approval and unconfirmed delivery setup. No attempt or outstanding decision identified.",
+      "nextOwner": "Marcus Vale",
+      "source": "CoreConversationMessages f5eebc53-2dbc-47f0-8cd4-b3c382184d9c"
+    },
+    {
+      "id": "verification-status",
+      "observedAt": "2026-12-23T16:53:21.602399Z",
+      "from": "Marcus Vale",
+      "to": "Owner",
+      "purpose": "Report the current sprint impact",
+      "result": "No correlated retry, zero running tasks and five successors waiting. Management retains follow-up.",
+      "nextOwner": "Marcus Vale",
+      "source": "CoreConversationMessages fe18640a-bb20-4d4d-9696-5870fd74383a"
+    },
+    {
+      "id": "verification-follow-up",
+      "observedAt": "2026-12-23T17:03:37.413413Z",
+      "from": "Marcus Vale",
+      "to": "Headquarters",
+      "purpose": "Check whether the worker resumed",
+      "result": "Specialist execution still blocked on attempt 1. Another check scheduled for 17:18 UTC with no new retry or worker lease.",
+      "nextOwner": "Marcus Vale",
+      "source": "CoreWorkTasks edaa15a3-149a-4ce8-af5b-7e647050d0a0"
+    },
+    {
+      "id": "verification-rollout",
+      "observedAt": "2026-12-23T18:35:42.152320Z",
+      "from": "Owner",
+      "to": "Headquarters",
+      "purpose": "Update the installed agents for final verification recovery",
+      "result": "Headquarters recorded Technical Director 6.27.7, Producer 6.39.0 and Engineer 4.13.0 deployed in Glimmer Studios. All three were in place before the new Producer session.",
+      "nextOwner": "Gabriel Reyes",
+      "source": "AuditEvents 901aba97-db7c-4174-93ac-2083f897531e, 61c052c7-1eff-4dd9-b5da-4dd97101a74d, 19554c25-3700-473f-9fe9-644dabf48102"
+    },
+    {
+      "id": "verification-auto-retry",
+      "observedAt": "2026-12-23T18:39:57.281630Z",
+      "from": "Gabriel Reyes",
+      "to": "Headquarters",
+      "purpose": "Resume final verification from the retained checkpoint",
+      "result": "Producer 6.39.0 requested a single retry on the existing specialist stage, traversal 7, revision 8. The instruction preserved the criteria and required a single writer and read-only verification.",
+      "nextOwner": "Adrian Silva",
+      "source": "WorkOrchestrationEvents b5e7ee9d-8b88-4056-b33f-ac6c0010bac6, AuditEvents e26d67db-ccd3-4850-bd00-9b8ce0672e3f"
+    },
+    {
+      "id": "verification-repair-lease",
+      "observedAt": "2026-12-23T18:39:58.326861Z",
+      "from": "Headquarters",
+      "to": "Adrian Silva",
+      "purpose": "Continue the blocked engineering assignment on #14",
+      "result": "Adrian claimed attempt 2 on the same stage and workspace. The task returned to Running.",
+      "nextOwner": "Adrian Silva",
+      "source": "WorkExecutionAttempts 1207d1cb-f685-4ef0-a79e-109bd1826363, AgentWorkAttempts 9aed52c7-924f-416b-8ecb-a83cad3918f8"
+    },
+    {
+      "id": "verification-checkpoint",
+      "observedAt": "2026-12-23T18:41:45.351653Z",
+      "from": "Adrian Silva",
+      "to": "Headquarters",
+      "purpose": "Remove the second browser evidence generator",
+      "result": "Checkpoint 7709f4f1 descends from 1762d468. The measured and generated sections agree on 1,084 distinct colors and 684 border pixels.",
+      "nextOwner": "Adrian Silva",
+      "source": "SourceControlWorkspaces e5591e0c-b75e-4f19-9ad0-32e2cb6281a3, Git 7709f4f1d3ce0ceeb864b39761e11f5e0ba62f58"
+    },
+    {
+      "id": "verification-site-overwrites-fixture",
+      "observedAt": "2026-12-23T18:42:51.359633Z",
+      "from": "Adrian Silva",
+      "to": "Engineer submission checks",
+      "purpose": "Generate current browser evidence before checking it",
+      "result": "The site command targeted both reports. Checkpoint e5ed4ebb contained the 8-check site scenario in the fixture report.",
+      "nextOwner": "Adrian Silva",
+      "source": "SourceControlWorkspaces e5591e0c-b75e-4f19-9ad0-32e2cb6281a3, Git e5ed4ebbce09ff1fc7a347400222dda4f45571c0"
+    },
+    {
+      "id": "verification-separate-records",
+      "observedAt": "2026-12-23T18:44:58.527708Z",
+      "from": "Adrian Silva",
+      "to": "Engineer submission checks",
+      "purpose": "Restore the fixture report and test both records",
+      "result": "Checkpoint 2fba7917 had 4/4 fixture and 8/8 site checks. Both record verifiers passed. The three negative controls returned 1 as expected.",
+      "nextOwner": "Adrian Silva",
+      "source": "SourceControlWorkspaces e5591e0c-b75e-4f19-9ad0-32e2cb6281a3, Git 2fba79175df454f959d33cb8c53911fe3c1bc812"
+    },
+    {
+      "id": "verification-fixture-rejected",
+      "observedAt": "2026-12-23T18:45:40.452658Z",
+      "from": "Engineer submission checks",
+      "to": "Adrian Silva",
+      "purpose": "Verify the refreshed candidate",
+      "result": "The site command targeted both reports again. The fixture verifier exited 1 on checkpoint a9489439. No publication was accepted.",
+      "nextOwner": "Adrian Silva",
+      "source": "SourceControlWorkspaces e5591e0c-b75e-4f19-9ad0-32e2cb6281a3, Git a9489439af689b19e40c7c938b23dec083cff980"
+    },
+    {
+      "id": "verification-local-repair",
+      "observedAt": "2026-12-23T18:47:31.771423Z",
+      "from": "Adrian Silva",
+      "to": "Engineer submission checks",
+      "purpose": "Check both browser outputs and their negative controls",
+      "result": "Checkpoint 77057c8d restored the fixture and site reports. The two verifiers passed and five deliberately invalid cases failed.",
+      "nextOwner": "Adrian Silva",
+      "source": "SourceControlWorkspaces e5591e0c-b75e-4f19-9ad0-32e2cb6281a3, Git 77057c8dad355ee6ad05d4954335e9879cccf8ef"
+    },
+    {
+      "id": "verification-final-capture",
+      "observedAt": "2026-12-23T18:48:40.438049Z",
+      "from": "Engineer submission checks",
+      "to": "Adrian Silva",
+      "purpose": "Refresh and verify the submitted records",
+      "result": "The same site capture replaced both records a third time. The fixture verifier exited 1. Retained checkpoint 166fda03 had the same tree as e5ed4ebb and a9489439.",
+      "nextOwner": "Adrian Silva",
+      "source": "SourceControlWorkspaces e5591e0c-b75e-4f19-9ad0-32e2cb6281a3, Git 166fda03a8ccdb3df17fdd490d05a36968df008f"
+    },
+    {
+      "id": "verification-target-stop",
+      "observedAt": "2026-12-23T18:48:41.099285Z",
+      "from": "Headquarters",
+      "to": "Gabriel Reyes",
+      "purpose": "Alert the board manager to the new stop",
+      "result": "Attempt 2 blocked on the wrong scenario in the fixture report. No submission, new technical review or independent QA followed this attempt.",
+      "nextOwner": "Gabriel Reyes",
+      "source": "WorkOrchestrationEvents e485e373-ee4b-4647-9fc6-bae414f6e501, 767ac655-9edb-42a8-ab54-0b86f068648f"
+    },
+    {
+      "id": "verification-manager-check",
+      "observedAt": "2026-12-23T18:50:21.351567Z",
+      "from": "Gabriel Reyes",
+      "to": "Headquarters",
+      "purpose": "Review the new verification failure",
+      "result": "The Producer processed the recovery event and two attention reviews. The stage remained blocked with no scheduled retry. The original retry was not duplicated.",
+      "nextOwner": "Gabriel Reyes",
+      "source": "AgentWorkItems 7a11e8a1-1786-4a3f-aaa6-c2aa25ff12e0, 4f2dd00d-92a8-49a2-8a6f-a524e3bafb58, 805c0bf3-74f3-4d19-bd08-668b40f0a396"
+    },
+    {
+      "id": "browser-target-follow-up",
+      "observedAt": "2026-12-23T19:10:02.950863Z",
+      "from": "Marcus Vale",
+      "to": "Headquarters",
+      "purpose": "Check for renewed execution on the existing assignment",
+      "result": "The engineering stage remained blocked after attempt 2. The next check was scheduled for 19:25 UTC.",
+      "nextOwner": "Marcus Vale",
+      "source": "CoreWorkTasks edaa15a3-149a-4ce8-af5b-7e647050d0a0"
+    },
+    {
+      "id": "browser-target-escalation",
+      "observedAt": "2026-12-23T19:11:10.529374Z",
+      "from": "Gabriel Reyes",
+      "to": "Marcus Vale",
+      "purpose": "Raise the new stop after the recovery grace period",
+      "result": "Gabriel reported that his existing recovery steps did not apply. No further worker lease was observed by 19:12 UTC.",
+      "nextOwner": "Marcus Vale",
+      "source": "CoreConversationMessages 69e4653d-1403-4f68-9152-a2f6bafd864b"
+    },
+    {
+      "id": "target-rollout",
+      "observedAt": "2026-12-23T19:58:19.320480Z",
+      "from": "Owner",
+      "to": "Headquarters",
+      "purpose": "Install the browser evidence fix in Glimmer Studios",
+      "result": "Headquarters deployed Engineer 4.13.1 at 19:58:15 UTC, followed by Producer 6.39.1 four seconds later. Both package digests matched the published releases.",
+      "nextOwner": "Gabriel Reyes",
+      "source": "AuditEvents dc0b234a-57ed-4434-bc9f-992800593da8, 3d77094e-0a98-4c1d-915c-08541defbe50"
+    },
+    {
+      "id": "target-auto-retry",
+      "observedAt": "2026-12-23T20:02:32.316743Z",
+      "from": "Gabriel Reyes",
+      "to": "Headquarters",
+      "purpose": "Restore separate browser record targets on the retained assignment",
+      "result": "Producer 6.39.1 requested a new retry on the original stage at revision 8. Headquarters dispatched attempt 3 to the assigned Engineer.",
+      "nextOwner": "Adrian Silva",
+      "source": "WorkOrchestrationEvents 1aa15db5-a36b-45be-9993-0ffa500cffaa, AuditEvents 1c9317b1-a2e7-421f-adbf-d0c05f14af29"
+    },
+    {
+      "id": "target-worker-lease",
+      "observedAt": "2026-12-23T20:04:29.584150Z",
+      "from": "Headquarters",
+      "to": "Adrian Silva",
+      "purpose": "Continue engineering on the original assignment",
+      "result": "Engineer 4.13.1 claimed attempt 3 of traversal 7 on the same revision and workspace. The retained checkpoint was 166fda03.",
+      "nextOwner": "Adrian Silva",
+      "source": "WorkExecutionAttempts aeb733ae-6dfb-4d8a-aea2-99fa25a8de10, AgentWorkAttempts 1b613d3e-84f1-4286-b17e-49c58ae5b381"
+    },
+    {
+      "id": "target-recovery-checkpoint",
+      "observedAt": "2026-12-23T20:04:45.639178Z",
+      "from": "Adrian Silva",
+      "to": "Headquarters",
+      "purpose": "Restore the two browser reports before project assertions",
+      "result": "The new checkpoints fd1f2cf4 and cb4e7b15 descend directly from 166fda03. They restore the 4/4 fixture report and 8/8 site report with separate commands. The first implementation inference began at 20:04:47 UTC.",
+      "nextOwner": "Adrian Silva",
+      "source": "SourceControlWorkspaces e5591e0c-b75e-4f19-9ad0-32e2cb6281a3, Git cb4e7b15cd67ec052ba7edfb5ebfe0e60f12900b"
+    },
+    {
+      "id": "target-publication",
+      "observedAt": "2026-12-23T20:06:49.688613Z",
+      "from": "Adrian Silva",
+      "to": "Headquarters",
+      "purpose": "Submit revision 8 with separate scenario receipts",
+      "result": "The publication retained checkpoint cb4e7b15. All eight submitted checks passed, including independent commands for fixture and site. The earlier competing generator was absent.",
+      "nextOwner": "Headquarters",
+      "source": "SourceControlPublications 0b2f171d-7ec6-4d63-b5a5-8dcbeebb99c9"
+    },
+    {
+      "id": "target-accepted",
+      "observedAt": "2026-12-23T20:06:52.431581Z",
+      "from": "Headquarters",
+      "to": "Victor Lin",
+      "purpose": "Return #14 to technical review",
+      "result": "Headquarters accepted code-published for attempt 3 on the original engineering stage and dispatched review of cb4e7b15.",
+      "nextOwner": "Victor Lin",
+      "source": "WorkOrchestrationEvents 3ae989e2-00f0-43f9-a284-69a078041dfd, 9c952bb0-024d-43a1-b75a-8545535c62a5"
+    },
+    {
+      "id": "target-review",
+      "observedAt": "2026-12-23T20:07:08.530034Z",
+      "from": "Headquarters",
+      "to": "Victor Lin",
+      "purpose": "Inspect the corrected submission",
+      "result": "Victor claimed the first technical review attempt of traversal 7.",
+      "nextOwner": "Victor Lin",
+      "source": "WorkExecutionAttempts 5f04fd1c-c0bc-45f1-b371-870fdaf4bdd4, AgentWorkAttempts b60111d8-e769-4615-8d6b-a9fa4fa2d434"
+    },
+    {
+      "id": "target-review-return",
+      "observedAt": "2026-12-23T20:10:44.55723Z",
+      "from": "Victor Lin",
+      "to": "Headquarters",
+      "purpose": "Decide whether to integrate revision 8",
+      "result": "Victor confirmed that the earlier measurement mismatch was resolved and all eight rows were present. He requested changes because tests/verify-site-observations.mjs skipped the comparison if a check row was absent.",
+      "nextOwner": "Adrian Silva",
+      "source": "WorkOrchestrationEvents 4012fd71-8241-444f-b6bc-564f3246357f, WorkItemComments fdff29a2-e79e-420a-a903-0b0aebedd490"
+    },
+    {
+      "id": "target-correction-dispatch",
+      "observedAt": "2026-12-23T20:10:44.766367Z",
+      "from": "Headquarters",
+      "to": "Adrian Silva",
+      "purpose": "Require a site report row for every captured check",
+      "result": "The normal review return opened assignment revision 9 on the same task and dispatched attempt 1 on traversal 8.",
+      "nextOwner": "Adrian Silva",
+      "source": "WorkOrchestrationEvents e90b9d76-80b4-41d6-aeb4-ede7204e8406, WorkStageExecutions 93b58cc2-c8cf-44d9-88b5-2b27cc3db022"
+    },
+    {
+      "id": "target-correction-lease",
+      "observedAt": "2026-12-23T20:12:22.618465Z",
+      "from": "Headquarters",
+      "to": "Adrian Silva",
+      "purpose": "Pick up the review correction",
+      "result": "Adrian claimed revision 9. Its first saved checkpoint retained the reviewed commit cb4e7b15 with both scoped browser reports.",
+      "nextOwner": "Adrian Silva",
+      "source": "AgentWorkAttempts 79f0b747-6ca0-4a20-883e-672a9db2c01d, SourceControlWorkspaces fff90774-03c6-4c15-a7c3-9cb9addaef12"
+    },
+    {
+      "id": "target-correction-publication",
+      "observedAt": "2026-12-23T20:14:13.59783Z",
+      "from": "Adrian Silva",
+      "to": "Headquarters",
+      "purpose": "Require every captured check in the site table",
+      "result": "Revision 9 changed only tests/verify-site-observations.mjs. Both browser reports were unchanged from cb4e7b15. All eight submitted checks passed on ff46ad61.",
+      "nextOwner": "Headquarters",
+      "source": "SourceControlPublications 9b7b4925-b5b1-4851-93ea-f4a226642c3a, Git ff46ad61a1855f70d3ab1b1c907348d50d51966b"
+    },
+    {
+      "id": "target-correction-accepted",
+      "observedAt": "2026-12-23T20:14:15.88024Z",
+      "from": "Headquarters",
+      "to": "Victor Lin",
+      "purpose": "Review the required-row correction",
+      "result": "Headquarters accepted revision 9. Adrian's diagnostic recorded exit 1 for --missing-table-row on the missing canvas width row and exit 0 for the complete record.",
+      "nextOwner": "Victor Lin",
+      "source": "WorkOrchestrationEvents 9722e51f-0777-48f8-b33c-ed7eca349720, WorkExecutionAttempts 52efc3b6-a2e2-4744-94be-9ce585243e89"
+    },
+    {
+      "id": "target-correction-review",
+      "observedAt": "2026-12-23T20:16:09.863833Z",
+      "from": "Headquarters",
+      "to": "Victor Lin",
+      "purpose": "Check the required-row correction on ff46ad61",
+      "result": "Victor claimed the technical review of revision 9.",
+      "nextOwner": "Victor Lin",
+      "source": "WorkExecutionAttempts eebea886-a56c-43c3-a86b-5393a62e236e, AgentWorkAttempts 200eeb8d-73ce-493f-8eeb-3358b1e54e9a"
+    },
+    {
+      "id": "target-review-approved",
+      "observedAt": "2026-12-23T20:17:20.343322Z",
+      "from": "Victor Lin",
+      "to": "Headquarters",
+      "purpose": "Decide whether revision 9 can enter the story",
+      "result": "Victor approved ff46ad61. His review confirmed the required-row assertion, the failing negative control, the passing intact report and the consistent site measurement.",
+      "nextOwner": "Headquarters",
+      "source": "WorkOrchestrationEvents 1c766728-ab01-432b-a68c-3f7f37b9a5bb"
+    },
+    {
+      "id": "target-merged",
+      "observedAt": "2026-12-23T20:17:21.035876Z",
+      "from": "Headquarters",
+      "to": "Headquarters",
+      "purpose": "Integrate the reviewed revision of #14",
+      "result": "A single integration receipt joined the prior story commit 348d3159 and ff46ad61 into a4d12903. The merge has the same tree as ff46ad61 and retains both scoped records.",
+      "nextOwner": "Headquarters",
+      "source": "WorkTaskIntegrationReceipts b7e0cb6f-ed36-4ef1-8e0d-b0aab59c17d5, Git a4d129036f8773c91f7b199213aea8352665bcdc"
+    },
+    {
+      "id": "target-qa-build",
+      "observedAt": "2026-12-23T20:17:24.514472Z",
+      "from": "Headquarters",
+      "to": "Rohan Desai",
+      "purpose": "Prepare the integrated revision for independent QA",
+      "result": "The reserved build succeeded on the first attempt. Headquarters restored the prerequisite and dispatched quality review at 20:17:30 UTC.",
+      "nextOwner": "Rohan Desai",
+      "source": "ProjectBuildAttempt 01a2a48d-2a76-7b5d-bb0f-9351cadfc842, QualityReservation 01a2a48d-1d6a-7767-836e-ca062ad2d67a, WorkOrchestrationEvents 86f08451-bc31-41ab-a403-63eec258bcea"
+    },
+    {
+      "id": "target-qa-lease",
+      "observedAt": "2026-12-23T20:18:05.799461Z",
+      "from": "Headquarters",
+      "to": "Rohan Desai",
+      "purpose": "Test the reserved story build independently",
+      "result": "Rohan claimed the quality stage. The reservation records the same attempt as the downloader of the successful build.",
+      "nextOwner": "Rohan Desai",
+      "source": "WorkExecutionAttempts f96d6227-0b04-41d5-a8e8-a988f07dc2a6, AgentWorkAttempts ea7bd159-265b-401c-9392-0060b39efd53, QualityReservation 01a2a48d-1d6a-7767-836e-ca062ad2d67a"
+    },
+    {
+      "id": "target-qa-pass",
+      "observedAt": "2026-12-23T20:20:41.809374Z",
+      "from": "Rohan Desai",
+      "to": "Headquarters",
+      "purpose": "Verify both #14 criteria in Chromium on the integrated build",
+      "result": "Rohan passed both criteria on a4d12903. Independent QA matched the site 8/8 and fixture 4/4, including the expected negative verdict for 7 against 42. Both browser journeys passed (7/7 and 5/5).",
+      "nextOwner": "Headquarters",
+      "source": "WorkItemComments 4c9a1866-8b30-4c68-a7e4-0a2ce354f12c, WorkExecutionAttempts f96d6227-0b04-41d5-a8e8-a988f07dc2a6"
+    },
+    {
+      "id": "target-completion",
+      "observedAt": "2026-12-23T20:20:42.138733Z",
+      "from": "Headquarters",
+      "to": "Adrian Silva",
+      "purpose": "Close #14 and release dependent execution",
+      "result": "The original task and item execution reached Completed at stage done. The quality stage accepted one verdict and released the build reservation. Headquarters dispatched #15.",
+      "nextOwner": "Adrian Silva",
+      "source": "WorkStageExecutions 2d863df1-6fea-4c84-b81f-45f86f612787, WorkOrchestrationEvents 4e82f19e-14a1-417a-9025-1da0dfc1e58f, WorkExecutionAttempts ceedf83d-e101-4127-9f7f-926fe5686b4a"
+    },
+    {
+      "id": "target-successor-lease",
+      "observedAt": "2026-12-23T20:20:42.682838Z",
+      "from": "Headquarters",
+      "to": "Adrian Silva",
+      "purpose": "Start #15, Implement start flow with initial state",
+      "result": "Adrian claimed the first successor less than a second after #14 completed. The #15 workspace opened on the exact merge a4d12903 that passed independent QA. The other four successors remained Ready at the first observation.",
+      "nextOwner": "Adrian Silva",
+      "source": "AgentWorkAttempts e381feb6-d792-4154-88b0-eb0ac9f3726e, AgentWorkItems 7aff1dbc-18f7-44ee-9b57-3ee37deb2c95, Git a4d129036f8773c91f7b199213aea8352665bcdc"
+    },
+    {
+      "id": "s2-start-published",
+      "observedAt": "2026-12-23T20:27:56.758206Z",
+      "from": "Adrian Silva",
+      "to": "Victor Lin",
+      "purpose": "Submit #15 for review",
+      "result": "Adrian submitted 0eb6ad6f. Headquarters dispatched review and the next engineering assignment together.",
+      "nextOwner": "Victor Lin",
+      "source": "WorkExecutionAttempts ceedf83d-e101-4127-9f7f-926fe5686b4a"
+    },
+    {
+      "id": "s2-physics-claimed",
+      "observedAt": "2026-12-23T20:27:57.562643Z",
+      "from": "Headquarters",
+      "to": "Adrian Silva",
+      "purpose": "Implement #17 ball physics",
+      "result": "Adrian claimed #17 on the existing runtime while #15 awaited technical review.",
+      "nextOwner": "Adrian Silva",
+      "source": "AgentWorkAttempts 217013a7-28a2-4ee2-9147-133735aef365"
+    },
+    {
+      "id": "s2-physics-published",
+      "observedAt": "2026-12-23T20:32:47.309717Z",
+      "from": "Adrian Silva",
+      "to": "Headquarters",
+      "purpose": "Submit #17 for review",
+      "result": "Adrian submitted 1fce76f2. Victor was still reviewing #15.",
+      "nextOwner": "Victor Lin",
+      "source": "WorkExecutionAttempts d2688707-dd7e-4c3d-9fb3-3e6b835663f3"
+    },
+    {
+      "id": "s2-input-claimed",
+      "observedAt": "2026-12-23T20:32:47.777384Z",
+      "from": "Headquarters",
+      "to": "Adrian Silva",
+      "purpose": "Implement #16 paddle input",
+      "result": "Adrian started #16 before #17 entered the story.",
+      "nextOwner": "Adrian Silva",
+      "source": "AgentWorkAttempts 79494a1e-364e-4f96-bb48-00384caabb8d"
+    },
+    {
+      "id": "s2-repeat-start-review",
+      "observedAt": "2026-12-23T20:35:15.703426Z",
+      "from": "Victor Lin",
+      "to": "Adrian Silva",
+      "purpose": "Decide #15 pre-integration readiness",
+      "result": "Victor returned the repeat-start test. It stopped collecting events before the second click, so a duplicate start would go undetected.",
+      "nextOwner": "Adrian Silva",
+      "source": "WorkExecutionAttempts dc950847-e0cf-4eb2-9144-6b27e5efae26"
+    },
+    {
+      "id": "s2-physics-review",
+      "observedAt": "2026-12-23T20:41:24.541745Z",
+      "from": "Victor Lin",
+      "to": "Headquarters",
+      "purpose": "Review the physics submission",
+      "result": "Victor approved #17 for integration.",
+      "nextOwner": "Headquarters",
+      "source": "WorkExecutionAttempts a8622003-4bcd-44ef-8ae0-3696b8f3ed32"
+    },
+    {
+      "id": "s2-physics-integrated",
+      "observedAt": "2026-12-23T20:41:25.502008Z",
+      "from": "Headquarters",
+      "to": "Rohan Desai",
+      "purpose": "Integrate #17",
+      "result": "The story advanced to e348ba1a while #16 was in development.",
+      "nextOwner": "Rohan Desai",
+      "source": "WorkExecutionAttempts ea2efb8e-2bff-4b74-a261-99307ade4536"
+    },
+    {
+      "id": "s2-physics-passed",
+      "observedAt": "2026-12-23T20:44:41.503149Z",
+      "from": "Rohan Desai",
+      "to": "Headquarters",
+      "purpose": "Test the integrated physics",
+      "result": "QA passed 3/3 on e348ba1a. Headquarters completed #17, satisfying the final dependency of #20.",
+      "nextOwner": "Headquarters",
+      "source": "WorkExecutionAttempts cd853e78-b14e-42df-a4dc-74e6e5bc4dd1"
+    },
+    {
+      "id": "s2-input-first",
+      "observedAt": "2026-12-23T20:45:22.200911Z",
+      "from": "Adrian Silva",
+      "to": "Headquarters",
+      "purpose": "Submit paddle input",
+      "result": "Adrian submitted revision 1 of #16 at 8d596d1b.",
+      "nextOwner": "Headquarters",
+      "source": "WorkExecutionAttempts 861c3ba7-784a-4a6f-b146-a5bddd68ad8a"
+    },
+    {
+      "id": "s2-input-conflict",
+      "observedAt": "2026-12-23T20:45:23.956607Z",
+      "from": "Headquarters",
+      "to": "Adrian Silva",
+      "purpose": "Check #16 before review",
+      "result": "The first paddle input submission conflicted with the #17 story merge. The next assignment required preserving both features.",
+      "nextOwner": "Adrian Silva",
+      "source": "WorkExecutionAttempts cbf9638f-7822-4500-bfee-72ca2496b850"
+    },
+    {
+      "id": "s2-start-return",
+      "observedAt": "2026-12-23T20:49:14.395570Z",
+      "from": "Adrian Silva",
+      "to": "Headquarters",
+      "purpose": "Repair #15 repeat-start evidence",
+      "result": "Adrian submitted a correction at 4b5313a1 that counted repeated start calls.",
+      "nextOwner": "Headquarters",
+      "source": "WorkExecutionAttempts ce699b14-7ff6-4169-a1bd-563bf3f72398"
+    },
+    {
+      "id": "s2-start-conflict",
+      "observedAt": "2026-12-23T20:49:16.009031Z",
+      "from": "Headquarters",
+      "to": "Adrian Silva",
+      "purpose": "Check #15 revision 2 before review",
+      "result": "The corrected submission also conflicted with the #17 story merge. Both returns involved main.js and the site evidence.",
+      "nextOwner": "Adrian Silva",
+      "source": "WorkExecutionAttempts d76ccad7-b355-432e-a978-3467dce40bb3"
+    },
+    {
+      "id": "s2-input-return",
+      "observedAt": "2026-12-23T20:54:32.356434Z",
+      "from": "Adrian Silva",
+      "to": "Victor Lin",
+      "purpose": "Reconcile #16 with the physics merge",
+      "result": "Adrian submitted 1811395b. Headquarters dispatched technical review.",
+      "nextOwner": "Victor Lin",
+      "source": "WorkExecutionAttempts bea154b3-4390-4fe4-9c46-656030e6fb98"
+    },
+    {
+      "id": "s2-input-review-claim",
+      "observedAt": "2026-12-23T20:57:19.587998Z",
+      "from": "Headquarters",
+      "to": "Victor Lin",
+      "purpose": "Claim #16 review",
+      "result": "Victor claimed review 167 seconds after dispatch. His previous runtime began shutting down before dispatch. Its replacement waited for Office capacity and then connected.",
+      "nextOwner": "Victor Lin",
+      "source": "AgentWorkAttempts 1aecb294-ebe7-4cd5-bbe8-d086f1377522, AgentWorkItems 97e72836-78a1-4086-815f-0541270df6be"
+    },
+    {
+      "id": "s2-start-r3",
+      "observedAt": "2026-12-23T20:57:52.148551Z",
+      "from": "Adrian Silva",
+      "to": "Headquarters",
+      "purpose": "Reconcile #15 with the physics merge",
+      "result": "Adrian submitted e7e66fba. #15 awaited the same reviewer as #16.",
+      "nextOwner": "Victor Lin",
+      "source": "WorkExecutionAttempts 6384191f-e3b9-46f0-a710-b11f16db1b0e"
+    },
+    {
+      "id": "s2-end-entry-claim",
+      "observedAt": "2026-12-23T20:57:52.606334Z",
+      "from": "Headquarters",
+      "to": "Adrian Silva",
+      "purpose": "Implement #20 game-over entry",
+      "result": "Adrian claimed #20 while Victor reviewed #16.",
+      "nextOwner": "Adrian Silva",
+      "source": "AgentWorkAttempts 67f7f17c-da88-42e9-a31d-64167758884a"
+    },
+    {
+      "id": "s2-end-entry-submit",
+      "observedAt": "2026-12-23T21:02:19.797131Z",
+      "from": "Adrian Silva",
+      "to": "Headquarters",
+      "purpose": "Submit #20 for review",
+      "result": "Adrian submitted the zero-lives transition. #15 and #20 both awaited technical review while Victor worked on #16.",
+      "nextOwner": "Victor Lin",
+      "source": "WorkExecutionAttempts 5c0fee6d-3785-42f2-a68f-8bbdd8956940"
+    },
+    {
+      "id": "s2-keyboard-review",
+      "observedAt": "2026-12-23T21:05:58.722744Z",
+      "from": "Victor Lin",
+      "to": "Rohan Desai",
+      "purpose": "Check the keyboard event sequence on #16",
+      "result": "After 8m 39s Victor requested independent verification of previousX in successive events. Headquarters dispatched review-verification and released Victor for #15.",
+      "nextOwner": "Rohan Desai",
+      "source": "WorkExecutionAttempts 5a18e50d-cba4-4426-9ad0-8827f40e6c9b, 75bf919d-8b36-44bf-8d5d-632c475fc776"
+    },
+    {
+      "id": "s2-start-r3-claim",
+      "observedAt": "2026-12-23T21:06:01.872575Z",
+      "from": "Headquarters",
+      "to": "Victor Lin",
+      "purpose": "Review the corrected #15 candidate",
+      "result": "Victor claimed the new review about eight minutes after #15 was submitted.",
+      "nextOwner": "Victor Lin",
+      "source": "AgentWorkAttempts 8516485a-fd5d-4715-bc50-0b21993b7ee0"
+    },
+    {
+      "id": "s2-keyboard-verification",
+      "observedAt": "2026-12-23T21:07:26.474502Z",
+      "from": "Headquarters",
+      "to": "Rohan Desai",
+      "purpose": "Pick up the targeted verification on #16",
+      "result": "Rohan claimed the live verification assignment 88 seconds after dispatch. The workflow continued without a manual retry.",
+      "nextOwner": "Rohan Desai",
+      "source": "AgentWorkAttempts 4c0a5e0c-2a50-4f86-bb44-4d60fff29ba8"
+    }
+  ]
+}

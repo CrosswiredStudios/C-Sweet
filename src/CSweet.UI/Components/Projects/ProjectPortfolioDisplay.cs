@@ -1,4 +1,5 @@
 using CSweet.Contracts.Core;
+using CSweet.Contracts.WorkManagement;
 using CSweet.UI.Localization;
 using CSweet.UI.Components.WorkBoards;
 
@@ -27,10 +28,24 @@ internal readonly struct ProjectPortfolioDisplay(IAppLocalizer localizer, UserTi
     public static string Initials(string name) => string.Concat(name.Split(' ', StringSplitOptions.RemoveEmptyEntries)
         .Take(2).Select(part => System.Globalization.StringInfo.GetNextTextElement(part).ToUpperInvariant()));
 
+    public static string TicketState(ProjectTicket ticket) => ticket.Hold switch
+    {
+        WorkTicketHold.Dependencies => "Dependencies",
+        WorkTicketHold.Blocked => "Blocked",
+        _ => ticket.Column?.Category ?? ticket.Status
+    };
+
+    public string TicketLabel(ProjectTicket ticket) => ticket.Hold switch
+    {
+        WorkTicketHold.Dependencies => localizer["ActivityCard.Heading.Dependencies"],
+        WorkTicketHold.Blocked => localizer["Portfolio.Blocked"],
+        _ => ticket.Column?.Name ?? localizer["Portfolio." + ticket.Status]
+    };
+
     public string Assignee(ProjectTicket ticket)
     {
         var name = string.IsNullOrWhiteSpace(ticket.Assignee) ? localizer["ProjectReleases.Owner.Unassigned"] : ticket.Assignee;
-        return ticket is { Status: "Ready", Column.Category: "InProgress" }
+        return ticket is { Status: "Ready", Column.Category: "InProgress", Hold: WorkTicketHold.None }
             ? $"{name} ({localizer["ActivityCard.State.Queued"]})" : name;
     }
 

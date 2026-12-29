@@ -1,5 +1,4 @@
 using System.Text.Json;
-using CSweet.Agent.SDK;
 using CSweet.Domain.Core;
 using CSweet.Domain.Security;
 using CSweet.Domain.WorkManagement;
@@ -14,51 +13,30 @@ namespace CSweet.Infrastructure.WorkManagement;
 internal sealed record DocumentReadInvestigation(Guid Decision, Guid Stage, Guid Attempt,
     Guid Document, Guid? Revision, Guid Worker, Guid? Recovery, Guid? VerifiedRead)
 {
-    private sealed record DecisionData(string Contract, SourceFacts? Facts);
-    private sealed record SourceFacts(Guid BoardId, Guid WorkItemId, Guid StageId, W.WorkExecutionOutcomeV1? LatestOutcome);
     private sealed record RecoveryData(Guid Artifact, Guid Revision, Guid User, Guid Installation, string Action);
     private sealed record ReadData(Guid RevisionId);
 
     internal static async Task<DocumentReadInvestigation?> FindAsync(CSweetDbContext db, WorkTask task,
         Guid? observer, CancellationToken ct)
     {
-        if (task is not { ArchivedAt: null, Status: WorkTaskStatus.Blocked, CorrelationId: null,
-            AssignedEmployeeId: Guid owner, AssignedAgentInstallationId: Guid installation, PersonalWorkContextJson: { } json,
-            SourceMessageId: null, SourceConversationId: null, ParentWorkTaskId: null, WaitingDependencyJson: null,
-            ClaimEventId: null, RequiresApproval: false } || task.CreatedByOrganizationUserId != owner ||
-            task.CreationIdempotencyKey?.StartsWith("requirement-action:v1:", StringComparison.Ordinal) != true)
-            return null;
+        if (await RequirementInvestigation.SourceAsync(db, task, observer, ct) is not { } source) return null;
+        return await ReadAsync(db, task, source, observer, ct);
+    }
+
+    internal static async Task<DocumentReadInvestigation?> ReadAsync(CSweetDbContext db, WorkTask task,
+        RequirementInvestigation source, Guid? observer, CancellationToken ct)
+    {
+        if (source.Sprint is not Guid sprint) return null;
+        var org = task.OrganizationId;
+        var (decision, board, ticket, _, stopped) = source;
         try
         {
-            if (JsonSerializer.Deserialize<W.PersonalTodoWorkContext>(json, JsonSerializerOptions.Web) is not
-                { WorkstreamId: Guid project, BoardId: Guid board, WorkItemId: Guid ticket, DecisionId: Guid decision,
-                  SprintId: Guid sprint, GateId: null, CoordinationSessionId: null, IssueId: null, IssueCommissionId: null } context)
-                return null;
-            var org = task.OrganizationId;
-            var record = await db.WorkstreamDecisions.AsNoTracking().SingleOrDefaultAsync(d => d.Id == decision &&
-                d.OrganizationId == org && d.WorkstreamId == project && d.Status == W.DecisionStatuses.Decided &&
-                d.SupersededByDecisionId == null && d.RequestedByOrganizationUserId == owner &&
-                d.RequestedByInstallationId == installation && d.UpdatedAt <= task.CreatedAt, ct);
-            if (record?.TypeDataJson is not { } data || record.DecidedByOrganizationUserId is not Guid manager ||
-                (observer != null && observer != manager && observer != owner) ||
-                JsonSerializer.Deserialize<DecisionData>(data, JsonSerializerOptions.Web) is not
-                    { Contract: RequirementDecisions.Contract, Facts: { LatestOutcome: { Disposition: "Blocked", OutcomeCode: "blocked",
-                        Summary: not null } stopped } facts } ||
-                facts.BoardId != board || facts.WorkItemId != ticket || facts.StageId != stopped.StageExecutionId) return null;
-
-            if (!await db.WorkBoards.AnyAsync(b => b.Id == board && b.OrganizationId == org && b.WorkstreamId == project &&
-                    b.TeamId == context.TeamId && b.ManagerOrganizationUserId == owner && b.ArchivedAt == null, ct) ||
-                !await db.CoreOrganizationUsers.AnyAsync(u => u.OrganizationId == org && u.Id == owner && u.IsActive &&
-                    u.ArchivedAt == null && u.AgentInstallationId == installation && u.ReportsToOrganizationUserId == manager, ct) ||
-                !await db.CoreOrganizationUsers.AnyAsync(u => u.OrganizationId == org && u.Id == manager && u.IsActive &&
-                    u.ArchivedAt == null && u.EmployeeType == EmployeeType.Agent, ct)) return null;
-
             var receipt = await db.WorkOrchestrationEvents.AsNoTracking().SingleOrDefaultAsync(e =>
                 e.OrganizationId == org && e.BoardId == board && e.EventType == WorkOrchestrator.AuthorSourceRecovery &&
-                e.StageExecutionId == facts.StageId && e.AttemptId == stopped.AttemptId && e.OccurredAt >= task.UpdatedAt, ct);
+                e.StageExecutionId == stopped.StageExecutionId && e.AttemptId == stopped.AttemptId && e.OccurredAt >= task.UpdatedAt, ct);
             if (receipt == null && observer == null) return null;
             var stage = await db.WorkStageExecutions.AsNoTracking().Include(s => s.Attempts).SingleOrDefaultAsync(s =>
-                s.Id == facts.StageId && s.ItemExecution!.WorkItemId == ticket &&
+                s.Id == stopped.StageExecutionId && s.ItemExecution!.WorkItemId == ticket &&
                 s.ItemExecution.SprintExecution!.OrganizationId == org && s.ItemExecution.SprintExecution.BoardId == board &&
                 s.ItemExecution.SprintExecution.SprintId == sprint, ct);
             if (stage?.Attempts.SingleOrDefault(a => a.Id == stopped.AttemptId) is not { } original ||
@@ -103,7 +81,7 @@ internal sealed record DocumentReadInvestigation(Guid Decision, Guid Stage, Guid
 
 public sealed partial class WorkItemMutationEngine
 {
-    internal async Task ReconcileDocumentInvestigationsAsync(DateTimeOffset now, CancellationToken ct)
+    internal async Task ReconcileRequirementInvestigationsAsync(DateTimeOffset now, CancellationToken ct)
     {
         var candidates = await db.CoreWorkTasks.Include(t => t.Board).ThenInclude(b => b!.Columns)
             .Where(t => t.Status == WorkTaskStatus.Blocked && t.ArchivedAt == null && t.IsExecutable &&
@@ -115,21 +93,29 @@ public sealed partial class WorkItemMutationEngine
             .ToListAsync(ct);
         foreach (var task in candidates)
         {
-            if (await DocumentReadInvestigation.FindAsync(db, task, null, ct) is not
-                { VerifiedRead: not null, Recovery: not null, Revision: not null } proof) continue;
+            if (await RequirementInvestigation.SourceAsync(db, task, null, ct) is not { } source) continue;
+            var stage = source.Stopped.StageExecutionId;
+            (Guid Receipt, string Action, string Summary, object Proof) resolved;
+            if (await source.VerifiedRetestAsync(db, task, ct) is Guid passed)
+                resolved = (passed, "quality.passed", $"Superseded by independent QA attempt {passed:D} on the original commit.",
+                    new { source.Decision, source.Ticket, source.Stopped.AttemptId, passed });
+            else if (await DocumentReadInvestigation.ReadAsync(db, task, source, null, ct) is
+                { VerifiedRead: not null, Recovery: Guid recovery, Revision: not null } proof)
+                resolved = (recovery, "artifact.read", $"Superseded by verified artifact.read on document {proof.Document:D}, revision {proof.Revision:D}.", proof);
+            else continue;
             // Retire only the unroutable investigation. The manager's existing review
             // wakes through WakeResolvedManagerReviewsAsync and closes its own receipt.
             task.Status = WorkTaskStatus.Cancelled;
             task.BoardColumnId = ColumnForStatus(task.Board!, task.Status).Id;
-            task.ResultSummary = $"Superseded by verified artifact.read on document {proof.Document:D}, revision {proof.Revision:D}.";
+            task.ResultSummary = resolved.Summary;
             task.BlockReason = null;
             task.Revision++;
             task.UpdatedAt = now;
             db.WorkItemActivities.Add(new() { Id = Guid.NewGuid(), OrganizationId = task.OrganizationId,
                 BoardId = task.BoardId!.Value, WorkItemId = task.Id, EventType = "work.investigation.superseded",
-                ActorKind = GrantSubjectKind.AutomationIdentity, ActorSubjectId = proof.Stage, ActorDisplayName = "C-Sweet",
-                Action = "artifact.read", IdempotencyKey = $"investigation-superseded:{task.Id:N}:{proof.Recovery:N}",
-                OccurredAt = now, DataJson = JsonSerializer.Serialize(proof, JsonOptions) });
+                ActorKind = GrantSubjectKind.AutomationIdentity, ActorSubjectId = stage, ActorDisplayName = "C-Sweet",
+                Action = resolved.Action, IdempotencyKey = $"investigation-superseded:{task.Id:N}:{resolved.Receipt:N}",
+                OccurredAt = now, DataJson = JsonSerializer.Serialize(resolved.Proof, JsonOptions) });
         }
     }
 }

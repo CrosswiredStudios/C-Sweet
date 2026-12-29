@@ -1,5 +1,30 @@
 # Ready-to-review ticket benchmark
 
+## Retained QA recovery
+
+`AutonomousQaRecoveryTests.Autonomous_qa_result_reaches_done_once` runs the isolated inbox and
+`IntegratedQaTests.Independent_QA_assesses_the_integrated_commit` together. The archived-result test
+checks delivery only. The scripted restart test checks platform invariants only.
+
+Build GameRoleWorkflow and TicketReplay in Release. Set `CSWEET_QA_WORKER` to a fresh copy of the
+TicketReplay output, `CSWEET_QA_IMAGE` to the Office replay image, and `CSWEET_REVIEW_MODEL_URL`
+and `CSWEET_REVIEW_MODEL` to the approved local endpoint and model. Set `CSWEET_QA_LIVE_OUTPUT`
+to a new directory alongside these private fixture folders.
+
+* `input/ticket.json` contains the approved planning, original delivery, second assignment and stop.
+  `input/state.json` contains its operating state records.
+* `qa/integration.json` contains the review, repository, source, target and integrated commit.
+  `qa/source.zip` is the exact Git archive. `cache` contains offline dependencies.
+
+Run GameRoleWorkflow with `--filter FullyQualifiedName~Autonomous_qa_result_reaches_done_once`.
+The third lease starts the worker. The model chooses tools, writes and critiques the test, submits
+the report and audits evidence. The worker has no live board access. Check `requests.jsonl`, the
+executed script and checks in `recovery.json`, the verdict in `qa.json` and the workflow result.
+Completion requires one publication, integration and validation. To check delivery separately,
+set `CSWEET_QA_REPLAY_RESULT` to an existing result and run `Archived_qa_result_reaches_done_once`.
+
+## Developer replay
+
 `TicketReplayTests.Assigned_engineer_publishes_from_the_recorded_ticket` delivers the assigned work to Adrian through `AgentTestHost`. A real model drives his production tools, project commands and submission checks. The fixture supplies the work item, checkpoint storage and disposable Git publication. The synthetic Git base contains the exact captured starting tree. The historical base SHA is retained separately in the review handoff.
 
 ## Inputs

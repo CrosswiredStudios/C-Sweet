@@ -17,6 +17,24 @@ The time shown is the run’s creation time. A newer successful run can use a di
 Check the exact commit and the Development and QA links before relying on a deployment.
 Switching layouts does not submit a decision, retry a run or reload the pipeline.
 
+### When an Office workspace is temporarily unavailable
+
+`RepositoryGuest.ExecuteAsync` requests a workspace with a key derived from the
+current build attempt. If the approved Office template has no available placement,
+`ComputeBroker` saves the capacity request and the scheduled build wait together.
+The run stays **Building** with a capacity diagnostic. QA keeps its reservation.
+No retry or failure is charged for this wait.
+
+`OfficeComputePlacement.WakeWaitingAsync` brings matching builds forward when it
+records an availability event. A scheduled check after 30 seconds also covers missed
+events and restarts. `RepositoryBuild.AdvanceAsync` checks the requested template
+and resource limits before fetching the source again. Normal project, source,
+software and compute checks still apply. The availability event grants no access.
+
+`PipelineBuildDispatch.Due` also recognizes older capacity blocks on an active
+repository pipeline with an unfinished attempt and no guest receipts. The worker
+resumes that attempt with its existing key. Do not manually retry a capacity wait.
+
 ## Set up a project
 
 In either layout, open **Build setup** and expand the pipeline definition. Check the repository, certified provider,
@@ -93,12 +111,14 @@ Delivery. The card clears when the underlying decision is resolved. See
 [repository pipeline review and delegation](agent-managed-builds/runtime.md#pipeline-review-and-delegation)
 for the scope of each decision. A failed build holding a QA reservation also offers a link to diagnostics.
 
-`OverviewIssueReader.SoftwareAttentionAsync` shows current owners up to ten outstanding requests at
-a time. `SoftwareReviews.OwnerPendingAsync` leaves active delegated requests with their reviewer.
+`OverviewIssueReader.SoftwareAttentionAsync` groups outstanding requests by operation.
+`SoftwareReviews.OwnerPendingAsync` leaves active delegated requests with their reviewer.
 Referrals, expired or lost authority and a 24-hour timeout return decisions to the owner.
 `SoftwareDecisionCard` submits only the displayed, selected IDs and revisions through the same
 software decision endpoint as Delivery. **Allow once** applies to the listed operation only.
-**Allow for this project** permits matching future uses. **Ask for another option** and **Decline**
+**Allow for this project** permits matching future uses and includes
+[exact public npm downloads](features/work-management/compute-dependency-restore.md)
+when a human owner approves the packages. **Ask for another option** and **Decline**
 return the decision and note to the requester. Owners can still intervene in Delivery.
 
 The [built-in Office test computer](agent-managed-builds/runtime.md#automatic-office-verification)
@@ -206,6 +226,13 @@ or the required service origin. `WorkItemVerifications.VerificationGap` flags un
 and mixed source plus packaged-site requirements. Browser criteria that explicitly name `npm run dev`
 or `npm run preview` without a declaration need clarification. Keep required observations open until
 an isolated runner can provide them. A successful static build cannot establish service behavior.
+
+For task plans without declared surfaces, `ProjectPipelines.MixedTaskChecks` compares
+the browser interaction indexes with the full acceptance list. If some criteria
+fall outside that list of indexes, QA gets the integrated source and runs the browser
+checks against its local build. Explicit surfaces, browser-only tasks and aggregate
+gates keep their existing rules. See [QA recovery](features/work-management/review-qa-recovery.md)
+for retained site-only attempts.
 
 For a blocked game QA probe, provide the missing capability through the authorized infrastructure owner.
 The manager can retry the same stage on the retained candidate. Actual failed browser assertions, findings

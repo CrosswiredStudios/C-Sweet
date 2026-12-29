@@ -15,8 +15,13 @@ public sealed partial class OverviewIssueReader
     private static async Task<OverviewSoftwareReview?> SoftwareAttentionAsync(CSweetDbContext db, Guid org,
         Guid project, DateTimeOffset now, CancellationToken ct)
     {
-        const int pageSize = 10;
         var pending = await new SoftwareReviews(db, org, project, now).OwnerPendingAsync(ct);
+        // Review a whole manifest together. Keep unrelated jobs out of Select all,
+        // and send only the actual outstanding choices with their current revisions.
+        var first = await pending.OrderBy(x => x.Id).Select(x => new { x.OperationId }).FirstOrDefaultAsync(ct);
+        if (first == null) return null;
+        var batch = pending.Where(x => x.OperationId == first.OperationId);
+        const int pageSize = 256; // maximum managed npm manifest
         // DeliveryComputeTest uses these project-scoped environment keys for independent testing.
         var testKey = $"project-test:{project:N}";
         var networkTestKey = $"project-test-internet:{project:N}";
@@ -25,7 +30,7 @@ public sealed partial class OverviewIssueReader
                          where op.OrganizationId == org && env.OrganizationId == org && env.WorkstreamId == project
                          select new { op.Id, op.Action, env.ProviderId, Testing = env.DesiredEnvironmentKey == testKey ||
                              env.DesiredEnvironmentKey == networkTestKey };
-        var rows = await pending.OrderBy(x => x.Id).Take(pageSize).Select(x => new
+        var rows = await batch.OrderBy(x => x.Id).Take(pageSize).Select(x => new
         {
             x.Id, x.Revision, x.ItemJson, x.OperationId, x.Reason,
             Requester = db.CoreOrganizationUsers.Where(u => u.OrganizationId == org && u.AgentInstallationId == x.Requester)
@@ -63,13 +68,16 @@ public sealed partial class OverviewIssueReader
                     item.Name == OfficeComputePlacement.TemplateId(item.Version), row.Compute?.Testing == true,
                 !string.IsNullOrEmpty(row.Commit));
         }).ToArray();
-        var count = rows.Length < pageSize ? rows.Length : Math.Max(rows.Length, await pending.CountAsync(ct));
+        var count = Math.Max(rows.Length, await pending.CountAsync(ct));
         return new(count, requests);
     }
 
     private static string SoftwareQuestion(OverviewSoftwareReview review, string project)
     {
-        if (review.Requests.Count > 1) return $"Can the team use these programs for {project}?";
+        if (review.Requests.Count > 1)
+            return review.Requests.All(x => x.Item.Kind == "library" && x.ForTesting)
+                ? $"Can the team use these {review.Requests.Count} libraries to test {project}?"
+                : $"Can the team use these programs for {project}?";
         var request = review.Requests[0];
         var name = request.IsOfficeImage ? "a C-Sweet computer" : request.InventoryRegistered != null ? "this computer setup" : request.Item.Name;
         return request.ForTesting

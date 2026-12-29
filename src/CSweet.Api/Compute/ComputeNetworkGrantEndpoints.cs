@@ -112,20 +112,8 @@ public static class ComputeNetworkGrantEndpoints
         {
             var approver = await db.CoreOrganizationUsers.SingleAsync(m => m.OrganizationId == business &&
                 m.ApplicationUserId == user && m.IsActive && m.ArchivedAt == null, ct);
-            var policy = await db.ComputeProjectPackages.SingleOrDefaultAsync(p =>
-                p.OrganizationId == business && p.WorkstreamId == environment.WorkstreamId, ct);
-            if (policy == null) db.ComputeProjectPackages.Add(policy = new()
-                { OrganizationId = business, WorkstreamId = environment.WorkstreamId });
-            var pins = JsonSerializer.Deserialize<ComputeNodePackage[]>(policy.PinsJson, ComputeProtocol.Json)!;
-            var merged = pins.Union(restore.NodeDependencies!.Packages).ToArray();
-            if (merged.Length > 2048) throw new InvalidOperationException("Review the project's package approvals.");
-            if (merged.Length != pins.Length)
-            {
-                policy.PinsJson = JsonSerializer.Serialize(merged, ComputeProtocol.Json);
-                policy.ApprovedBy = approver.Id;
-                policy.UpdatedAt = DateTimeOffset.UtcNow;
-                policy.Revision++;
-            }
+            await ProjectPackageAccess.MergeAsync(db, business, environment.WorkstreamId, approver.Id,
+                restore.NodeDependencies!.Packages, DateTimeOffset.UtcNow, ct);
         }
         if (!scope.Allows(spec, 0)) throw new InvalidOperationException("The workspace must be offline.");
         if (prior is null)

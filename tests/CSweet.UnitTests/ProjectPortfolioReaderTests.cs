@@ -76,6 +76,58 @@ public sealed class ProjectPortfolioReaderTests
     }
 
     [Fact]
+    public async Task SprintHoldsRespectEarlierCompletionsExplicitBlocksAndExecutionReadPermission()
+    {
+        await using var db = new CSweetDbContext(new DbContextOptionsBuilder<CSweetDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
+        var org = Guid.NewGuid();
+        var project = Guid.NewGuid();
+        var actor = new OrganizationUser { Id = Guid.NewGuid(), OrganizationId = org };
+        var board = new WorkBoard { Id = Guid.NewGuid(), OrganizationId = org, WorkstreamId = project };
+        var sprint = new WorkSprint { Id = Guid.NewGuid(), BoardId = board.Id, OrganizationId = org, Status = WorkSprintStatus.Active };
+        var previous = new WorkTask { Id = Guid.NewGuid(), OrganizationId = org, BoardId = board.Id,
+            SprintId = Guid.NewGuid(), Status = WorkTaskStatus.Completed };
+        var task = new WorkTask { Id = Guid.NewGuid(), OrganizationId = org, BoardId = board.Id, SprintId = sprint.Id,
+            Status = WorkTaskStatus.Ready, Dependencies = [new() { DependsOnWorkItemId = previous.Id }] };
+        var review = new WorkTask { Id = Guid.NewGuid(), OrganizationId = org, BoardId = board.Id, SprintId = sprint.Id,
+            Status = WorkTaskStatus.Backlog, Dependencies = [new() { DependsOnWorkItemId = task.Id }] };
+        var execution = new WorkSprintExecution { Id = Guid.NewGuid(), OrganizationId = org, BoardId = board.Id,
+            SprintId = sprint.Id, Status = WorkSprintExecutionStatus.Active };
+        db.AddRange(actor, board, sprint, previous, task, review, execution, new WorkItemExecution
+        {
+            Id = Guid.NewGuid(), SprintExecutionId = execution.Id, WorkItemId = task.Id, Status = WorkItemExecutionStatus.Blocked
+        });
+        void Grant(string action) => db.ScopedActionGrants.Add(new ScopedActionGrant
+        {
+            Id = Guid.NewGuid(), OrganizationId = org, SubjectKind = GrantSubjectKind.OrganizationUser,
+            SubjectId = actor.Id, ScopeKind = GrantScopeKind.Board, ScopeId = board.Id, Action = action
+        });
+        Grant(WorkBoardActions.Read);
+        Grant(WorkItemActions.Read);
+        Grant(WorkSprintActions.Read);
+        var summary = new ProjectPortfolioItem(project, "A", "", "Approved", "active", null, null, actor.Id, null,
+            null, null, 0, DateTimeOffset.UtcNow, 0, 1, 2, 0, 0, null);
+        async Task<Dictionary<Guid, WorkTicketHold>> Read()
+        {
+            await db.SaveChangesAsync();
+            return Assert.Single(Assert.Single(await ProjectPortfolioReader.PopulateAsync(db, actor, [summary], default))
+                .Sprints).Tickets.ToDictionary(t => t.Id, t => t.Hold);
+        }
+        var holds = await Read();
+        Assert.Equal(2, holds.Count);
+        Assert.Equal(WorkTicketHold.None, holds[task.Id]);
+        Assert.Equal(WorkTicketHold.Dependencies, holds[review.Id]);
+        Grant(WorkOrchestrationActions.Read);
+        holds = await Read();
+        Assert.Equal(WorkTicketHold.Blocked, holds[task.Id]);
+        Assert.Equal(WorkTicketHold.Dependencies, holds[review.Id]);
+        review.BlockReason = "Access denied";
+        Assert.Equal(WorkTicketHold.Blocked, (await Read())[review.Id]);
+        review.Status = WorkTaskStatus.Completed;
+        Assert.Equal(WorkTicketHold.None, (await Read())[review.Id]);
+    }
+
+    [Fact]
     public async Task BetweenSprintsIncludesVisibleWorkflowTicketsButNeverTreatsPlannedScopeAsExecution()
     {
         await using var db = new CSweetDbContext(new DbContextOptionsBuilder<CSweetDbContext>()
@@ -213,8 +265,13 @@ public sealed class ProjectPortfolioReaderTests
         var summary = new ProjectPortfolioItem(Guid.NewGuid(), "A", "", "Approved", "active", null, null,
             actor.Id, null, null, null, 0, DateTimeOffset.UtcNow, 0, 0, 0, 0, 0, null);
         await ProjectPortfolioReader.PopulateAsync(db, actor, [summary], default);
+        await Infrastructure.WorkManagement.SprintAcceptance.ReadBoardsAsync(
+            db, actor.OrganizationId, [Guid.NewGuid(), Guid.NewGuid()], default, includeCards: true);
         await ProjectPortfolioReader.ReadTransitionsAsync(db, actor.OrganizationId, [Guid.NewGuid()], default);
         await ProjectPortfolioReader.ReadBlockersAsync(db, actor.OrganizationId, [Guid.NewGuid()], default);
+        recorder.Manager = actor.Id;
+        await Infrastructure.Communications.ProjectStatusService.PopulateAsync(db, actor, [summary], default);
+        Assert.Equal(2, recorder.Queries.Count(q => q.Contains("ChatTurns") && q.Contains("ROW_NUMBER()")));
         Assert.Contains(recorder.Queries, q => q.Contains("software-approval-required") && !q.Contains("ItemJson"));
         Assert.True(recorder.Queries.Count(q => q.Contains("ROW_NUMBER()")) >= 3);
         var sql = Assert.Single(recorder.Queries, q => q.Contains("AgentRunLogs"));
@@ -231,13 +288,19 @@ public sealed class ProjectPortfolioReaderTests
     }
     private sealed class QueryRecorder : DbCommandInterceptor
     {
+        public Guid? Manager { get; set; }
         public List<string> Queries { get; } = [];
         public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand command,
             CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken token = default)
         {
             Queries.Add(command.CommandText);
             var table = new DataTable();
-            if (command.CommandText.Contains("SELECT EXISTS"))
+            if (Manager.HasValue && command.CommandText.Contains("AgentInstallations"))
+            {
+                table.Columns.Add("Id", typeof(Guid));
+                table.Rows.Add(Manager.Value);
+            }
+            else if (command.CommandText.Contains("SELECT EXISTS"))
             {
                 table.Columns.Add("exists", typeof(bool));
                 table.Rows.Add(false);

@@ -20,22 +20,22 @@ public sealed partial class WorkDispatchRecoveryTests
     internal const string VerificationTarget = "9b2d5a3995882612b65f7bca9436dd0581c598e9";
 
     internal static readonly string IntegratedSha = new('c', 40);
-    private sealed class VerificationGit : ITrustedSourceControlHostClient
+    private sealed class VerificationGit(string candidate, string source, string target) : ITrustedSourceControlHostClient
     {
         public int Promotions { get; private set; }
         public Task<DeliveryBranchResult> DeliveryBranchAsync(DeliveryBranchOperation request, CancellationToken ct = default)
         {
-            Assert.Equal(VerificationSource, request.ExpectedSourceSha);
+            Assert.Equal(source, request.ExpectedSourceSha);
             if (request.Operation == "preflight")
-                return Task.FromResult(new DeliveryBranchResult(VerificationSource, new string('d', 40), null) { Mergeable = true });
-            Assert.Equal(new string('d', 40), request.ExpectedTargetSha);
+                return Task.FromResult(new DeliveryBranchResult(source, target, null) { Mergeable = true });
+            Assert.Equal(target, request.ExpectedTargetSha);
             if (request.Operation == "promote")
             {
-                Assert.Equal(IntegratedSha, request.CandidateCommitSha);
+                Assert.Equal(candidate, request.CandidateCommitSha);
                 Promotions++;
             }
-            return Task.FromResult(new DeliveryBranchResult(VerificationSource, new string('d', 40),
-                request.Operation is "candidate" or "promote" ? IntegratedSha : null, request.Operation == "promote"));
+            return Task.FromResult(new DeliveryBranchResult(source, target,
+                request.Operation is "candidate" or "promote" ? candidate : null, request.Operation == "promote"));
         }
         public Task<TrustedWorkspaceSnapshot> PrepareWorkspaceAsync(TrustedWorkspaceSnapshotRequest request, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<TrustedInstallationDescriptor> DescribeInstallationAsync(long installationId, CancellationToken ct = default) => throw new NotSupportedException();
@@ -44,7 +44,10 @@ public sealed partial class WorkDispatchRecoveryTests
     }
 
     internal static async Task ExerciseVerification(string scenario,
-        Func<Shared.WorkExecutionAssignment, Shared.WorkItem, Guid, Task<Shared.WorkExecutionOutcomeV1>> respond)
+        Func<Shared.WorkExecutionAssignment, Shared.WorkItem, Guid, Task<Shared.WorkExecutionOutcomeV1>> respond,
+        Shared.WorkItemPlanningSpecification? journey = null, string? candidate = null,
+        Guid? repository = null, string source = VerificationSource, string? target = null,
+        JsonElement? retainedMeasurement = null)
     {
         await using var db = CreateDb();
         var state = await Seed(db, 2, "technical-review");
@@ -54,7 +57,7 @@ public sealed partial class WorkDispatchRecoveryTests
         var board = await db.WorkBoards.SingleAsync();
         var project = Guid.NewGuid();
         var team = Guid.NewGuid();
-        var repo = Guid.NewGuid();
+        var repo = repository ?? Guid.NewGuid();
         board.WorkstreamId = project;
         board.TeamId = team;
         var item = state.Stage.ItemExecution!;
@@ -63,7 +66,7 @@ public sealed partial class WorkDispatchRecoveryTests
         ticket.SprintId = run.SprintId;
         ticket.PlanningRevision = 2;
         item.ItemIdentifier = ticket.Identifier = "TEST-17";
-        ticket.Title = "Lose a life when ball passes paddle";
+        ticket.Title = journey == null ? "Lose a life when ball passes paddle" : "One action restores the pristine session";
         var now = DateTimeOffset.UtcNow;
         // A failed QA attempt on the previous traversal is context only. It cannot satisfy
         // either this source measurement or the eventual verdict on the integrated commit.
@@ -81,7 +84,8 @@ public sealed partial class WorkDispatchRecoveryTests
         var digest = new string('a', 64);
         var protection = new EphemeralDataProtectionProvider();
         var inbox = new AgentWorkInbox(db, protection, TimeProvider.System);
-        var git = new VerificationGit();
+        candidate ??= IntegratedSha;
+        var git = new VerificationGit(candidate, source, target ?? new string('d', 40));
         WorkOrchestrator Restart() => new(db, new AgentWorkInbox(db, protection, TimeProvider.System),
             null!, new Runtime(db), [new TaskIntegrationWorkActionExecutor(db, git, TimeProvider.System)], TimeProvider.System, NullLogger<WorkOrchestrator>.Instance);
         async Task Pulse()
@@ -114,6 +118,10 @@ public sealed partial class WorkDispatchRecoveryTests
         }
         var reviewer = Assign("technical-review", "game-technical-director", state.Installation);
         var verifier = Assign("quality", "game-quality-assurance", new() { Id = Guid.NewGuid() });
+        if (journey != null)
+            db.Add(new AgentInstallationGrant { Id = Guid.NewGuid(), AgentInstallationId = verifier.AgentInstallationId!.Value,
+                RequiredCapabilitiesJson = JsonSerializer.Serialize(new[] { CSweet.Agent.SDK.GitWorkspaceCapabilities.Prepare,
+                    CSweet.Agent.SDK.GitWorkspaceCapabilities.Inspect }) });
         var author = Assign("specialist-execution", "game-engineer", new() { Id = Guid.NewGuid() });
         var assignments = new[] { reviewer, verifier, author };
         state.Stage.OrganizationUserId = reviewer.OrganizationUserId;
@@ -152,10 +160,11 @@ public sealed partial class WorkDispatchRecoveryTests
                 new(Shared.WorkItemVerificationKinds.BrowserInteraction) { CriterionIndexes = [0] }],
             ArtifactPackageDigest = new(package.Id, 1, Shared.ArtifactPackageDigestCalculator.Calculate(package.Id, 1, members), now, members)
         };
+        if (journey != null) planning = journey with { ArtifactPackageDigest = planning.ArtifactPackageDigest };
         ticket.PlanningSpecificationJson = JsonSerializer.Serialize(planning, json);
         var plan = new WorkDeliveryPlan { Id = Guid.NewGuid(), OrganizationId = org, WorkstreamId = project, ScopeRevision = 1,
             Status = "Active", BranchesJson = JsonSerializer.Serialize(new[] { new Shared.WorkDeliveryBranchBinding(repo, "Story", null, "story", "main") }) };
-        var delivery = new Shared.WorkItemDeliverySpecification(repo, ["Build"], [VerificationCriterion])
+        var delivery = new Shared.WorkItemDeliverySpecification(repo, journey?.Requirements ?? ["Build"], planning.AcceptanceCriteria)
             { DeliveryPlanId = plan.Id, BaseBranch = "story", DeliveryKind = "Code" };
         ticket.DeliverySpecificationJson = JsonSerializer.Serialize(delivery, json);
         plan.ScopesJson = JsonSerializer.Serialize(new[] { new Shared.WorkDeliveryScopeSnapshot("Story", null, board.Id,
@@ -164,7 +173,7 @@ public sealed partial class WorkDispatchRecoveryTests
         var workspace = new SourceControlWorkspace { Id = Guid.NewGuid(), OrganizationId = org, TeamId = team, RepositoryId = repo,
             WorkItemId = ticket.Id, AssignmentRevision = 2, AgentInstallationId = author.AgentInstallationId!.Value };
         var publication = new SourceControlPublication { Id = Guid.NewGuid(), OrganizationId = org, RepositoryId = repo, WorkspaceId = workspace.Id,
-            Status = SourceControlPublicationStatus.AwaitingValidation, CommitSha = VerificationSource, TargetBranch = "story", TicketBranch = "task" };
+            Status = SourceControlPublicationStatus.AwaitingValidation, CommitSha = source, TargetBranch = "story", TicketBranch = "task" };
         db.AddRange(artifact, revision, package, plan, workspace, publication,
             new SourceControlRepository { Id = repo, OrganizationId = org, Status = SourceControlRepositoryStatus.Ready,
                 Connection = new() { Id = Guid.NewGuid(), OrganizationId = org, Provider = SourceControlProvider.InternalGit,
@@ -178,7 +187,7 @@ public sealed partial class WorkDispatchRecoveryTests
         await db.SaveChangesAsync();
         var current = JsonSerializer.Deserialize<Shared.WorkItem>("{}")! with
         {
-            Id = ticket.Id, PlanningRevision = 2, Planning = planning, Delivery = delivery,
+            Id = ticket.Id, Title = ticket.Title, PlanningRevision = 2, Planning = planning, Delivery = delivery,
             StageAssignments = assignments.Select(a => new Shared.WorkStageAssignment(a.StageKey, "AgentInstallation",
                 AgentInstallationId: a.AgentInstallationId)).ToArray()
         };
@@ -205,7 +214,15 @@ public sealed partial class WorkDispatchRecoveryTests
                 Assert.DoesNotContain(CSweet.Agent.SDK.GitWorkspaceCapabilities.Publish, grants);
                 Assert.DoesNotContain(CSweet.Agent.SDK.GitMergeCapabilities.Authorize, grants);
             }
-            var outcome = await respond(assignment, current, publication.Id);
+            var pending = respond(assignment, current, publication.Id);
+            if (scenario == "retained-live")
+            {
+                // Match the runtime's lease renewal while Chromium and inference run.
+                using var tick = new PeriodicTimer(AgentWorkInbox.LeaseDuration / 2);
+                while (!pending.IsCompleted && await Task.WhenAny(pending, tick.WaitForNextTickAsync().AsTask()) != pending)
+                    await inbox.RenewAsync(session, claim.WorkId, claim.Attempt, claim.LeaseToken, default);
+            }
+            var outcome = await pending;
             if (stage == "technical-review" && (scenario == "decision" || scenario == "legacy-schema-decision" && assignment.Attempt == 2))
                 outcome = outcome with { Diagnostics = [Shared.WorkExecutionDiagnostics.DecisionRequired] };
             if (stage == Shared.ReviewVerification.Stage && scenario == "foreign-measurement")
@@ -215,6 +232,87 @@ public sealed partial class WorkDispatchRecoveryTests
             return outcome;
         }
         await Dispatch(Restart(), state);
+        if (journey != null)
+        {
+            var approved = await Deliver(reviewer, "technical-review");
+            Assert.Equal("approved", approved.OutcomeCode);
+            await Pulse();
+            await Pulse();
+            Assert.Equal("quality", (await db.WorkItemExecutions.SingleAsync()).CurrentStageKey);
+            Assert.Equal(candidate, (await db.WorkTaskIntegrationReceipts.SingleAsync()).CandidateCommitSha);
+            var stopped = await Deliver(verifier, "quality");
+            Assert.True(stopped.OutcomeCode == "blocked", stopped.Summary);
+            if (scenario == "changed-candidate")
+                (await db.CoreWorkTasks.SingleAsync()).MergeCommitSha = VerificationTarget;
+            if (scenario == "revoked")
+                (await db.Set<AgentInstallationGrant>().SingleAsync(g => g.AgentInstallationId == verifier.AgentInstallationId))
+                    .RequiredCapabilitiesJson = "[]";
+            if (scenario == "exhausted")
+                (await db.WorkOrchestrationStages.SingleAsync(s => s.Key == "quality")).MaximumAttempts = 1;
+            await db.SaveChangesAsync();
+            await Pulse();
+            await Pulse();
+            await Pulse();
+            if (scenario is not ("fresh" or "repeat") && retainedMeasurement == null)
+            {
+                Assert.Equal(WorkTaskStatus.Blocked, (await db.CoreWorkTasks.SingleAsync()).Status);
+                Assert.Equal(1, await db.WorkExecutionAttempts.CountAsync(a => a.StageExecutionId == stopped.StageExecutionId));
+                Assert.Empty(await db.WorkOrchestrationEvents.Where(e => e.EventType == "stage.qa-journey.recovered").ToListAsync());
+                return;
+            }
+            var recovered = await db.WorkOrchestrationEvents.SingleAsync(e => e.EventType == "stage.qa-journey.recovered");
+            Assert.Equal(stopped.AttemptId, recovered.AttemptId);
+            Assert.Equal(stopped.StageExecutionId, recovered.StageExecutionId);
+            Assert.Empty(await db.SourceControlValidations.ToListAsync());
+            if (retainedMeasurement is { } record)
+            {
+                var second = await Deliver(verifier, "quality");
+                Assert.Equal("Blocked", second.Disposition);
+                var identity = record.GetProperty("payload").GetProperty("Identity").GetString();
+                db.PluginOperationalStates.Add(new PluginOperationalState { Id = Guid.NewGuid(), OrganizationId = org,
+                    AgentInstallationId = verifier.AgentInstallationId!.Value, Kind = "agent-operating-state",
+                    ExternalKey = $"qa-checks:{second.StageExecutionId:N}:{identity}:local", PayloadJson = record.GetRawText() });
+                if (scenario == "measurement-exhausted")
+                    (await db.WorkOrchestrationStages.SingleAsync(s => s.Key == "quality")).MaximumAttempts = 2;
+                await db.SaveChangesAsync();
+                await Pulse();
+                await Pulse();
+                var corrections = await db.WorkOrchestrationEvents.Where(e => e.EventType == "stage.qa-measurement.recovered").ToListAsync();
+                if (scenario is not ("retained-live" or "measurement"))
+                {
+                    Assert.Empty(corrections);
+                    Assert.Equal(WorkTaskStatus.Blocked, (await db.CoreWorkTasks.SingleAsync()).Status);
+                    Assert.Equal(2, await db.WorkExecutionAttempts.CountAsync(a => a.StageExecutionId == stopped.StageExecutionId));
+                    return;
+                }
+                Assert.Equal(second.AttemptId, Assert.Single(corrections).AttemptId);
+                Assert.Equal(stopped.StageExecutionId, corrections.Single().StageExecutionId);
+            }
+            var passed = await Deliver(verifier, "quality");
+            Assert.Equal(stopped.StageExecutionId, passed.StageExecutionId);
+            await Pulse();
+            await Pulse();
+            var completed = await db.CoreWorkTasks.SingleAsync();
+            Assert.Equal(1, git.Promotions);
+            var expectedAttempts = retainedMeasurement != null ? 3 : 2;
+            Assert.Equal(expectedAttempts, await db.WorkExecutionAttempts.CountAsync(a => a.StageExecutionId == stopped.StageExecutionId));
+            Assert.Equal(expectedAttempts + 2, await db.WorkExecutionAttempts.CountAsync(a => a.StageExecutionId != previous.Id));
+            Assert.Single(await db.SourceControlPublications.ToListAsync());
+            Assert.Single(await db.WorkTaskIntegrationReceipts.ToListAsync());
+            Assert.Single(await db.WorkOrchestrationEvents.Where(e => e.EventType == "stage.qa-journey.recovered").ToListAsync());
+            if (scenario == "repeat")
+            {
+                Assert.Equal(WorkTaskStatus.Blocked, completed.Status);
+                Assert.Empty(await db.SourceControlValidations.ToListAsync());
+                return;
+            }
+            Assert.True(passed.OutcomeCode == "passed", passed.Summary);
+            Assert.True(completed.Status == WorkTaskStatus.Completed, completed.Status + " " + completed.BlockReason);
+            var receipt = await db.SourceControlValidations.SingleAsync();
+            Assert.Equal(candidate, receipt.CommitSha);
+            Assert.Equal(SourceControlValidationStatus.Passed, receipt.Status);
+            return;
+        }
         var blocked = await Deliver(reviewer, "technical-review");
         Assert.Equal(scenario != "decision", WorkOrchestrator.IsVerificationRequest(blocked, 1));
         await Pulse();

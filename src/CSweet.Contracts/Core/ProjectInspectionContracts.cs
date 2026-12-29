@@ -46,7 +46,11 @@ public sealed record ProjectPortfolioItem(
     public Guid? LatestDocumentId { get; init; }
     public string? LatestDocumentTitle { get; init; }
     public DashboardReport<ProjectLeadUpdate>? LatestLeadUpdate { get; init; }
+    public ProjectStatusChat? StatusChat { get; init; }
 }
+
+public sealed record ProjectStatusChat(Guid? ChatId, Guid? MessageId, bool Pending, bool Failed, DateTimeOffset? NextRequestAt);
+public sealed record RequestProjectStatus(Guid RequestId, Guid ManagerId);
 
 public sealed record ProjectMember(Guid Id, string Name, string? Role)
 {
@@ -74,6 +78,7 @@ public sealed record ProjectTicket(Guid Id, string? Identifier, string Title, st
     string? Assignee, decimal? Points, string? BlockReason, ProjectUsage? Usage)
 {
     public ProjectTicketColumn? Column { get; init; }
+    public WorkManagement.WorkTicketHold Hold { get; init; }
 }
 public sealed record ProjectTicketColumn(Guid Id, string Name, string Category);
 

@@ -7,6 +7,8 @@ using CSweet.Domain.Setup;
 using CSweet.Domain.WorkManagement;
 using CSweet.Infrastructure.Persistence;
 using CSweet.Infrastructure.Core;
+using CSweet.Infrastructure.Communications;
+using CSweet.Infrastructure.WorkManagement;
 using Microsoft.EntityFrameworkCore;
 using System.Text.Json;
 using W = CSweet.WorkManagement.Contracts;
@@ -22,10 +24,29 @@ public static class WorkstreamInspectionEndpoints
         ProjectPipelineEndpoints.Map(group);
         group.MapGet("/inspection", InspectPortfolioAsync);
         group.MapGet("/{workstreamId:guid}/inspection", InspectAsync);
+        group.MapPost("/{workstreamId:guid}/status-requests", RequestStatusAsync);
         group.MapGet("/{workstreamId:guid}/demos", GameDemoPackage.ListAsync);
         group.MapGet("/{workstreamId:guid}/demos/{buildId:guid}/package", GameDemoPackage.DownloadAsync);
         group.MapPost("/{workstreamId:guid}/gates/{gateId:guid}/decide", DecideGateAsync);
         return endpoints;
+    }
+
+    private static async Task<IResult> RequestStatusAsync(Guid organizationId, Guid workstreamId,
+        RequestProjectStatus request, HttpContext http, ProjectStatusService updates, CancellationToken token)
+    {
+        if (http.User.GetApplicationUserId() is not Guid userId) return Results.Forbid();
+        if (request.RequestId == Guid.Empty || request.ManagerId == Guid.Empty) return Results.BadRequest();
+        try
+        {
+            var turn = await updates.RequestAsync(organizationId, workstreamId, userId, request, token);
+            return turn is null ? Results.NotFound() : Results.Accepted(value: new { turnId = turn });
+        }
+        catch (ProjectStatusCooldownException e)
+        {
+            http.Response.Headers.RetryAfter = Math.Max(1, (int)Math.Ceiling((e.NextRequestAt - DateTimeOffset.UtcNow).TotalSeconds)).ToString();
+            return Results.StatusCode(StatusCodes.Status429TooManyRequests);
+        }
+        catch (InvalidOperationException) { return Results.Conflict(); }
     }
 
     private static async Task<IResult> InspectPortfolioAsync(
@@ -91,11 +112,12 @@ public static class WorkstreamInspectionEndpoints
             var boards = await db.WorkBoards.AsNoTracking().Where(b => b.OrganizationId == organizationId &&
                 b.Kind == WorkBoardKind.Standard && b.ArchivedAt == null && b.WorkstreamId.HasValue &&
                 affected.Contains(b.WorkstreamId.Value)).Select(b => b.Id).ToArrayAsync(token);
-            var allowed = await ProjectPortfolioReader.ReadBoardPermissionsAsync(db, actor, token);
+            var allowed = await ProjectBoardAccess.ReadBoardPermissionsAsync(db, actor, token);
             var readable = boards.Where(id => allowed(id, WorkBoardActions.Read) && allowed(id, WorkItemActions.Read)).ToArray();
             var blockers = await ProjectPortfolioReader.ReadBlockersAsync(db, organizationId, readable, token, actor.Id);
             summaries = summaries.Select(p => p with { Blocker = blockers.GetValueOrDefault(p.Id) }).ToList();
         }
+        await ProjectStatusService.PopulateAsync(db, actor, summaries, token);
         return Results.Ok(new ProjectPortfolioResponse(
             DateTimeOffset.UtcNow,
             projects.Count,
@@ -223,7 +245,7 @@ public static class WorkstreamInspectionEndpoints
             x.Status is not ("Completed" or "Cancelled") &&
             (x.Status == "Blocked" || !string.IsNullOrWhiteSpace(x.BlockReason))).ToList();
         ProjectBoardActivity? blocker = null;
-        var allowed = await ProjectPortfolioReader.ReadBoardPermissionsAsync(db, actor, token);
+        var allowed = await ProjectBoardAccess.ReadBoardPermissionsAsync(db, actor, token);
         if (blocked.Count > 0)
         {
             var readable = blocked.Select(x => x.BoardId!.Value).Distinct().Where(id =>

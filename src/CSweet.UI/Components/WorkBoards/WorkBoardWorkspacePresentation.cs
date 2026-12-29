@@ -17,7 +17,7 @@ public static class WorkBoardWorkspacePresentation
 
     public static string? DependencyWait(WorkBoardItemResponse item, IReadOnlyDictionary<Guid, WorkDependencyState> states)
     {
-        if (item.Status is not ("Ready" or "Backlog")) return null;
+        if (Hold(item, states) != WorkTicketHold.Dependencies) return null;
         var roots = WorkDependencyStatus.UnmetRoots(item.Id, states);
         return roots.Count == 0 ? null : "Waiting for " + string.Join(", ", roots.Take(3).Select(x => $"{x.Label} ({x.Status})")) +
             (roots.Count > 3 ? $" and {roots.Count - 3} more prerequisites" : "");
@@ -62,12 +62,15 @@ public static class WorkBoardWorkspacePresentation
                available.FirstOrDefault(x => x.Status == "Paused")?.Id;
     }
 
+    public static bool IsSprintTicket(WorkBoardItemResponse item) =>
+        item.SprintId.HasValue && item.Status != "Cancelled" &&
+        (item.ExecutionMode == Wire.WorkItemExecutionModes.Executable || item.Planning?.Workflow is not null);
+
     public static IReadOnlyList<WorkBoardItemResponse> ScopeItems(
         IEnumerable<WorkBoardItemResponse> items, WorkBoardView view, Guid? sprintId) =>
         items.Where(item => view switch
         {
-            WorkBoardView.Sprint => sprintId.HasValue && item.SprintId == sprintId &&
-                (item.ExecutionMode == Wire.WorkItemExecutionModes.Executable || item.Planning?.Workflow is not null),
+            WorkBoardView.Sprint => item.SprintId == sprintId && IsSprintTicket(item),
             WorkBoardView.Backlog => item.SprintId is null && item.Status is not ("Completed" or "Cancelled"),
             WorkBoardView.Leadership => false,
             _ => true
@@ -88,9 +91,14 @@ public static class WorkBoardWorkspacePresentation
         return CultureInfo.InvariantCulture.TextInfo.ToTitleCase(name.Replace('-', ' '));
     }
 
+    public static WorkTicketHold Hold(WorkBoardItemResponse item, IReadOnlyDictionary<Guid, WorkDependencyState> states,
+        Wire.WorkItemExecutionResponse? execution = null) =>
+        WorkDependencyStatus.Hold(item.Status, item.BlockReason,
+            !item.WaitingForCompute && item.DependencyItemIds.Any(id => !states.TryGetValue(id, out var dependency) ||
+                dependency.Status != "Completed"), execution?.Status == "Blocked");
+
     public static bool HasBlocker(WorkBoardItemResponse item) =>
-        item.Status is not ("Completed" or "Cancelled") &&
-        (item.Status == "Blocked" || !string.IsNullOrWhiteSpace(item.BlockReason));
+        WorkDependencyStatus.Hold(item.Status, item.BlockReason, false) == WorkTicketHold.Blocked;
 
     public static string? BlockerReason(WorkBoardItemResponse item)
     {

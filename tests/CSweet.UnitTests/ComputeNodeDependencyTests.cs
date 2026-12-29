@@ -83,10 +83,25 @@ public sealed class ComputeNodeDependencyTests
         Assert.Equal(new byte[] { 1,2,3 }, await Fetch(claim, key));
         Assert.Null(await Fetch(claim, key, false));
         Assert.NotNull(await Fetch(claim, key));
+        Assert.True((await access.CheckOfficeAsync(claim, default)).Allowed);
+        Assert.False((await access.CheckOfficeAsync(claim with { WorkloadDigest = "wrong" }, default)).Allowed);
+        Assert.False((await access.CheckOfficeAsync(claim with { DispatchId = Guid.NewGuid() }, default)).Allowed);
+        var installation = await db.AgentInstallations.Include(x => x.Grant).SingleAsync();
+        var original = installation.Grant!.RequiredCapabilitiesJson;
+        foreach (var only in new[] { InfrastructureActions.Execute, InfrastructureActions.Outbound })
+        {
+            installation.Grant.RequiredCapabilitiesJson = JsonSerializer.Serialize(new[] { only });
+            await db.SaveChangesAsync();
+            Assert.False((await access.CheckOfficeAsync(claim, default)).Allowed);
+        }
+        installation.Grant.RequiredCapabilitiesJson = original;
+        await db.SaveChangesAsync();
+        Assert.True((await access.CheckOfficeAsync(claim, default)).Allowed);
         var library = await db.Set<CSweet.Domain.WorkManagement.ProjectSoftware>().SingleAsync(x =>
             x.Identity == CSweet.Infrastructure.WorkManagement.SoftwareReviews.Identity(ComputeSoftware.Package(pins.Packages.Single())));
         library.State = "Revoked";
         await db.SaveChangesAsync();
+        Assert.False((await access.CheckOfficeAsync(claim, default)).Allowed);
         Assert.Null(await Fetch(claim, key));
         Assert.Equal(1, calls);
         Assert.Throws<UnauthorizedAccessException>(()=>verifier.Verify(packet with { Workload=workload with {NodeDependencies=Dependencies([4])}}));
@@ -328,7 +343,7 @@ public sealed class ComputeNodeDependencyTests
         }
     }
 
-    private static async Task GrantRestore(ComputeBrokerTests.Fixture f,string registry)
+    internal static async Task GrantRestore(ComputeBrokerTests.Fixture f,string registry)
     {
         await ComputeWorkloadTests.GrantAsync(f,InfrastructureActions.Outbound);
         var grant=await f.Db.ScopedActionGrants.SingleAsync(x=>x.Action==InfrastructureActions.Outbound);

@@ -70,6 +70,7 @@ def replay(args):
     mounts = []
     for src, dst in [(args.input, "/input"), (args.cache, "/cache"), (args.variant, "/variant"),
                      (args.qa, "/integrated"),
+                     (args.recovery_lease, "/recovery-lease.json"),
                      (args.resume, "/resume.zip"), (args.memory, "/employee-memory.sqlite"),
                      (args.check, "/planner/check-submission.mjs"),
                      (args.assembly_dir or tools / "bin/Release/net10.0", "/test"), (__file__, "/runner.py")]:
@@ -150,6 +151,12 @@ def replay(args):
                 if stream.status == 200:
                     reply = json.loads(body)
                     if args.qa:
+                        metrics["tools"] = [c["function"]["name"] for c in
+                                            reply["choices"][0]["message"].get("tool_calls") or []]
+                        if data.get("response_format"):
+                            with (output / "assessments.jsonl").open("a", encoding="utf8") as assessments:
+                                print(json.dumps({"call": calls, "assessment": reply["choices"][0]["message"].get("content")}),
+                                      file=assessments)
                         packet = b"200\napplication/json\n" + json.dumps(broker_reply(reply)).encode()
                     metrics["usage"] = reply.get("usage")
                     metrics["finishReason"] = reply["choices"][0].get("finish_reason")
@@ -159,7 +166,7 @@ def replay(args):
                    "cat > /tmp/response.tmp && mv /tmp/response.tmp /tmp/model-response", input=packet)
         return int(docker("inspect", "-f", "{{.State.ExitCode}}", name, capture_output=True).stdout)
     finally:
-        for filename in ["result.json", "candidate.json", "candidate.zip", "candidate.bundle", "checkpoint.zip", "qa.json", "employee-memory.sqlite", "memory.jsonl"]:
+        for filename in ["result.json", "candidate.json", "candidate.zip", "candidate.bundle", "checkpoint.zip", "qa.json", "recovery.json", "employee-memory.sqlite", "memory.jsonl"]:
             subprocess.run(["docker", "cp", f"{name}:/tmp/results/{filename}", str(output / filename)], capture_output=True)
         (output / "harness.log").write_bytes(docker("logs", name, stdout=subprocess.PIPE, stderr=subprocess.STDOUT).stdout)
         (output / "timing.json").write_text(json.dumps({"model": args.model, "startedAt": started_at.isoformat(),
@@ -179,6 +186,7 @@ if __name__ == "__main__":
         parser.add_argument("--resume", help="Retained draft source archive for a separately timed recovery assignment")
         parser.add_argument("--check", help="Read-only acceptance command provided by the planner")
         parser.add_argument("--qa", help="Run independent QA on the integrated archive and review handoff in this directory")
+        parser.add_argument("--recovery-lease", help="Fresh QA continuation dispatched by the isolated workflow test")
         parser.add_argument("--assembly-dir", help="Directory containing the built replay test assembly")
         parser.add_argument("--pre-review", nargs="+", metavar="HOOK_ARG",
                             help="Challenge the exact publication before technical review (hook key, event and optional event field/reset envelope)")
@@ -187,6 +195,8 @@ if __name__ == "__main__":
         parser.add_argument("--image", default="csweet/chromium-ci-verification:local")
         args = parser.parse_args()
         status = replay(args)
+        if status == 0 and args.qa and not (Path(args.output) / "qa.json").is_file():
+            raise RuntimeError("QA worker did not return an agent outcome. Inspect harness.log for missing tests.")
         if status == 0 and args.pre_review:
             from pre_review import run_pre_review
             if not run_pre_review(args.output, args.cache, args.image, args.pre_review):

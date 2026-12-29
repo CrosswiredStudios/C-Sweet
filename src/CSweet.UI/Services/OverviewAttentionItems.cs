@@ -125,11 +125,17 @@ public static class OverviewAttentionItems
     public static int Count(ApprovalDashboardResponse? approvals, HiringBacklogResponse? hiring,
         IReadOnlyList<PendingAgentQuestionResponse>? questions, ComputeDashboard? compute,
         IReadOnlyList<BlockedWorkAttentionResponse>? blockedWork = null, OverviewIssueDirectory? issues = null,
-        IReadOnlyList<ResourceSetupRequest>? resources = null)
+        IReadOnlyList<ResourceSetupRequest>? resources = null) =>
+        Entries(approvals, hiring, questions, compute, blockedWork, issues, resources).Count;
+
+    internal static IReadOnlyList<AttentionEntry> Entries(ApprovalDashboardResponse? approvals, HiringBacklogResponse? hiring,
+        IReadOnlyList<PendingAgentQuestionResponse>? questions, ComputeDashboard? compute,
+        IReadOnlyList<BlockedWorkAttentionResponse>? blockedWork, OverviewIssueDirectory? issues,
+        IReadOnlyList<ResourceSetupRequest>? resources)
     {
         var directory = issues ?? FallbackIssues(blockedWork, questions, approvals?.ProjectIncidents);
         return AttentionQueue.Build(directory.UserActions, approvals?.Items ?? [], approvals?.PendingSpendingCount ?? 0,
             FailedComputePreparation(compute, issues), ComputeRequests(compute), hiring?.StaffingMatches ?? [],
-            PendingHires(hiring), resources ?? []).Count;
+            PendingHires(hiring), resources ?? []);
     }
 }

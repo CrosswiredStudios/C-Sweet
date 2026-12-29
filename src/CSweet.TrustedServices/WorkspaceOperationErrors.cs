@@ -21,6 +21,16 @@ public sealed class WorkspaceOperationException(WorkspaceOperationFailure failur
 /// <summary>Carry actionable, credential-free diagnostics across GitHost, Core and AgentHost.</summary>
 public static class WorkspaceOperationErrors
 {
+    public const string RepositoryBusyCode = "workspace.repository_busy";
+
+    public static bool IsRepositoryBusy(WorkspaceOperationException error) =>
+        error is { StatusCode: 409, Failure.Code: RepositoryBusyCode };
+
+    // Persisted broker errors use the WorkspaceOperationException wire representation.
+    public static bool IsRepositoryBusyDiagnostic(string message) =>
+        message.StartsWith(RepositoryBusyCode + ":", StringComparison.Ordinal) &&
+        message.EndsWith("(HTTP 409).", StringComparison.Ordinal);
+
     public static bool IsExpected(Exception error) => error is IOException or InvalidOperationException
         or HttpRequestException or UnauthorizedAccessException or ArgumentException or KeyNotFoundException;
 
@@ -39,7 +49,7 @@ public static class WorkspaceOperationErrors
                 ("workspace.assignment_stale", "Reload the current task assignment and prepare its workspace before retrying; preserve the retained source files."),
             _ => error switch
             {
-                RepositoryBusyException => ("workspace.repository_busy", "Retry this operation after a short delay. The competing operation holds the repository lock."),
+                RepositoryBusyException => (RepositoryBusyCode, "Retry this operation after a short delay. The competing operation holds the repository lock."),
                 UnauthorizedAccessException => ("workspace.access_denied", "Check the current task assignment and the agent's repository-team access before retrying."),
                 InvalidDataException => ("workspace.snapshot_invalid", "Correct the reported snapshot validation error, upload the retained files again, and retry."),
                 ArgumentException => ("workspace.request_invalid", "Correct the reported request field before retrying the operation."),

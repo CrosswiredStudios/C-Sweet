@@ -329,6 +329,10 @@ public sealed partial class ExecutionFleetService(
             // a replacement downloads and if the new release cannot be verified.
             if (existing.ComputeReservationImageDigest == null || existing.Status == LocalOfficeSetupSessionStatus.Created)
                 existing.Status = LocalOfficeSetupSessionStatus.Revoked;
+            else if (existing.Status == LocalOfficeSetupSessionStatus.Connected)
+                // Connected still holds the owner's unique active setup slot. Ready retains
+                // the completed enrollment's image approval and frees that slot for maintenance.
+                existing.Status = LocalOfficeSetupSessionStatus.Ready;
             existing.SetupReceiptHash = null;
             existing.UpdatedAt = now;
             await dbContext.SaveChangesAsync(cancellationToken);

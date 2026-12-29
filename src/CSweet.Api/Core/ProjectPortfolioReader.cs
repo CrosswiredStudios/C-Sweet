@@ -12,19 +12,6 @@ namespace CSweet.Api.Core;
 
 internal static class ProjectPortfolioReader
 {
-    internal static async Task<Func<Guid, string, bool>> ReadBoardPermissionsAsync(
-        CSweetDbContext db, OrganizationUser actor, CancellationToken token)
-    {
-        var now = DateTimeOffset.UtcNow;
-        var grants = await db.ScopedActionGrants.AsNoTracking().Where(x => x.OrganizationId == actor.OrganizationId &&
-            x.SubjectKind == GrantSubjectKind.OrganizationUser && x.SubjectId == actor.Id && x.RevokedAt == null &&
-            (x.ExpiresAt == null || x.ExpiresAt > now) &&
-            (x.ScopeKind == GrantScopeKind.Organization || x.ScopeKind == GrantScopeKind.Board))
-            .Select(x => new { x.Action, x.ScopeKind, x.ScopeId }).ToListAsync(token);
-        return (board, action) => grants.Any(g => g.Action == action &&
-            (g.ScopeKind == GrantScopeKind.Organization || g.ScopeId == board));
-    }
-
     // An open ticket can still be blocked after its sprint ends. Keep it separate from current
     // activity so a running review on another ticket cannot displace the explanation.
     internal static async Task<Dictionary<Guid, ProjectBoardActivity>> ReadBlockersAsync(
@@ -81,7 +68,7 @@ internal static class ProjectPortfolioReader
             orderby u.DisplayName, u.Id
             select new { a.WorkstreamId, a.TeamId, u.Id, u.DisplayName, Role = m.TeamRole!.Name ?? u.Role!.Name }).ToListAsync(token);
 
-        var allowed = await ReadBoardPermissionsAsync(db, actor, token);
+        var allowed = await ProjectBoardAccess.ReadBoardPermissionsAsync(db, actor, token);
         var boards = await db.WorkBoards.AsNoTracking().Where(b => b.OrganizationId == org &&
             b.Kind == WorkBoardKind.Standard && b.ArchivedAt == null && b.WorkstreamId.HasValue && ids.Contains(b.WorkstreamId.Value))
             .Select(b => new { b.Id, Project = b.WorkstreamId!.Value }).ToListAsync(token);
@@ -94,9 +81,15 @@ internal static class ProjectPortfolioReader
             .OrderByDescending(s => s.Status == WorkSprintStatus.Active).ThenByDescending(s => s.StartedAt).ThenBy(s => s.Id)
             .ToListAsync(token);
         var sprintIds = sprints.Select(s => s.Id).ToArray();
-        var scope = db.CoreWorkTasks.AsNoTracking().Where(t => t.OrganizationId == org && t.SprintId != null &&
-            sprintIds.Contains(t.SprintId.Value) && t.BoardId == t.Sprint!.BoardId && t.IsExecutable &&
-            t.ArchivedAt == null && t.Status != WorkTaskStatus.Cancelled);
+        var currentBoards = sprints.Select(s => s.BoardId).Distinct().ToArray();
+        var acceptance = await SprintAcceptance.ReadBoardsAsync(db, org, currentBoards, token, includeCards: true);
+        var linked = sprints.SelectMany(s => acceptance[s.BoardId].TicketsFor(s.Id)).ToArray();
+        var executionBoards = currentBoards.Where(id => allowed(id, WorkOrchestrationActions.Read)).ToArray();
+        var scope = db.CoreWorkTasks.AsNoTracking().Where(t => t.OrganizationId == org && t.BoardId.HasValue &&
+            currentBoards.Contains(t.BoardId.Value) && t.ArchivedAt == null && t.Status != WorkTaskStatus.Cancelled &&
+            (t.IsExecutable || t.TypeKey == CSweet.WorkManagement.Contracts.WorkItemTypeKeys.WorkflowTicketV1) &&
+            (t.SprintId != null && sprintIds.Contains(t.SprintId.Value) && t.BoardId == t.Sprint!.BoardId ||
+             t.SprintId == null && !t.IsExecutable && linked.Contains(t.Id)));
         // Read placement and stage assignment together. A queued review can already occupy its
         // review column while the underlying task is still Ready and assigned to the author.
         var items = await (from t in scope
@@ -110,7 +103,16 @@ internal static class ProjectPortfolioReader
             orderby column == null ? int.MaxValue : column.Position, t.BoardRank, t.Id
             select new
             {
-                t.Id, t.Identifier, t.Title, t.Status, t.BlockReason, t.SprintId, t.EstimatePoints,
+                t.Id, t.Identifier, t.Title, t.Status, t.BlockReason, t.SprintId, BoardId = t.BoardId!.Value,
+                Points = t.IsExecutable ? t.EstimatePoints : null,
+                Unmet = t.Dependencies.Any(d => d.DependsOnWorkItem == null ||
+                    d.DependsOnWorkItem.OrganizationId != org || d.DependsOnWorkItem.BoardId != t.BoardId ||
+                    d.DependsOnWorkItem.ArchivedAt != null || d.DependsOnWorkItem.Status != WorkTaskStatus.Completed),
+                ExecutionBlocked = executionBoards.Contains(t.BoardId!.Value) && db.WorkItemExecutions.Any(e =>
+                    e.WorkItemId == t.Id && e.Status == WorkItemExecutionStatus.Blocked &&
+                    e.SprintExecution!.OrganizationId == org && e.SprintExecution.BoardId == t.BoardId &&
+                    e.SprintExecution.SprintId == t.SprintId && (e.SprintExecution.Status == WorkSprintExecutionStatus.Active ||
+                        e.SprintExecution.Status == WorkSprintExecutionStatus.Paused)),
                 Description = t.Description.Length > 240 ? t.Description.Substring(0, 240) + "…" : t.Description,
                 Column = column == null ? null : new ProjectTicketColumn(column.Id, column.Name, column.Category.ToString()),
                 Owner = stage == null
@@ -124,7 +126,7 @@ internal static class ProjectPortfolioReader
         var usage = new Dictionary<(Guid Project, Guid? Ticket), ProjectUsage>();
         if (admin)
         {
-            var windows = scope.Select(t => new { t.Id, t.Sprint!.StartedAt, t.Board!.WorkstreamId });
+            var windows = scope.Where(t => t.IsExecutable).Select(t => new { t.Id, t.Sprint!.StartedAt, t.Board!.WorkstreamId });
             var measures = await (from c in db.AgentRunLogs.ProviderCalls()
                 where c.OrganizationId == org && c.WorkstreamId != null && ids.Contains(c.WorkstreamId.Value) &&
                     c.InvocationKind != "benchmark-evaluation"
@@ -149,14 +151,18 @@ internal static class ProjectPortfolioReader
                 usage[(m.Project, m.Ticket)] = new(m.Calls, m.Input, m.Output, m.Missing, m.Unpriced, m.Low, m.High);
         }
         var byProject = usage.ToLookup(x => x.Key.Project, x => x.Value);
-        var bySprint = items.ToLookup(x => x.SprintId);
+        var bySprint = items.ToLookup(x => (x.BoardId, x.SprintId ?? acceptance[x.BoardId].SprintFor(x.Id)));
         var current = new Dictionary<Guid, List<ProjectSprint>>();
         foreach (var sprint in sprints)
         {
             var project = readable[sprint.BoardId];
-            var tickets = bySprint[sprint.Id].Select(t => new ProjectTicket(t.Id, t.Identifier, t.Title,
-                t.Description, t.Status.ToString(), owners[t.Id].DisplayName, t.EstimatePoints, t.BlockReason,
-                usage.GetValueOrDefault((project, t.Id))) { Column = t.Column }).ToList();
+            var tickets = bySprint[(sprint.BoardId, sprint.Id)].Select(t => new ProjectTicket(t.Id, t.Identifier, t.Title,
+                t.Description, t.Status.ToString(), owners[t.Id].DisplayName, t.Points,
+                t.Status == WorkTaskStatus.Completed ? null : t.BlockReason, usage.GetValueOrDefault((project, t.Id)))
+            {
+                Column = t.Column,
+                Hold = WorkDependencyStatus.Hold(t.Status.ToString(), t.BlockReason, t.Unmet, t.ExecutionBlocked)
+            }).ToList();
             WorkSprintForecastResponse? forecast = null;
             if (sprint.Status == WorkSprintStatus.Active && tickets.Count != 0 && allowed(sprint.BoardId, WorkSprintActions.ReadReports))
             {

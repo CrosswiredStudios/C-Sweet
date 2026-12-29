@@ -12,6 +12,31 @@ The canonical deep link for a conversation is `/organizations/{organizationId}/c
 - Human direct messages and group-channel messages are persisted normally. Merely adding an agent to an in-app channel does not invoke it.
 - Turn list, trace, stream, retry, and cancel operations are scoped beneath the Communications chat API and require active membership in that conversation.
 
+## Project manager updates
+
+`ProjectManagerUpdate` posts to `POST /api/core/organizations/{organizationId}/workstreams/{workstreamId}/status-requests`.
+`ProjectStatusService.RequestAsync` opens or reuses the requesting human's private conversation with the current accountable manager.
+The server tags the question with `ProjectStatusRequest` and the project ID. The normal turn owns delivery, cancellation,
+retry and history. Repeat request IDs reuse the original turn. Under the direct chat lock, a new card request or retry
+within a minute of the last status turn returns 429 with `Retry-After`. An unrelated active turn can also keep the manager busy.
+
+`ProjectStatusService.ReadScopeAsync` limits the SDK to projects the sender can see and the recipient manages.
+For ordinary direct messages the SDK checks whether the latest question asks only for a brief status on one project.
+Ambiguous requests continue through ordinary chat. The card supplies an explicit project. Both paths use the same
+read-only SDK handler and the manager's current project evidence. The reply aims for 12 words and must fit one sentence
+of at most 160 characters. `ChatTurnWorker` and `ProjectStatusService.TagReplyAsync` verify the final reply, scope,
+sender and current assignment before tagging the saved assistant message with `ProjectStatusReply`.
+
+`ProjectStatusService.PopulateAsync` reads the viewer's own completed replies alongside published project reports.
+The timestamp of a chat update opens the original message. Pending, failed and cancelled turns preserve the previous
+answer. `CommunicationEvents.ProjectStatusUpdated` wakes the Projects page to read the current portfolio. Reloads and
+reconnects use the same read. Private answers stay in the viewer's conversation and never create a shared report.
+
+Managers need a release using SDK 5.71.0 or later with project read and streaming inference access. Upgrade via
+Installed Agents. Older packages may answer in chat without supplying a tagged update.
+Regression coverage includes `ProjectStatusTests`, `ProjectsWorkspaceTests` and the SDK's `ProjectStatusInquiryTests`.
+The opt-in live case uses `CSWEET_REVIEW_MODEL_URL` and `CSWEET_REVIEW_MODEL`.
+
 ## Shared module agent panel
 
 `ContextualAgentChat` is the reusable direct chat panel. `AddCSweetApiClients` registers

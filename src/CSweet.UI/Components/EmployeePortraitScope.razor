@@ -10,22 +10,30 @@
 @inject Microsoft.Extensions.Logging.ILogger<EmployeePortraitScope> Logger
 @inject IAppLocalizer L
 
-<CascadingValue Value="_portraits">@ChildContent</CascadingValue>
+<CascadingValue Value="_portraits">
+    <CascadingValue Name="EmployeeManagers" Value="_managers">@ChildContent</CascadingValue>
+</CascadingValue>
 
 @code {
     [Parameter] public Guid OrganizationId { get; set; }
     [Parameter] public RenderFragment? ChildContent { get; set; }
     private EmployeePortraits _portraits = new();
+    private IReadOnlyDictionary<Guid, Guid?>? _managers;
     private Guid? _loadedOrganization;
     private CancellationTokenSource? _load;
     private bool _disposed;
 
-    protected override void OnInitialized() => Realtime.EventReceived += OnDirectoryChanged;
+    protected override void OnInitialized()
+    {
+        Realtime.EventReceived += OnDirectoryChanged;
+        Realtime.Reconnected += RefreshDirectory;
+    }
     protected override async Task OnParametersSetAsync()
     {
         if (_loadedOrganization == OrganizationId) return;
         _loadedOrganization = OrganizationId;
         _portraits = new();
+        _managers = null;
         await LoadAsync();
     }
 
@@ -40,9 +48,18 @@
             var people = Http.GetFromJsonAsync<IReadOnlyList<OrganizationUserResponse>>(
                 $"api/core/organizations/{organization:D}/users", request.Token);
             var installations = AgentApi.ListInstallationsAsync(request.Token);
-            await Task.WhenAll(people, installations);
+            try { await Task.WhenAll(people, installations); }
+            catch (Exception error) when (people.IsCompletedSuccessfully && !request.IsCancellationRequested)
+            {
+                // The directory remains authoritative even when the optional portraits are unavailable.
+                Logger.LogDebug(error, "Agent installations are unavailable for {OrganizationId}.", organization);
+            }
             if (_disposed || request.IsCancellationRequested || organization != OrganizationId) return;
-            _portraits = EmployeePortraits.Build(await people ?? [], await installations, []);
+            var employees = await people ?? [];
+            _managers = employees.Where(e => e.OrganizationId == organization && e.IsActive && e.ArchivedAt is null)
+                .ToDictionary(e => e.Id, e => e.ReportsToOrganizationUserId);
+            if (installations.IsCompletedSuccessfully)
+                _portraits = EmployeePortraits.Build(employees, await installations, []);
         }
         catch (OperationCanceledException) when (request.IsCancellationRequested) { }
         catch (Exception error)
@@ -54,12 +71,16 @@
     private void OnDirectoryChanged(AppRealtimeEventEnvelope envelope)
     {
         if (_disposed || envelope.OrganizationId != OrganizationId || envelope.EventType != AppRealtimeEvents.EmployeeDirectoryChanged) return;
-        _ = InvokeAsync(async () => { if (_disposed) return; await LoadAsync(); if (!_disposed) StateHasChanged(); });
+        RefreshDirectory();
     }
+    private void RefreshDirectory() =>
+        _ = InvokeAsync(async () => { if (_disposed) return; await LoadAsync(); if (!_disposed) StateHasChanged(); });
+
     public void Dispose()
     {
         _disposed = true;
         Realtime.EventReceived -= OnDirectoryChanged;
+        Realtime.Reconnected -= RefreshDirectory;
         _load?.Cancel();
         _load?.Dispose();
     }

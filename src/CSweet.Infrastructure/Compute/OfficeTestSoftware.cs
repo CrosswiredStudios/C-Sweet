@@ -43,16 +43,13 @@ internal static partial class OfficeTestSoftware
             return template.Features.Contains(ComputeBrowserTest.Feature);
 
         if (spec.NetworkPolicy.AllowOutbound || !template.Features.Contains("docker-apps-v1") ||
-            workload.Command is not { Executable: "/bin/sh", WorkingDirectory: Work, Arguments: ["-c", var script] } command ||
-            op.IdempotencyKey?.Split(':') is not ["compute-node2", var executionKey, var epoch, "cmd", var step] ||
-            !Guid.TryParseExact(executionKey, "N", out var executionId) || !ComputeSoftware.ValidDigest("sha256:" + epoch) ||
-            !int.TryParse(step, NumberStyles.None, CultureInfo.InvariantCulture, out _)) return false;
+            ParseCommand(op, workload) is not { } test) return false;
 
         // The key locates the assignment. The platform owns the project, repository,
         // candidate, reviewer and allowed script. A completed receipt may outlive its stage.
         var current = await (from execution in db.Set<WorkDeliveryExecution>().AsNoTracking()
             join plan in db.Set<WorkDeliveryPlan>() on execution.PlanId equals plan.Id
-            where execution.Id == executionId && plan.OrganizationId == env.OrganizationId &&
+            where execution.Id == test.ExecutionId && plan.OrganizationId == env.OrganizationId &&
                 plan.WorkstreamId == env.WorkstreamId && execution.CandidateJson != null &&
                 (op.Status == "Completed" || plan.Status == "Active" && execution.ScopeRevision == plan.ScopeRevision) &&
                 (op.Status == "Completed" ? execution.Stages.Any(s => s.AgentInstallationId == env.InstallationId) :
@@ -62,32 +59,37 @@ internal static partial class OfficeTestSoftware
         if (current == null || WorkDeliveryService.Candidate(current) is not { Repositories: [var repo] } candidate ||
             !ComputeSoftware.ValidDigest("sha256:" + candidate.Digest)) return false;
         var root = $"{Work}/review-{repo.RepositoryId:N}-{candidate.Digest[..16]}";
-        if (!Upload(script, root, out _, out _))
+        if (!Upload(test.Script, root, out _, out _))
         {
             try
             {
-                var prefix = $"compute-node2:{executionKey}:{epoch}:cmd:";
-                var (source, restore) = await ReadUploadAsync(db, env, op, root, prefix, ct);
-                if (source == null) return false;
-                var hash = Convert.ToHexStringLower(SHA256.HashData(source));
-                var options = new CSweet.Agent.SDK.Compute.ComputeDefaults("Ready", env.WorkstreamId, template.Id, null)
+                var archive = await OfficeTestArchive.ReadAsync(db, env, op, test, repo.CandidateCommitSha, root, ct);
+                if (archive is { Assembled: false })
                 {
-                    Features = template.Features.ToArray(), CachedImages = ["csweet/python:3.12", "csweet/node:22"]
-                };
-                var mode = DeliveryComputeTest.TrySelectMode(source, options);
-                if (mode is not ("static" or "node")) return false;
-                if (mode == "node")
-                {
-                    var pins = DeliveryNodeDependencies.Read(source);
-                    var expected = DeliveryComputeTest.RestoreScript(root, hash, pins.LockfileSha256);
-                    var install = workload.NodeDependencies == null ? restore : workload;
-                    if (install?.Command is not { Executable: "/bin/sh", WorkingDirectory: Work, Arguments: ["-c", var actual] } ||
-                        actual != expected || JsonSerializer.Serialize(install.NodeDependencies, ComputeProtocol.Json) !=
-                        JsonSerializer.Serialize(pins, ComputeProtocol.Json)) return false;
+                    if (workload.NodeDependencies != null || !archive.MatchesAssembly(test.Script, root)) return false;
                 }
-                else if (restore != null || workload.NodeDependencies != null) return false;
-                if (workload.NodeDependencies == null &&
-                    script != DeliveryComputeTest.ValidationScript(root, repo, hash, mode, current.PlanId)) return false;
+                else
+                {
+                    var (source, restore) = archive != null ? (archive.Source, archive.Restore) :
+                        await ReadUploadAsync(db, env, op, root, test.Key + ":cmd:", ct);
+                    if (source == null) return false;
+                    var hash = Convert.ToHexStringLower(SHA256.HashData(source));
+                    var options = new CSweet.Agent.SDK.Compute.ComputeDefaults("Ready", env.WorkstreamId, template.Id, null)
+                    {
+                        Features = template.Features.ToArray(), CachedImages = ["csweet/python:3.12", "csweet/node:22"]
+                    };
+                    var mode = DeliveryComputeTest.TrySelectMode(source, options);
+                    if (mode is not ("static" or "node")) return false;
+                    if (mode == "node")
+                    {
+                        if (workload.NodeDependencies != null && restore != null) return false;
+                        var install = workload.NodeDependencies == null ? restore : workload;
+                        if (!MatchesRestore(install, source, hash, root)) return false;
+                    }
+                    else if (restore != null || workload.NodeDependencies != null) return false;
+                    if (workload.NodeDependencies == null &&
+                        test.Script != DeliveryComputeTest.ValidationScript(root, repo, hash, mode, current.PlanId)) return false;
+                }
             }
             catch (Exception ex) when (ex is InvalidDataException or ArgumentException or JsonException or FormatException or InvalidOperationException)
             {
@@ -98,11 +100,13 @@ internal static partial class OfficeTestSoftware
 
         if (prepareDispatch != null)
         {
+            // A provider archive transfer never ran the guest tool preflight.
             var first = !await db.ComputeOperations.AsNoTracking().AnyAsync(x => x.EnvironmentId == env.Id &&
                 x.Generation < op.Generation && x.Action == InfrastructureActions.Execute &&
+                x.WorkloadJson != null && !x.WorkloadJson.Contains("\"buildArchive\"") &&
                 (x.Attempts > 0 || x.Status == "Completed"), ct);
-            var checkedScript = Preflight(template.ImageDigest, first) + script;
-            prepareDispatch((workload with { Command = command with { Arguments = ["-c", checkedScript] } }).Validate("linux"));
+            var checkedScript = ComputeReviewTools.Preflight(template.ImageDigest, first) + test.Script;
+            prepareDispatch((workload with { Command = workload.Command! with { Arguments = ["-c", checkedScript] } }).Validate("linux"));
         }
         return true;
     }
@@ -170,28 +174,4 @@ internal static partial class OfficeTestSoftware
         }
         return default;
     }
-
-    // The first transfer runs on the verified Office disk before any project code.
-    // Pin actual executable hashes and local container IDs in the guest, outside all
-    // project mounts. Recheck inside the same signed packet before every later use.
-    internal static string Preflight(string digest, bool first) => ($$"""
-set -eu
-/usr/bin/python3 -I - <<'CSWEET_VERIFY'
-import hashlib, json, pathlib, shutil, subprocess
-def fingerprint(name):
-    digest = hashlib.sha256()
-    with open(shutil.which(name) or name, 'rb') as f:
-        for chunk in iter(lambda: f.read(1048576), b''): digest.update(chunk)
-    return digest.hexdigest()
-tools = {t:fingerprint(t) for t in ['/bin/sh','/usr/bin/python3','docker','mkdir','base64','dd','sha256sum','tail']}
-for tag in ['csweet/python:3.12','csweet/node:22']:
-    tools[tag] = json.loads(subprocess.check_output(['docker','image','inspect',tag]))[0]['Id']
-    if not tools[tag].startswith('sha256:') or len(tools[tag]) != 71: raise SystemExit('Missing built-in test software')
-record = pathlib.Path('.csweet-tools-{{digest[7..]}}')
-if {{(first ? "True" : "False")}}:
-    with record.open('x') as f: json.dump(tools, f)
-if not record.is_file() or record.is_symlink() or json.loads(record.read_text()) != tools:
-    raise SystemExit('The test computer software changed. Repair the Office installation.')
-CSWEET_VERIFY
-""" + "\n").ReplaceLineEndings("\n");
 }

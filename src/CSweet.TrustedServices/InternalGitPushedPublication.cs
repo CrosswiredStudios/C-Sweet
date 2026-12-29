@@ -47,6 +47,9 @@ public sealed partial class InternalGitRepositoryStore
             // summary an inspection of an uploaded snapshot reports. Nothing is recorded.
             var inspected = (await RunAsync(repository, ["diff", "--no-ext-diff", "--no-textconv", "--name-only", "-z", baseSha, tree, "--"], ct))
                 .Split('\0', StringSplitOptions.RemoveEmptyEntries);
+            if (request.PreviewIntegration && target != null && target != baseSha && inspected.Length > 0 &&
+                await PreviewIntegrationAsync(repository, baseSha, tree, target, ct, pushed) is { } preview)
+                return new("IntegrationConflict", baseSha, pushed, inspected, preview, target);
             return new("Verified", baseSha, pushed, inspected,
                 await RunAsync(repository, ["diff", "--no-ext-diff", "--no-textconv", "--stat", baseSha, tree, "--"], ct), target);
         }

@@ -16,6 +16,26 @@ The organization is resolved from the authenticated session, never supplied in t
 
 Human reads: `GET /api/core/organizations/{id}/dashboard` (manager or owner), `GET/PUT /api/core/organizations/{id}/dashboard/layout` (active member, own layout only). PUT accepts `{ "order": ["approvals", "finance", "legal", "projects"] }` with all four identifiers exactly once. Existing authorized portfolio inspection includes an optional `latestLeadUpdate` per project. Briefing configuration/history remain available at `/organizations/{id}/executive-briefings` through the overview's Briefing settings link.
 
+On the Projects page, `ProjectStatusService.PopulateAsync` also considers the viewer's own
+[tagged manager replies](native-communications-hub.md#project-manager-updates) when choosing the latest update.
+Shared reports retain their publication and visibility rules.
+
+## Decisions and current activity
+
+On Overview, **Needs your attention** owns decisions the signed-in viewer can make.
+`OverviewActivityFilter` matches the viewer’s `OverviewAttentionItems.Entries` to waiting
+work by linked ticket, resource, hiring recommendation or proposed pipeline revision.
+A spending review represents the budget waits. `CurrentActivity.UpdateVisiblePage`
+uses the filtered rows for the count and empty state even when the decisions arrive
+after the activity feed. An unmatched wait stays visible. An agent still executing
+on the same ticket, a team review or an unrelated failed check stays in Current Activity.
+
+`CurrentActivityService.ReadWaitDependency` reads the saved personal task dependency.
+For pipeline approvals the project and observed revision must both match. A software
+permission and a pipeline approval have independent keys in
+`OverviewIssueReader.PipelineAttentionAsync`. Dashboard filtering leaves assignments,
+retry authority and pending decisions unchanged.
+
 ## Business suggestions and imported profiles
 
 `BusinessSuggestionService` provides the authorized business-wide suggestion queue, stable keys, revisions and dismissal attribution. `BusinessSuggestionCard`, `PendingAgentQuestions.SuggestionCount` and `OverviewAttentionState` include pending Chief suggestions in Needs your attention and the navigation badge. Browsing the marketplace never fulfills a suggestion; actual active Chief assignment completes it. `SuggestionsChanged` refreshes authorized current state and reconnect recovers missed changes. Overview also reads bounded imported-project/profile-review links from the dashboard endpoint; a failed profile does not hide its project. See [business-first import lifecycle](features/personal-assistant-repository-onboarding.md).

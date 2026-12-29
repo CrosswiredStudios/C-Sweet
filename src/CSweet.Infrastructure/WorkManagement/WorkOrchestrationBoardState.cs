@@ -133,9 +133,10 @@ internal static partial class WorkOrchestrationBoardState
         }
     }
 
-    internal static async Task SaveBoardChangesAsync(CSweetDbContext db, WorkSprintExecution execution, DateTimeOffset now, CancellationToken token)
+    internal static async Task SaveBoardChangesAsync(CSweetDbContext db, WorkSprintExecution execution, DateTimeOffset now,
+        CancellationToken token, WorkDeliveryPlan? amendedPlan = null)
     {
-        await SynchronizeTaskArtifactGrantsAsync(db, execution, now, token);
+        await SynchronizeTaskArtifactGrantsAsync(db, execution, now, token, amendedPlan);
         db.ChangeTracker.DetectChanges();
         var completedDeliveryStages = db.ChangeTracker.Entries<WorkStageExecution>().Where(x =>
             x.Entity.ItemExecution?.SprintExecutionId == execution.Id && x.Entity.Status == WorkStageExecutionStatus.Completed &&

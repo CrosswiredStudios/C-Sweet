@@ -120,7 +120,7 @@ public sealed partial class MemoryRecallDispatchEvidence
                 row.SourceProvider != input.SourceProvider || Hash(row.Content) != input.SourceHash || row.Content.Length < input.RenderedLength ||
                 Hash(row.Content[..input.RenderedLength]) != input.RenderedHash) throw Denied();
         }
-        var metadata = await CaptureMetadataAsync(binding, token);
+        var metadata = await CaptureMetadataAsync(binding, token, evidence.Auxiliary);
         if (MetadataHash(metadata.Evidence) != MetadataHash(evidence.Auxiliary)) throw Denied();
     }
 

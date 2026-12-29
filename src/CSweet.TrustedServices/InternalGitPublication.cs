@@ -46,6 +46,9 @@ public sealed partial class InternalGitRepositoryStore
             var changed = (await RunAsync(repository, ["diff", "--no-ext-diff", "--no-textconv", "--name-only", "-z", request.BaseSha, tree, "--"], ct))
                 .Split('\0', StringSplitOptions.RemoveEmptyEntries);
             var summary = await RunAsync(repository, ["diff", "--no-ext-diff", "--no-textconv", "--stat", request.BaseSha, tree, "--"], ct);
+            if (request.Operation == "inspect" && target != null && target != request.BaseSha && changed.Length > 0 &&
+                await PreviewIntegrationAsync(repository, request.BaseSha, tree, target, ct) is { } preview)
+                return new("IntegrationConflict", request.BaseSha, null, changed, preview, target);
             if (request.Operation != "publish")
                 return new(changed.Length == 0 ? "Clean" : "Modified", request.BaseSha, null, changed, summary, source ?? target);
 

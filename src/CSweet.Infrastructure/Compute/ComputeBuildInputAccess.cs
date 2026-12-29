@@ -51,9 +51,9 @@ internal static class ComputeDispatchFence
         var required = workload.RequiredActions.Concat(spec.NetworkPolicy.AllowOutbound ? [InfrastructureActions.Outbound] : Array.Empty<string>()).Distinct().ToArray();
         if (recorded.Length != required.Length || !recorded.Select(x => x.Action).ToHashSet().SetEquals(required)) throw Denied();
         var current = await broker.GrantsAsync(environment.OrganizationId, environment.InstallationId, environment.WorkstreamId, token);
+        await broker.RequireActorActionsAsync(environment.OrganizationId, environment.InstallationId, environment.WorkstreamId, required, token, environment.Id);
         foreach (var grant in recorded)
         {
-            await broker.RequireActorAsync(environment.OrganizationId, environment.InstallationId, environment.WorkstreamId, grant.Action, token, environment.Id);
             var value = current.SingleOrDefault(x => x.Id == grant.GrantId && x.Revision == grant.Revision && x.Action == grant.Action && x.ExpiresAt == grant.ExpiresAt);
             var constraints = value is null ? null : JsonSerializer.Deserialize<ComputeGrantConstraints>(value.ConstraintsJson, ComputeProtocol.Json);
             if (constraints?.Allows(spec, 0) != true || value!.ExpiresAt <= now ||

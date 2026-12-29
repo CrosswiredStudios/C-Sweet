@@ -18,6 +18,78 @@ namespace CSweet.UnitTests;
 
 public sealed class CurrentActivityRenderingTests
 {
+    [Fact]
+    public async Task PipelineApprovalReplacesOnlyTheMatchingWaitEvenWhenAttentionLoadsLast()
+    {
+        await using var f = new Fixture();
+        var project = Guid.NewGuid();
+        var waiting = f.Handler.Item with { State = "Waiting", Title = "Tracking setup", CurrentAction = "Check later",
+            WaitKind = ActivityWaitKind.Dependency, WaitDependency = new(
+                CSweet.WorkManagement.Contracts.ProjectPipelineCapabilities.Changed, project, "1:Proposed") };
+        f.Handler.Items = [waiting,
+            waiting with { Key = "other", Title = "Other project", WaitDependency = waiting.WaitDependency with { ResourceId = Guid.NewGuid() } },
+            waiting with { Key = "old", Title = "Different revision", WaitDependency = waiting.WaitDependency with { ObservedVersion = "2:Proposed" } },
+            waiting with { Key = "check", State = "Needs attention", Title = "Failed browser check", WaitDependency = null }];
+        Assert.Contains("Tracking setup", await f.RenderAsync());
+        var issue = new OverviewIssueCard("proposal", null, project, "Demo", "Allow builds?", "", "Owner", "",
+            true, false, [], [], [], "") { PipelineReviewRevision = 1 };
+        var queue = AttentionQueue.Build(new OverviewIssueDirectory([issue]).UserActions, [], 0, null, [], [], [], []);
+        Assert.IsType<AttentionEntry.Issue>(Assert.Single(queue));
+        var html = await f.SetAttentionAsync(queue);
+        Assert.DoesNotContain("Tracking setup", html);
+        Assert.Contains("Other project", html);
+        Assert.Contains("Different revision", html);
+        Assert.Contains("Failed browser check", html);
+        Assert.Contains("3 of 3", html);
+        Assert.Contains("Tracking setup", await f.SetAttentionAsync([]));
+        Assert.Single(f.Handler.ListOffsets);
+    }
+
+    [Fact]
+    public async Task DecisionHidesOnlyLinkedWaitAndKeepsRunningWorkAndTeamReviews()
+    {
+        await using var f = new Fixture();
+        var row = f.Handler.Item with { State = "Waiting", Title = "Awaiting direction", WaitKind = ActivityWaitKind.Approval };
+        f.Handler.Items = [row, row with { Key = "review", Title = "Team review", WorkItemId = Guid.NewGuid() },
+            f.Handler.Item with { Key = "active", Title = "Working on the same ticket" }];
+        await f.RenderAsync();
+        var issue = new OverviewIssueCard("decision", null, null, "Demo", "Choose", "", "Owner", "",
+            true, false, [], [], [], "") { AffectedWork = [new(row.WorkItemId!.Value, row.Title, "/work")] };
+        var html = await f.SetAttentionAsync([new AttentionEntry.Issue(issue)]);
+        Assert.DoesNotContain("Awaiting direction", html);
+        Assert.Contains("Team review", html);
+        Assert.Contains("Working on the same ticket", html);
+        Assert.Contains("2 of 2", html);
+    }
+
+    [Fact]
+    public async Task ResourceWaitFollowsTheViewersDecisionPermission()
+    {
+        await using var f = new Fixture();
+        var request = new ApprovalDashboardItemResponse(Guid.NewGuid(), ApprovalDashboardKinds.ResourceChange,
+            "Staffing", "Add a role", "Pending", "Lead", "Manager", Now, null, "/approvals", false);
+        f.Handler.Item = f.Handler.Item with { State = "Waiting", WaitKind = ActivityWaitKind.Dependency,
+            WaitDependency = new(CSweet.WorkManagement.Contracts.PersonalTodoDependencyKinds.ResourceChange, request.Id, "Pending") };
+        await f.RenderAsync();
+        Task<string> Show(ApprovalDashboardItemResponse item) =>
+            f.SetAttentionAsync(AttentionQueue.Build([], [item], 0, null, [], [], [], []));
+        Assert.Contains("Keyboard navigation", await Show(request));
+        Assert.DoesNotContain("Keyboard navigation", await Show(request with { CanDecide = true }));
+        Assert.Contains("Keyboard navigation", await Show(request with { CanDecide = true, Status = "Approved" }));
+    }
+
+    [Fact]
+    public async Task SpendingReviewRemovesTheLastWaitFromTheCountAndShowsEmptyState()
+    {
+        await using var f = new Fixture();
+        f.Handler.Item = f.Handler.Item with { State = "Waiting for budget" };
+        Assert.Contains("Keyboard navigation", await f.RenderAsync());
+        var html = await f.SetAttentionAsync([new AttentionEntry.Spending(1)]);
+        Assert.DoesNotContain("Keyboard navigation", html);
+        Assert.Contains("0 of 0", html);
+        Assert.Contains("No active agent work", html);
+    }
+
     [Theory]
     [InlineData("Work", "Work")]
     [InlineData("Collaboration", "Collaboration")]
@@ -622,6 +694,8 @@ public sealed class CurrentActivityRenderingTests
         }
 
         public Task<string> RenderAsync() => renderer.Dispatcher.InvokeAsync(renderer.RenderAsync);
+        public Task<string> SetAttentionAsync(IReadOnlyList<AttentionEntry> entries) =>
+            renderer.Dispatcher.InvokeAsync(() => renderer.SetAttentionAsync(entries));
         public Task OnRendererAsync(Func<Task> work) => renderer.Dispatcher.InvokeAsync(work);
         public Task ClickAsync(string value, string attribute = "class") =>
             renderer.Dispatcher.InvokeAsync(() => renderer.ClickAsync(attribute, value));
@@ -655,6 +729,15 @@ public sealed class CurrentActivityRenderingTests
     {
         protected override RendererInfo RendererInfo { get; } = new("ActivityTest", interactive);
         private int _root;
+        public async Task<string> SetAttentionAsync(IReadOnlyList<AttentionEntry> entries)
+        {
+            await RenderRootComponentAsync(_root, ParameterView.FromDictionary(new Dictionary<string, object?>
+            {
+                [nameof(CurrentActivity.Attention)] = entries
+            }));
+            return Html();
+        }
+
         public async Task<string> RenderAsync()
         {
             _root = AssignRootComponentId(InstantiateComponent(typeof(CurrentActivity)));

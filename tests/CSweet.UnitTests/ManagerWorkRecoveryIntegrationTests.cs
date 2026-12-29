@@ -7,7 +7,9 @@ using CSweet.Application.WorkManagement;
 using CSweet.Domain.Core;
 using CSweet.Domain.WorkManagement;
 using CSweet.Infrastructure.WorkManagement;
+using CSweet.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
+using System.Text.Json;
 using Wire = CSweet.WorkManagement.Contracts;
 
 namespace CSweet.UnitTests;
@@ -31,6 +33,58 @@ public sealed partial class PersonalTodoServiceTests
     [InlineData("DifferentTarget")]
     public Task EscalationCleanupRespectsOwnershipFailureStopsAndSourceBinding(string guard)
         => RunManagerRecoveryAsync("Ready", guard);
+
+    [Theory, Trait("Category", "AgentHarness")]
+    [InlineData(null)]
+    [InlineData("DifferentCommit")]
+    [InlineData("Unfinished")]
+    [InlineData("DifferentDecision")]
+    public Task Only_a_verified_retest_retires_the_obsolete_routing_question_once(string? guard) =>
+        RunManagerRecoveryAsync("Cancelled", guard);
+
+    private static async Task RetainRetestAsync(CSweetDbContext db, Setup setup, CSweet.Domain.Core.WorkTask task, string? guard)
+    {
+        var org = setup.Organization.Id;
+        var board = new WorkBoard { Id = Guid.NewGuid(), OrganizationId = org, WorkstreamId = Guid.NewGuid(),
+            ManagerOrganizationUserId = setup.Agent.Id, TeamId = Guid.NewGuid(), Key = "TEST", Name = "QA" };
+        var commit = new string('a', 40);
+        var ticket = new CSweet.Domain.Core.WorkTask { Id = Guid.NewGuid(), OrganizationId = org, BoardId = board.Id,
+            Status = guard == "Unfinished" ? WorkTaskStatus.Running : WorkTaskStatus.Completed, MergeCommitSha = commit };
+        var run = new WorkSprintExecution { Id = Guid.NewGuid(), OrganizationId = org, BoardId = board.Id };
+        var item = new WorkItemExecution { Id = Guid.NewGuid(), SprintExecutionId = run.Id, WorkItemId = ticket.Id,
+            Status = WorkItemExecutionStatus.Completed };
+        var stage = new WorkStageExecution { Id = Guid.NewGuid(), ItemExecutionId = item.Id, StageKey = "quality",
+            Status = WorkStageExecutionStatus.Completed, LastOutcomeCode = "passed" };
+        var now = DateTimeOffset.UtcNow;
+        var blocked = new Wire.WorkExecutionOutcomeV1(stage.Id, Guid.NewGuid(), "Blocked", "blocked", "Missing observation",
+            JsonSerializer.SerializeToElement(new { }), [new("commit", "Tested", commit)], [AgentTicketFeedback.DecisionRequiredDiagnostic]);
+        var passed = new Wire.WorkExecutionOutcomeV1(stage.Id, Guid.NewGuid(), "Completed", "passed", "Verified",
+            JsonSerializer.SerializeToElement(new Wire.WorkDeliveryReviewResult(commit, true, "Verified", [], [])),
+            [new("commit", "Tested", guard == "DifferentCommit" ? new string('b', 40) : commit)], []);
+        stage.Attempts.Add(new() { Id = blocked.AttemptId, Attempt = 1, Status = WorkExecutionAttemptStatus.Completed,
+            CompletedAt = now.AddMinutes(-5), ResultJson = JsonSerializer.Serialize(blocked) });
+        stage.Attempts.Add(new() { Id = passed.AttemptId, Attempt = 3, Status = WorkExecutionAttemptStatus.Completed,
+            CompletedAt = now, ResultJson = JsonSerializer.Serialize(passed) });
+        var decision = new WorkstreamDecisionRecord { Id = Guid.NewGuid(), OrganizationId = org,
+            WorkstreamId = board.WorkstreamId!.Value, RequestedByInstallationId = setup.Agent.AgentInstallationId,
+            RequestedByOrganizationUserId = setup.Agent.Id, DecidedByOrganizationUserId = setup.FirstManager.Id,
+            Status = "Decided", UpdatedAt = now.AddMinutes(-4), TypeDataJson = JsonSerializer.Serialize(new
+            {
+                contract = RequirementDecisions.Contract,
+                facts = new { boardId = board.Id, workItemId = guard == "DifferentDecision" ? Guid.NewGuid() : ticket.Id,
+                    stageId = stage.Id, latestOutcome = blocked }
+            }) };
+        task.PersonalWorkContextJson = JsonSerializer.Serialize(new Wire.PersonalTodoWorkContext(board.WorkstreamId,
+            null, board.Id, ticket.Id, DecisionId: decision.Id));
+        task.CreatedByOrganizationUserId = setup.Agent.Id;
+        task.CreationIdempotencyKey = $"requirement-action:v1:{task.Id:N}";
+        task.CorrelationId = null;
+        task.BlockReason = "This Producer personal commitment has no supported authoritative correlation.";
+        task.CreatedAt = now.AddMinutes(-3);
+        task.UpdatedAt = now.AddMinutes(-2);
+        db.AddRange(board, ticket, run, item, stage, decision);
+        await db.SaveChangesAsync();
+    }
 
     private static async Task RunManagerRecoveryAsync(string? recoveredStatus, string? guard = null)
     {
@@ -134,9 +188,11 @@ public sealed partial class PersonalTodoServiceTests
             Assert.Equal(WorkTaskStatus.Blocked, task.Status);
             Assert.NotEmpty((await overview.ReadAsync(org, actor, false, default)).Team);
 
-            // A separate authorized recovery moves the original work forward.
-            await service.RequeueAsync(org, actor, new(retained.Id, task.Revision, "independent-recovery"));
-            if (recoveredStatus != "Ready")
+            if (recoveredStatus == "Cancelled")
+                await RetainRetestAsync(db, setup, task, guard);
+            else
+                await service.RequeueAsync(org, actor, new(retained.Id, task.Revision, "independent-recovery"));
+            if (recoveredStatus is "Running" or "Completed")
             {
                 var employee = new PersonalTodoActor(setup.Agent.Id, setup.Agent.AgentInstallationId);
                 var claimId = Guid.NewGuid();
@@ -176,9 +232,11 @@ public sealed partial class PersonalTodoServiceTests
             Assert.Equal(recovery.Id, Assert.Single(completions));
             task = await db.CoreWorkTasks.AsNoTracking().SingleAsync(x => x.Id == retained.Id);
             Assert.Equal(recoveredStatus, task.Status.ToString());
-            Assert.Equal(originalRevision, task.Revision);
+            Assert.Equal(originalRevision + (recoveredStatus == "Cancelled" ? 1 : 0), task.Revision);
+            if (recoveredStatus == "Cancelled")
+                Assert.Single(await db.WorkItemActivities.Where(a => a.WorkItemId == task.Id && a.EventType == "work.investigation.superseded").ToListAsync());
             Assert.Equal(1, manager.Assessments);
-            Assert.Equal(3, await db.CoreWorkTasks.CountAsync());
+            Assert.Equal(recoveredStatus == "Cancelled" ? 4 : 3, await db.CoreWorkTasks.CountAsync());
             var cleared = await overview.ReadAsync(org, actor, false, default);
             Assert.Empty(cleared.UserActions);
             Assert.Empty(cleared.Team);

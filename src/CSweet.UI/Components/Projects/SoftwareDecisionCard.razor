@@ -12,63 +12,90 @@
         @if (Multiple)
         {
             <div class="selection">
-                <strong>@Review.PendingCount requests · @_selected.Count selected</strong>
-                <label><input type="checkbox" disabled="@Locked" checked="@(_selected.Count == Review.Requests.Count)"
-                    @onchange="SelectAll" /> Select all @Review.Requests.Count shown</label>
+                <strong>@_selected.Count selected · @(Review.Requests.Count - _selected.Count) left in this request</strong>
+                <MudButton Disabled="@Locked" data-select-software="all" OnClick="SelectAll">
+                    @(_selected.Count == Review.Requests.Count ? "Clear selection" : $"Select all {Review.Requests.Count} shown")
+                </MudButton>
             </div>
         }
-        @foreach (var request in Review.Requests)
+        @if (Review.PendingCount > Review.Requests.Count)
         {
-            var item = request.Item;
-            <div class="@(Multiple ? "software-item" : "single-request")" @key="request.Choice">
-                @if (Multiple)
-                {
-                    <label class="item-title">
-                        <input type="checkbox" disabled="@Locked" checked="@_selected.Contains(request.Choice)"
-                               @onchange="e => Select(request.Choice, e.Value is true)" />
-                        <strong>@(request.IsOfficeImage ? "C-Sweet computer" : request.InventoryRegistered.HasValue ? "Computer setup" : item.Name)</strong>
-                        <span>Requested by @request.Requester</span>
-                    </label>
-                }
-                <p>@Explanation(request)</p>
-                @if (!string.IsNullOrWhiteSpace(request.ReviewNote))
-                {
-                    <p>Note from the reviewer · @request.ReviewNote</p>
-                }
-                @if (request.IsOfficeImage && request.InventoryRegistered == false)
-                {
-                    <p class="notice">C-Sweet checks this computer automatically when Office connects.</p>
-                }
-                else if (request.InventoryRegistered == false)
-                {
-                    <p class="notice"><strong>One more step is needed.</strong> An administrator also needs to check
-                        and record which programs come with this computer before @(request.ForTesting ? "testing can start." : "the team can use it.")</p>
-                }
-                <details>
-                    <summary>Technical details</summary>
-                    <dl>
-                        <dt>@(request.InventoryRegistered.HasValue ? "Image" : item.Kind == "library" ? "Library" : "Tool")</dt>
-                        <dd><code>@item.Name</code></dd>
-                        <dt>Version</dt><dd><code>@item.Version</code></dd>
-                        <dt>Purpose</dt><dd>@item.Purpose</dd>
-                        <dt>Source</dt><dd><code>@item.Source</code></dd>
-                        <dt>Integrity</dt><dd><code>@item.Integrity</code></dd>
-                        @if (!string.IsNullOrWhiteSpace(item.DependencyPath))
-                        {
-                            <dt>Dependency path</dt><dd><code>@item.DependencyPath</code></dd>
-                        }
-                        @if (request.OperationId.HasValue)
-                        {
-                            <dt>@(request.Operation ?? "Operation")</dt><dd><code>@request.OperationId</code></dd>
-                        }
-                    </dl>
-                    @if (request.InventoryRegistered.HasValue)
-                    {
-                        <a href="@($"/organizations/{OrganizationId:D}/compute")">View compute</a>
-                    }
-                </details>
-            </div>
+            <p>@(Review.PendingCount - Review.Requests.Count) other items are waiting for separate review.</p>
         }
+        @if (TestLibraries)
+        {
+            <p>@Review.Requests[0].Requester needs permission to use these library versions for testing.</p>
+        }
+        @if (Review.Requests.Any(x => x.Item.Kind == "library"))
+        {
+            <p>Download access for the exact public npm packages is included when you allow them for this project.
+                Changed packages need another review. You can manage download access in
+                <a href="@($"/organizations/{OrganizationId:D}/compute")">Compute</a>.</p>
+        }
+        <div class="@(Multiple ? "software-list" : null)">
+            @foreach (var request in Review.Requests)
+            {
+                var item = request.Item;
+                <div class="@(Multiple ? "software-item" : "single-request")" @key="request.Choice">
+                    @if (Multiple)
+                    {
+                        <label class="item-title">
+                            <input type="checkbox" disabled="@Locked" checked="@_selected.Contains(request.Choice)"
+                                   @onchange="e => Select(request.Choice, e.Value is true)" />
+                            <strong>@(request.IsOfficeImage ? "C-Sweet computer" : request.InventoryRegistered.HasValue ? "Computer setup" : item.Name)</strong>
+                            @if (TestLibraries)
+                            {
+                                <span>@item.Version</span>
+                            }
+                            else
+                            {
+                                <span>Requested by @request.Requester</span>
+                            }
+                        </label>
+                    }
+                    @if (!TestLibraries)
+                    {
+                        <p>@Explanation(request)</p>
+                    }
+                    @if (!string.IsNullOrWhiteSpace(request.ReviewNote))
+                    {
+                        <p>Note from the reviewer · @request.ReviewNote</p>
+                    }
+                    @if (request.IsOfficeImage && request.InventoryRegistered == false)
+                    {
+                        <p class="notice">C-Sweet checks this computer automatically when Office connects.</p>
+                    }
+                    else if (request.InventoryRegistered == false)
+                    {
+                        <p class="notice"><strong>One more step is needed.</strong> An administrator also needs to check
+                            and record which programs come with this computer before @(request.ForTesting ? "testing can start." : "the team can use it.")</p>
+                    }
+                    <details>
+                        <summary>Technical details</summary>
+                        <dl>
+                            <dt>@(request.InventoryRegistered.HasValue ? "Image" : item.Kind == "library" ? "Library" : "Tool")</dt>
+                            <dd><code>@item.Name</code></dd>
+                            <dt>Version</dt><dd><code>@item.Version</code></dd>
+                            <dt>Purpose</dt><dd>@item.Purpose</dd>
+                            <dt>Source</dt><dd><code>@item.Source</code></dd>
+                            <dt>Integrity</dt><dd><code>@item.Integrity</code></dd>
+                            @if (!string.IsNullOrWhiteSpace(item.DependencyPath))
+                            {
+                                <dt>Dependency path</dt><dd><code>@item.DependencyPath</code></dd>
+                            }
+                            @if (request.OperationId.HasValue)
+                            {
+                                <dt>@(request.Operation ?? "Operation")</dt><dd><code>@request.OperationId</code></dd>
+                            }
+                        </dl>
+                        @if (request.InventoryRegistered.HasValue)
+                        {
+                            <a href="@($"/organizations/{OrganizationId:D}/compute")">View compute</a>
+                        }
+                    </details>
+                </div>
+            }
+        </div>
         @if (_problem != null)
         {
             <p role="alert">@_problem</p>
@@ -85,7 +112,8 @@
                 {
                     <MudButton Variant="Variant.Outlined" Disabled="@(!CanApproveOnce)" data-software="Once" OnClick='() => DecideAsync("Once")'>
                         <span class="choice"><strong>Allow once</strong>
-                            <small>@(TestComputer ? "Only for setting up this test computer." : "Ask again next time.")</small>
+                            <small>@(TestComputer ? "Only for setting up this test computer." :
+                                TestLibraries ? "Only for this operation. Later steps need separate approval." : "Ask again next time.")</small>
                         </span>
                     </MudButton>
                 }
@@ -125,6 +153,8 @@
     private string? _problem;
     private bool _busy, _saved, _stale;
     private bool Multiple => Review.Requests.Count > 1;
+    private bool TestLibraries => Multiple && Review.Requests.All(x => x.ForTesting && x.Item.Kind == "library" &&
+        x.Requester == Review.Requests[0].Requester);
     private bool TestComputer => Review.Requests is [{ ForTesting: true, IsOfficeImage: true }];
 
     private static string Explanation(OverviewSoftwareRequest request)
@@ -158,9 +188,11 @@
         else _selected.Remove(choice);
     }
 
-    private void SelectAll(ChangeEventArgs e)
+    private void SelectAll()
     {
-        foreach (var row in Review.Requests) Select(row.Choice, e.Value is true);
+        if (Locked) return;
+        if (_selected.Count == Review.Requests.Count) _selected.Clear();
+        else _selected.UnionWith(Review.Requests.Select(row => row.Choice));
     }
 
     private async Task DecideAsync(string action)

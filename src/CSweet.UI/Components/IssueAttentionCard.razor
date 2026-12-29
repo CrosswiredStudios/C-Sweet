@@ -16,7 +16,7 @@
 else if (Item.RequiresUserAction && Item.Status == "Open" && Item.PipelineReviewRevision is long revision && Item.WorkstreamId is Guid pipelineProject)
 {
     <AttentionRequestCard Kind="AttentionKind.Approval" Compact="InActivity" Name="@Item.ProjectName"
-                          Context="Project delivery" Prompt="@Item.Title">
+                          Context="Project delivery" Prompt="@PipelineReviewDecisionCard.Question">
         <BodyContent>
             <PipelineReviewDecisionCard @key="(OrganizationId, pipelineProject, revision)" OrganizationId="OrganizationId"
                 ProjectId="pipelineProject" Revision="revision" RefreshRequested="RefreshRequested" />

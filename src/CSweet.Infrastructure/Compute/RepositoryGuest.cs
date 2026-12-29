@@ -116,7 +116,9 @@ internal static class RepositoryGuest
                 e.OrganizationId == pipeline.OrganizationId && e.DesiredEnvironmentKey == identity)
                 .Select(e => (Guid?)e.Id).SingleOrDefaultAsync(ct);
             environmentId = existing ?? (await compute.RequestProjectGuestAsync(
-                pipeline.OrganizationId, pipeline.InstallationId, request, ct)).Id;
+                pipeline.OrganizationId, pipeline.InstallationId, request,
+                now => PipelineBuildDispatch.WaitForOffice(run, now), ct))?.Id;
+            if (environmentId == null) return null;
         }
         var env = await db.ComputeEnvironments.AsNoTracking().SingleOrDefaultAsync(e => e.Id == environmentId &&
             e.WorkstreamId == pipeline.WorkstreamId && e.InstallationId == pipeline.InstallationId && e.OrganizationId == pipeline.OrganizationId, ct)

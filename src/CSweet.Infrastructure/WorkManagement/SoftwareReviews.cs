@@ -143,6 +143,16 @@ public sealed class SoftwareReviews(CSweetDbContext db, Guid org, Guid project, 
         return grants == keys.Length;
     }
 
+    // Wake checks run before the decision commits. Resolve tracked states in memory
+    // without submitting new review requests for other held operations.
+    internal async Task<bool> CoveredAfterDecisionAsync(Guid operation, SoftwareItem[] items, CancellationToken ct)
+    {
+        var keys = items.Select(Identity).Distinct().ToArray();
+        var rows = await Rows.Where(x => keys.Contains(x.Identity)).ToListAsync(ct);
+        return rows.Where(x => x.State == "Approved" || x.State == "Once" && x.OperationId == operation)
+            .Select(x => x.Identity).Distinct().Count() == keys.Length;
+    }
+
     // Platform verification is evidence about the base computer, never a project grant.
     // Only an untouched request for this operation can be retired during upgrade.
     internal async Task<bool> CheckPlatformImageAsync(SoftwareItem image, Guid operation, Guid requester,
@@ -178,6 +188,18 @@ public sealed class SoftwareReviews(CSweetDbContext db, Guid org, Guid project, 
         previous.InsertRange(0, db.ChangeTracker.Entries<ProjectSoftware>()
             .Where(e => e.State == EntityState.Added && e.Entity.OrganizationId == org && e.Entity.WorkstreamId == project)
             .Select(e => e.Entity));
+        // A replacement may need the exact same libraries. An unanswered choice
+        // for a superseded operation cannot authorize the new operation even once.
+        var earlier = previous.Where(x => operation.HasValue && x.OperationId.HasValue && x.OperationId != operation &&
+            x.Requester == requester && x.State == "Pending" && x.DecidedBy == null && x.Reason == null)
+            .Select(x => x.OperationId!.Value).Distinct().ToArray();
+        HashSet<Guid> superseded = earlier.Length == 0 ? [] : await (
+            from op in db.ComputeOperations
+            join env in db.ComputeEnvironments on op.EnvironmentId equals env.Id
+            where earlier.Contains(op.Id) && op.OrganizationId == org && op.InstallationId == requester &&
+                env.OrganizationId == org && env.WorkstreamId == project && env.InstallationId == requester &&
+                op.Status == "Superseded" && op.Attempts == 0 && op.ResultJson == null
+            select op.Id).ToHashSetAsync(ct);
         var authority = await AuthorityAsync(ct);
         bool changed = false;
         string? hold = null;
@@ -192,7 +214,20 @@ public sealed class SoftwareReviews(CSweetDbContext db, Guid org, Guid project, 
                 continue;
             }
             hold ??= "Waiting for tool and library approval.";
-            if (last?.State == "Pending") continue;
+            if (last?.State == "Pending")
+            {
+                if (last.OperationId is Guid prior && superseded.Contains(prior) && last.Requester == requester &&
+                    last.DecidedBy == null && last.Reason == null)
+                {
+                    last.OperationId = operation;
+                    last.UpdatedAt = now;
+                    last.Revision++;
+                    Audit(requester, last.Id, last.Revision, last);
+                    Notify(last.Reviewer ?? requester, last.Id, last.Revision);
+                    changed = true;
+                }
+                continue;
+            }
             var row = new ProjectSoftware { Id = Guid.CreateVersion7(), OrganizationId = org, WorkstreamId = project,
                 Requester = requester, Identity = key, OperationId = operation, ItemJson = JsonSerializer.Serialize(item),
                 PolicyRevision = authority.Revision, UpdatedAt = now, Reviewer = authority.Assign(item, requester) };
@@ -247,6 +282,9 @@ public sealed class SoftwareReviews(CSweetDbContext db, Guid org, Guid project, 
             Audit(actor, row.Id, row.Revision, row);
             Notify(row.Requester, row.Id, row.Revision);
         }
+        if (installation == null && decision.Action == "Approved")
+            await Compute.ProjectPackageAccess.ApproveAsync(db, org, project, actor,
+                assignments.Select(a => Item(a.Request)), now, ct);
         await InvalidateAsync(ct);
         if (decision.Action is "Approved" or "Once")
             await Compute.ComputeSoftware.WakeAsync(db, org, project, now, ct);

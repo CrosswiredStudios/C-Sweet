@@ -30,7 +30,15 @@ public static class ProjectPipelines
     // Only the task can opt out this way. Story/release gates have a separate delivery contract.
     // Null is a legacy plan with unknown requirements and keeps the existing build policy.
     public static bool IndependentTask(WorkItemPlanningSpecification? planning) =>
-        planning?.Verifications is { Count: 0 } || SourceReview(planning);
+        planning?.Verifications is { Count: 0 } || SourceReview(planning) || LegacyInteractionTask(planning);
+
+    // Interaction indexes require browser observations. Even a single indexed criterion
+    // can also require repository tests. When the plan leaves surfaces unspecified,
+    // the integrated checkout supports both observations without guessing from prose.
+    internal static bool LegacyInteractionTask(WorkItemPlanningSpecification? planning) =>
+        planning?.Verifications is { Count: > 0 } checks &&
+        !checks.Any(v => v.RequiredSurfaces is { Count: > 0 }) &&
+        WorkItemVerifications.InteractionCriteria(planning).Count > 0;
 
     public static bool SourceReview(WorkItemPlanningSpecification? planning) =>
         RequiresSource(planning?.Constraints) || planning?.Verifications?.Any(v =>

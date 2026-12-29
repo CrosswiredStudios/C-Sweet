@@ -17,6 +17,7 @@ public sealed partial class WorkDeliveryService
 
     internal static async Task RequireDeferredEvidenceAsync(CSweetDbContext db, Guid org, Guid project, CancellationToken ct)
     {
+        await RequireReturnedCriteriaAsync(db, org, project, ct);
         var plans = db.WorkDeliveryPlans.AsNoTracking().Where(p => p.OrganizationId == org && p.WorkstreamId == project);
         var deferred = await plans.SelectMany(p => p.Findings.Where(f => f.Status == "Deferred")).ToListAsync(ct);
         if (deferred.Count == 0) return;

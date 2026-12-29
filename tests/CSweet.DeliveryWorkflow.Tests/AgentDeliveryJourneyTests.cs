@@ -1,4 +1,7 @@
+extern alias EngineerTests;
+extern alias DeveloperTests;
 using System.Diagnostics;
+using System.IO.Compression;
 using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
@@ -23,7 +26,7 @@ namespace CSweet.DeliveryWorkflow.Tests;
 
 /// <summary>Real Git, production agent callbacks and orchestration; scripted model/broker transport.
 /// Human completion is the dispatch boundary, so this does not claim live grants or provider certification.</summary>
-public sealed partial class AgentDeliveryJourneyTests
+public sealed partial class AgentDeliveryJourneyTests(Xunit.Abstractions.ITestOutputHelper log)
 {
     private static readonly JsonSerializerOptions Json=new(JsonSerializerDefaults.Web);
     private static JsonElement Element(object value)=>JsonSerializer.SerializeToElement(value,Json);
@@ -43,6 +46,10 @@ public sealed partial class AgentDeliveryJourneyTests
         var previous = SetWorkspaceLimits();
         try
         {
+            var submitted = playableDemo
+                ? await EngineerTests::CSweet.Agent.Engineer.VideoGame.Tests.ShatterpointExecutionTests.PublishRetainedFixtureAsync(log)
+                : await DeveloperTests::CSweet.Agents.SoftwareDeveloper.Tests.ShatterpointExecutionTests.PublishRetainedFixtureAsync(log);
+            Assert.Equal("code-published", submitted.Outcome.OutcomeCode);
             await store.ExecuteAsync(new(f.Org,f.Repositories[0],"create","main"));
             f.Client=DispatchProxy.Create<ITrustedSourceControlHostClient,Host>(); ((Host)f.Client).Store=store;
             var package=Guid.NewGuid(); var members=new[]{new ArtifactPackageMemberDigest(Guid.NewGuid(),Guid.NewGuid(),"brief",Hash("brief"))};
@@ -69,6 +76,15 @@ public sealed partial class AgentDeliveryJourneyTests
                     "git-receive-pack", true, [], ["main"]) { AgentBranch = branch, AgentBaseCommitSha = source.BaseCommitSha, AgentMaximumBlobBytes = 1_048_576 }));
                 Assert.NotEmpty(advertisement.Body);
                 var path=Path.Combine(root,"author-"+cycle); await artifacts.ExtractZipAsync(new MemoryStream(source.Archive),path);
+                // Carry the developer's actual validated files into the Git fixture.
+                // The separate gameplay failure below still requires a QA/rework cycle.
+                if (cycle == 0)
+                {
+                    using var files = new ZipArchive(new MemoryStream(submitted.Archive));
+                    Directory.CreateDirectory(Path.Combine(path, "scripts"));
+                    foreach (var file in new[] { "player.py", "probe.py", "restart.txt", "scripts/verify-docblock-accuracy.mjs" })
+                        files.GetEntry(file)!.ExtractToFile(Path.Combine(path, file));
+                }
                 await File.WriteAllTextAsync(Path.Combine(path,"state.json"),JsonSerializer.Serialize(new {works=cycle++>0}));
                 // Authored fixture, never a fetched project's script executed on the host.
                 await File.WriteAllTextAsync(Path.Combine(path,"verify.cjs"),"const s=require('./state.json'); console.log('works='+s.works); process.exit(s.works?0:1);");
@@ -92,6 +108,8 @@ public sealed partial class AgentDeliveryJourneyTests
             }
             async Task<WorkExecutionOutcomeV1> Review(Fixture current,SourceControlPublication publication,DeliveryBranchResult refs)
             {
+                var failures = 0;
+                var interrupt = cycle == 1;
                 var inspection=await store.ExecuteAsync(new(f.Org,f.Repositories[0],"compare",Name:publication.TargetBranch,ExpectedSha:publication.CommitSha));
                 var patch=inspection.Content!; Assert.NotEmpty(patch);
                 var reference=new GitMergeReview(publication.Id,publication.RepositoryId,f.Task.Id,"Fixture",publication.CommitSha,null,"",[],[],"AwaitingValidation") {
@@ -99,15 +117,28 @@ public sealed partial class AgentDeliveryJourneyTests
                     PatchDigest=Hash(patch),ChangedFiles=inspection.Files};
                 var runtime=StateRuntime().RegisterCapability<WorkItemReference,WorkItem>(WorkManagementCapabilityNames.ItemRead,(_,_)=>Task.FromResult(Current("technical-review")))
                     .RegisterCapability<ReviewGitMergeRequest,GitMergeReview>(GitMergeCapabilities.Review,(r,_)=>{
-                        DeliveryWorkflowBridge.ValidateReview(r); Assert.False(r.IncludePatch);
+                        DeliveryWorkflowBridge.ValidateReview(r);
+                        if (r.IncludePatch)
+                        {
+                            Assert.Null(r.DiffRead);
+                            return Task.FromResult(reference with { DiffSummary = patch });
+                        }
                         if(r.DiffRead is not {} read) return Task.FromResult(reference);
                         var text=patch.Substring(read.Offset,Math.Min(12000,patch.Length-read.Offset));
                         return Task.FromResult(reference with {DiffPage=new(reference.PatchDigest!,read.Offset,patch.Length,text,
                             read.Offset+text.Length<patch.Length?read.Offset+text.Length:null)});
-                    }).RegisterCapability<JsonElement,JsonElement>(PlatformCapabilities.LlmChatStream,(r,_)=>{
-                        Assert.Equal(JsonValueKind.Object,r.GetProperty("responseSchema").ValueKind);
+                    }).RegisterCapability<JsonElement,JsonElement>(PlatformCapabilities.LlmChatStream,(r,token)=>{
                         var user=r.GetProperty("messages").EnumerateArray().First(m=>m.GetProperty("role").GetString()=="user");
                         var input=JsonDocument.Parse(user.GetProperty("text").GetString()!).RootElement;
+                        if (input.TryGetProperty("candidateSourceIndex", out _))
+                        {
+                            if (!r.GetProperty("messages").EnumerateArray().Any(m => m.GetProperty("role").GetString() == "tool"))
+                                return Task.FromResult(Element(new { role = "assistant", finishReason = "tool_calls",
+                                    contents = new[] { new { kind = "function_call", callId = "fixture-source", name = "read_candidate_evidence",
+                                        arguments = new { path = "scripts/verify-docblock-accuracy.mjs", literal = "stale-restart-docstring", startLine = 1 } } } }));
+                            return Task.FromResult(Element(new { role = "assistant", text = "Fixture source inspected." }));
+                        }
+                        Assert.Equal(JsonValueKind.Object,r.GetProperty("responseSchema").ValueKind);
                         object response;
                         if(input.TryGetProperty("page",out var page))
                         {
@@ -120,11 +151,33 @@ public sealed partial class AgentDeliveryJourneyTests
                             if(reviewedPages==5) correctedPage=page.GetRawText()==malformedPage;
                             response=new {summary="Inspected authored source; runtime checks follow independently.",blockingFindings=Array.Empty<object>(),observations=Array.Empty<string>(),questions=Array.Empty<string>()};
                         }
+                        else if (input.TryGetProperty("advisories", out var advisories) && advisories.GetArrayLength() == 1)
+                            response = new { reviews = new[] { new { confirmedDefect = false, withinScope = false,
+                                unresolvedContradiction = true, separatelyAssigned = false,
+                                reason = "The unrelated counter has undocumented initial values. No required observation depends on them." } } };
+                        else if (interrupt && failures < 3)
+                        {
+                            failures++;
+                            throw new HttpRequestException("Review queue unavailable", null, System.Net.HttpStatusCode.ServiceUnavailable);
+                        }
                         else response=new {summary="Complete source review; integration and independent checks must follow.",additionalFindings=Array.Empty<object>(),
+                            advisories = new[] { "Unrelated counter starts at one." },
                             resolutions=Array.Empty<object>(),criteria=new[]{new {satisfied=true,evidence="Implementation and test are present in the reviewed source.",evidenceOffsets=new[]{0}}}};
                         return Task.FromResult(Element(new {text=JsonSerializer.Serialize(response,Json),finishReason="stop"}));
                     });
-                return await Execute(runtime,new TechnicalAgent(),Assignment("technical-review","game-technical-director"));
+                var review = Assignment("technical-review","game-technical-director");
+                if (!interrupt) return await Execute(runtime, new TechnicalAgent(), review);
+                var stopped = await Execute(runtime, new TechnicalAgent(), review, allowBlocked: true);
+                Assert.True(failures == 3, $"After {reviewedPages} sections and {failures} simulated outages, review returned {stopped.OutcomeCode}: {stopped.Summary}");
+                Assert.Equal("blocked", stopped.OutcomeCode);
+                Assert.Contains("reviewProcessingError", stopped.Output.GetRawText());
+                var completed = reviewedPages;
+                Assert.True(completed > 5);
+                var recovered = await Execute(runtime, new TechnicalAgent(), review with { Attempt = 2, AttemptId = Guid.NewGuid() });
+                Assert.Equal(completed, reviewedPages);
+                Assert.Equal("approved", recovered.OutcomeCode);
+                Assert.Equal(publication.CommitSha, recovered.Output.GetProperty("sourceCommitSha").GetString());
+                return recovered;
             }
             async Task<WorkExecutionOutcomeV1> Quality(Fixture current,string commit,bool expectedPass)
             {
@@ -167,9 +220,22 @@ public sealed partial class AgentDeliveryJourneyTests
                         comments.Add(comment);
                         return Task.FromResult(Element(new {}));
                     })
-                    .RegisterCapability<JsonElement,JsonElement>(PlatformCapabilities.LlmChatStream,async (_,token)=>{
+                    .RegisterCapability<JsonElement,JsonElement>(PlatformCapabilities.LlmChatStream,async (prompt,token)=>{
+                        if (prompt.GetRawText().Contains("Audit the proposed QA pass", StringComparison.Ordinal))
+                        {
+                            Assert.True(expectedPass);
+                            Assert.True(calls > 0);
+                            return Element(new { text = """{"assessments":[{"supported":true,"requiresJourney":false,"reason":"The integrated fixture passed node verify.cjs."}]}""" });
+                        }
                         if(calls++>0) return Element(new {text="Evidence submitted.",finishReason="stop"});
                         var info=new ProcessStartInfo("node") {WorkingDirectory=local,UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true};
+                        info.ArgumentList.Add("scripts/verify-docblock-accuracy.mjs");
+                        using (var probe = Process.Start(info)!)
+                        {
+                            await probe.WaitForExitAsync(token);
+                            Assert.Equal(0, probe.ExitCode);
+                        }
+                        info.ArgumentList.Clear();
                         info.ArgumentList.Add("verify.cjs"); using var process=Process.Start(info)!;
                         var output=await process.StandardOutput.ReadToEndAsync(token); var error=await process.StandardError.ReadToEndAsync(token); await process.WaitForExitAsync(token);
                         qaRuns++; Assert.Equal(expectedPass?0:1,process.ExitCode);
@@ -242,6 +308,9 @@ public sealed partial class AgentDeliveryJourneyTests
             Assert.True(reviewedPages>=15, $"Reviewed {reviewedPages} pages.");
             Assert.True(correctedPage, "The reviewer must correct the malformed fourth page.");
             Assert.Equal(3,qaRuns); // rejected candidate, interrupted QA pass, and a fresh verification after release
+            var separate = await f.Db.WorkItemComments.SingleAsync(c => c.WorkItemId == f.Task.Id && c.Kind == "review.follow-up");
+            Assert.Contains("Unrelated counter starts at one.", separate.Body);
+            Assert.Single(await f.Db.WorkItemActivities.Where(a => a.IdempotencyKey == separate.IdempotencyKey).ToListAsync());
             Assert.Equal("Completed",(await f.Db.CoreWorkTasks.SingleAsync(x=>x.Id==f.Task.Id)).Status.ToString());
         }
         finally

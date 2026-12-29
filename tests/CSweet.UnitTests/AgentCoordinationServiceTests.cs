@@ -162,6 +162,7 @@ public sealed class AgentCoordinationServiceTests
     }
 
     [Theory]
+    [InlineData("refinement", true)]
     [InlineData("updated", true)]
     [InlineData("same-version", false)]
     [InlineData("closed-tracker", false)]
@@ -176,7 +177,8 @@ public sealed class AgentCoordinationServiceTests
         session.SourceConversationId = null;
         session.WorkstreamId = Guid.NewGuid();
         var invitation = session.Turns.Single();
-        invitation.ArtifactType = WorkContributions.RequestType;
+        var refinement = scenario == "refinement";
+        invitation.ArtifactType = refinement ? ScopedWorkRefinement.RequestType : WorkContributions.RequestType;
         invitation.ArtifactKey = "task-1";
         var failed = await f.Inbox.EnqueueAsync(f.OrganizationId.ToString("D"), f.TargetInstallationId,
             CSweet.Domain.Setup.AgentWorkKind.Event, AgentCoordinationEvents.TurnRequested, JsonSerializer.SerializeToElement(new { }),
@@ -220,13 +222,15 @@ public sealed class AgentCoordinationServiceTests
         Assert.Equal(session.Id, turn.SessionId);
         Assert.Equal(f.TargetId, turn.Self.OrganizationUserId);
         var reply = new RespondToAgentCoordinationRequest(session.Id, turn.ExpectedRevision, turn.TurnOrdinal,
-            AgentCoordinationDispositions.Completed, "Keep the brief. Check the named owner before publishing.", "third-party-reply");
+            AgentCoordinationDispositions.Completed, "Keep the brief. Check the named owner before publishing.", "third-party-reply",
+            refinement ? new(ScopedWorkRefinement.AnswerType, "1.0", invitation.ArtifactKey!, 1, true,
+                JsonSerializer.SerializeToElement(new { items = new[] { "retained" } })) : null);
         await f.Service.RespondAsync(f.OrganizationId, f.TargetId, f.TargetInstallationId, reply);
         var replay = await f.Service.RespondAsync(f.OrganizationId, f.TargetId, f.TargetInstallationId, reply);
         var answer = Assert.Single(replay.Turns, t => t.SpeakerOrganizationUserId == f.TargetId);
-        Assert.Equal(WorkContributions.AnswerType, answer.Artifact!.Type);
+        Assert.Equal(refinement ? ScopedWorkRefinement.AnswerType : WorkContributions.AnswerType, answer.Artifact!.Type);
         Assert.Equal(invitation.ArtifactKey, answer.Artifact.Key);
-        Assert.Equal(reply.Content, answer.Artifact.Payload.GetProperty("assessment").GetString());
+        if (!refinement) Assert.Equal(reply.Content, answer.Artifact.Payload.GetProperty("assessment").GetString());
         Assert.Equal(f.InitiatorId, replay.CurrentOrganizationUserId);
     }
 

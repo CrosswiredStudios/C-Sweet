@@ -15,6 +15,8 @@
     <None Update="Fixtures/qwen-saved-capacity-hold.json" CopyToOutputDirectory="PreserveNewest" />
     <None Update="Fixtures/RetainedCorrection/*.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="$(CSweetSourceRepositoriesRoot)/CSweet.Agent.QA.VideoGame/src/CSweet.Agent.QA.VideoGame/qa-*.cjs" Link="RetainedRunner/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="Fixtures/neon-review-unexecuted-tools.txt" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="Fixtures/neon-feasibility-review.json" CopyToOutputDirectory="PreserveNewest" />
     <None Update="Fixtures/prism-breaker-downstream-reader.json" CopyToOutputDirectory="PreserveNewest" />
     <None Update="Fixtures/first-submission-runner-split.json" CopyToOutputDirectory="PreserveNewest" />
     <None Update="Fixtures/shatterpoint-ticket.json" CopyToOutputDirectory="PreserveNewest" />
@@ -42,6 +44,7 @@
     <ProjectReference Include="$(CSweetSourceRepositoriesRoot)/CSweet.Agent.UiUxAccessibilityDesigner.VideoGame/src/CSweet.Agent.UiUxAccessibilityDesigner.VideoGame/CSweet.Agent.UiUxAccessibilityDesigner.VideoGame.csproj" Aliases="Accessibility" />
     <ProjectReference Include="$(CSweetSourceRepositoriesRoot)/CSweet.Agent.QA.VideoGame/src/CSweet.Agent.QA.VideoGame/CSweet.Agent.QA.VideoGame.csproj" Aliases="Quality" />
     <ProjectReference Include="$(CSweetSourceRepositoriesRoot)/CSweet.Agent.Engineer.VideoGame/src/CSweet.Agent.Engineer.VideoGame/CSweet.Agent.Engineer.VideoGame.csproj" Aliases="Engineer" />
+    <ProjectReference Include="$(CSweetSourceRepositoriesRoot)/CSweet.Agent.Engineer.VideoGame/tests/CSweet.Agent.Engineer.VideoGame.Tests/CSweet.Agent.Engineer.VideoGame.Tests.csproj" Aliases="EngineerTests" />
     <ProjectReference Include="$(CSweetSourceRepositoriesRoot)/CSweet.Agent.SoftwareDeveloper/src/CSweet.Agents.SoftwareDeveloper/CSweet.Agents.SoftwareDeveloper.csproj" Aliases="Developer" />
     <ProjectReference Include="$(CSweetSourceRepositoriesRoot)/CSweet.Agent.SoftwareDeveloper/tests/CSweet.Agents.SoftwareDeveloper.Tests/CSweet.Agents.SoftwareDeveloper.Tests.csproj" Aliases="DeveloperTests" />
     <EmbeddedResource Include="$(CSweetSourceRepositoriesRoot)/CSweet.Agent.SoftwareDeveloper/csweet-plugin.json" LogicalName="software-developer.json" />
@@ -52,6 +55,9 @@
     <EmbeddedResource Include="$(CSweetSourceRepositoriesRoot)/CSweet.Agent.CreativeDirector.VideoGame/csweet-plugin.json" LogicalName="creative-director.json" />
     <EmbeddedResource Include="$(CSweetSourceRepositoriesRoot)/CSweet.Agent.Engineer.VideoGame/csweet-plugin.json" LogicalName="game-engineer.json" />
     <EmbeddedResource Include="$(CSweetSourceRepositoriesRoot)/CSweet.Agent.QA.VideoGame/csweet-plugin.json" LogicalName="game-quality-assurance.json" />
+    <EmbeddedResource Include="$(CSweetSourceRepositoriesRoot)/CSweet.Agent.QA.VideoGame/tests/CSweet.Agent.QA.VideoGame.Tests/Fixtures/neon-breaker-16.json" LogicalName="neon-breaker-16.json" />
+    <EmbeddedResource Include="Fixtures/checkout-direction-16.json" LogicalName="checkout-direction-16.json" />
+    <None Update="Fixtures/prism-restart-qa.json;Fixtures/restart-journey.cjs" CopyToOutputDirectory="PreserveNewest" />
     <ProjectReference Include="$(CSweetGameDirectorRepositoryRoot)/src/CSweet.Agent.Director.VideoGame/CSweet.Agent.Director.VideoGame.csproj" Aliases="Director" />
     <ProjectReference Include="$(CSweetSourceRepositoriesRoot)/CSweet.Agent.CreativeDirector.VideoGame/src/CSweet.Agent.CreativeDirector.VideoGame/CSweet.Agent.CreativeDirector.VideoGame.csproj" Aliases="Creative" />
     <ProjectReference Include="$(CSweetGameProducerRepositoryRoot)/src/CSweet.Agent.Producer.VideoGame/CSweet.Agent.Producer.VideoGame.csproj" Aliases="Producer" />

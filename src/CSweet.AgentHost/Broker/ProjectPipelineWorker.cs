@@ -98,8 +98,7 @@ public sealed class ProjectPipelineWorker(IServiceScopeFactory scopes, TimeProvi
             {
                 log.LogError(e, "Pipeline {RunId} dispatch interrupted", id);
                 var run = await db.Set<PipelineRun>().AsTracking().SingleAsync(r => r.Id == id, ct);
-                if (run.Status is not ("Queued" or "Building") &&
-                    !(run.Status == "Blocked" && run.Diagnostic == PipelineAuthority.LegacyCapacityGap)) continue;
+                if (!await PipelineBuildDispatch.Due(db, run.DueAt).AnyAsync(r => r.Id == id, ct)) continue;
                 run.DueAt = now.AddMinutes(1);
                 run.Revision++;
                 if (++run.Failures >= 3)

@@ -19,6 +19,7 @@ public sealed record CurrentActivityItem(string Key, Guid? WorkItemId, Guid? Boa
 {
     public IReadOnlyList<CurrentActivityRelatedWork> RelatedWork { get; init; } = [];
     public ActivityWaitKind WaitKind { get; init; }
+    public CSweet.WorkManagement.Contracts.PersonalTodoDependency? WaitDependency { get; init; }
     public Guid? InspectionRunId { get; init; }
     public Guid? HiringRecommendationId { get; init; }
     public int? RoadmapEpicNumber { get; init; }

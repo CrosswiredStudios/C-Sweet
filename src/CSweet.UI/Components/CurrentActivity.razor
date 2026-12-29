@@ -7,7 +7,7 @@
 @inject IJSRuntime JavaScript
 @inject IAppLocalizer L
 
-@{ var summary = _displayedPage ?? _page; }
+@{ var summary = _displayedPage ?? _visiblePage; }
 <div class="current-activity @(!_animate ? "motion-paused" : "")" @ref="_root">
     <div class="activity-toolbar">
         <div class="activity-counts">
@@ -28,7 +28,7 @@
         @if (_loading && _page is null) { <div class="activity-loading"><MudProgressLinear Indeterminate="true" /></div> }
         <CurrentActivityList @key="(OrganizationId, _projectsOnly)" OrganizationId="OrganizationId"
                              Cards="VisibleRows" Issues="VisibleTeamIssues" Corrections="Corrections"
-                             Page="_page" Settled="page => _displayedPage = page"
+                             Page="_visiblePage" Settled="page => _displayedPage = page"
                              Animate="_animate" Inspecting="@(_session is not null)" Context="card">
             @{ var session = _session?.Selected.Key == card.Item.Key ? _session : null; }
             <ActivityCard Card="card" OrganizationId="OrganizationId"

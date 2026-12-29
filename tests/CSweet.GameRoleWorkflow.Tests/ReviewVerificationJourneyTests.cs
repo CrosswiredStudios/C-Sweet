@@ -17,7 +17,7 @@ using static CSweet.UnitTests.WorkDispatchRecoveryTests;
 namespace CSweet.GameRoleWorkflow.Tests;
 
 [Trait("Category", "AgentHarness")]
-public sealed class ReviewVerificationJourneyTests(ITestOutputHelper output)
+public sealed partial class ReviewVerificationJourneyTests(ITestOutputHelper output)
 {
     private static readonly JsonSerializerOptions Json = JsonSerializerOptions.Web;
     private readonly Dictionary<string, AgentOperatingStateResponse> states = [];
@@ -82,7 +82,7 @@ public sealed class ReviewVerificationJourneyTests(ITestOutputHelper output)
         var worker = assignment.AgentInstallationId!.Value.ToString();
         var final = assignment.StageKey == "quality";
         var qa = final || assignment.StageKey == ReviewVerification.Stage;
-        var commit = final ? IntegratedSha : VerificationSource;
+        var commit = final ? (restart ? RestartCommit : IntegratedSha) : VerificationSource;
         var resumed = assignment.Attempt > 1;
         var workspace = Guid.NewGuid();
         var runtime = new AgentTestRuntime()
@@ -112,7 +112,7 @@ public sealed class ReviewVerificationJourneyTests(ITestOutputHelper output)
                 (_, _) => Task.FromResult(new GitWorkspaceResult(workspace, item.Id, "/remote", item.Delivery!.RepositoryId,
                     "InternalGit", "Code", commit, "Ready", false)))
                 .RegisterCapability<GitWorkspaceSyncRequest, GitWorkspaceSyncResult>(PlatformGitWorkspaceClient.SyncCapability,
-                    (_, _) => Task.FromResult(new GitWorkspaceSyncResult(Archive(("index.html", Source)))))
+                    (_, _) => Task.FromResult(new GitWorkspaceSyncResult(candidateArchive ?? Archive(("index.html", Source)))))
                 .RegisterCapability<InspectGitWorkspaceRequest, GitWorkspaceInspection>(GitWorkspaceCapabilities.Inspect,
                     (_, _) => Task.FromResult(new GitWorkspaceInspection(workspace, "Ready", false, [], [])))
                 .RegisterCapability<CleanupGitWorkspaceRequest, GitWorkspaceCleanupResult>(GitWorkspaceCapabilities.Cleanup,
@@ -168,6 +168,7 @@ public sealed class ReviewVerificationJourneyTests(ITestOutputHelper output)
         });
         runtime.RegisterCapability<JsonElement, JsonElement>(PlatformCapabilities.LlmChatStream, async (r, ct) =>
         {
+            if (restart) return await RestartReply(r, workspace, item, ++calls, ct);
             if (qa && r.GetRawText().Contains("Audit the proposed QA pass"))
             {
                 if (live) return await Infer(r, false, ct);
@@ -252,7 +253,7 @@ public sealed class ReviewVerificationJourneyTests(ITestOutputHelper output)
             foreach (var (key, value) in limits) Environment.SetEnvironmentVariable(key, value);
             var outcome = await Run();
             output.WriteLine($"{assignment.StageKey} {outcome.OutcomeCode} {outcome.Summary}");
-            if (qa || resumed)
+            if ((qa || resumed) && !(restart && !resumed))
             {
                 var count = calls;
                 var replay = await Run();
@@ -262,7 +263,7 @@ public sealed class ReviewVerificationJourneyTests(ITestOutputHelper output)
                 Assert.Equal(outcome.Summary, replay.Summary);
                 Assert.Equal(count, calls);
             }
-            if (!live && calls > 0)
+            if (!live && !restart && calls > 0)
             {
                 Assert.Equal(new[] { "blame", "show" }, reads.Select(q => q.Operation));
                 Assert.Equal(ancestor, reads[1].CommitSha);
@@ -332,6 +333,7 @@ public sealed class ReviewVerificationJourneyTests(ITestOutputHelper output)
     private Task<QA.LocalBrowserResult> Browser(QA.LocalBrowserRun run, CancellationToken ct)
     {
         launches++;
+        if (restart) return RestartBrowser(run, ct);
         Assert.Equal(launches <= 2 ? VerificationSource : IntegratedSha, run.Commit);
         if (run.Script != null) Assert.Equal(Probe, run.Script);
         if (live || contradictoryAdvisory && Environment.GetEnvironmentVariable("CSWEET_REVIEW_BROWSER") == "1")
@@ -373,11 +375,12 @@ public sealed class ReviewVerificationJourneyTests(ITestOutputHelper output)
             else if (role != "tool") messages.Add(new { role, content = content ?? "" });
         }
         var url = new Uri(Environment.GetEnvironmentVariable("CSWEET_REVIEW_MODEL_URL")!.TrimEnd('/') + "/chat/completions");
-        Assert.True(url.IsLoopback);
+        Assert.True(url.IsLoopback || restart && url.Scheme == "http" && url.Host == Environment.GetEnvironmentVariable("CSWEET_QA_TEST_HOST"));
         var model = Environment.GetEnvironmentVariable("CSWEET_REVIEW_MODEL")!;
         using var client = new HttpClient { Timeout = TimeSpan.FromMinutes(5) };
         var body = new Dictionary<string, object> { ["model"] = model, ["messages"] = messages,
             ["temperature"] = 0, ["max_tokens"] = 4096 };
+        if (restart) body["chat_template_kwargs"] = new { enable_thinking = false };
         if (report)
         {
             var tool = request.GetProperty("tools").EnumerateArray().Single(t => t.GetProperty("name").GetString() == "submit_qa_report");

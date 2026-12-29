@@ -17,8 +17,31 @@ namespace CSweet.UnitTests;
 
 // Explicitly opt in with a disposable, loopback PostgreSQL server. Each test creates
 // and removes its own database; no existing database is migrated or cleared.
-public sealed class ComputePostgresTests
+public sealed class ComputePostgresTests(Xunit.Abstractions.ITestOutputHelper output)
 {
+    [PostgresTheory]
+    [InlineData("0.20.1", true)]
+    [InlineData("0.20.0", false)]
+    public async Task Connected_compute_enrollment_releases_the_owner_slot_for_one_verified_upgrade(string version, bool matches)
+    {
+        await using var database = new Database();
+        await database.CreateAsync();
+        await AutomaticOfficeUpdateTests.VerifyApprovalAsync(version, matches,
+            CSweet.Domain.Setup.LocalOfficeSetupSessionStatus.Connected, database.Options());
+    }
+
+    [PostgresTheory, Trait("Category", "AgentHarness")]
+    [InlineData(16)]
+    [InlineData(32)]
+    public async Task Signed_Office_restore_streams_verified_blocks_and_persists_final_progress(int mebibytes)
+    {
+        await using var database = new Database();
+        await database.CreateAsync();
+        // Measure the signed gateway and PostgreSQL path in process. No live guest, registry or timing assertion.
+        await OfficeTestSoftwareTests.VerifyReadinessAsync(database.Options(), true, false,
+            new byte[mebibytes * 1024 * 1024], output.WriteLine);
+    }
+
     [PostgresTheory, Trait("Category", "AgentHarness")]
     [InlineData("fresh")]
     [InlineData("pending")]

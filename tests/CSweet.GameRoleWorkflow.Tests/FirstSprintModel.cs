@@ -10,9 +10,11 @@ internal sealed class FirstSprintModel(bool dependencies)
     public string SetupTitle { get; init; } = "Implement the opening scene";
     public string? IndivisibleReason { get; init; }
     public bool SplitDelivery { get; init; }
+    public bool ScenarioAdapter { get; init; }
     public bool ReviewedStoryCopy { get; private set; }
     public bool ReplaysBreakout { get; init; }
     public string? PlanningCheck { get; init; }
+    public string[]? DeferredQuestions { get; init; }
     public string PlanningReason { get; init; } = "A possible future change has no observed trigger.";
     public bool ObservedPlanningConflict { get; init; }
     public int PlanningCheckReviews { get; private set; }
@@ -201,7 +203,7 @@ internal sealed class FirstSprintModel(bool dependencies)
                     "brickstorm-conditional-scope-review.json"))).RootElement.Clone();
             Assert.Contains(messages, message => message.Contains("Correct only this page"));
             return new { questions = new[] { new { index = 0, disposition = "follow-up", reason = PlanningReason,
-                evidenceIndexes = new[] { 0 }, workIndexes = new[] { 0 }, check } } };
+                evidenceIndexes = new[] { 0 }, workIndexes = new[] { 0 }, evidenceWorkIndex = 0, check } } };
         }
         var page = ++technicalPage;
         if (RevisionRequests == 1 && page is 7 or 8)
@@ -220,7 +222,7 @@ internal sealed class FirstSprintModel(bool dependencies)
             3 => new { epics = new[] { new { title = EpicTitle ?? "Playable interaction", outcome = EpicOutcome ?? Outcome, acceptanceCriteria = new[] { Outcome },
                 sourceIndexes = Enumerable.Range(0, Startup?.Goals.Length ?? 1).ToArray(), prerequisiteIndexes = Array.Empty<int>() } }, feasibilityFindings = none,
                 technicalConstraints = Startup is null ? none : [.. Startup.Constraints[..6], Startup.Goals[2]],
-                openFeasibilityDecisions = PlanningCheck is null ? none : ["Would an observed limitation require a scope amendment?"] },
+                openFeasibilityDecisions = DeferredQuestions ?? (PlanningCheck is null ? none : ["Would an observed limitation require a scope amendment?"]) },
             4 => new { runnableCriterionIndexes = RunnableCriterionIndexes, stories = new[] { new { title = SplitDelivery ? SetupTitle : "Playable opening scene", outcome = Outcome, acceptanceCriteria = StoryCriteria, epicCriterionIndexes = new[] { 0 }, prerequisiteIndexes = Array.Empty<int>(), deliversRunnableBuild = true } } },
             5 when SplitDelivery && RevisionRequests > 0 => SplitTasks(messages),
             6 when SplitDelivery && RevisionRequests > 0 => new { items = new[] { 1, 2, 3 }.Select(i => new {
@@ -230,8 +232,10 @@ internal sealed class FirstSprintModel(bool dependencies)
                 additionalCriteria = SupersededCriterion is not null && RevisionRequests == 0 ? new[] { SupersededCriterion } : none,
                 planningCheckIndexes = PlanningCheck is null ? Array.Empty<int>() : new[] { 0 },
                 technicalConstraintIndexes = Startup is null ? Array.Empty<int>() : Enumerable.Range(0, 6).ToArray(),
-                browserVerification = Startup is null ? "none" : "canvas", interactionCriteria = Array.Empty<int>(), earlierTaskIndexes = Array.Empty<int>(), priorTaskIndexes = Array.Empty<int>() } } },
-            6 => new { items = new[] { new { proposalKey = "roadmap-epic-1.story-1.task-1", description = Startup?.Requirements.Single() ?? Brief } } },
+                browserVerification = ScenarioAdapter ? "page" : Startup is null ? "none" : "canvas", interactionCriteria = ScenarioAdapter ? new[] { 0 } : Array.Empty<int>(), earlierTaskIndexes = Array.Empty<int>(), priorTaskIndexes = Array.Empty<int>() } } },
+            6 => new { items = new[] { new { proposalKey = "roadmap-epic-1.story-1.task-1", description = ScenarioAdapter
+                ? Brief + " Expose window.csweetScenarios.run() to emit the tile event and check. Use the SDK runner for the generated record."
+                : Startup?.Requirements.Single() ?? Brief } } },
             _ => throw new InvalidOperationException("Unexpected technical generation or correction: " + messages.Last()[..Math.Min(300, messages.Last().Length)])
         };
     }

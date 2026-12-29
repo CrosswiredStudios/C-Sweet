@@ -18,6 +18,28 @@ namespace CSweet.UnitTests;
 
 public sealed partial class CurrentActivityTests
 {
+    [Fact]
+    public async Task PersonalPipelineWaitRetainsTheExactDependencyRegardlessOfWording()
+    {
+        await using var f = new Fixture();
+        await f.SeedAsync();
+        var work = await f.QueueTicketAsync("personal");
+        work.Status = AgentWorkStatus.Completed;
+        f.Ticket.Status = WorkTaskStatus.Running;
+        f.Ticket.NextReviewAt = DateTimeOffset.UtcNow.AddHours(4);
+        f.Ticket.WaitingReason = "Checking again later";
+        var dependency = new Wire.PersonalTodoDependency(Wire.ProjectPipelineCapabilities.Changed, Guid.NewGuid(), "1:Proposed");
+        f.Ticket.WaitingDependencyJson = JsonSerializer.Serialize(dependency, JsonSerializerOptions.Web);
+        await f.Db.SaveChangesAsync();
+        var row = Assert.Single((await f.Service.ReadAsync(f.Org, f.User)).Items);
+        Assert.Equal("Waiting", row.State);
+        Assert.Equal(dependency, row.WaitDependency);
+
+        f.Ticket.WaitingDependencyJson = "malformed";
+        await f.Db.SaveChangesAsync();
+        Assert.Null(Assert.Single((await f.Service.ReadAsync(f.Org, f.User)).Items).WaitDependency);
+    }
+
     [Theory]
     [InlineData("roadmap-epic-1.story-3.task-2", "[roadmap-epic-1.story-3.task-2] Review feasibility", "Review feasibility", 1, 3)]
     [InlineData(null, "[roadmap-epic-1.story-3.task-2] Review feasibility", "Review feasibility", 1, 3)]

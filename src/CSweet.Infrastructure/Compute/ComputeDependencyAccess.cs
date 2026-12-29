@@ -63,58 +63,81 @@ public sealed class ComputeDependencyAccess(CSweetDbContext db, ComputeProviderW
     {
         if (claim.Mode != ComputeDispatchMode.Execute || claim.Action != InfrastructureActions.Execute ||
             key.Length != 64 || claim.WorkloadDigest == null) return null;
-        async Task<string?> CurrentAsync(CancellationToken token)
+        async Task<ComputeNodeDependencies?> CurrentAsync(CancellationToken token)
         {
-            var now = clock.GetUtcNow();
-            if (claim.EnvironmentLeaseExpiresAt <= now || !await officeAllowed(token) ||
-                !(await CheckCurrentAsync(claim.OperationId, claim.OrganizationId, claim.NodeId, claim.ProviderId, token)).Allowed)
-                return null;
-            return await db.ComputeOperations.AsNoTracking().Where(o => o.Id == claim.OperationId &&
-                o.OrganizationId == claim.OrganizationId && o.EnvironmentId == claim.EnvironmentId &&
-                o.InstallationId == claim.InstallationId && o.Generation == claim.Generation && o.Status == "Dispatching" &&
-                o.DispatchLeaseId == claim.DispatchId && o.DispatchLeaseExpiresAt > now)
-                .Select(o => o.WorkloadJson).SingleOrDefaultAsync(token);
+            if (!await officeAllowed(token)) return null;
+            return await CurrentDependenciesAsync(claim.OperationId, claim.OrganizationId, claim.NodeId, claim.ProviderId, claim, token);
         }
-        var json = await CurrentAsync(ct);
-        if (json == null || JsonSerializer.Deserialize<ComputeWorkload>(json, ComputeProtocol.Json) is not { NodeDependencies: { } pins } workload ||
-            ComputeBroker.Digest(JsonSerializer.Serialize(workload, ComputeBroker.Json)) != claim.WorkloadDigest) return null;
-        var pin = pins.Validate().Packages.SingleOrDefault(p => ComputeNodeDependencies.FileName(p) == key + ".tgz");
+        var pins = await CurrentAsync(ct);
+        if (pins == null) return null;
+        var pin = pins.Packages.SingleOrDefault(p => ComputeNodeDependencies.FileName(p) == key + ".tgz");
         if (pin == null) return null;
         return await packages.FetchAsync(pins, pin, ComputeNodeDependencies.MaximumPackageBytes,
-            async token => await CurrentAsync(token) == json, ct);
+            async token => await CurrentAsync(token) != null, ct);
     }
 
-    public async Task<ComputePublicationPermission> CheckCurrentAsync(Guid id, Guid organizationId, Guid nodeId, string providerId, CancellationToken token)
+    public async Task<ComputePublicationPermission> CheckOfficeAsync(ComputeDispatchAuthorization claim, CancellationToken token) =>
+        new(claim.OperationId, await CurrentDependenciesAsync(claim.OperationId, claim.OrganizationId, claim.NodeId,
+            claim.ProviderId, claim, token) != null);
+
+    public async Task<ComputePublicationPermission> CheckCurrentAsync(Guid id, Guid organizationId, Guid nodeId, string providerId, CancellationToken token) =>
+        new(id, await CurrentDependenciesAsync(id, organizationId, nodeId, providerId, null, token) != null);
+
+    private async Task<ComputeNodeDependencies?> CurrentDependenciesAsync(Guid id, Guid organizationId, Guid nodeId,
+        string providerId, ComputeDispatchAuthorization? claim, CancellationToken token)
     {
-        var operation = await db.ComputeOperations.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id && x.OrganizationId == organizationId, token);
-        if (operation is null || operation.Action != InfrastructureActions.Execute || operation.Status != "Dispatching") return new(id, false);
-        var environment = await db.ComputeEnvironments.AsNoTracking().SingleAsync(x => x.Id == operation.EnvironmentId, token);
+        var active = await (from op in db.ComputeOperations.AsNoTracking()
+                            join env in db.ComputeEnvironments.AsNoTracking() on op.EnvironmentId equals env.Id
+                            where op.Id == id && op.OrganizationId == organizationId && env.OrganizationId == organizationId &&
+                                op.Action == InfrastructureActions.Execute && op.Status == "Dispatching"
+                            select new { Operation = op, Environment = env }).SingleOrDefaultAsync(token);
+        if (active == null) return null;
+        var operation = active.Operation;
+        var environment = active.Environment;
+        if (claim != null && (claim.Mode != ComputeDispatchMode.Execute || claim.Action != operation.Action ||
+            operation.EnvironmentId != claim.EnvironmentId || operation.InstallationId != claim.InstallationId ||
+            operation.Generation != claim.Generation || operation.DispatchLeaseId != claim.DispatchId ||
+            claim.EnvironmentLeaseExpiresAt <= clock.GetUtcNow() || claim.WorkloadDigest == null)) return null;
         if (environment.ProviderNodeId != nodeId || environment.ProviderId != providerId ||
             environment.Generation != operation.Generation || environment.InstallationId != operation.InstallationId ||
             environment.LeaseExpiresAt <= clock.GetUtcNow() || environment.DesiredState != ComputeDesiredState.Running ||
-            environment.State != ComputeLifecycleState.Busy || environment.TeardownConfirmedAt is not null) return new(id, false);
+            environment.State != ComputeLifecycleState.Busy || environment.TeardownConfirmedAt is not null) return null;
         try
         {
             var specification = JsonSerializer.Deserialize<ComputeSpecification>(environment.SpecificationJson, ComputeProtocol.Json)!;
             var workload = JsonSerializer.Deserialize<ComputeWorkload>(operation.WorkloadJson!, ComputeProtocol.Json)!.Validate(specification.OperatingSystem);
-            if (workload.NodeDependencies is null) return new(id, false);
-            if (await ComputeSoftware.CheckAsync(db, environment, operation, clock.GetUtcNow(), false, token) != null)
-                return new(id, false);
+            if (workload.NodeDependencies is null) return null;
+            // Permissions cover the original recipe. The signature covers the exact dispatch,
+            // including any tool preflight produced by the same verifier used when signing.
+            var dispatched = workload;
+            if (await ComputeSoftware.CheckAsync(db, environment, operation, clock.GetUtcNow(), false, token,
+                claim == null ? null : verified => dispatched = verified) != null) return null;
+            if (claim != null && ComputeBroker.Digest(JsonSerializer.Serialize(dispatched, ComputeBroker.Json)) != claim.WorkloadDigest)
+                return null;
             var evidence = JsonSerializer.Deserialize<ComputeActionAuthorization[]>(operation.AuthorityJson, ComputeProtocol.Json)!;
-            if (evidence.Length != 2 || !evidence.Select(x => x.Action).ToHashSet().SetEquals(workload.RequiredActions)) return new(id, false);
+            if (evidence.Length != 2 || !evidence.Select(x => x.Action).ToHashSet().SetEquals(workload.RequiredActions)) return null;
             var current = await broker.GrantsAsync(environment.OrganizationId, environment.InstallationId, environment.WorkstreamId, token);
+            await broker.RequireActorActionsAsync(environment.OrganizationId, environment.InstallationId, environment.WorkstreamId,
+                workload.RequiredActions, token, environment.Id);
             foreach (var grant in evidence)
             {
-                await broker.RequireActorAsync(environment.OrganizationId, environment.InstallationId, environment.WorkstreamId, grant.Action, token, environment.Id);
                 var value = current.SingleOrDefault(x => x.Id == grant.GrantId && x.Revision == grant.Revision && x.Action == grant.Action && x.ExpiresAt == grant.ExpiresAt);
                 var constraints = value is null ? null : JsonSerializer.Deserialize<ComputeGrantConstraints>(value.ConstraintsJson, ComputeProtocol.Json);
                 if (constraints?.Allows(specification, 0) != true || value!.ExpiresAt <= clock.GetUtcNow() ||
                     constraints.EnvironmentId is { } target && target != environment.Id || grant.Action == InfrastructureActions.Outbound &&
                     (!constraints.AllowOutbound || !constraints.AllowsRestore(workload) ||
-                     (constraints.AllowedDependencyRegistries is not null && !constraints.AllowedDependencyRegistries.Contains(ComputeNodeDependencies.Registry)))) return new(id, false);
+                     (constraints.AllowedDependencyRegistries is not null && !constraints.AllowedDependencyRegistries.Contains(ComputeNodeDependencies.Registry)))) return null;
             }
-            return new(id, true);
+            if (claim != null)
+            {
+                var now = clock.GetUtcNow();
+                if (!await db.ComputeOperations.AsNoTracking().AnyAsync(o => o.Id == id && o.OrganizationId == organizationId &&
+                    o.EnvironmentId == claim.EnvironmentId && o.InstallationId == claim.InstallationId && o.Generation == claim.Generation &&
+                    o.Status == "Dispatching" && o.DispatchLeaseId == claim.DispatchId && o.DispatchLeaseExpiresAt > now &&
+                    o.WorkloadJson == operation.WorkloadJson, token)) return null;
+            }
+            return workload.NodeDependencies;
         }
-        catch (Exception error) when (error is UnauthorizedAccessException or JsonException or InvalidOperationException or ArgumentException) { return new(id, false); }
+        catch (Exception error) when (error is UnauthorizedAccessException or JsonException or InvalidOperationException or ArgumentException) { return null; }
     }
 }

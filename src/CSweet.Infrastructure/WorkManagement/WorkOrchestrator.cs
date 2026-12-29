@@ -91,7 +91,10 @@ public sealed partial class WorkOrchestrator(
 
         await RecoverReviewReadsAsync(execution, policy, now, cancellationToken);
         await RecoverReviewSchemaAsync(execution, policy, now, cancellationToken);
+        await RecoverQaSourceAsync(execution, policy, now, cancellationToken);
+        await RecoverStoppedAssignmentsAsync(execution, policy, now, cancellationToken);
         await RestoreBuildDiscussionAsync(execution, now, cancellationToken);
+        await RestoreSoftwareDiscussionAsync(execution, now, cancellationToken);
         await RestoreCorrectionDiscussionAsync(execution, now, cancellationToken);
         await RecoverUpdatedExecutorsAsync(execution, policy, now, cancellationToken);
 
@@ -202,7 +205,9 @@ public sealed partial class WorkOrchestrator(
                              (stage.StageType == WorkOrchestrationStageType.MemberExecution &&
                               stage.PrincipalKind == WorkOrchestrationPrincipalKind.AgentInstallation))));
         var blockers = await ProjectAssignmentBlockersAsync(execution, candidates, cancellationToken);
-        foreach (var stage in candidates)
+        var scopes = candidates.Any(s => s.StageKey is "specialist-execution" or "development")
+            ? await WorkChangeScopes.ReadAsync(db, execution, cancellationToken) : new WorkChangeScopes();
+        foreach (var stage in scopes.PreferIndependent(candidates))
         {
             if (blockers.TryGetValue(stage.Id, out var blocker))
             {
@@ -212,7 +217,7 @@ public sealed partial class WorkOrchestrator(
                 continue;
             }
             if (await HasCapacityAsync(execution, policy, stage, cancellationToken))
-                await DispatchAsync(execution, policy, stage, now, cancellationToken);
+                await DispatchAsync(execution, policy, stage, now, cancellationToken, scopes);
             else if (stage.Attempts.Count == 0 && ReviewIntegration(policy, stage) is { } integration &&
                 !await db.WorkOrchestrationEvents.AnyAsync(e => e.StageExecutionId == stage.Id &&
                     (e.EventType == MergeCheckEvent || e.EventType == MergeCheckDeferred), cancellationToken))
@@ -414,6 +419,7 @@ public sealed partial class WorkOrchestrator(
         }
         attempt.Status = WorkExecutionAttemptStatus.Completed; attempt.CompletedAt = now;
         attempt.ResultJson = JsonSerializer.Serialize(outcome, JsonOptions);
+        await WorkItemDiscussion.RecordSeparateFindingsAsync(db, execution, stage, attempt, outcome!, now, cancellationToken);
         if (stage.StageKey is "technical-review" or "quality" or "merge-decision" &&
             outcome!.Disposition == Shared.WorkExecutionDispositions.Completed)
             await RecordReviewDiscussionAsync(execution, policy, stage, attempt, outcome, now, cancellationToken);
@@ -432,13 +438,16 @@ public sealed partial class WorkOrchestrator(
                 new { stage.RetryAt, attempt.Attempt });
             return;
         }
-        if (IsBusyQaInspection(stage, outcome) &&
+        var busyOperation = IsBusyQaInspection(stage, outcome) ? CSweet.Agent.SDK.GitWorkspaceCapabilities.Inspect :
+            (await BusyReviewCallAsync(execution, stage, attempt, outcome, cancellationToken))?.Capability ??
+            await BusyAuthorInspectionAsync(execution, stage, attempt, outcome, cancellationToken);
+        if (busyOperation != null &&
             RetryAttemptCount(stage) < policy.Stages.Single(s => s.Key == PolicyKey(stage)).MaximumAttempts)
         {
             ScheduleRetryOrFail(execution, policy, stage, outcome.Summary, now);
             stage.LastOutcomeCode = "repository-busy";
             AddEvent(execution, stage.ItemExecutionId, stage.Id, attempt.Id, "stage.repository-busy.retry-scheduled",
-                new { stage.RetryAt, operation = "git.workspace.inspect.v2" });
+                new { stage.RetryAt, operation = busyOperation });
             return;
         }
         // Resolve new measurement requests before emitting a manager incident. A retained
@@ -571,36 +580,8 @@ public sealed partial class WorkOrchestrator(
         await PublishDiscussionAsync(execution, comment, attempt.Id, token);
     }
 
-    private async Task PublishDiscussionAsync(WorkSprintExecution execution, WorkItemComment comment,
-        Guid? attemptId, CancellationToken token)
-    {
-        var now = comment.CreatedAt;
-        db.WorkItemComments.Add(comment);
-        db.WorkItemActivities.Add(new WorkItemActivity
-        {
-            Id = Guid.NewGuid(), OrganizationId = execution.OrganizationId, BoardId = execution.BoardId,
-            WorkItemId = comment.WorkItemId, EventType = "comment.created", Action = WorkItemActions.Comment,
-            ActorKind = comment.AuthorKind, ActorSubjectId = comment.AuthorSubjectId, ActorDisplayName = comment.AuthorDisplayName,
-            IdempotencyKey = comment.IdempotencyKey, DataJson = JsonSerializer.Serialize(new { commentId = comment.Id, attemptId }, JsonOptions),
-            OccurredAt = now
-        });
-        var readers = await db.ScopedActionGrants.Where(g => g.OrganizationId == execution.OrganizationId &&
-            g.SubjectKind == GrantSubjectKind.OrganizationUser && g.RevokedAt == null &&
-            (g.ExpiresAt == null || g.ExpiresAt > now) &&
-            (g.ScopeKind == GrantScopeKind.Organization || g.ScopeKind == GrantScopeKind.Board && g.ScopeId == execution.BoardId) &&
-            g.Action == WorkItemActions.Read).Select(g => g.SubjectId).Distinct().ToListAsync(token);
-        db.ApplicationRealtimeOutbox.Add(new ApplicationRealtimeOutboxItem
-        {
-            Id = Guid.NewGuid(), OrganizationId = execution.OrganizationId,
-            RecipientOrganizationUserIdsJson = JsonSerializer.Serialize(readers),
-            EventType = CSweet.Contracts.Realtime.AppRealtimeEvents.WorkBoardChanged,
-            Subject = $"organizations/{execution.OrganizationId:D}/work/boards/{execution.BoardId:D}",
-            DataJson = JsonSerializer.Serialize(new { boardId = execution.BoardId, itemId = comment.WorkItemId,
-                changeType = "comment.created", revision = comment.Revision }, JsonOptions),
-            NextAttemptAt = now, OccurredAt = now
-        });
-        await WorkItemDiscussion.QueueAsync(db, execution.BoardId, comment, "comment.created", token);
-    }
+    private Task PublishDiscussionAsync(WorkSprintExecution execution, WorkItemComment comment,
+        Guid? attemptId, CancellationToken token) => WorkItemDiscussion.PublishAsync(db, execution, comment, attemptId, token);
 
     /// <summary>
     /// Manager directions given when retrying this exact stage. A worker must hear why it is being asked to try again,
@@ -843,16 +824,17 @@ public sealed partial class WorkOrchestrator(
         return null;
     }
 
-    private Task DispatchAsync(WorkSprintExecution execution, WorkOrchestrationPolicyRevision policy,
-        WorkStageExecution stage, DateTimeOffset now, CancellationToken cancellationToken) =>
-        DispatchOrCheckAsync(execution, policy, stage, now, cancellationToken, ReviewIntegration(policy, stage), true);
+    internal Task DispatchAsync(WorkSprintExecution execution, WorkOrchestrationPolicyRevision policy,
+        WorkStageExecution stage, DateTimeOffset now, CancellationToken cancellationToken, WorkChangeScopes? scopes = null) =>
+        DispatchOrCheckAsync(execution, policy, stage, now, cancellationToken, ReviewIntegration(policy, stage), true, scopes);
 
     private async Task DispatchOrCheckAsync(
         WorkSprintExecution execution,
         WorkOrchestrationPolicyRevision policy,
         WorkStageExecution stage,
         DateTimeOffset now,
-        CancellationToken cancellationToken, TaskIntegrationWorkActionExecutor? integration, bool capacity)
+        CancellationToken cancellationToken, TaskIntegrationWorkActionExecutor? integration, bool capacity,
+        WorkChangeScopes? scopes = null)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         // Compete with manager assignment edits on the same concurrency token.
@@ -922,6 +904,8 @@ public sealed partial class WorkOrchestrator(
             return;
         }
         evidence = [.. evidence, .. await ManagerDirectionsAsync(stage.Id, board.ManagerOrganizationUserId, cancellationToken)];
+        if (scopes is not null && await scopes.DescribeAsync(db, execution, stage, installationId, cancellationToken) is { } related)
+            evidence = [.. evidence, related];
         if (stage.StageKey is "specialist-execution" or "development" or "technical-review" &&
             board.WorkstreamId is Guid project && deliverySpecification is { DeliveryKind: "Code", DeliveryPlanId: not null } &&
             ProjectPipelines.BrowserReview(planning) &&
@@ -1007,6 +991,33 @@ public sealed partial class WorkOrchestrator(
             var (deliveryPlan, _) = await WorkDeliveryTaskAuthorization.RequireAsync(db, item, cancellationToken);
             assignment = assignment with { WorkstreamId = deliveryPlan.WorkstreamId,
                 DeliveryPlanId = deliveryPlan.Id, ScopeRevision = deliveryPlan.ScopeRevision };
+            if (stage.StageKey is "development" or "specialist-execution" && stage.Traversal > 0)
+            {
+                var correction = await CorrectionDirectionAsync(execution, stage, deliveryPlan.WorkstreamId, deliverySpecification, cancellationToken);
+                if (!correction.Current)
+                {
+                    Block(stage, "The authorized correction or its candidate changed before dispatch. Reconcile the current direction.", now);
+                    await WorkOrchestrationBoardState.SaveBoardChangesAsync(db, execution, now, cancellationToken);
+                    await transaction.CommitAsync(cancellationToken);
+                    return;
+                }
+                if (correction.Evidence != null)
+                    assignment = assignment with { Evidence = [.. assignment.Evidence, correction.Evidence] };
+            }
+            if (stage.StageKey == "technical-review" && !assignment.Evidence.Any(e => e.Kind == "manager-direction"))
+            {
+                var direction = await PendingDirectionAsync(execution, stage, deliveryPlan.WorkstreamId, deliverySpecification, cancellationToken);
+                if (!direction.Current)
+                {
+                    Block(stage, "The review decision or its supporting evidence changed before dispatch. Reconcile the current direction.", now);
+                    await WorkOrchestrationBoardState.SaveBoardChangesAsync(db, execution, now, cancellationToken);
+                    await transaction.CommitAsync(cancellationToken);
+                    return;
+                }
+                var routing = direction.Evidence ?? await EarlierRoutingAsync(execution, stage, deliveryPlan, deliverySpecification, cancellationToken);
+                if (routing != null)
+                    assignment = assignment with { Evidence = [.. assignment.Evidence, routing] };
+            }
             if (deliverySpecification.DeliveryKind == "Artifact" && stage.StageKey is "specialist-execution" or "development" &&
                 await DocumentGuidanceAsync(db, board, deliveryPlan, item, cancellationToken) is { } proposal)
                 assignment = assignment with { Evidence = [.. assignment.Evidence, proposal] };
@@ -1072,7 +1083,13 @@ public sealed partial class WorkOrchestrator(
                     await runtimes.EnsureRuntimeQueuedAsync(responder, "QA build recovery", cancellationToken: cancellationToken);
                 return;
             }
-            assignment = assignment with { QualityDeployment = reservation.Deployment };
+            var measurementRecovery = assignment.PriorOutcomes.Any(o => o.StageExecutionId == stage.Id) &&
+                await db.WorkOrchestrationEvents.AnyAsync(e => e.OrganizationId == execution.OrganizationId &&
+                    e.StageExecutionId == stage.Id && e.IdempotencyKey == $"qa-measurement:{stage.Id:N}:{sha}", cancellationToken);
+            assignment = WithJourneyRequirements(assignment with { QualityDeployment = reservation.Deployment }, planning, measurementRecovery);
+            if (await CurrentSoftwareEvidenceAsync(stage, assignment, sha, deliverySpecification.RepositoryId,
+                cancellationToken) is { } approval)
+                assignment = assignment with { Evidence = [.. assignment.Evidence, approval] };
         }
         if (deliverySpecification is { DeliveryKind: "Code", DeliveryPlanId: not null } &&
             TaskIntegrationWorkActionExecutor.PreviousConflict(stage) is { } conflict)
@@ -1368,7 +1385,7 @@ public sealed partial class WorkOrchestrator(
                 root.TryGetProperty("error", out var error) && error.ValueKind == JsonValueKind.String &&
                 error.GetString()!.StartsWith(legacy
                     ? "workspace.operation_failed: Another trusted integration is using this repository; retry after it completes. Next step:"
-                    : "workspace.repository_busy: ", StringComparison.Ordinal);
+                    : CSweet.TrustedServices.WorkspaceOperationErrors.RepositoryBusyCode + ": ", StringComparison.Ordinal);
         }
         catch (JsonException) { return false; }
     }

@@ -48,7 +48,7 @@ public sealed partial class WorkOrchestrator
         {
             (pair, conflict) = await integration.CheckReviewAsync(review, prior, ct);
         }
-        catch (WorkspaceOperationException error) when (error is { StatusCode: 409, Failure.Code: "workspace.repository_busy" })
+        catch (WorkspaceOperationException error) when (WorkspaceOperationErrors.IsRepositoryBusy(error))
         {
             var attempt = new WorkExecutionAttempt
             {

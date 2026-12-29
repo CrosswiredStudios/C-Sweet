@@ -19,6 +19,9 @@ public sealed partial class AgentWorkspaceBroker
         if (request.HistoryOffset is < 0 or > 10000 || request.HistoryLimit is < 1 or > 100 ||
             request.IncludeHistory && request.Operation != "inspect" || !request.IncludeHistory && request.HistoryOffset != 0)
             throw new ArgumentException("Invalid history inspection bounds.");
+        var evidence = request.Operation == "publish"
+            ? await WorkManagement.WorkEvidenceOwnership.ReadAsync(db, workspace.OrganizationId, workspace.WorkItemId, cancellationToken)
+            : null;
         var repository = workspace.Repository!;
         var lockOwner = await db.CoreOrganizationUsers.AsNoTracking().Where(u => u.OrganizationId == workspace.OrganizationId &&
             u.AgentInstallationId == workspace.AgentInstallationId && u.IsActive).Select(u => u.Id).SingleAsync(cancellationToken);
@@ -41,12 +44,20 @@ public sealed partial class AgentWorkspaceBroker
             // Git delivery: the commits are already on the work branch, so no snapshot is read.
             if (repository.Connection!.Provider != SourceControlProvider.InternalGit)
                 throw new InvalidOperationException("Publishing a pushed commit is available for internal repositories only.");
-            var pushed = await gitHost.PublishInternalPushedAsync(new(workspace.OrganizationId, workspace.RepositoryId, workspace.Id,
+            var publicationRequest = new InternalGitPushedPublication(workspace.OrganizationId, workspace.RepositoryId, workspace.Id,
                 workspace.BaseCommitSha, workspace.BranchName,
                 string.IsNullOrWhiteSpace(workspace.IntegrationTargetBranch) ? repository.DefaultBranch : workspace.IntegrationTargetBranch,
-                request.IdempotencyKey, pushedCommit, lockOwner, VerifyOnly: request.Operation != "publish"), cancellationToken);
+                request.IdempotencyKey, pushedCommit, lockOwner, VerifyOnly: request.Operation != "publish",
+                PreviewIntegration: request.Operation == "inspect");
+            if (evidence != null)
+            {
+                var preview = await gitHost.PublishInternalPushedAsync(publicationRequest with { VerifyOnly = true }, cancellationToken);
+                evidence.VerifyChanges(preview.ChangedFiles);
+            }
+            var pushed = await gitHost.PublishInternalPushedAsync(publicationRequest, cancellationToken);
             if (request.Operation == "inspect")
-                return new(pushed.ChangedFiles.Count == 0 ? "Clean" : "Modified", pushed.BaseSha, pushed.ChangedFiles, pushed.DiffSummary,
+                return new(pushed.Status == "IntegrationConflict" ? pushed.Status :
+                    pushed.ChangedFiles.Count == 0 ? "Clean" : "Modified", pushed.BaseSha, pushed.ChangedFiles, pushed.DiffSummary,
                     Provider: repository.Connection.Provider.ToString())
                 {
                     History = request.IncludeHistory ? await ReadAssignmentHistoryAsync(workspace, request, cancellationToken) : null
@@ -89,6 +100,9 @@ public sealed partial class AgentWorkspaceBroker
                 throw new InvalidOperationException("GitHub did not confirm a pull request for the published commit.");
             githubReviewUrl = github.PullRequestUrl; return github.Snapshot;
         }
+        // Inspect and publish the same immutable export, never a second read of a changing volume.
+        if (evidence != null)
+            evidence.VerifyChanges((await ApplyAsync("inspect", workspace.BaseCommitSha)).ChangedFiles);
         var result = await ApplyAsync(operation, workspace.BaseCommitSha);
         if (request.Operation == "cleanup")
         {

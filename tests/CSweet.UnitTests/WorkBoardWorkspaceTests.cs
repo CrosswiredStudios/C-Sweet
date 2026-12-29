@@ -55,6 +55,63 @@ public sealed class WorkBoardWorkspaceTests
     private static readonly Guid BoardId = Guid.NewGuid(), ColumnId = Guid.NewGuid();
 
     [Fact]
+    public async Task SprintCountsAllFourCardsAndFiltersDependencyWaitsIndependentlyOfBlockers()
+    {
+        var sprint = Sprint("Active") with { ItemCount = 1, CompletedItemCount = 0, PlannedPoints = 2 };
+        var prior = Item("Earlier task", Guid.NewGuid()) with { Status = "Completed" };
+        var task = Item("Build candidate", sprint.Id) with
+        {
+            Status = "Running", EstimatePoints = 2, Identifier = "GAME-16", DependencyItemIds = [prior.Id]
+        };
+        WorkBoardItemResponse Review(int number, Guid predecessor) => Item($"Review {number}", sprint.Id) with
+        {
+            Identifier = $"GAME-{number}", Status = "Backlog", DependencyItemIds = [predecessor],
+            TypeKey = Wire.WorkItemTypeKeys.WorkflowTicketV1, ExecutionMode = Wire.WorkItemExecutionModes.Container,
+            Planning = new Wire.WorkItemPlanningSpecification([], []) { Workflow = new([]) },
+            InputWaitReason = "Waiting for predecessor tickets", EstimatePoints = 99
+        };
+        var first = Review(17, task.Id);
+        var second = Review(18, first.Id);
+        var last = Review(19, second.Id);
+        var cancelled = Review(20, task.Id) with { Status = "Cancelled" };
+        async Task<string> Board(WorkTicketHold? filter = null) => WebUtility.HtmlDecode((await Render(
+            Detail([prior, task, first, second, last, cancelled], [WorkSprintActions.Read, WorkItemActions.Read]),
+            [sprint], embedded: true, filter: filter)).Html);
+
+        var html = await Board();
+        Assert.Contains("0 / 4 · Sprint completion", html);
+        Assert.Contains("All · 4", html);
+        Assert.Contains("Waiting on dependencies · 3", html);
+        Assert.Contains("Blocked · 0", html);
+        Assert.Contains("0 need attention", html);
+        Assert.DoesNotContain("Waiting for input", html);
+        Assert.DoesNotContain("99 pts", html);
+        Assert.Contains("2 pts", html);
+        Assert.DoesNotContain("Review 20", html);
+        Assert.Equal(3, html.Split("class=\"workflow-columns\"")[1].Split("class=\"ticket-wait\"").Length - 1);
+
+        first = first with { BlockReason = "Missing access" };
+        var waiting = await Board(WorkTicketHold.Dependencies);
+        Assert.Contains("Waiting on dependencies · 2", waiting);
+        Assert.Contains("Blocked · 1", waiting);
+        Assert.DoesNotContain("Review 17", waiting);
+        Assert.Contains("Review 18", waiting);
+        Assert.Contains("Review 19", waiting);
+        var blocked = await Board(WorkTicketHold.Blocked);
+        Assert.Contains("Missing access", blocked);
+        Assert.DoesNotContain("Review 18", blocked);
+        Assert.Contains("0 / 4 · Sprint completion", blocked);
+
+        task = task with { Status = "Completed" };
+        first = first with { BlockReason = null, Status = "Ready", InputWaitReason = null };
+        var updated = await Board();
+        Assert.Contains("1 / 4 · Sprint completion", updated);
+        Assert.Contains("value=\"25\"", updated);
+        Assert.Contains("Waiting on dependencies · 2", updated);
+        Assert.Contains("Blocked · 0", updated);
+    }
+
+    [Fact]
     public async Task CompactSprintCardsKeepFullTitleForTooltipAndOmitPrerequisiteLinks()
     {
         var sprint = Sprint("Active") with { Name = "Production Sprint 4" };
@@ -406,6 +463,7 @@ public sealed class WorkBoardWorkspaceTests
         var (html, _) = await Render(Detail([task, ticket], [WorkSprintActions.Read]), [sprint], HttpStatusCode.OK);
         Assert.Contains("Finished task", html);
         Assert.Contains("Increment acceptance", html);
+        Assert.Contains("1 / 2 complete", html);
         Assert.Contains("Awaiting Acceptance", html);
         Assert.Contains($">{sprint.Name}</button>", html);
         Assert.DoesNotContain(">Active sprint</button>", html);
@@ -499,8 +557,8 @@ public sealed class WorkBoardWorkspaceTests
         Assert.DoesNotContain(" WIP", html);
         Assert.Contains("title=\"Board-wide occupancy", html);
         Assert.Contains("3 / 12", html);
-        Assert.Contains("2 / 8 complete", html);
-        Assert.Contains("value=\"25\"", html);
+        Assert.Contains("0 / 1 complete", html);
+        Assert.Contains("value=\"0\"", html);
         Assert.Contains("<section class=\"workflow-column", html);
         Assert.Empty(requests);
     }
@@ -692,18 +750,27 @@ public sealed class WorkBoardWorkspaceTests
     private static Wire.WorkItemExecutionResponse ExecutionItem(WorkBoardItemResponse item, string reason) => new(Guid.NewGuid(), item.Id, item.Identifier!, "Build", 1, "Blocked", reason, [], DateTimeOffset.UtcNow);
 
     private static async Task<(string Html, List<string> Requests)> Render(WorkBoardDetailResponse board, IReadOnlyList<WorkSprintResponse> sprints,
-        HttpStatusCode response = HttpStatusCode.NotFound, Wire.WorkSprintExecutionResponse? execution = null, Guid? initialSprintId = null, bool embedded = false, WorkSprintForecastResponse? forecast = null)
+        HttpStatusCode response = HttpStatusCode.NotFound, Wire.WorkSprintExecutionResponse? execution = null,
+        Guid? initialSprintId = null, bool embedded = false, WorkTicketHold? filter = null, WorkSprintForecastResponse? forecast = null)
     {
         var requests = new List<string>();
         var services = new ServiceCollection().AddLogging(); services.AddMudServices(); services.AddCSweetLocalization();
         services.AddSingleton<IJSRuntime, NoJavaScript>();
         services.AddSingleton(new HttpClient(new Handler(requests, response, execution, forecast)) { BaseAddress = new Uri("http://localhost") });
+        var activator = new WorkspaceActivator();
+        if (filter.HasValue) services.AddSingleton<IComponentActivator>(activator);
         await using var provider = services.BuildServiceProvider();
         await using var renderer = new HtmlRenderer(provider, provider.GetRequiredService<ILoggerFactory>());
         var html = await renderer.Dispatcher.InvokeAsync(async () =>
         {
             var component = await renderer.RenderComponentAsync<WorkBoardWorkspace>(ParameterView.FromDictionary(new Dictionary<string, object?>
             { [nameof(WorkBoardWorkspace.Detail)] = board, [nameof(WorkBoardWorkspace.Sprints)] = sprints, [nameof(WorkBoardWorkspace.InitialSprintId)] = initialSprintId, [nameof(WorkBoardWorkspace.Embedded)] = embedded }));
+            if (filter.HasValue)
+            {
+                typeof(WorkBoardWorkspace).GetMethod("FilterByHold", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .Invoke(activator.Workspace, [filter]);
+                await activator.Workspace!.SetParametersAsync(ParameterView.Empty);
+            }
             return component.ToHtmlString();
         });
         if (Environment.GetEnvironmentVariable("CSWEET_DETAIL_PREVIEWS") is string path) await File.WriteAllTextAsync(Path.Combine(path, "detail-board-component.html"), html);

@@ -1,6 +1,8 @@
 using System.Text.Json;
 using CSweet.Agent.SDK;
+using CSweet.Api.Core;
 using CSweet.Application.Setup;
+using CSweet.Contracts.Core;
 using CSweet.Domain.Security;
 using CSweet.Domain.Core;
 using CSweet.Domain.WorkManagement;
@@ -182,11 +184,15 @@ public sealed class TicketWorkflowTests
     {
         await using var f=await HierarchicalDeliveryServiceTests.Fixture.Create(true);
         var user=Guid.NewGuid();f.Manager.ApplicationUserId=user;
-        f.Db.WorkBoardColumns.Add(new() {Id=Guid.NewGuid(),BoardId=f.Board.Id,Name="Ready",Category=WorkBoardColumnCategory.ToDo});
+        var ready = new CSweet.Domain.WorkManagement.WorkBoardColumn
+            { Id = Guid.NewGuid(), BoardId = f.Board.Id, Name = "Ready", Category = WorkBoardColumnCategory.ToDo };
+        f.Db.WorkBoardColumns.Add(ready);
+        f.Task.BoardColumnId = ready.Id;
+        f.Task.EstimatePoints = 2;
         f.Db.ScopedActionGrants.Add(new() {Id=Guid.NewGuid(),OrganizationId=f.Org,SubjectKind=GrantSubjectKind.OrganizationUser,
             SubjectId=f.Manager.Id,ScopeKind=GrantScopeKind.Board,ScopeId=f.Board.Id,Action=CSweet.Contracts.WorkManagement.WorkItemActions.Create});
         foreach (var action in new[] { CSweet.Contracts.WorkManagement.WorkBoardActions.Read,
-            CSweet.Contracts.WorkManagement.WorkSprintActions.Read })
+            CSweet.Contracts.WorkManagement.WorkSprintActions.Read, CSweet.Contracts.WorkManagement.WorkSprintActions.ReadReports })
             f.Db.ScopedActionGrants.Add(new() { Id=Guid.NewGuid(), OrganizationId=f.Org, SubjectKind=GrantSubjectKind.OrganizationUser,
                 SubjectId=f.Manager.Id, ScopeKind=GrantScopeKind.Board, ScopeId=f.Board.Id, Action=action });
         var sprint = new CSweet.Domain.WorkManagement.WorkSprint { Id = Guid.NewGuid(), OrganizationId = f.Org,
@@ -222,12 +228,35 @@ public sealed class TicketWorkflowTests
         Assert.Equal(3,await f.Db.WorkItemDependencies.CountAsync());
         await f.Activate(plan);await f.Service.PulseAsync();
         Assert.All((await f.Read()).Executions,e=>Assert.Empty(e.Stages));
+        // One task and its three linked reviews are four visible tickets, but only two points.
+        var project = new ProjectPortfolioItem(f.Project, "Release", "", "Approved", "active", null, null,
+            f.Manager.Id, null, null, null, 0, DateTimeOffset.UtcNow, 0, 1, 4, 0, 0, null);
+        async Task<ProjectSprint> Portfolio() => Assert.Single(Assert.Single(
+            await ProjectPortfolioReader.PopulateAsync(f.Db, f.Manager, [project], default)).Sprints);
+        var current = await Portfolio();
+        var cards = (await boards.GetAsync(f.Org, f.Board.Id, user))!.Items.Where(i => i.SprintId == sprint.Id);
+        Assert.Equal(4, current.Tickets.Count);
+        Assert.Equal(cards.Select(t => t.Id).Order(), current.Tickets.Select(t => t.Id).Order());
+        Assert.Equal(2m, Assert.Single(current.Tickets, t => t.Id == f.Task.Id).Points);
+        Assert.All(current.Tickets.Where(t => t.Id != f.Task.Id), t =>
+        {
+            Assert.Equal(CSweet.Contracts.WorkManagement.WorkTicketHold.Dependencies, t.Hold);
+            Assert.Null(t.Points);
+        });
+        Assert.Equal(2m, current.Forecast!.RemainingPoints);
+        Assert.Equal(0, current.Forecast.UnestimatedItemCount);
+        Assert.Equal(0, current.Forecast.BlockingItemCount);
         await f.CompleteTasks();
         for(var i=0;i<4;i++)await f.Service.PulseAsync();
         var review=(await f.Read()).Executions.Single(e=>e.Scope=="Release");
         Assert.Equal("assess-outcome",review.CurrentStageKey);
         var waiting = Assert.Single(await sprints.ListAsync(f.Org,f.Board.Id,user));
         Assert.Equal(("AwaitingAcceptance", 1, 1), (waiting.Status, waiting.ItemCount, waiting.CompletedItemCount));
+        var accepting = await Portfolio();
+        Assert.Equal(4, accepting.Tickets.Count);
+        Assert.Equal(3, accepting.Tickets.Count(t => t.Status == "Completed"));
+        Assert.All(accepting.Tickets, t => Assert.Equal(CSweet.Contracts.WorkManagement.WorkTicketHold.None, t.Hold));
+        Assert.Equal(0m, accepting.Forecast!.RemainingPoints);
         await Assert.ThrowsAsync<InvalidOperationException>(() => SprintAcceptance.RequireAcceptedAsync(f.Db, sprint, default));
         // A previous scheduler stored completion before the review. Reading this
         // historical sprint must preserve the original snapshot and ticket graph.
@@ -247,7 +276,9 @@ public sealed class TicketWorkflowTests
         await f.Approve(review);await f.Service.PulseAsync();
         Assert.False(await SprintAcceptance.HasPendingCompletionAsync(f.Db, f.Org, f.Board.Id, default));
         Assert.Equal("Completed", Assert.Single(await sprints.ListAsync(f.Org,f.Board.Id,user)).Status);
-        Assert.Equal(snapshot.Id, Assert.Single((await WorkSprintReportBuilder.BuildAsync(f.Db, f.Org, f.Board.Id, default)).Sprints).Id);
+        var report = await WorkSprintReportBuilder.BuildAsync(f.Db, f.Org, f.Board.Id, default);
+        Assert.Equal(snapshot.Id, Assert.Single(report.Sprints).Id);
+        Assert.Equal((1, 1, 2m, 2m), (snapshot.CommittedItemCount, snapshot.CompletedItemCount, snapshot.CommittedPoints, report.AverageVelocity));
         Assert.Equal("Completed",(await f.Read()).Status);
         Assert.Equal(WorkTaskStatus.Completed,f.Epic.Status);
         Assert.Equal(WorkTaskStatus.Completed,f.Story.Status);

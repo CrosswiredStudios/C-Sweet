@@ -48,7 +48,7 @@ public sealed record InternalGitSnapshotOperation(Guid OrganizationId, Guid Repo
 /// commit and descends from the base, which is what a source checkpoint needs.</summary>
 public sealed record InternalGitPushedPublication(Guid OrganizationId, Guid RepositoryId, Guid WorkspaceId,
     string BaseSha, string Branch, string DefaultBranch, string IdempotencyKey, string PushedSha, Guid? LockOwnerId = null,
-    bool VerifyOnly = false);
+    bool VerifyOnly = false, bool PreviewIntegration = false);
 public sealed record InternalGitSnapshotResult(string Status, string BaseSha, string? CommitSha,
     IReadOnlyList<string> ChangedFiles, string DiffSummary, string? LatestTargetSha = null);
 public sealed record InternalGitMergeRequest(Guid OrganizationId, Guid RepositoryId, Guid PublicationId,

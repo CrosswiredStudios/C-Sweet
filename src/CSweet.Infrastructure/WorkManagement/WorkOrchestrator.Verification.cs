@@ -18,7 +18,7 @@ public sealed partial class WorkOrchestrator
     private sealed record Question(int CriterionNumber, string Reason, string Check);
     private sealed record ReviewOutput(string SourceCommitSha, string TargetCommitSha, bool Approved,
         Question? VerificationRequest, string[]? OpenFindingIds, Assessment[]? Criteria);
-    private sealed record Assessment(string CriterionText, bool? Satisfied);
+    private sealed record Assessment(string CriterionText, bool? Satisfied, string? Evidence);
     private sealed record BrowserReceipt(string SourceCommitSha, string BuildSha256, string EvidenceSha256, bool Passed);
     private static bool ValidHash(string? hash) => hash is { Length: 64 } && hash.All(Uri.IsHexDigit);
     private sealed record PendingMeasurement(V Request, long PlanningRevision, long AssignmentRevision, long ScopeRevision);
@@ -67,7 +67,7 @@ public sealed partial class WorkOrchestrator
 
     private async Task<W.WorkExecutionAssignment?> ReadReviewAssignmentAsync(WorkSprintExecution run,
         WorkItemExecution item, WorkStageExecution review, W.WorkExecutionOutcomeV1 outcome,
-        W.WorkItemDeliverySpecification delivery, CancellationToken ct)
+        W.WorkItemDeliverySpecification delivery, CancellationToken ct, bool historyOnly = false)
     {
         var ticket = item.WorkItem!;
         if (review.AgentInstallationId is not Guid reviewer) return null;
@@ -81,8 +81,11 @@ public sealed partial class WorkOrchestrator
             prior.StageKey != review.StageKey || prior.OrganizationId != run.OrganizationId ||
             prior.BoardId != run.BoardId || prior.PolicyRevisionId != run.PolicyRevisionId || prior.SprintId != run.SprintId ||
             prior.AgentInstallationId != reviewer || prior.ItemId != ticket.Id || prior.ExecutionId != item.Id || prior.SprintExecutionId != run.Id ||
-            prior.Traversal != item.Traversal || prior.PlanningRevision != ticket.PlanningRevision ||
-            prior.AssignmentRevision != ticket.AssignmentRevision || prior.DeliveryPlanId != delivery.DeliveryPlanId) return null;
+            prior.Traversal != review.Traversal || prior.PlanningRevision != ticket.PlanningRevision ||
+            prior.DeliveryPlanId != delivery.DeliveryPlanId) return null;
+        if (historyOnly)
+            return review.Traversal < item.Traversal && prior.AssignmentRevision < ticket.AssignmentRevision ? prior : null;
+        if (prior.Traversal != item.Traversal || prior.AssignmentRevision != ticket.AssignmentRevision) return null;
         return prior;
     }
 

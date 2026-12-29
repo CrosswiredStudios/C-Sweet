@@ -60,8 +60,12 @@ public sealed class CompanyDashboardRenderingTests
         var work = new CurrentActivityItem("director", ticket, Guid.NewGuid(), null, null, 0, chief, "Evelyn Brooks",
             $"Hire {interviewing.Title}", null, "Personal", "Evelyn Brooks's To Do", "Waiting", "Waiting for an agent claim",
             DateTimeOffset.UtcNow, null, null, null, null, true, [], PersonalBoardOwnerId: chief) { HiringRecommendationId = interviewing.Id };
-        var html = await Render(false, recommendations: roles, activity: new(DateTimeOffset.UtcNow, 1, [work], null));
+        var awaitingOwner = work with { Key = "manual", WorkItemId = Guid.NewGuid(), Title = "Tracking manual hire",
+            HiringRecommendationId = manual.Id, WaitKind = ActivityWaitKind.Dependency };
+        var html = await Render(false, recommendations: roles, activity: new(DateTimeOffset.UtcNow, 2, [work, awaitingOwner], null));
         var activity = html[html.IndexOf("class=\"current-activity ", StringComparison.Ordinal)..];
+        Assert.DoesNotContain(awaitingOwner.Title, html);
+        Assert.Contains("1 of 1", activity);
         Assert.Contains(work.Title, activity);
         Assert.Contains($"employees/{chief}?tab=personal-board&amp;item={ticket}", activity);
         Assert.Contains("Choose this role manually", activity);

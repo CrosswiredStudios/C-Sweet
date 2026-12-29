@@ -18,13 +18,16 @@ public sealed class ComputeWorkloadDispatchTests
 {
     internal static async Task RegisterOfficeAsync(ComputeBrokerTests.Fixture fixture, Guid node, ComputeTemplate template)
     {
-        var db = fixture.Db;
-        var now = new ComputeBrokerTests.Clock().GetUtcNow();
-        var digest = template.ImageDigest;
-        var templateId = template.Id;
         fixture.Templates.OfficePlacement = new(template, OfficeComputePlacement.ProviderId, node);
         await fixture.SeedAsync();
+        await RegisterOfficeAsync(fixture.Db, fixture.Organization, node, template, new ComputeBrokerTests.Clock().GetUtcNow());
+    }
 
+    internal static async Task RegisterOfficeAsync(CSweet.Infrastructure.Persistence.CSweetDbContext db, Guid organization,
+        Guid node, ComputeTemplate template, DateTimeOffset now, params string[] features)
+    {
+        var digest = template.ImageDigest;
+        var templateId = template.Id;
         // Register the actual business-scoped Office offer before provisioning the guest.
         using var officeKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
         // Gateway certificate checks use wall time while placement uses the fixture clock.
@@ -43,12 +46,13 @@ public sealed class ComputeWorkloadDispatchTests
         await db.SaveChangesAsync();
         var offer = new CSweet.Office.Contracts.ControlPlane.OfficeComputeOffer
         {
-            TemplateId = templateId, OrganizationId = fixture.Organization.ToString("D"), ImageDigest = digest,
+            TemplateId = templateId, OrganizationId = organization.ToString("D"), ImageDigest = digest,
             MaximumEnvironments = 1, CpuCount = 2, MemoryMib = 4096, DiskMib = 20480
         };
         offer.Features.Add(template.Features);
+        offer.Features.Add(features);
         await OfficeComputePlacement.ApplyOfferAsync(db, office, offer, now, default,
-            new() { ApprovedImages = [new(fixture.Organization, digest, [.. template.Features])] });
+            new() { ApprovedImages = [new(organization, digest, [.. template.Features])] });
         await db.SaveChangesAsync();
         Assert.Equal(templateId, office.ComputeTemplateId);
     }

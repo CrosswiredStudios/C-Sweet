@@ -5,6 +5,20 @@ namespace CSweet.UnitTests;
 
 public sealed class PlatformWorkTypeCatalogTests
 {
+    [Theory]
+    [InlineData(null)]
+    [InlineData("task")]
+    public void Invalid_parent_reports_the_board_profile_types(string? parent)
+    {
+        const string profile = """
+            {"key":"studio","workItemTypes":[{"key":"task","displayName":"Task","kind":"Task","permittedParentTypeKeys":["story"]}]}
+            """;
+        var error = Assert.Throws<ArgumentException>(() =>
+            WorkstreamProfileWorkTypeCatalog.RequireType(profile, "board", "task", parent));
+        Assert.Contains("story", error.Message);
+        Assert.Equal("task", WorkstreamProfileWorkTypeCatalog.RequireType(profile, "board", "task", "story").Key);
+    }
+
     [Fact]
     public void HierarchicalSoftwareProfileKeepsStoriesOutOfSprintExecutionAndRequiresBoardLocalHierarchy()
     {

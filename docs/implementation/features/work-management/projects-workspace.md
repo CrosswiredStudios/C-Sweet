@@ -115,10 +115,17 @@ Overview or from the People section. Authorized managers can select the
 project title to rename it in place.
 
 `Projects.ReadPortfolioAsync` requests `includePortfolio=true&projectId={id}` on
-Overview. `WorkstreamInspectionEndpoints.InspectPortfolioAsync` filters the caller's
+Overview and People. `WorkstreamInspectionEndpoints.InspectPortfolioAsync` filters the caller's
 accessible projects before loading reports, sprints and usage. Other project tabs
 only need inspection. The 30-second usage refresh skips the audit history. An
 unavailable portfolio read leaves inspection links and evidence usable.
+
+`ProjectTeamGraph` shows one card per visible project member. `ProjectReportingHierarchy.GroupByManager`
+uses the employee directory's `ReportsToOrganizationUserId` for direct reporting lines across teams.
+Members whose supervisor is outside the project or hidden by a filter start their own branches.
+Project manager and team lead labels describe responsibilities independently of chart position.
+`EmployeePortraitScope` refreshes the directory on reconnect and on `EmployeeDirectoryChanged`,
+which `CSweetDbContext.CaptureEmployeeDirectoryEvents` also emits for reporting changes.
 
 `ProjectOverviewWork` reuses `ProjectTicketStrip` and `ProjectPortfolioDisplay`.
 Completion measures completed tickets in each visible sprint. Between sprints,

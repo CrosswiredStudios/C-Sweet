@@ -10,6 +10,8 @@
     <PackageReference Include="Microsoft.Agents.AI" />
     <Using Include="Xunit" />
     <ProjectReference Include="../CSweet.UnitTests/CSweet.UnitTests.csproj" />
+    <ProjectReference Include="$(CSweetSourceRepositoriesRoot)/CSweet.Agent.Engineer.VideoGame/tests/CSweet.Agent.Engineer.VideoGame.Tests/CSweet.Agent.Engineer.VideoGame.Tests.csproj" Aliases="EngineerTests" />
+    <ProjectReference Include="$(CSweetSourceRepositoriesRoot)/CSweet.Agent.SoftwareDeveloper/tests/CSweet.Agents.SoftwareDeveloper.Tests/CSweet.Agents.SoftwareDeveloper.Tests.csproj" Aliases="DeveloperTests" />
     <ProjectReference Include="$(CSweetSourceRepositoriesRoot)/CSweet.Agent.ChiefOfStaff/src/CSweet.Agents.ChiefOfStaff/CSweet.Agents.ChiefOfStaff.csproj" />
     <ProjectReference Include="$(CSweetSourceRepositoriesRoot)/CSweet.Agent.SoftwareProductManager/src/CSweet.Agent.SoftwareProductManager/CSweet.Agent.SoftwareProductManager.csproj" />
     <ProjectReference Include="$(CSweetSourceRepositoriesRoot)/CSweet.Agent.TechnicalDirector.VideoGame/src/CSweet.Agent.TechnicalDirector.VideoGame/CSweet.Agent.TechnicalDirector.VideoGame.csproj" />

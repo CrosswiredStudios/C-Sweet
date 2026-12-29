@@ -14,6 +14,7 @@ using CSweet.Domain.Communications;
 using CSweet.Domain.Setup;
 using CSweet.Communications.Abstractions;
 using CSweet.Infrastructure.Core;
+using CSweet.Infrastructure.Communications;
 using CSweet.Infrastructure.Llm;
 using CSweet.Infrastructure.Persistence;
 using CSweet.Infrastructure.Setup;
@@ -193,6 +194,7 @@ public sealed class ChatTurnWorker(
             var output = new System.Text.StringBuilder();
             Guid? terminalResourceChangeRequestId = null;
             Guid? terminalQuestionMessageId = null;
+            Guid? statusProjectId = null;
             var bypassMemory = false;
             string? fallbackReason = null;
             var memoryWasRecalled = !string.IsNullOrWhiteSpace(recalledMemory);
@@ -345,6 +347,7 @@ public sealed class ChatTurnWorker(
                     }
                     if (chunk.Kind == AgentTurnStreamKinds.FinalCommit)
                     {
+                        statusProjectId = StatusProjectId(chunk, eventContext);
                         StreamCommits.Add(1);
                         output.Clear();
                         output.Append(chunk.Delta);
@@ -375,7 +378,7 @@ public sealed class ChatTurnWorker(
                 return;
 
             var assistantEntity = await CommitReplyAsync(db, turn, conversations, output.ToString(),
-                installationId, terminalQuestionMessageId, terminalResourceChangeRequestId, hardTimeout.Token);
+                installationId, terminalQuestionMessageId, terminalResourceChangeRequestId, hardTimeout.Token, statusProjectId: statusProjectId);
             if (assistantEntity == null) return;
             await AuditAssistantMessageAsync(
                 db, audit, conversation, turn, assistantEntity, hardTimeout.Token);
@@ -496,6 +499,13 @@ public sealed class ChatTurnWorker(
         recent.Reverse();
         return recent;
     }
+
+    internal static Guid? StatusProjectId(ChatStreamChunk chunk, IReadOnlyDictionary<string, string> context) =>
+        chunk.IsFinal && chunk.Kind == AgentTurnStreamKinds.FinalCommit && chunk.Error is null &&
+        chunk.Metadata?.TryGetValue(ProjectStatusContext.ReplyKey, out var key) == true &&
+        Guid.TryParse(key, out var projectId) && context.TryGetValue(ProjectStatusContext.ContextKey, out var scopeJson) &&
+        JsonSerializer.Deserialize<ProjectStatusContext>(scopeJson, JsonOptions)?.Projects.Any(p => p.Id == projectId) == true
+            ? projectId : null;
 
     internal static bool TryGetTerminalQuestionMessageId(ChatStreamChunk chunk, out Guid messageId)
     {
@@ -812,7 +822,8 @@ public sealed class ChatTurnWorker(
             ? value.GetString() : null;
 
     private async Task<ConversationMessage?> CommitReplyAsync(CSweetDbContext db, ChatTurn turn, IConversationService conversations,
-        string output, Guid installationId, Guid? questionId, Guid? approvalId, CancellationToken ct, bool fallback = false)
+        string output, Guid installationId, Guid? questionId, Guid? approvalId, CancellationToken ct, bool fallback = false,
+        Guid? statusProjectId = null)
     {
         await using var transaction = db.Database.IsRelational() ? await db.Database.BeginTransactionAsync(ct) : null;
         try
@@ -841,6 +852,8 @@ public sealed class ChatTurnWorker(
                 var reply = await conversations.AppendMessageAsync(turn.ConversationId, ConversationRole.Assistant, output, ct);
                 message = await db.CoreConversationMessages.SingleAsync(x => x.Id == reply.Id, ct);
                 message.SenderOrganizationUserId = turn.TargetAgentOrganizationUserId;
+                if (!fallback && statusProjectId is Guid projectId)
+                    await ProjectStatusService.TagReplyAsync(db, turn, message, projectId, ct);
             }
             message.ChatTurnId = turn.Id;
             turn.AssistantMessageId = message.Id;
@@ -865,6 +878,7 @@ public sealed class ChatTurnWorker(
         userMessage ??= await db.CoreConversationMessages.SingleAsync(x => x.Id == turn.UserMessageId, cancellationToken);
         if (string.IsNullOrWhiteSpace(userMessage.SourceProvider) ||
             userMessage.SourceProvider == CommunicationProviderKeys.DecisionFollowUp ||
+            userMessage.SourceProvider == CommunicationProviderKeys.ProjectStatusRequest ||
             string.Equals(userMessage.SourceProvider, "InApp", StringComparison.OrdinalIgnoreCase) ||
             string.IsNullOrWhiteSpace(userMessage.SourceChannelExternalId)) return;
         var providerKey = userMessage.SourceProvider.Trim().ToLowerInvariant();

@@ -1,5 +1,227 @@
 # Technical review and independent QA recovery
 
+## Interrupted inference and retained fixture reports
+
+`WorkOrchestrator.RecoveredInferenceAsync` handles a technical review that
+stopped without a verdict. The final three calls on the completed worker
+lease must be queue failures on one provider. The worker's earlier successful
+generation identifies the model. A later successful generation on the same
+organization, provider and model makes the review eligible once per stage.
+`CurrentReviewProofAsync` verifies the publication and review grant.
+`PendingDirectionAsync` rechecks the original management decision at
+dispatch. A second outage cannot reset the stage attempt budget.
+
+For an already-resolved finding, `ImplementationOutcomeReader.ExpandFixture`
+can accept literal fixture arguments for the retained regression. The
+runtime composes the negative control and includes the passing command once.
+`ReviewRegression` verifies both outcomes without asking for a new edit.
+An older report that only carries a legacy control string retains its prior
+semantics. Disputed findings and decision requests cannot add fixture arguments.
+
+`RecoverUpdatedExecutorsAsync` recognizes a stopped legacy fixture report
+only after the assigned developer is updated. It verifies the protected
+assignment, remaining attempts, active work, repository access and original
+direction. Normal dispatch and independent review still apply.
+
+Run `Review_resumes_on_provider_recovery_with_original_direction` and
+`Updated_developer_resumes_retained_fixture_once` to exercise restart and
+redelivery. `Prism_Breaker_resubmission_requires_the_reported_failure`
+exercises the two developer callbacks. The cross-agent
+`ReviewCorrectionRealIntegrationFailedQaReviewedReworkAndPassedQaReachDone`
+uses their submitted files, real Git, scripted model responses and independent
+QA on the integrated candidate.
+
+## Repository lock recovery
+
+`InternalGitRepositoryStore.AcquireRepositoryLockAsync` keeps the existing
+exclusive lock and 30 acquisition attempts across reads, writes, snapshot
+checks and integration. It waits up to 10.5 seconds in total for a sharing
+violation before returning the typed busy error. Cancellation interrupts
+the wait. Only acquiring the lock repeats. A caller performs Git effects
+once after acquiring it. `WorkspaceOperationErrors.IsRepositoryBusy` checks
+both the conflict status and the service code.
+
+`WorkOrchestrator.BusyReviewCallAsync` checks a verdict-free processing stop
+against the last authenticated broker call during the reviewer's completed
+lease. The operation must be a merge review or history read of the same task
+and assignment revision with a matching `workspace.repository_busy` HTTP 409.
+The existing stage budget and backoff govern the retry. The scheduler records
+`stage.repository-busy.retry-scheduled` before manager escalation. Other
+conflicts, denied access, product findings and exhausted attempts do not
+qualify.
+
+`BusyReviewProofAsync` checks the retained publication against the earlier
+integration check before recovering a stopped review once per stage with
+`stage.review.lock-recovered`. The regular dispatch checks the current refs.
+`PendingDirectionAsync` uses the decision event's original attempt to
+revalidate ownership after an interrupted read. The independent reviewer
+still owns the verdict. See `Review_lock_retry_preserves_direction_and_budget`
+and `Review_inspection_waits_for_a_checkout_and_honors_cancellation`.
+
+## Published work and cleanup
+
+`GitWorkspaceCapabilityHandler.CleanupAsync` authorizes the assignment before
+trying removal. If the worker permits retention and the published checkout
+still matches its publication, an operational cleanup failure records a
+diagnostic and a seven-day retention deadline. The worker receives
+`Removed=false` and can return its original submission. Denied access,
+stale assignments, caller cancellation and mandatory removal still surface.
+The platform never infers that an unconfirmed removal succeeded.
+
+For earlier blocked deliveries, `WorkOrchestrator.PublishedBeforeCleanupAsync`
+requires the final verified cleanup audit from the same lease and the exact
+empty stop it caused. The active plan, authorized author, assignment,
+current publication and saved `software-development.published-candidate.v1`
+record must agree on the task, attempt, branch, commit and passing checks.
+The scheduler retains the original stop and submission in
+`stage.publication.recovered`, projects the saved output on the same attempt
+and uses the policy's `code-published` transition to technical review.
+The protected worker reply remains intact. No new author lease, publication,
+review decision or integration receipt is created by recovery. Normal review,
+sequencing and dependency checks continue to apply.
+
+See `Checkpoint_retry_publishes_once_and_preserves_review_evidence` and
+`Cleanup_after_publication_restores_only_the_verified_submission_once`.
+
+## Findings outside the reviewed work
+
+From SDK 5.72.3, `BranchDiffTechnicalReview.ReviewAdvisoriesAsync` retains
+out-of-scope defects and contradictory observations in `separateFindings`.
+They do not count as failed criteria, suppress a verification request or
+override the independent verdict. A finding with confirmed separate
+ownership remains an advisory. Changes to verdict routing invalidate the
+cached verdict while compatible file receipts stay reusable.
+
+`WorkItemDiscussion.RecordSeparateFindingsAsync` records each distinct finding
+as a `review.follow-up` discussion entry with its own activity, board update
+and discussion notification. The ticket and finding text identify a repeat.
+The review attempt and commit identify the evidence. The board manager can
+triage the record without changing the active sprint. Review text cannot
+request a reply by mentioning a person. No dependency, automatic execution
+or approval follows from logging. Older reviewer packages can still return
+`ownerFindings` and require their original decision process.
+
+## Owner findings and busy Git checkpoints
+
+`WorkOrchestrator.RecoverStoppedAssignmentsAsync` checks retained stops during
+an active sprint. It verifies the protected work assignment, current reviewer
+or developer, repository access, delivery plan, stage and remaining attempts.
+The existing scheduler issues the lease. Recovery does not approve a review,
+change an assignment or create another publication.
+
+For a technical review with owner findings, `ReviewDirectionAsync` matches a
+current requirement decision to the exact stopped outcome. The board manager
+and deciding supervisor must still hold their roles. The legacy follow-through
+path correlates manager actions on the review and related work using the decision
+ID. A comment by itself confers no authority. Sequenced work must complete and
+have a matching integration receipt before the review resumes. The dispatcher
+rechecks the recorded decision and passes it as `manager-direction` for independent
+assessment against the current target. The event is `stage.review.direction-received`.
+If the reviewer also recorded an unmet criterion, the new review receives that
+criterion, its negative assessment and its evidence. The ownership decision
+does not satisfy the criterion. An unexplained negative assessment without
+a sequencing prerequisite stays blocked.
+
+When the manager files a separate backlog item instead of posting a second
+comment, recovery checks the manager's item creation activity, accountable
+owner and both links. The follow-up must reference the decision and source
+ticket, and the original manager action must identify the follow-up. Its
+existence supplies ownership evidence only.
+
+For a legacy mixed review, `ReviewDirectionAsync` recognizes a single
+authenticated `decision-relay` or `management-direction` comment on the
+affected ticket. Both must reference the current decision for the exact
+blocked review. `RouteReviewCorrectionAsync` requires a correction outside
+the owner-only subset and no pending verification request. The scheduler
+checks the existing rework edge, budget, assignment and publication. It
+preserves the entire blocked report and records
+`stage.review.correction-directed` on the next author stage.
+`CorrectionDirectionAsync` rechecks the decision, exact previous revision,
+relay and assigned worker before supplying the manager's original instructions.
+This permits a correction while review and QA still require new evidence.
+An owner-only report cannot trigger this path. A sequencing comment cannot
+authorize edits. See `Directed_mixed_review_reaches_done_once_after_restart`
+and `Management_direction_requires_a_current_mixed_review`.
+
+After rework or conflict resolution, `EarlierRoutingAsync` checks the earlier
+assignment, plan, scope, planning revision, decision and follow-through again.
+Only a separately scheduled review receives that history. The earlier source
+and target identify the historical observations. They authorize no retry,
+approval or merge of the new candidate.
+
+`GitWorkspaceCapabilityHandler.WorkspaceFailure` propagates a retry hint for
+`workspace.repository_busy` on workspace sync and inspection. The existing developer checkpoint
+budget bounds retries. For a retained stop, `BusyCheckpointAsync` checks the
+last verified broker call in the completed lease. The failed checkpoint must
+name the same commit as the available, unpublished workspace saved during
+that lease. A different tip, missing evidence or a permanent failure stays
+blocked. The event is `stage.checkpoint.recovered`.
+
+For a developer inspection, `BusyAuthorInspectionAsync` uses the same
+`BusyCheckpointAsync` proof as restart recovery. The failed inspection's
+broker result must match the worker stop and the worker must still have
+inspection access. An archive inspection has no pushed commit. It uses the
+SHA-256 recorded by the successful upload from the same lease. A Git
+inspection must name the retained commit. Both require the same ready,
+unpublished workspace and exclude later writes.
+
+New stops use `stage.repository-busy.retry-scheduled` and the current stage's
+backoff and attempt limit. Previously blocked assignments resume once through
+`stage.checkpoint.recovered`. The worker prepares the same revision and
+receives the retained files and validation summary. Matching receipts can
+be reused. Independent review and QA still apply.
+
+`Stopped_assignment_recovers_only_the_bound_worker_once_after_replay` and
+`Busy_inspection_resumes_the_saved_workspace_once` check
+these paths with fresh hosts and duplicate delivery.
+
+## Integrated source for task checks
+
+`ProjectPipelines.LegacyInteractionTask` selects a checkout for task-level
+interaction requirements with unspecified input surfaces. A single criterion
+may require both browser interaction and repository tests. Interaction indexes
+never establish that site files alone suffice. Explicit input surfaces,
+smoke-only plans and aggregate build gates keep their own rules.
+
+`WorkOrchestrator.RecoverQaSourceAsync` checks blocked quality stages on active
+sprints. It matches the previous assignment and released deployment download to
+the integrated commit. The report must have no findings, with at least one
+unverifiable criterion and no failed product checks. An interaction criterion
+can trigger recovery when QA has recorded the missing observation in
+`MissingEvidence`. No wording is required. The task must still have the original planning, delivery
+authorization, reviewer, checkout permissions and retry budget.
+
+The scheduler records `stage.qa-source.recovered` once per stage and commit.
+Normal dispatch issues the next lease on the existing stage. The Git broker
+pins checkout to the integration receipt. The previous deployment and QA
+observations remain on record and all criteria still require verification.
+`Mixed_QA_leases_the_integrated_source_once_after_restart` exercises this path.
+
+## Software permission follow-up
+
+When the only missing QA criterion is a software permission check and the review
+found no product defect, Producer 6.43.1 can continue the original management
+decision. `SpecialistAgent.RecoverQaDirectionAsync` discovers the stopped attempt
+on startup or redelivery. `ReviewSoftwareReportAsync` requires the linked reviewer
+reply and [Headquarters verification](compute-dependency-restore.md) for that
+attempt, integrated commit and observed lockfile. A personal tracker supplies no
+authority to retry.
+
+The Producer assesses whether the selected direction permits a retest. Before
+requesting one it checks the current decision, assignment, plan, accepted brief,
+criteria, integration and remaining attempts. The request uses a stable key and
+the expected assignment revision. The assigned QA worker owns the next verdict.
+The regression `Software_report_reopens_only_the_authorized_QA_lease_once` checks
+the original ticket and worker lease across restarts.
+
+## Misplaced document checks
+
+An agent that manages both the board and its active delivery plan can use `ControlWorkDeliveryPlanRequest.ReturnCriteria` with the `return-review-criteria` action. `WorkDeliveryService.ReturnReviewCriteriaAsync` requires planning, retry and delivery authority. The caller identifies the blocked ticket and current planning revision, stalled review attempt and each failed criterion's position and existing accountable issue. Each issue must remain open, linked to the ticket and grounded in the same accepted source. Existing approvals, verification requirements, exhausted attempts and aggregate work already underway preclude this correction.
+
+The transaction preserves the original author submission, the failed verdict and the active review assignment. It updates planning and delivery together, refreshes the plan's input digests and reviewer grant, and records `stage.criteria.returned`. Only the review is queued. `RequireReturnedCriteriaAsync` follows reopened issues through their latest episode and requires resolution evidence before project completion.
+
+The game Producer's `ReturnMisplacedChecksAsync` evaluates current evidence and management direction on a stop or reconnect. The model can select eligible checks or decline. Code binds the identifiers and revisions. A rejected request gets one correction opportunity. See [the December 23 incident](../../run-reviews/glimmer-games-neon-breaker-8fa82d18-2026-12-23.md) and `DocumentOwnershipJourneyTests.cs` for the original conflict and restart coverage.
+
 ## Production code
 
 - SDK `TechnicalReviewJson.ReadAsync` requests a strict response schema, rejects malformed/duplicate/unknown fields and inconsistent evidence, and allows one corrective response for the failing page or final synthesis. `PlatformChatClient` and `PlatformLlmCapabilityHandler` carry the schema and provider finish reason across the broker. Installation output budgets remain platform policy.

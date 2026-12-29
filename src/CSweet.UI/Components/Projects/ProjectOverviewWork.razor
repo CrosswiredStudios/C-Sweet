@@ -37,7 +37,7 @@
             {
                 <a class="current" href="@($"{href}&item={ticket.Id:D}")">
                     <div>
-                        <small>@if (ticket.Identifier is { Length: > 0 }) { <span>@ticket.Identifier · </span> }@(ticket.Column?.Name ?? L["Portfolio." + ticket.Status])</small>
+                        <small>@if (ticket.Identifier is { Length: > 0 }) { <span>@ticket.Identifier · </span> }@Display.TicketLabel(ticket)</small>
                         <strong>@ticket.Title</strong>
                     </div>
                     <span>@Display.Assignee(ticket)</span>

@@ -1,12 +1,35 @@
 using System.Net;
 using System.Net.Http.Json;
 using CSweet.Contracts.Core;
+using CSweet.Contracts.Compute;
+using CSweet.UI.Services;
 using CSweet.WorkManagement.Contracts;
 
 namespace CSweet.UnitTests;
 
 public sealed partial class AttentionNotificationCardTests
 {
+    [Fact]
+    public void Library_decision_replaces_only_the_matching_download_prompt()
+    {
+        var operation = Guid.NewGuid();
+        var now = DateTimeOffset.UtcNow;
+        var request = new ComputeResourceStatus(Guid.NewGuid(), "Reviewer", "Project", "Busy", "Running",
+            "linux", 2, 2048, 20480, now, now.AddHours(1), null)
+        {
+            RecoverableLockfileSha256 = new string('a', 64),
+            LatestOperation = new(operation, "restore", "Blocked", 0, now, "dispatch-authority-denied")
+        };
+        var item = CSweet.Infrastructure.Compute.ComputeSoftware.Package(ComputeNodeDependencyTests.Dependencies().Packages.Single());
+        var software = new OverviewSoftwareRequest(new(Guid.NewGuid(), 1), item, "Reviewer", operation, "Restore", null, null, false);
+        var issue = Group() with { SoftwareReview = new(1, [software]) };
+        var other = request with { Id = Guid.NewGuid(), LatestOperation = request.LatestOperation with { Id = Guid.NewGuid() } };
+        var cards = AttentionQueue.Build([issue], [], 0, null, [request, other], [], [], []);
+        Assert.Single(cards.OfType<AttentionEntry.Issue>());
+        Assert.Equal(other, Assert.Single(cards.OfType<AttentionEntry.Compute>()).Item);
+        Assert.Single(AttentionQueue.Build([], [], 0, null, [request], [], [], []));
+    }
+
     [Theory]
     [InlineData("Approved", false)]
     [InlineData("Once", false)]
@@ -71,6 +94,31 @@ public sealed partial class AttentionNotificationCardTests
         Assert.DoesNotContain("Allow once", html);
         Assert.DoesNotContain("Image inventory", html);
         Assert.Empty(handler.Posts);
+    }
+
+    [Fact]
+    public async Task Select_all_submits_the_entire_visible_restore_once_and_no_other_requests()
+    {
+        var project = Guid.NewGuid();
+        var handler = new SoftwareHandler(project, false);
+        var operation = Guid.NewGuid();
+        var items = Enumerable.Range(1, 64).Select(i => new OverviewSoftwareRequest(new(Guid.NewGuid(), i),
+            new("library", $"lib-{i}", "1.0.0", $"https://example.org/{i}.tgz", new string('a', 64), "Project build"),
+            "Reviewer", operation, "Restore", null, null, false, ForTesting: true)).ToArray();
+        await using var fixture = new Fixture(handler);
+        var html = await fixture.RenderAsync(Group() with { WorkstreamId = project, IssueId = null,
+            SoftwareReview = new(66, items) });
+        Assert.Contains("Select all 64 shown", html);
+        Assert.Contains("0 selected", html);
+        Assert.Contains("lib-64", html);
+        Assert.Contains("Download access", html);
+        Assert.Empty(handler.Posts);
+        await fixture.SelectAllSoftwareAsync();
+        await fixture.DecideSoftwareAsync("Approved");
+        var post = Assert.Single(handler.Posts);
+        Assert.Equal(64, post.Items.Length);
+        Assert.True(items.Select(i => i.Choice).ToHashSet().SetEquals(post.Items));
+        Assert.Equal(1, fixture.Refreshes);
     }
 
     private sealed class SoftwareHandler(Guid project, bool stale) : HttpMessageHandler

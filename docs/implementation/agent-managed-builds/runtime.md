@@ -217,8 +217,14 @@ the lockfile. Previously attempted restores, packages, spending, network and lin
 permissions keep their independent checks. Arbitrary commands, project Dockerfiles
 and networked installation scripts still require the general inventory path.
 
+`OfficeTestArchive.ReadAsync` checks the SDK's resumable source input. Each segment
+needs an adjacent completed transfer for the assigned commit, a matching Office receipt
+and the submitting installation's verified input parts. The platform compares the full
+assembly program and checks its successful receipt before accepting restore or validation.
+Earlier inline transfers still use `OfficeTestSoftware.ReadUploadAsync`.
+
 `ComputeDispatchAuthorizer` signs the command together with a built-in check. On the
-first transfer, it records the installed test utility hashes and cached container IDs
+first shell command, it records the installed test utility hashes and cached container IDs
 inside the verified guest outside project mounts. Later steps check those values again
 before running. Missing or changed tools stop the command. This checks the tools used by
 the managed workflow. It does not certify every file on a general-purpose machine.
@@ -229,6 +235,23 @@ operation, generation and wake. `SoftwareReviews.CheckPlatformImageAsync` retire
 matching untouched image request as `Superseded` with an audit entry and no user grant.
 Explicit decisions, referrals and unrelated requests remain in force. Dispatch rechecks
 permissions. The waiting delivery agent reads the same environment on its next wake.
+
+When a paused release has an assigned correction, the active delivery pulse calls
+`WorkDeliveryService.TryReleaseReplacedOfficeCommandAsync` on a workspace wait. It checks
+the replacement plan, original review and verified source transfers. An assembly
+requires the original operation ID. A managed restore also requires the assembled
+archive and exact lockfile pins. If an initial download denial left no operation ID
+in the wait, the software request must identify that command and requester.
+Only a current software hold with zero dispatches and no lease or result can be
+superseded. The transaction retains the generation and failure code,
+retires the obsolete provider notification, queues the audit and workspace change,
+and resumes the corrected review through ordinary dispatch. The old plan stays paused.
+Package approvals, build evidence and independent review still apply.
+
+For active work, `ComputeCapabilityHandler` presents an undispatched software hold to
+the SDK as Pending with its reason. Headquarters retains the Blocked record for the
+operator. `WorkDeliveryService` keeps the original wait through its retry deadline.
+See [managed restore approvals](../features/work-management/compute-dependency-restore.md#managed-npm-restore-and-project-approvals).
 
 ### General environments
 
@@ -357,7 +380,9 @@ production callbacks with deterministic platform state.
 | `Hired_employee_replays_office_placement_with_relational_capacity_and_scope_filters` | 2 | Both architectures held the dispatch through review and replayed once on PostgreSQL. |
 | `Two_businesses_lease_separate_workspaces_on_one_Office_and_share_the_disk_limit` | 2 | Separate approvals were required for each business on a shared Office in both installation modes. |
 | `Hired_developer_receives_replayed_Office_capacity_without_allocating_a_VM` | 2 | Both developer roles ignored unsolicited capacity after replay. |
-| `Victor_retries_a_pinned_restore_with_the_owners_grant_on_an_indefinite_workspace` | 4 | The Technical Director recovered the held restore under current grants. A changed package digest required a fresh decision. |
+| `Victor_retries_a_pinned_restore_with_the_owners_grant_on_an_indefinite_workspace` | 5 | The Technical Director recovered the held restore under current grants. A software hold stayed pending across restart. A changed package digest required a fresh decision. |
+| `Software_hold_survives_the_retry_deadline_and_resumes_one_review_on_receipt` | 2 | Approval and inventory waits retained the operation until its receipt woke one review. |
+| `Corrective_readiness_releases_only_the_replaced_undispatched_command_after_restart` | 15 | Three verified replacements resumed once. Twelve mismatched or unsafe cases retained the hold. |
 | `QaComputeWaitShowsOneNamedOwnerCardUntilBrowserWorkspaceIsReady` | 3 | The QA workflow preserved a single actionable owner card and respected business deletion. |
 | `TechnicalDirectorBuildsAndRunsAnExecutableWithoutToolchainPlugins` | 1 | The Technical Director proposed the pipeline with an empty catalog. Owner approval released six signed commands and the returned executable ran successfully. |
 | `EmptyCatalogAssessmentWaitsForApprovalAndReplaysOneDeployment` | 1 | Builder leased the assessment, waited for owner review and deployed one site after restart and redelivery. A release on the same commit needed separate permission. Revocation removed access to that release. |

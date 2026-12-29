@@ -8,6 +8,7 @@ using CSweet.Domain.Compute;
 using CSweet.Domain.Setup;
 using CSweet.Infrastructure.Persistence;
 using CSweet.Infrastructure.Setup;
+using CSweet.Infrastructure.WorkManagement;
 using CSweet.Office.Contracts.ControlPlane;
 using Microsoft.EntityFrameworkCore;
 
@@ -224,6 +225,8 @@ public static class OfficeComputePlacement
                 !db.AgentPlatformEventOutbox.Any(sent => sent.OrganizationId == business &&
                     sent.TargetInstallationId == x.InstallationId && sent.IdempotencyKey == wake + x.RequestId.ToString()))
             .OrderBy(x => x.InstallationId).ThenBy(x => x.ProjectId).Take(64).ToListAsync(token);
+        if (waiting.Count == 0) return;
+        await PipelineBuildDispatch.WakeOfficeBuildsAsync(db, business, waiting.Select(x => x.RequestId).ToArray(), now, token);
         foreach (var request in waiting)
         {
             var installation = request.InstallationId;

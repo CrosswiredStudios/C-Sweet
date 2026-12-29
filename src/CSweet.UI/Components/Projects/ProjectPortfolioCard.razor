@@ -46,6 +46,9 @@
         <a class="go" href="@Overview" aria-label="@($"{L["Projects.OpenProject"]} · {Project.Name}")"><MudIcon Icon="@Icons.Material.Outlined.ChevronRight" /></a>
     </header>
 
+    <ProjectManagerUpdate @key="(OrganizationId, Project.Id, Project.AccountableManagerOrganizationUserId)"
+                          OrganizationId="OrganizationId" Project="Project" Changed="Changed" />
+
     @{ var transition = Project.Sprints.Count == 0 ? Project.BetweenSprints : null; }
     <div class="body">
         <div class="sprints">

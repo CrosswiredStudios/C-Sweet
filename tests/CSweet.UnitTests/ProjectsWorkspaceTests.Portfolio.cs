@@ -83,6 +83,35 @@ public sealed partial class ProjectsWorkspaceTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ProjectSprintShowsWaitingAndBlockedTicketsSeparatelyFromPointEstimates(bool blocked)
+    {
+        var api = new Api();
+        var backlog = new ProjectTicketColumn(Guid.NewGuid(), "Backlog", "ToDo");
+        var task = new ProjectTicket(Guid.NewGuid(), "NB-16", "Build", "", "Running", "Adrian", 2, null, null)
+            { Column = new(Guid.NewGuid(), "In Progress", "InProgress") };
+        var reviews = Enumerable.Range(17, 3).Select(n => new ProjectTicket(Guid.NewGuid(), $"NB-{n}", $"Review {n}",
+            "", "Backlog", "Gabriel", null, null, null) { Column = backlog, Hold = WorkTicketHold.Dependencies }).ToArray();
+        if (blocked) reviews[0] = reviews[0] with { BlockReason = "Missing access", Hold = WorkTicketHold.Blocked };
+        var id = Guid.NewGuid();
+        var sprint = new ProjectSprint(id, Guid.NewGuid(), "Sprint 2", "Active", "", [task, .. reviews],
+            new(id, "Sprint 2", 2, 5, 1, false), null);
+        var project = new ProjectPortfolioItem(api.ProjectId, "Neon Breaker", "", "Active", "Concept", null, null,
+            api.ManagerId, null, null, null, 1, DateTimeOffset.UtcNow, 1, 1, 4, 0, 0, null) { Sprints = [sprint] };
+        var html = WebUtility.HtmlDecode(await Render<ProjectPortfolioCard>(api,
+            new() { ["OrganizationId"] = api.OrganizationId, ["Project"] = project }));
+        Assert.Contains("0 of 4 done", html);
+        Assert.Contains("2 pts left", html);
+        Assert.Equal(4, html.Split("class=\"ticket\" data-state=").Length - 1);
+        Assert.Contains("1 In Progress", html);
+        Assert.Contains($"{(blocked ? 2 : 3)} Waiting on dependencies", html);
+        Assert.Equal(blocked, html.Contains("1 Blocked"));
+        Assert.Contains("NB-19 Review 19 · Waiting on dependencies · Gabriel", html);
+        Assert.DoesNotContain("3 Backlog", html);
+    }
+
+    [Theory]
     [InlineData("Ready")]
     [InlineData("Running")]
     public async Task SprintStripShowsBothBlueColumnsAndTheirOwnersThroughoutReviewPickup(string reviewStatus)

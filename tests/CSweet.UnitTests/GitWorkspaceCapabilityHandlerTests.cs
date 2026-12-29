@@ -7,6 +7,27 @@ namespace CSweet.UnitTests;
 public sealed class GitWorkspaceCapabilityHandlerTests
 {
     [Theory]
+    [InlineData(GitWorkspaceCapabilities.Sync, 409, "workspace.repository_busy", true)]
+    [InlineData(GitWorkspaceCapabilities.Sync, 409, "workspace.changed_tip", false)]
+    [InlineData(GitWorkspaceCapabilities.Sync, 403, "workspace.repository_busy", false)]
+    [InlineData(GitWorkspaceCapabilities.Publish, 409, "workspace.repository_busy", false)]
+    [InlineData(GitMergeCapabilities.Review, 409, "workspace.repository_busy", true)]
+    [InlineData(GitWorkspaceCapabilities.History, 409, "workspace.repository_busy", true)]
+    [InlineData(GitMergeCapabilities.Review, 409, "workspace.changed_tip", false)]
+    [InlineData(GitMergeCapabilities.Review, 403, "workspace.repository_busy", false)]
+    [InlineData(GitWorkspaceCapabilities.Inspect, 409, "workspace.repository_busy", true)]
+    [InlineData(GitWorkspaceCapabilities.Inspect, 409, "workspace.changed_tip", false)]
+    [InlineData(GitWorkspaceCapabilities.Inspect, 403, "workspace.repository_busy", false)]
+    public void Only_busy_checkpoint_and_workspace_reads_signal_retry(string capability, int status, string code, bool retry)
+    {
+        var response = GitWorkspaceCapabilityHandler.WorkspaceFailure("sync", capability,
+            new(new(code, "Conflict", "Check the tip", "test"), status));
+        Assert.False(response.Succeeded);
+        Assert.Equal(retry, response.Retryable == true);
+        Assert.Equal(retry ? code : null, response.FailureCode);
+    }
+
+    [Theory]
     [InlineData("git-upload-pack", GitWorkspaceCapabilities.Publish)]
     [InlineData("git-receive-pack", GitWorkspaceCapabilities.Prepare)]
     [InlineData("git-upload-pack", GitWorkspaceCapabilities.Sync)]

@@ -482,6 +482,8 @@ public sealed partial class WorkBoardService(
             : [];
         ValidateStageAssignments(
             executable, policyRevision?.InitialStageKey, policyStages, request.StageAssignments);
+        if (executable && CSweet.Agent.SDK.EvidenceWriteScope.Read(request.Planning?.Constraints) is { } scope)
+            await WorkEvidenceOwnership.CheckAsync(db, organizationId, boardId, Guid.Empty, scope, cancellationToken);
 
         var normalized = await WorkItemMentionCodec.NormalizeAndValidateAsync(
             db, organizationId, request.Title, request.Description, request.Mentions,

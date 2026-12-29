@@ -323,6 +323,9 @@ Cross-cutting features are documented as a phased series in their own folder:
   editable, and retractable on both team boards and personal boards.
 - [Universal work management](./features/work-management/README.md) - canonical work items,
   board directory, sprints, personal boards, orchestration, and the symbol-first code map.
+- [Orchestration and work management refactoring plan](./features/work-management/orchestration-refactoring-plan.md)
+  proposes how to track the original request through verified delivery, recover existing work
+  and qualify workflow changes before release.
 - [Hiring suggestion lifecycle](./features/hiring-suggestion-lifecycle.md) - one actionable hiring
   suggestion per conversation, with created/completed/cancelled/superseded states, withdraw cascade,
   and owner-directed replacement semantics.

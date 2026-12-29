@@ -1,0 +1,147 @@
+{
+  "criteria": [
+    "Publish feasibility evidence recording the selected stack as Framework-free HTML5 Canvas 2D plus Web Audio API, TypeScript and Vite, with package-lock.json, the rationale for choosing it, and the trade-off that physics, input, states, particles and audio generation are built in code.",
+    "Describe the high-speed collision approach as fixed-timestep ball physics with substepping or equivalent swept checks intended to prevent ball tunneling through paddle, walls and bricks, and state explicitly that this document does not claim collision tests have passed.",
+    "Describe browser audio start as creating or resuming the AudioContext only after a user gesture, with mute and volume handling.",
+    "State the delivery sequence as feasibility, core loop and state shell, layouts/power-ups/difficulty tuning, presentation/audio/accessibility, then verification and milestone review, with a performance gate before effect expansion.",
+    "Invent no numeric performance target, no external deadline and no budget or time cap; keep spending authority separate; do not claim exact-pitch CEO approval or hiring, production, spending or release approval; record any post-approval staffing proposal as a Director decision after CEO approval.",
+    "Feasibility evidence records the selected stack as Framework-free HTML5 Canvas 2D plus Web Audio API, TypeScript and Vite, with package-lock.json, the rationale for choosing it, and the trade-off that physics, input, states, particles and audio generation are built in code.",
+    "Feasibility evidence describes the high-speed collision approach as fixed-timestep ball physics with substepping or equivalent swept checks intended to prevent ball tunneling through paddle, walls and bricks; this document describes the approach and does not claim collision tests have passed.",
+    "Feasibility evidence describes browser audio start as creating or resuming the AudioContext only after a user gesture, with mute and volume handling.",
+    "The planning record states the delivery sequence as feasibility, core loop and state shell, layouts/power-ups/difficulty tuning, presentation/audio/accessibility, then verification and milestone review, with a performance gate before effect expansion.",
+    "The planning record invents no numeric performance target, no external deadline and no budget or time cap, keeps spending authority separate, and does not claim exact-pitch CEO approval or hiring, production, spending or release approval; any post-approval staffing proposal is recorded as a Director decision after CEO approval.",
+    "Publish the feasibility evidence as a versioned platform artifact with source citations, and review its content against the accepted criteria before it is treated as complete.",
+    "Record the performance gate as an unresolved verification decision before effect expansion, with no numeric threshold invented.",
+    "Record planning check 0 as an unresolved Director decision after CEO approval stating whether a staffing proposal is still intended and, if so, its scope, without claiming that decision or any approval has occurred.",
+    "Record planning check 1 as a pending gate requiring a published, Director-reviewed power-up lock in the design deliverable before implementation lock, naming all three power-ups or two with the workload rationale, without deciding the lock in this feasibility document.",
+    "Recorded Director decision after CEO approval stating whether a staffing proposal is still intended and, if so, its scope.",
+    "Published, Director-reviewed power-up lock in the design deliverable before implementation lock naming all three, or two with the workload rationale."
+  ],
+  "admission": {
+    "actions": [
+      {
+        "kind": "proceed",
+        "rationale": "Select the first dependency-eligible objective as a single versioned feasibility document owned by Victor Lin. Tradeoff: deferring the runnable setup until this evidence lands avoids building on an unrecorded stack rationale, at the cost of no playable slice yet. Vulnerable assumptions: the frozen Canvas 2D / Web Audio, TypeScript and Vite stack remains suitable for fixed-timestep substepping and gesture-gated audio, and the CEO-approval, staffing and power-up-lock items stay recorded as unresolved pending gates rather than claimed decisions.",
+        "capability": null,
+        "evidenceIndexes": [
+          0,
+          1,
+          2
+        ]
+      }
+    ],
+    "nextGoal": "Feasibility evidence and planning record for selected desktop-web stack (roadmap-epic-1.story-1)",
+    "keepDraft": true,
+    "draftAhead": false,
+    "corrections": null,
+    "disposition": "select",
+    "feelSummary": "Research-only increment: no playable build, build link or playtest exists yet, so there is nothing to try. The prerequisite progress is the selected stack decision and procedural asset direction; acceptance is review of Victor Lin's published feasibility document against the brief. Hypotheses about juice, code-generated polish and power-up compactness remain untested until a playable increment exists.",
+    "revisitWhen": "Revisit when Victor Lin publishes the versioned feasibility evidence artifact recording the selected stack, substepped fixed-timestep collision approach, gesture-gated audio, delivery sequence and unresolved gates, or if that evidence shows the Framework-free Canvas 2D / Web Audio, TypeScript and Vite stack cannot meet the high-speed collision or browser-audio requirements.",
+    "taskOutcomes": [
+      [
+        "Publish one versioned feasibility evidence artifact recording the selected Framework-free HTML5 Canvas 2D plus Web Audio API, TypeScript and Vite stack with package-lock.json, its rationale and build-in-code trade-off, the fixed-timestep substepped or swept collision approach with an explicit no-collision-tests-passed disclaimer, gesture-gated AudioContext creation or resume with mute and volume handling, the delivery sequence with a pre-expansion performance gate, and guardrails plus pending CEO-approval, staffing and power-up-lock gates recorded as unresolved."
+      ]
+    ],
+    "nextCandidate": 0,
+    "requiredInputs": [
+      []
+    ],
+    "verifiedSources": null,
+    "retireDuplicates": null,
+    "draftRevisionReason": null,
+    "singleDeliverableReason": null,
+    "wholeStoryRevisionReason": null,
+    "additionalDraftCandidates": []
+  },
+  "questions": [
+    {
+      "Check": null,
+      "Index": 0,
+      "Reason": "Exact-pitch CEO approval is a reserved gate before hiring or production and is not recorded in this package; planning approval is expressly not hiring, production, spending, or release approval.",
+      "Disposition": "authority",
+      "WorkIndexes": [
+        0
+      ],
+      "EvidenceIndexes": [
+        6,
+        10,
+        27,
+        57
+      ]
+    },
+    {
+      "Check": "Recorded Director decision after CEO approval stating whether a staffing proposal is still intended and, if so, its scope.",
+      "Index": 1,
+      "Reason": "Sources defer any staffing proposal until after CEO approval and make it a Director decision if still intended; intention and scope are not decided in the current plan.",
+      "Disposition": "follow-up",
+      "WorkIndexes": [
+        0
+      ],
+      "EvidenceIndexes": [
+        4,
+        10,
+        58
+      ]
+    },
+    {
+      "Check": "Published, Director-reviewed power-up lock in the design deliverable before implementation lock naming all three, or two with the workload rationale.",
+      "Index": 2,
+      "Reason": "The default lock is all three power-ups; a reduction to two requires feasibility workload evidence, naming the two and the rationale, approved by the Director before implementation lock, which is not yet evidenced.",
+      "Disposition": "follow-up",
+      "WorkIndexes": [
+        0,
+        1,
+        4
+      ],
+      "EvidenceIndexes": [
+        0,
+        3,
+        4,
+        6
+      ]
+    },
+    {
+      "Check": "Verification-owner proposal of a Chromium baseline and pass threshold from the basic Chromium check, with recorded approval before effect expansion beyond basic effects.",
+      "Index": 3,
+      "Reason": "No numeric threshold is set; the verification owner must propose a Chromium baseline and pass threshold from the basic check and effect expansion pauses until approval, which has not yet occurred.",
+      "Disposition": "follow-up",
+      "WorkIndexes": [
+        5,
+        7
+      ],
+      "EvidenceIndexes": [
+        3,
+        6,
+        10
+      ]
+    },
+    {
+      "Check": "Published versioned design specification, with revision recorded before dependent acceptance, specifying all requested values and rules.",
+      "Index": 4,
+      "Reason": "Exact lives, scoring, combo, speed, power-up, difficulty and intensity values are held for the design deliverable gate and have not been locked yet.",
+      "Disposition": "follow-up",
+      "WorkIndexes": [
+        1
+      ],
+      "EvidenceIndexes": [
+        4,
+        7,
+        45
+      ]
+    },
+    {
+      "Check": null,
+      "Index": 5,
+      "Reason": "Accepted sources state no budget or time cap is stated or assumed and that spending authority remains separate; no cap-establishing action is required in the current plan.",
+      "Disposition": "resolved",
+      "WorkIndexes": [
+        0
+      ],
+      "EvidenceIndexes": [
+        6,
+        24,
+        57
+      ]
+    }
+  ]
+}

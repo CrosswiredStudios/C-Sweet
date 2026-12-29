@@ -2,6 +2,7 @@ using System.Net;
 using System.Text.Json;
 using CSweet.Contracts.Core;
 using CSweet.Contracts.Realtime;
+using CSweet.UI.Services;
 using Microsoft.AspNetCore.Components;
 using Microsoft.JSInterop;
 
@@ -14,11 +15,12 @@ public partial class CurrentActivity
     [Parameter] public RenderFragment<CurrentActivityItem>? ItemActions { get; set; }
     [Parameter] public IReadOnlyList<OverviewIssueCard> TeamIssues { get; set; } = [];
     [Parameter] public IReadOnlyList<StaffingCorrectionResponse> Corrections { get; set; } = [];
-    [Parameter] public IEnumerable<Guid> AttentionWorkIds { get; set; } = [];
+    [Parameter] public IReadOnlyList<AttentionEntry> Attention { get; set; } = [];
     [Parameter] public RenderFragment? TeamUpdates { get; set; }
     [Parameter] public EventCallback RefreshTeamIssues { get; set; }
     private (Guid, int) _scope;
     private CurrentActivityPage? _page;
+    private CurrentActivityPage? _visiblePage;
     private CurrentActivityPage? _displayedPage;
     private ActivityFeedSession? _session;
     private CancellationTokenSource _requests = new();
@@ -35,14 +37,26 @@ public partial class CurrentActivity
     {
         get
         {
-            var represented = VisibleTeamIssues.SelectMany(issue => issue.Work).Select(w => w.ItemId).Concat(AttentionWorkIds).ToHashSet();
             var now = Clock.GetUtcNow();
-            IEnumerable<CurrentActivityItem> rows = _page?.Items ?? [];
+            IEnumerable<CurrentActivityItem> rows = _visiblePage?.Items ?? [];
             if (_session is { IsHistory: true }) rows = rows.Append(_session.Selected);
             return rows.Select(item => ActivityPresentation.Create(item, now, Realtime.IsConnected, L))
-                .Where(card => card.State != ActivityState.Attention || card.Item.WorkItemId is not Guid id || !represented.Contains(id))
                 .OrderByDescending(card => card.IsActive);
         }
+    }
+
+    private void UpdateVisiblePage()
+    {
+        if (_page is null) return;
+        var filter = new OverviewActivityFilter(Attention, VisibleTeamIssues);
+        var items = _page.Items.Where(item => !filter.Represented(item)).ToArray();
+        _visiblePage = items.Length == _page.Items.Count ? _page : _page with
+        {
+            Items = items, Total = _page.Total - (_page.Items.Count - items.Length)
+        };
+        if (_session is { } session && filter.Represented(
+            _page.Items.FirstOrDefault(item => item.Key == session.Selected.Key) ?? session.Selected))
+            CloseDetails();
     }
 
     private Task RefreshAllAsync() => RefreshTeamIssues.HasDelegate ? RefreshTeamIssues.InvokeAsync() : RefreshAsync();
@@ -59,7 +73,12 @@ public partial class CurrentActivity
 
     protected override async Task OnParametersSetAsync()
     {
-        if (_scope == (OrganizationId, RefreshVersion)) return;
+        if (_scope == (OrganizationId, RefreshVersion))
+        {
+            // The attention queue can finish loading after the activity snapshot.
+            UpdateVisiblePage();
+            return;
+        }
         var changedOrganization = _scope.Item1 != OrganizationId;
         _scope = (OrganizationId, RefreshVersion);
         if (changedOrganization) ResetScope();
@@ -80,7 +99,7 @@ public partial class CurrentActivity
         _requests.Dispose();
         _requests = new();
         _loading = false;
-        _page = null;
+        _page = _visiblePage = null;
         _displayedPage = null;
         CloseDetails();
     }
@@ -95,6 +114,7 @@ public partial class CurrentActivity
             var page = await Client.ReadAsync(OrganizationId, _projectsOnly, token);
             if (token.IsCancellationRequested) return;
             _page = page;
+            UpdateVisiblePage();
             if (_session is { } session)
                 await ReconcileAsync(session, page.Items.FirstOrDefault(x => x.Key == session.Selected.Key));
         }
@@ -105,7 +125,7 @@ public partial class CurrentActivity
             if (error is HttpRequestException { StatusCode: HttpStatusCode.Forbidden or HttpStatusCode.Unauthorized })
             {
                 _error = L["CurrentActivity.AccessLost"];
-                _page = null;
+                _page = _visiblePage = null;
                 _displayedPage = null;
                 CloseDetails();
             }

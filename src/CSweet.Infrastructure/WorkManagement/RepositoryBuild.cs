@@ -12,7 +12,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace CSweet.Infrastructure.WorkManagement;
 
-public static class RepositoryBuild
+public static partial class RepositoryBuild
 {
     internal static string MissingDeclaration(string path) =>
         $"Add {path} to the repository or propose a different pipeline path.";
@@ -166,6 +166,20 @@ public static class RepositoryBuild
         var repository = await db.SourceControlRepositories.AsNoTracking().Include(r => r.Connection)
             .SingleAsync(r => r.Id == p.RepositoryId && r.OrganizationId == p.OrganizationId, ct);
         var attempt = await db.Set<ProjectBuildAttempt>().AsTracking().SingleOrDefaultAsync(x => x.RunId == run.Id && x.Retry == run.Retry, ct);
+        // An Office reconnect can precede an actual free slot. Recheck the retained
+        // requirements before fetching source again, including after a missed wake.
+        if (run.Diagnostic is PipelineBuildDispatch.LegacyOfficeWait or PipelineAuthority.WaitingForOffice &&
+            attempt is { CompletedAt: null, Receipts: "[]", Declaration.Length: > 0 } && attempt.Id == run.BuildId &&
+            binding.EnvironmentId == null &&
+            JsonSerializer.Deserialize<ProjectDeclaration>(attempt.Declaration, Schema)?.Environment is { TemplateId: { } template } requested &&
+            OfficeComputePlacement.IsOfficeTemplate(template) &&
+            await db.ComputeTemplates.AnyAsync(t => t.OrganizationId == p.OrganizationId && t.TemplateId == template && t.Enabled, ct) &&
+            await OfficeComputePlacement.FindAsync(db, p.OrganizationId, now, ct, template, requested:
+                new(requested.Resources.CpuCount, requested.Resources.MemoryMiB, requested.Resources.DiskMiB)) == null)
+        {
+            PipelineBuildDispatch.WaitForOffice(run, now);
+            return;
+        }
         var id = attempt?.Id ?? Guid.CreateVersion7();
         var source = await ToolchainTrustedSource.PrepareAsync(host, repository, p.OrganizationId, p.RepositoryId,
             id, run.CommitSha, WebPreviewBundle.MaximumTotalBytes, ct);
@@ -187,8 +201,18 @@ public static class RepositoryBuild
             var plan = Parse(declaration.Content);
             if (plan.ManagedBuild != null)
             {
-                var check = RepositoryPipelineReview.Validate(files, binding.Path, p.WebRoot!,
-                    await RepositoryPipelineReview.GuestsAsync(db, p, ct));
+                var guests = await RepositoryPipelineReview.GuestsAsync(db, p, ct);
+                // A replacement may be queued before the first Office heartbeat after restart.
+                if (run.Retry > 0 && plan.ManagedBuild == RepositoryPipelineRules.OfficeNodeStatic &&
+                    !guests.Any(g => g.ManagedBuild == plan.ManagedBuild && g.Environment?.TemplateId == plan.Environment?.TemplateId) &&
+                    await db.Set<ProjectBuildAttempt>().AnyAsync(a => a.RunId == run.Id && a.Retry == run.Retry - 1 &&
+                        a.SourceDigest == digest && a.Diagnostic == ProjectPackageAccess.ApprovalRequired, ct))
+                {
+                    attempt.Status = "Building";
+                    PipelineBuildDispatch.WaitForOffice(run, now);
+                    return;
+                }
+                var check = RepositoryPipelineReview.Validate(files, binding.Path, p.WebRoot!, guests);
                 if (!check.Succeeded) throw new InvalidDataException(check.DiagnosticExcerpt);
             }
             var inventory = Inventory(plan, files);

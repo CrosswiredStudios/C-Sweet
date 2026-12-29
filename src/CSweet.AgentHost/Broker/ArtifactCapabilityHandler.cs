@@ -111,7 +111,13 @@ public sealed partial class ArtifactCapabilityHandler(
         var (workstreamId, teamId) = await ResolveWorkContextAsync(organizationId, employee.Id, request, token);
         var existing = await db.ArtifactRevisions.AsNoTracking().SingleOrDefaultAsync(x =>
             x.OrganizationId == organizationId && x.IdempotencyKey == request.IdempotencyKey, token);
-        if (existing is not null) return await AgentDetailAsync(organizationId, existing.ArtifactId, token);
+        if (existing is not null)
+        {
+            if (existing.CreatedByOrganizationUserId != employee.Id ||
+                !await HasFileGrantAsync(organizationId, existing.ArtifactId, actor, ArtifactActions.Read, token))
+                throw new UnauthorizedAccessException("This author cannot reuse that document key.");
+            return await AgentDetailAsync(organizationId, existing.ArtifactId, token);
+        }
         var now = clock.GetUtcNow();
         var artifact = new Artifact
         {

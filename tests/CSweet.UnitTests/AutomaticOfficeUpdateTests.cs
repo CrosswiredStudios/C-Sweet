@@ -18,24 +18,44 @@ public sealed class AutomaticOfficeUpdateTests
 
     [Theory, InlineData("0.20.1", true), InlineData("0.20.0", false)]
     public async Task Upgrade_pins_the_target_compute_image_and_preserves_the_working_approval(string releaseVersion, bool matches)
+        => await VerifyApprovalAsync(releaseVersion, matches, LocalOfficeSetupSessionStatus.Ready);
+
+    internal static async Task VerifyApprovalAsync(string releaseVersion, bool matches, LocalOfficeSetupSessionStatus status,
+        DbContextOptions<CSweetDbContext>? options = null)
     {
         var digest = "sha256:" + new string('c', 64);
         var features = new[] { "docker", "docker-apps-v1", "browser-testing-v1", "distro-alpine" };
-        await using var f = await Fixture.Create(release: new ExecutionFleetServiceTests.OfficeReleaseFixture(digest, features, releaseVersion));
+        await using var f = await Fixture.Create(release: new ExecutionFleetServiceTests.OfficeReleaseFixture(digest, features, releaseVersion),
+            options: options);
         var original = new LocalOfficeSetupSession { Id = Guid.NewGuid(), CreatedByUserId = f.UserId, ExecutionNodeId = f.Office.Id,
-            CreatedAt = Now.AddDays(-1), UpdatedAt = Now.AddDays(-1), Status = LocalOfficeSetupSessionStatus.Ready,
+            CreatedAt = Now.AddDays(-1), UpdatedAt = Now.AddDays(-1), Status = status, ConnectedAt = Now.AddDays(-1),
+            ExpiresAt = Now.AddHours(-23), HandoffSecretHash = "previous-enrollment", SetupReceiptHash = "old-receipt",
             ComputeReservationImageDigest = "sha256:" + new string('a', 64) };
         f.Db.LocalOfficeSetupSessions.Add(original);
         await f.Db.SaveChangesAsync();
         var response = await f.Fleet.CreateLocalSetupSessionAsync(new("custom", 4, 8192, 20480, f.Office.Id,
             AutomaticUpdate: true, TargetVersion: "0.20.1"), f.UserId);
         Assert.Equal(matches, response.Succeeded);
-        Assert.Equal(LocalOfficeSetupSessionStatus.Ready, original.Status);
+        var retained = await f.Db.LocalOfficeSetupSessions.AsNoTracking().SingleAsync(s => s.Id == original.Id);
+        Assert.Equal(LocalOfficeSetupSessionStatus.Ready, retained.Status);
+        Assert.Equal("sha256:" + new string('a', 64), retained.ComputeReservationImageDigest);
+        Assert.Null(retained.SetupReceiptHash);
         Assert.Null(f.Office.DrainingAt);
-        if (!matches) { Assert.Equal("office_compute_release_unavailable", response.ErrorCode); return; }
+        if (!matches)
+        {
+            Assert.Equal("office_compute_release_unavailable", response.ErrorCode);
+            Assert.False(await f.Db.LocalOfficeSetupSessions.AnyAsync(s => s.AutomaticUpdate));
+            return;
+        }
+        Assert.True(response.Session!.AutomaticUpdate);
         var update = await f.Db.LocalOfficeSetupSessions.SingleAsync(s => s.Id == response.Session!.Id);
         Assert.Equal(digest, update.ComputeReservationImageDigest);
         Assert.Equal(features, System.Text.Json.JsonSerializer.Deserialize<string[]>(update.ComputeReservationFeaturesJson!));
+        f.Db.ChangeTracker.Clear();
+        var repeat = await f.Fleet.CreateLocalSetupSessionAsync(new("custom", 4, 8192, 20480, f.Office.Id,
+            AutomaticUpdate: true, TargetVersion: "0.20.1"), f.UserId);
+        Assert.Equal(update.Id, repeat.Session!.Id);
+        Assert.Equal(1, await f.Db.LocalOfficeSetupSessions.CountAsync(s => s.AutomaticUpdate));
     }
 
     [Theory]
@@ -509,9 +529,9 @@ public sealed class AutomaticOfficeUpdateTests
         public Guid SessionId { get; private set; }
         public RuntimeManager Runtimes { get; } = new();
         public TestAuditEventWriter Audit { get; } = new();
-        private Fixture(HttpMessageHandler? release)
+        private Fixture(HttpMessageHandler? release, DbContextOptions<CSweetDbContext>? options)
         {
-            Db = new(new DbContextOptionsBuilder<CSweetDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
+            Db = new(options ?? new DbContextOptionsBuilder<CSweetDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
             var services = new ServiceCollection().AddSingleton<IAgentRuntimeManager>(Runtimes);
             if (release != null) services.AddHttpClient(string.Empty).ConfigurePrimaryHttpMessageHandler(() => release);
             Fleet = new(Db, Audit, new FixedClock(), Options.Create(new ExecutionFleetOptions
@@ -521,9 +541,10 @@ public sealed class AutomaticOfficeUpdateTests
                 runtimeOptions: Options.Create(new AgentRuntimeManagerOptions { RequiredCertificationSuiteVersion = "test" }),
                 services: services.BuildServiceProvider());
         }
-        public static async Task<Fixture> Create(bool paused = false, HttpMessageHandler? release = null)
+        public static async Task<Fixture> Create(bool paused = false, HttpMessageHandler? release = null,
+            DbContextOptions<CSweetDbContext>? options = null)
         {
-            var f = new Fixture(release); await new SetupService(f.Db).EnsureSeededAsync(); await f.Fleet.EnsureDefaultPoolAsync();
+            var f = new Fixture(release, options); await new SetupService(f.Db).EnsureSeededAsync(); await f.Fleet.EnsureDefaultPoolAsync();
             f.Office = new() { Id = Guid.NewGuid(), ExecutionPoolId = (await f.Db.ExecutionPools.FirstAsync()).Id,
                 Name = "Studio", MachineName = "office-machine", OperatingSystem = "windows", Architecture = "x64", NodeVersion = "0.16.0",
                 ApprovedAt = Now, Status = paused ? ExecutionNodeStatus.Draining : ExecutionNodeStatus.Ready, DrainingAt = paused ? Now : null,

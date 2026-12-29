@@ -13,11 +13,76 @@ does not extend to other versions, different sources or replacement bytes. The l
 include optional packages for other platforms. Revoking the project list also revokes
 outstanding grants derived from it. Independent one-time decisions remain in force.
 
+When a human owner chooses **Allow for this project** in Overview or Delivery,
+`SoftwareReviews.DecideAsync` also records the exact public npm downloads with
+`ProjectPackageAccess.ApproveAsync`. The canonical registry URL must match the
+library name and version and carry a valid SHA-512 integrity value. The decision,
+project list, matching held restore grants and notifications commit together.
+The broker still validates the offline workload and scopes access to its command
+and dependency manifest. The project list survives workspace replacement and
+applies to authorized agents on this project. Delegated decisions and **Allow once**
+do not extend the project download list. Compute still supports independent
+download permissions and revocation.
+
+`OverviewIssueReader.SoftwareAttentionAsync` groups unanswered
+choices by operation and shows up to 256 at once, enough for a managed npm
+manifest. **Select all shown** selects only those displayed versions and revisions.
+**Allow for this project** covers future matching uses. **Allow once** applies to
+one operation. Neither choice authorizes a changed package.
+
+`SoftwareReviews.DecideAsync` records the choices and the wake together.
+`ComputeSoftware.WakeAsync` leaves a restore held while required libraries remain
+undecided. Dispatch still validates current permissions, inventory and download
+authority. If a replacement operation requests the same unanswered items, the
+old request revision becomes stale. Prior one-time permissions stay with their
+original operation.
+
+`PipelineBuildDispatch.Due` also discovers blocked repository builds with queued
+QA on the same commit. `RepositoryBuild.RecoverRestoreAsync` verifies the saved
+Office receipt, zero dispatch attempts and confirmed teardown. For a project
+without a download policy it can recover a complete set of exact, project-wide
+approvals made by a current human owner for that attempt. An explicitly cleared
+list stays cleared. The old attempt and operation remain available for audit.
+The original run advances one retry within budget and keeps its QA reservation.
+The replacement checks the source, pipeline, software and compute authority again.
+
+For older corrections, `WorkOrchestrator.RestoreSoftwareDiscussionAsync` can attach
+the matching project permission record to an open QA discussion once both approvals
+cover the exact pins. The evidence links QA's integrated commit and observed lock
+digest to a verified restore from the original plan. The current reviewer can
+report what this establishes. Package permissions alone cannot authorize a retest,
+approve a commit or change a QA verdict.
+
+After the assigned reviewer replies, `WorkOrchestrator.VerifyReportedSoftwareAsync`
+reads the exact integrated commit through the authorized repository input service.
+It compares the lockfile bytes to the validated restore and rechecks the current
+project grants. A match adds one `software.approval.v1` comment to the same
+discussion. It references the stopped attempt, commit and reviewer reply revision.
+The build service never runs the old command to produce this record.
+`CurrentSoftwareEvidenceAsync` rechecks the grants when issuing the independent
+QA assignment. If coverage has lapsed, the assignment reports that permission is
+unverified. The historical comment remains an observation at a point in time.
+
 `ComputeBroker.SubmitWorkloadAsync` checks actor, installation, project, environment and
 execution authority before issuing a scoped grant for a covered manifest. A new pin without
 other covering authority creates an undispatched request. After approval the reviewer
 resubmits that same request. Duplicate callbacks read its receipt. Authorization still
 applies to cache hits and each block sent to the guest.
+
+`OfficeTestSoftware.CoversAsync` and Compute 0.9.0 share the exact
+`ComputeReviewTools.Preflight` script. Source assembly pins the guest tools.
+`ComputePackageProxy.IdentifyReview` recognizes the subsequent canonical recheck
+before the SDK review directory change. It verifies the tools again before warming
+the cache and preserves the original signed command for installation. The old
+unwrapped SDK command remains supported. An arbitrary script containing a directory
+change does not qualify.
+
+`ComputeDependencyAccess.CheckOfficeAsync` reconstructs the signed dispatch through
+`ComputeSoftware.CheckAsync` for each permission check. The package route uses the
+same verifier, including before and after a cache lookup or download. Both check
+the active dispatch ID and lease. Restore grants still bind the original recipe.
+`ComputeBroker.RequireActorActionsAsync` checks all required capabilities together
+on each request. No previous permission decision authorizes the next block.
 
 `ComputePackageProxy` runs npm with only the two manifests in a disposable container
 without an external network adapter. It disables install scripts, auditing and the update
@@ -30,7 +95,11 @@ entries. The 32 MiB single-package and 192 MiB total transfer limits still apply
 original signed command checks the archive and lockfile and runs the actual offline install.
 Custom commands without the managed review archive use the older fixed-offset transport.
 
-`ComputeRestoreProgress` coalesces advances for three seconds and flushes before installation.
+`OfficeComputePartition` passes the gateway download and `ComputeRestoreProgress`
+to the installer together. Local progress advances with every verified block.
+The first advance is reported immediately, later reports are coalesced for three
+seconds and the last offset must be acknowledged before the final authority
+check and installation. A rejected progress report stops the restore.
 `ComputeDependencyAccess` stores verified bytes, interval throughput and the last advance
 with the dispatch lease. A repeated offset cannot refresh them. `DeliveryRestoreActivity`
 matches the saved compute wait to the current candidate, reviewer, project and generation.
@@ -41,6 +110,20 @@ recovery action after upgrading the provider. `IsInterruptedManagedRestoreAsync`
 failure, candidate, command, workspace and prior wait. Recovery preserves the old attempt
 and starts fresh validation. It grants no package access or acceptance. A changed candidate,
 mismatched receipt, or actual npm failure requires separate review.
+
+Upgrade Headquarters and its Execution Gateway together before installing Office
+0.20.8 with Compute 0.9.0. Drain the Office before upgrading. A running transfer
+keeps its current provider. After the automatic retry is exhausted, the owner
+can use **Delivery → Resolve blockers and recover → Recover unfinished operations**
+for the unchanged candidate. Check for one new restore, an exit-zero install
+receipt and subsequent validation before treating the issue as resolved.
+
+`OfficeTestSoftwareTests.OnlyExactSdkTestStepsReachTheVerifiedOffice` exercises
+the SDK callback through signed dispatch. To measure the gateway with a disposable
+loopback PostgreSQL server, set `CSWEET_COMPUTE_TEST_DATABASE` and run
+`ComputePostgresTests.Signed_Office_restore_streams_verified_blocks_and_persists_final_progress`.
+It times approved synthetic bytes through the proxy, signed in-process gateway
+checks and durable progress into a memory buffer. Registry, VM and npm time are excluded.
 
 `HierarchicalProjectDelivery.IsValidatingRelease` allows explicit independent scope during
 build or quality validation once other scopes finish. The Producer checks the proposed

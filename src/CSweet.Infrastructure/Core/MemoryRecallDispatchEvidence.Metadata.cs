@@ -1,6 +1,8 @@
 using System.Text.Json;
 using CSweet.Application.Core;
 using CSweet.Domain.Core;
+using CSweet.Domain.Communications;
+using CSweet.Infrastructure.Communications;
 using CSweet.WorkManagement.Contracts;
 using Microsoft.EntityFrameworkCore;
 
@@ -11,14 +13,18 @@ public sealed partial class MemoryRecallDispatchEvidence
     internal sealed record MentionInput(Guid Id, Guid PersonId, string Hash);
     internal sealed record AttachmentInput(Guid Id, Guid AssetId, string Hash);
     internal sealed record AuxiliaryEvidence(int Version, Guid SenderId, string SenderHash, MentionInput[] Mentions,
-        AttachmentInput[] Attachments, string ContextHash, string AttachmentsHash, string? WorkContextHash, string? WorkstreamSourceHash);
+        AttachmentInput[] Attachments, string ContextHash, string AttachmentsHash, string? WorkContextHash, string? WorkstreamSourceHash)
+    {
+        public Guid[]? StatusProjects { get; init; }
+        public Guid[]? StatusBoards { get; init; }
+    }
     private sealed record FrozenMetadata(PreparedChatMetadata Metadata, AuxiliaryEvidence Evidence);
 
     private static string MetadataHash<T>(T value) => Hash(JsonSerializer.Serialize(value, Json));
     private static string ContextHash(IReadOnlyDictionary<string, string> values) => MetadataHash(
         new SortedDictionary<string, string>(values.ToDictionary(x => x.Key, x => x.Value), StringComparer.Ordinal));
 
-    private async Task<FrozenMetadata> CaptureMetadataAsync(Binding binding, CancellationToken token)
+    private async Task<FrozenMetadata> CaptureMetadataAsync(Binding binding, CancellationToken token, AuxiliaryEvidence? retained = null)
     {
         var conversation = await db.CoreConversations.AsNoTracking().SingleAsync(x => x.Id == binding.ConversationId, token);
         var message = await db.CoreConversationMessages.AsNoTracking().SingleAsync(x => x.Id == binding.MessageId, token);
@@ -92,6 +98,18 @@ public sealed partial class MemoryRecallDispatchEvidence
         }
         AgentWorkContext? workContext = null; string? workstreamHash = null;
         Guid? sourceWorkstreamId = conversation.WorkstreamId;
+        // Keep the original eligible set on replay. New projects or boards must not invalidate an unrelated queued chat.
+        CSweet.Agent.SDK.ProjectStatusContext? status = null;
+        var statusRequest = message.SourceProvider == CommunicationProviderKeys.ProjectStatusRequest;
+        if (statusRequest || retained?.StatusProjects is not null || retained is null &&
+            message.SourceProvider is CommunicationProviderKeys.InApp or "InApp" && delegation is null &&
+            mentions.Length == 0 && attachments.Length == 0 && conversation.Kind == ConversationKind.DirectHumanAgent)
+        {
+            status = await ProjectStatusService.ReadScopeAsync(db, sender, conversation.Id, binding.EmployeeId, message,
+                retained?.StatusProjects, retained?.StatusBoards, token);
+            if (statusRequest) sourceWorkstreamId = status?.Projects.Single().Id ?? throw Denied();
+            if (status != null) context[CSweet.Agent.SDK.ProjectStatusContext.ContextKey] = JsonSerializer.Serialize(status, Json);
+        }
         if (message.SourceProvider == CSweet.Infrastructure.Communications.DecisionFollowUpService.Provider)
         {
             var inquiry = await CSweet.Infrastructure.Communications.DecisionInquiryEvidence.ReadAsync(db, binding.OrganizationId,
@@ -131,7 +149,11 @@ public sealed partial class MemoryRecallDispatchEvidence
         }
         var metadata = new PreparedChatMetadata(renderedSender, renderedMentions, renderedAttachments, context, workContext);
         var evidence = new AuxiliaryEvidence(1, sender.Id, PersonHash(sender), mentionInputs, attachmentInputs,
-            ContextHash(context), AttachmentMetadataHash(renderedAttachments), workContext is null ? null : MetadataHash(workContext), workstreamHash);
+            ContextHash(context), AttachmentMetadataHash(renderedAttachments), workContext is null ? null : MetadataHash(workContext), workstreamHash)
+        {
+            StatusProjects = status?.Projects.Select(p => p.Id).ToArray(),
+            StatusBoards = status?.Projects.SelectMany(p => p.BoardIds).ToArray()
+        };
         if (!ValidAuxiliary(binding, evidence) || System.Text.Encoding.UTF8.GetByteCount(JsonSerializer.Serialize(metadata, Json)) > 131072) throw Denied();
         return new(metadata, evidence);
     }

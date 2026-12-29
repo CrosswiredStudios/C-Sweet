@@ -401,7 +401,8 @@
             if (!_disposed) StateHasChanged();
         });
     }
-    internal static bool IsProjectResourceEvent(string eventType) => eventType == CompanyReportingCapabilities.ReportChanged || eventType == AppRealtimeEvents.WorkDeliveryChanged ||
+    internal static bool IsProjectResourceEvent(string eventType) => eventType == CompanyReportingCapabilities.ReportChanged ||
+        eventType == CSweet.Contracts.Communications.CommunicationEvents.ProjectStatusUpdated || eventType == AppRealtimeEvents.WorkDeliveryChanged ||
         eventType == AppRealtimeEvents.ResourceChanged || eventType == AppRealtimeEvents.WorkBoardChanged || eventType == AppRealtimeEvents.DocumentChanged || new[] { "com.csweet.workstream.", "com.csweet.work.", "com.csweet.decision.", "com.csweet.artifact.", "com.csweet.build.", "com.csweet.pipeline.", "com.csweet.preview.", "com.csweet.validation.", "com.csweet.evaluation-session.", "com.csweet.media-job.", "com.csweet.release-readiness." }.Any(prefix => eventType.StartsWith(prefix, StringComparison.Ordinal));
     private IEnumerable<ProjectPortfolioItem> FilteredProjects => (_portfolio?.Projects ?? [])
         .Where(x => ProjectPresentation.Matches(x, _search) && Contains(x.ProfileKey, _profile) && Contains(x.LifecycleStage, _lifecycle))

@@ -1,0 +1,37 @@
+{
+  "message": "Decision needed on SETUP-16: QA validated `aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa` as far as this environment allows and found no product defect, but 2 acceptance criteria cannot be verified in the assigned QA environment:\n- Missing verification: Unavailable environment: no Chromium binary in the workspace VM and browser tools route only the extracted built origin (behavioral budget spent), so one single ordered run through scaffold, lockfile install, build, preview, dev-in-Chromium and recorded runtime/output/launch evidence cannot be observed here. Terminal legs passed in one curl-only journey and dev-in-Chromium was observed only in a separate supplied receipt plus separate built-dist Chromium runs; stitching those does not complete the combined journey. Required criterion: From a clean checkout, npm create vite@latest neon-breaker -- --template vanilla-ts, npm install restoring dependencies from package-lock.json, npm run build and npm run preview succeed, and npm ru...\n- Missing verification: Unavailable environment: no Chromium binary in the workspace VM and browser tools route only the extracted built origin (behavioral budget spent), so an independent criterion-linked journey in one run from clean checkout through launch and stated acceptance checks cannot be observed here. The ordered terminal journey (scaffold, clean install with lockfile unchanged, build, verify-setup, preview/dev HTTP 200) was curl-only for launch, and Chromium launch verification was a separate built-dist run. Required criterion: From a clean checkout, launch the entry point delivered by this ticket and verify its stated acceptance checks. Commit package-lock.json and verify a clean dependency restore.\n\nProject manager, route the missing environment or tooling to the authorized build or infrastructure owner. Keep required observations open. Then retry this QA stage; the candidate does not need to return to engineering for these gaps.",
+  "options": [
+    {
+      "id": "choice-0",
+      "label": "Route to build or infrastructure owner",
+      "impact": "You would be authorizing me to route this to the build or infrastructure owner and keep both checks open for now. QA would retry only after that owner confirms a single-run setup, and the candidate would not go back to engineering.",
+      "description": "This keeps the full one-run check, but you would have to wait for the owner to confirm a setup that can record the whole sequence."
+    },
+    {
+      "id": "choice-1",
+      "label": "Accept split evidence instead",
+      "impact": "Choosing this would ask me to seek your explicit approval to change how this check is met, using the separate pieces already gathered. QA could then close on that basis, but the one-run gap would remain documented rather than observed.",
+      "description": "You would unblock this slice without new tooling, but you would be accepting weaker assurance that the steps work together in one clean run."
+    },
+    {
+      "id": "choice-2",
+      "label": "Investigate alternatives first",
+      "impact": "You would be asking me to investigate before making a setup commitment, so nothing about the acceptance check would change yet. QA would stay blocked until the investigation reports back on a workable route.",
+      "description": "This keeps the full check while we learn whether any existing route can record one run, but you would delay a setup request until that gap is clear."
+    },
+    {
+      "id": "provide-direction",
+      "label": "Give different direction",
+      "impact": null,
+      "description": "Describe your intended outcome; the responsible agent will assess the next authorized work."
+    }
+  ],
+  "summary": "Do you want me to keep the one-run check as written and ask the build or infrastructure owner to sort out the Chromium setup first?",
+  "evidence": "vite-dev-chromium-v1",
+  "diagnostics": [
+    "decision-required:v1",
+    "Unverifiable: From a clean checkout, npm create vite@latest neon-breaker -- --template vanilla-ts, npm install restoring dependencies from package-lock.json, npm run build and npm run preview succeed, and npm run dev launches the local URL in Chromium; the runtime, output directory and launch method are recorded.",
+    "Unverifiable: From a clean checkout, launch the entry point delivered by this ticket and verify its stated acceptance checks. Commit package-lock.json and verify a clean dependency restore."
+  ],
+  "direction": "You: keep the one-run check as written and route the Chromium setup problem to the build/tooling owner first. I will not accept split evidence as a substitute, because no completed evidence supplied shows the one-run requirement is wrong or that separate pieces are an accepted equivalent, and accepting them would weaken the accepted complete-loop check. Next owner: Victor Lin, game-technical-director, as build/tooling owner. Next action: sort out and confirm a Chromium setup that can record the full sequence — start, play, pause/resume, level clear, advance, game over, and restart — in one clean run on the exact candidate, and keep the slice open until that setup is confirmed. Evidence to return: root cause of the setup limitation, the confirmed single-run recording route, launch method, URL, runtime and output details, and the exact candidate ready for retest. Rohan Desai, game-quality-assurance, must then run a fresh independent one-run check on that exact candidate before the slice closes. No change to the accepted brief is required."
+}

@@ -15,6 +15,10 @@ public static class ComputeSoftware
     internal const string Pending = "software-approval-required";
     internal const string Missing = "software-inventory-required";
 
+    internal static bool WaitingForSoftware(ComputeOperation operation) => operation is
+        { Status: "Blocked", FailureCode: Pending or Missing, Attempts: 0, DispatchLeaseId: null,
+          DispatchLeaseExpiresAt: null, CompletedAt: null, ResultJson: null, LastResultSequence: 0, LastResultDigest: null };
+
     internal static bool ValidDigest([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] string? digest) => digest is { Length: 71 } &&
         digest.StartsWith("sha256:", StringComparison.Ordinal) &&
         !digest.AsSpan(7).ContainsAnyExcept("0123456789abcdef".AsSpan());
@@ -177,7 +181,19 @@ public static class ComputeSoftware
         }
         var rows = await Held(db).Where(x => x.Environment.OrganizationId == org &&
             (project == null || x.Environment.WorkstreamId == project)).ToArrayAsync(ct);
-        foreach (var row in rows) Resume(row, now);
+        foreach (var row in rows)
+        {
+            // A partial decision must not queue a restore just to block it again.
+            // The decision and the wake commit together, so include tracked changes.
+            if (row.Operation.FailureCode == Pending && row.Operation.WorkloadJson is { } json &&
+                JsonSerializer.Deserialize<ComputeWorkload>(json, ComputeProtocol.Json)?.NodeDependencies is { } pins)
+            {
+                var reviews = new SoftwareReviews(db, org, row.Environment.WorkstreamId, now);
+                if (!await reviews.CoveredAfterDecisionAsync(row.Operation.Id,
+                    pins.Packages.Select(Package).ToArray(), ct)) continue;
+            }
+            Resume(row, now);
+        }
     }
 
     // Called in the authenticated heartbeat transaction after the new offer is visible.
@@ -219,7 +235,8 @@ public static class ComputeSoftware
             join wake in db.ComputeProviderWakes.AsTracking() on op.Id equals wake.Id
             where op.OrganizationId == env.OrganizationId && op.InstallationId == env.InstallationId
                 && op.Generation == env.Generation && env.TeardownConfirmedAt == null && op.Status == "Blocked" &&
-                op.Attempts == 0 && op.DispatchLeaseId == null && op.CompletedAt == null &&
+                op.Attempts == 0 && op.DispatchLeaseId == null && op.DispatchLeaseExpiresAt == null &&
+                op.CompletedAt == null && op.ResultJson == null && op.LastResultSequence == 0 && op.LastResultDigest == null &&
                 (op.FailureCode == Pending || op.FailureCode == Missing)
             select new HeldOperation { Operation = op, Environment = env, Wake = wake };
 

@@ -5,6 +5,7 @@ using CSweet.Domain.Core;
 using CSweet.Domain.Security;
 using CSweet.Domain.Setup;
 using CSweet.Domain.WorkManagement;
+using CSweet.Infrastructure.Compute;
 using CSweet.WorkManagement.Contracts;
 using Microsoft.EntityFrameworkCore;
 
@@ -113,9 +114,20 @@ public sealed partial class WorkDeliveryService
                 var now = clock.GetUtcNow();
                 if (operations.Count == 0)
                 {
-                    var available = await RequestedOfficeAvailableAsync(plan, CurrentDeliveryStage(execution), ct);
-                    if (available == false || (available == null && wait.RetryAt > now &&
-                        !await ComputeChangedSinceReviewAsync(db, plan, CurrentDeliveryStage(execution), now, ct))) return;
+                    var stage = CurrentDeliveryStage(execution);
+                    var released = Handler(scope, stage.StageKey) is "build-readiness" or "compute-test" &&
+                        IsComputeTest(plan, execution) &&
+                        await TryReleaseReplacedOfficeCommandAsync(db, plan, execution, stage, wait, now, ct);
+                    var available = await RequestedOfficeAvailableAsync(plan, stage, ct);
+                    if (available == false || (!released && available == null && wait.RetryAt > now &&
+                        !await ComputeChangedSinceReviewAsync(db, plan, stage, now, ct))) return;
+                }
+                else if (operations.Any(ComputeSoftware.WaitingForSoftware))
+                {
+                    // A software decision or inventory update wakes the operation itself.
+                    // Reassigning the reviewer cannot resolve it, even after RetryAt.
+                    await ValidateComputeWaitAsync(plan, execution, CurrentDeliveryStage(execution), wait, ct);
+                    return;
                 }
                 else if (operations.Any(x => x.Status is "Pending" or "Dispatching") && wait.RetryAt > now) return;
                 await CreateReviewAsync(plan, execution, scope, execution.CurrentStageKey, ct);

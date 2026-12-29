@@ -24,6 +24,7 @@ function Get-CoreFiles([string] $root, [string] $project) {
     $files['verify-action-checks.mjs'] = Join-Path $source 'verify-action-checks.mjs'
     $files['pre-review-scenario.mjs'] = Join-Path $source 'pre-review-scenario.mjs'
     $files['tests/InvoiceFixture.cs'] = Join-Path $root "tests/$project.Tests/InvoiceFixture.cs"
+    $files['tests/BrowserScenarioCheckTests.cs'] = Join-Path $root "tests/$project.Tests/BrowserScenarioCheckTests.cs"
     foreach ($file in Get-ChildItem -LiteralPath $source -Recurse -Filter '*.cs') {
         $relative = [IO.Path]::GetRelativePath($source, $file.FullName).Replace('\', '/')
         if ($relative -match '^(bin|obj)/') { continue }

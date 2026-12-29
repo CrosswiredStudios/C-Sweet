@@ -8,8 +8,8 @@
 {
     <AttentionRequestCard Kind="AttentionKind.Compute" EmployeeId="Resource.EmployeeId" Name="@Resource.Agent" Context="@Resource.Project" CreatedAt="Resource.UpdatedAt"
         Prompt="Review a package restore" PromptMeta="@($"Workspace {Resource.Id.ToString("N")[..8]}")"
-        Description="Testing needs the exact packages listed in the project lockfile."
-        Status="Review the request in Compute. Approval applies only to this restore.">
+        Description="Office needs permission to download the packages listed in the project lockfile."
+        Status="Allow the libraries for this project in Overview to include exact npm downloads, or review download access in Compute.">
         <BodyContent><details><summary>@L["Attention.Fingerprint"]</summary><code>@Resource.RecoverableLockfileSha256</code></details></BodyContent>
         <ChildContent>
             <MudButton Href="@($"/organizations/{OrganizationId:D}/compute?tab=instances#restore-{Resource.Id:N}")"

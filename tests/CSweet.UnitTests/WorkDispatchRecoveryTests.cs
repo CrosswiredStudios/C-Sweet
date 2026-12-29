@@ -1,4 +1,3 @@
-using System.Reflection;
 using System.Text.Json;
 using CSweet.Application.Setup;
 using CSweet.Domain.Core;
@@ -17,8 +16,10 @@ namespace CSweet.UnitTests;
 
 public sealed partial class WorkDispatchRecoveryTests
 {
-    [Fact]
-    public async Task Assigned_implementer_claims_the_first_dispatched_sprint_leaf()
+    [Theory, Trait("Category", "AgentHarness")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Assigned_implementer_claims_the_first_dispatched_sprint_leaf(bool waitForPrerequisite)
     {
         await using var db = CreateDb();
         var state = await Seed(db, 1);
@@ -36,12 +37,40 @@ public sealed partial class WorkDispatchRecoveryTests
         var runtime = new AgentRuntimeInstance { Id = Guid.NewGuid(), AgentInstallationId = state.Installation.Id,
             TickId = Guid.NewGuid(), QueuedAt = now, RuntimeDeadlineAt = now.AddMinutes(10) };
         db.AddRange(sprint, engineer, runtime);
+        if (waitForPrerequisite)
+        {
+            var prerequisite = new WorkTask { Id = Guid.NewGuid(), OrganizationId = studio, BoardId = sprint.BoardId,
+                SprintId = sprint.Id, Identifier = "GAME-0" };
+            leaf.Dependencies.Add(new WorkItemDependency { WorkItemId = leaf.Id, DependsOnWorkItemId = prerequisite.Id });
+            var before = new WorkItemExecution { Id = Guid.NewGuid(), SprintExecutionId = state.Execution.Id,
+                WorkItemId = prerequisite.Id, WorkItem = prerequisite, CurrentStageKey = "ready", Status = WorkItemExecutionStatus.Pending };
+            before.Stages.Add(new WorkStageExecution { Id = Guid.NewGuid(), ItemExecutionId = before.Id, StageKey = "ready",
+                StageType = WorkOrchestrationStageType.Queue, Status = WorkStageExecutionStatus.Pending });
+            state.Execution.Items.Add(before);
+            db.AddRange(prerequisite, before, leaf.Dependencies.Single(),
+                new WorkOrchestrationStage { Id = Guid.NewGuid(), PolicyRevisionId = state.Policy.Id, Key = "ready",
+                    Type = WorkOrchestrationStageType.Queue },
+                new WorkOrchestrationStage { Id = Guid.NewGuid(), PolicyRevisionId = state.Policy.Id, Key = "done",
+                    Type = WorkOrchestrationStageType.Terminal, IsSuccessfulTerminal = true },
+                new WorkOrchestrationTransition { Id = Guid.NewGuid(), PolicyRevisionId = state.Policy.Id,
+                    FromStageKey = "ready", OutcomeCode = "ready", ToStageKey = "done" });
+        }
         await db.SaveChangesAsync();
         var inbox = new AgentWorkInbox(db, new EphemeralDataProtectionProvider(), TimeProvider.System);
         var orchestrator = new WorkOrchestrator(db, inbox, null!, new Runtime(db), [], TimeProvider.System, NullLogger<WorkOrchestrator>.Instance);
         await orchestrator.PulseAsync();
         var session = new McpAgentSession { Id = Guid.NewGuid(), OrganizationId = studio.ToString(), AgentInstallationId = state.Installation.Id,
             RuntimeInstanceId = runtime.Id, TickId = runtime.TickId };
+        if (waitForPrerequisite)
+        {
+            Assert.Null(await inbox.ClaimAsync(session, default));
+            Assert.Empty(await db.WorkExecutionAttempts.ToListAsync());
+            db.ChangeTracker.Clear();
+            await new WorkOrchestrator(db, inbox, null!, new Runtime(db), [], TimeProvider.System,
+                NullLogger<WorkOrchestrator>.Instance).PulseAsync();
+            Assert.Equal(WorkItemExecutionStatus.Completed,
+                (await db.WorkItemExecutions.SingleAsync(e => e.WorkItemId != leaf.Id)).Status);
+        }
         var claim = await inbox.ClaimAsync(session, default);
         Assert.NotNull(claim);
         var work = await db.AgentWorkItems.SingleAsync(w => w.Id == claim.WorkId);
@@ -52,8 +81,15 @@ public sealed partial class WorkDispatchRecoveryTests
         Assert.Equal(engineer.AgentInstallationId, work.AgentInstallationId);
         Assert.Equal(runtime.Id, receipt.RuntimeInstanceId);
         Assert.True(receipt.ClaimedAt >= sprint.StartedAt);
-        Assert.Equal(WorkStageExecutionStatus.Running, state.Stage.Status);
-        Assert.Equal(leaf.Id, state.Execution.Items.Single().WorkItemId);
+        Assert.Equal(WorkStageExecutionStatus.Running, (await db.WorkStageExecutions.SingleAsync(s => s.Id == state.Stage.Id)).Status);
+        var host = new CSweet.Agent.Testing.AgentTestHost(new AssignedWorker(engineer.Id), new CSweet.Agent.SDK.AgentTestRuntime(),
+            businessId: studio.ToString(), installationId: state.Installation.Id.ToString());
+        var answer = await host.ExecuteCapabilityAsync(claim.Name, claim.Payload);
+        Assert.Equal(attempt.Id, answer.Value!.Value.GetProperty("accepted").GetGuid());
+        Assert.Equal(leaf.Id, claim.Payload.Deserialize<Shared.WorkExecutionAssignment>(JsonOptions)!.ItemId);
+        await orchestrator.PulseAsync();
+        Assert.Single(await db.WorkExecutionAttempts.ToListAsync());
+        Assert.Null(await inbox.ClaimAsync(session, default));
     }
 
     [Theory]
@@ -370,9 +406,8 @@ public sealed partial class WorkDispatchRecoveryTests
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private static CSweetDbContext CreateDb() => new(new DbContextOptionsBuilder<CSweetDbContext>()
         .UseInMemoryDatabase(Guid.NewGuid().ToString()).ConfigureWarnings(x => x.Ignore(InMemoryEventId.TransactionIgnoredWarning)).Options);
-    private static async Task Dispatch(WorkOrchestrator orchestrator, State state) => await (Task)typeof(WorkOrchestrator)
-        .GetMethod("DispatchAsync", BindingFlags.Instance | BindingFlags.NonPublic)!
-        .Invoke(orchestrator, [state.Execution, state.Policy, state.Stage, DateTimeOffset.UtcNow, CancellationToken.None])!;
+    private static Task Dispatch(WorkOrchestrator orchestrator, State state) =>
+        orchestrator.DispatchAsync(state.Execution, state.Policy, state.Stage, DateTimeOffset.UtcNow, CancellationToken.None);
     private static async Task<State> Seed(CSweetDbContext db, long assignmentRevision, string stageKey = "specialist-execution")
     {
         var org = Guid.NewGuid();

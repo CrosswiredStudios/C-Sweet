@@ -171,12 +171,21 @@ public sealed partial class DeliveryEvidenceCapabilityHandler
                 throw new UnauthorizedAccessException("Pipeline authority changed. Review the project, repository and installation grants.");
             await RequireWorkstreamAsync(p.OrganizationId, p.ActorId, p.WorkstreamId, ct);
             var gap = await PipelineAuthority.ActiveGapAsync(db, p, now, ct);
+            if (run.Status == "Blocked" && run.Diagnostic == CSweet.Infrastructure.Compute.ProjectPackageAccess.ApprovalRequired)
+            {
+                if (gap != null) throw new UnauthorizedAccessException(gap);
+                await RepositoryBuild.RecoverRestoreAsync(db, p, run, now, ct);
+                return;
+            }
             if (p.Engine == ProjectPipelines.RepositoryEngine)
             {
                 if (gap != null) throw new UnauthorizedAccessException(gap);
+                var wasBlocked = run.Status == "Blocked";
+                var wasWaitingForOffice = run.Diagnostic == PipelineAuthority.WaitingForOffice;
                 await RepositoryBuild.AdvanceAsync(db, host ?? throw new InvalidOperationException("Trusted source unavailable."),
                     p, run, now, ct, compute);
-                await FinishPipelineAsync(project, p, run, now, ct);
+                await FinishPipelineAsync(project, p, run, now, ct,
+                    wasBlocked || wasWaitingForOffice != (run.Diagnostic == PipelineAuthority.WaitingForOffice));
                 return;
             }
             var spec = ProjectPipelines.Recipe(p);
@@ -309,15 +318,15 @@ public sealed partial class DeliveryEvidenceCapabilityHandler
         await FinishPipelineAsync(project, p, run, now, ct);
     }
 
-    private async Task FinishPipelineAsync(Workstream project, ProjectPipeline p, PipelineRun run, DateTimeOffset now, CancellationToken ct)
+    private async Task FinishPipelineAsync(Workstream project, ProjectPipeline p, PipelineRun run, DateTimeOffset now,
+        CancellationToken ct, bool refreshBuilding = false)
     {
         run.Revision++;
         if (run.Status != "Building")
-        {
             await QueuePipelineNotificationsAsync(project, p, run, ct);
+        if (run.Status != "Building" || refreshBuilding)
             await PipelineAssessment.InvalidateAsync(db, p.OrganizationId, p.WorkstreamId, null,
                 new { projectId = p.WorkstreamId, change = "pipeline.run" }, now, ct);
-        }
         await db.SaveChangesAsync(ct);
     }
 

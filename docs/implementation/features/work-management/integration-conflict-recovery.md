@@ -1,5 +1,29 @@
 # Automatic task integration conflict recovery
 
+## Before work starts
+
+The planning agent puts relative write paths on a separate `Planned edits:` line in the ticket brief. A producer can ask for a smaller runnable foundation, stable interfaces and separate feature modules. Only missing deliverables belong in the dependency graph. Existing ticket descriptions still provide weaker filename hints.
+
+`WorkChangeScopes.ReadAsync` considers open code tasks on the same repository, plan, parent and branch. It combines planned writes with the latest available changed files on the current assignment. `PreferIndependent` breaks ties for the same worker, stage, priority and number of dependants. It preserves repair slots. If all candidates overlap it still dispatches eligible work. A failed dispatch reserves nothing. `DescribeAsync` checks board or item read access for each recipient before including related work in `work.change-scope.v1`. This is a point-in-time hint. It cannot grant access, satisfy a dependency or authorize a merge.
+
+## During implementation
+
+`InternalGitRepositoryStore.PreviewIntegrationAsync` checks a divergent target under the repository lock during inspection. Both uploaded trees and verified pushed commits are supported. A positive result includes the target SHA and bounded paths. A timeout or inconclusive result leaves ordinary inspection intact. No branch, publication receipt, review decision or rework reference changes. The developer checks the checkpoint before final validation when it has related work or an integration repair, and inspects again before publication. A preview can inform the next repair turn. The trusted checks below remain authoritative.
+
+On an exact rework base, `IntegrationRepair` identifies remaining markers. Authored conflicts go to the developer for reconciliation before the full validation run. `BrowserRecordBindings.GeneratedConflicts` allows the SDK alone to refresh an active measured block when both projections parse and bind that path to the same target. It will not select a side for authored text, archived observations or conflicting targets. Fresh submission checks still run.
+
+For browser projects using feature declarations, place one JSON object per scenario under `tests/browser-scenarios/*.json`. For example
+
+```json
+{"build":"site","record":"observations.md","id":"checkout","checks":["total matches"],"events":["total"]}
+```
+
+`BrowserFeatureIndex` discovers declarations in order. Each build runs its grouped records through the SDK. Verification checks the individual scenario, named checks and events in the fresh capture. It accepts additional passing scenarios without editing a central list. Existing custom assertions and independent QA still apply.
+
+## Existing stopped work
+
+The Producer reads active executions on startup, reconnect and stage notification. `IntegrationRecovery.Repair` matches the stopped author to a completed trusted conflict on the preceding traversal, checks the assignment and attempt budget, and recognizes the retained checkpoint diagnostic or a supported older failure envelope. An accepted retry uses the same stage and assignment. The idempotency key binds the stage and revision. Restart and duplicate delivery cannot create an extra lease for that retry. A new conflicting revision follows the normal trusted transition. Incompatible requirements, non-text conflicts, a missing trusted basis or exhausted limits still require an authorized decision. The platform never infers a resolution from a ticket description.
+
 ## Checking a publication before review
 
 `WorkOrchestrator.CheckBeforeReviewAsync` checks Internal Git code tasks whose approval leads to the trusted task integration action. The check runs when the publication reaches technical review, even if the reviewer is busy. `TaskIntegrationWorkActionExecutor.CheckReviewAsync` rechecks plan, grants, publication and reviewer independence. GitHost inspects both heads under the repository lock. A clean check publishes no candidate or approval. A waiting review retains its checked pair in `stage.integration.checked`. Dispatch reads the heads again and only recomputes the merge if the publication or a head changed. The final integration and atomic promotion checks still apply.

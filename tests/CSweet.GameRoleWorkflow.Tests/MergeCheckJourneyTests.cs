@@ -36,11 +36,13 @@ public sealed partial class FreshTeamSprintJourneyTests
     public Task Review_response_recovery_preserves_the_checked_publication_and_retry_limit(string scenario)
         => RunPublicationsAsync("response", scenario);
 
-    private async Task RunPublicationsAsync(string scenario, string? responseCase = null)
+    private async Task RunPublicationsAsync(string scenario, string? responseCase = null, string? direction = null)
     {
-        var model = new FirstSprintModel(true) { SplitDelivery = true, SetupTitle = "Clean-Checkout PixiJS Breakout Core Slice",
+        var model = direction != null ? new FirstSprintModel(false) : new FirstSprintModel(true) {
+            SplitDelivery = true, SetupTitle = "Clean-Checkout PixiJS Breakout Core Slice",
             StoryCriteria = ["Boot the canvas from a clean checkout.", "Reverse the ball velocity at the wall."], Outcome = "Show one rally on the canvas." };
-        await using var platform = new FreshTeamSprintPlatform(secondEngineer: true) { IntegrateTasks = true };
+        await using var platform = new FreshTeamSprintPlatform(secondEngineer: direction == null,
+            useSoftwareDeveloper: scenario == "substitute") { IntegrateTasks = true };
         platform.Git.CommitHashLength = 40;
         await platform.OpenAsync(model.Pitch);
         var team = new PlanningTeam(platform, model);
@@ -75,7 +77,7 @@ public sealed partial class FreshTeamSprintJourneyTests
                 w.WorkItemId == task.Id && w.AssignmentRevision == assignment.AssignmentRevision);
             if (workspace is null)
             {
-                Assert.Equal(1, assignment.AssignmentRevision);
+                Assert.Equal(direction != null && revision == 'd' ? 2 : 1, assignment.AssignmentRevision);
                 workspace = new SourceControlWorkspace { Id = Guid.NewGuid(), WorkItemId = task.Id, TeamId = platform.Team,
                     OrganizationId = platform.Organization, AgentInstallationId = authors[author].AgentInstallationId,
                     RepositoryId = platform.Repository, AssignmentRevision = assignment.AssignmentRevision,
@@ -109,6 +111,12 @@ public sealed partial class FreshTeamSprintJourneyTests
         }
 
         var first = await Publish(0, 'b');
+        if (direction != null)
+        {
+            await VerifyDirectedCorrectionAsync(platform, team, first.Assignment, target, direction,
+                async () => (await Publish(0, 'd')).Assignment);
+            return;
+        }
         if (responseCase != null)
         {
             await CheckResponseRecoveryAsync(platform, team, first.Assignment, target, responseCase);
@@ -116,6 +124,9 @@ public sealed partial class FreshTeamSprintJourneyTests
         }
         var second = await Publish(1, 'c');
         Assert.NotEqual(first.Assignment.TaskItemId, second.Assignment.TaskItemId);
+        var peer = Assert.Single(second.Assignment.Evidence, e => e.Kind == "work.change-scope.v1");
+        var related = JsonSerializer.Deserialize<JsonElement>(peer.Value);
+        Assert.Contains(related.EnumerateArray(), row => row.GetProperty("identifier").GetString() == first.Assignment.Identifier);
         Assert.Equal(2, platform.Git.PreflightChecks);
         // Replay the original callback and inbox completion with a fresh host over retained state.
         await team.StartHostsAsync();
