@@ -15,6 +15,44 @@ public sealed partial class WorkOrchestrator
     // A measurement uses the quality assignment's limits and authority, but has a separate
     // durable identity. It can never satisfy quality, merge, or change an accepted finding.
     internal static string PolicyKey(WorkStageExecution stage) => stage.StageKey == V.Stage ? "quality" : stage.StageKey;
+
+    // Older inboxes looked up the synthetic key as a policy stage while settling an expired
+    // lease. Replay only that uncommitted acceptance, under the item lock and the normal budget.
+    private async Task<bool> RestoreExpiredVerificationAsync(WorkSprintExecution run,
+        WorkOrchestrationPolicyRevision policy, WorkItemExecution item, WorkStageExecution stage,
+        DateTimeOffset now, CancellationToken ct)
+    {
+        if (stage.StageKey != V.Stage || stage.Status != WorkStageExecutionStatus.Blocked ||
+            item.Status != WorkItemExecutionStatus.Blocked || item.WorkItem is not { Status: WorkTaskStatus.Blocked } ticket ||
+            ticket.BlockReason != stage.LastError || item.BlockedReason != stage.LastError ||
+            policy.Stages.Any(s => s.Key == stage.StageKey) || !policy.Stages.Any(s => s.Key == PolicyKey(stage)) ||
+            stage.Attempts.MaxBy(a => a.Attempt) is not { AgentWorkItemId: Guid workId,
+                Status: WorkExecutionAttemptStatus.Running or WorkExecutionAttemptStatus.Pending } attempt) return false;
+
+        var faults = await db.WorkOrchestrationEvents.AsNoTracking().Where(e => e.SprintExecutionId == run.Id &&
+            e.ItemExecutionId == item.Id && e.StageExecutionId == stage.Id && e.AttemptId == attempt.Id &&
+            e.EventType == "stage.faulted").Take(2).ToListAsync(ct);
+        if (faults is not [var fault] || fault.OccurredAt != stage.UpdatedAt ||
+            fault.IdempotencyKey != $"fault:{stage.Id:N}:{policy.Id:N}:{ticket.Revision - 1}:Accept.InvalidOperationException")
+            return false;
+        using var record = JsonDocument.Parse(fault.DataJson);
+        if (!record.RootElement.TryGetProperty("assignmentRevision", out var assignment) ||
+            !assignment.TryGetInt64(out var revision) || revision != ticket.AssignmentRevision ||
+            !await db.AgentWorkItems.AsNoTracking().AnyAsync(w => w.Id == workId &&
+                w.AgentInstallationId == stage.AgentInstallationId && w.SourceType == "WorkStageExecution" &&
+                w.SourceId == stage.Id.ToString() && w.DeadlineAt <= fault.OccurredAt && w.DeadlineAt <= now &&
+                (w.Status == AgentWorkStatus.Leased || w.Status == AgentWorkStatus.Pending), ct)) return false;
+
+        stage.LastOutcomeCode = null;
+        stage.LastError = item.BlockedReason = ticket.BlockReason = null;
+        ticket.Status = WorkTaskStatus.Running;
+        ticket.UpdatedAt = item.UpdatedAt = now;
+        ticket.Revision++;
+        AddEvent(run, item.Id, stage.Id, attempt.Id, "review.verification.expiry-reconciled",
+            new { faultId = fault.Id, workId });
+        return true;
+    }
+
     private sealed record Question(int CriterionNumber, string Reason, string Check);
     private sealed record ReviewOutput(string SourceCommitSha, string TargetCommitSha, bool Approved,
         Question? VerificationRequest, string[]? OpenFindingIds, Assessment[]? Criteria);
@@ -23,24 +61,36 @@ public sealed partial class WorkOrchestrator
     private static bool ValidHash(string? hash) => hash is { Length: 64 } && hash.All(Uri.IsHexDigit);
     private sealed record PendingMeasurement(V Request, long PlanningRevision, long AssignmentRevision, long ScopeRevision);
 
-    private async Task<bool> SupportsMeasurementAsync(Guid org, Guid installation, string skill, CancellationToken ct)
+    private const string MeasurementAuthorityChanged =
+        "The verification assignment, publication or authority changed. Reconcile the current review.";
+    private enum MeasurementReadiness { Unavailable, Configuring, Ready }
+
+    private async Task<bool> SupportsMeasurementAsync(Guid org, Guid installation, string skill, CancellationToken ct) =>
+        await MeasurementReadinessAsync(org, installation, skill, ct) == MeasurementReadiness.Ready;
+
+    private async Task<MeasurementReadiness> MeasurementReadinessAsync(Guid org, Guid installation, string skill, CancellationToken ct)
     {
         var actor = await db.AgentInstallations.AsNoTracking().Where(i => i.Id == installation && i.IsEnabled &&
             i.BusinessId == org.ToString() && i.RevisionStatus == PluginRevisionStatus.Active && i.SetupState == PluginSetupState.Ready &&
             i.PackageVersion != null && db.CoreOrganizationUsers.Any(u => u.OrganizationId == org && u.IsActive &&
                 u.ArchivedAt == null && u.AgentInstallationId == i.Id))
             .Select(i => new { i.ConfigurationSyncStatus, i.PackageVersion!.ManifestJson }).SingleOrDefaultAsync(ct);
-        if (actor is null || actor.ConfigurationSyncStatus is not (AgentConfigurationSyncStatus.Current or AgentConfigurationSyncStatus.PendingNextStart))
-            return false;
+        if (actor is null) return MeasurementReadiness.Unavailable;
+        using var manifest = JsonDocument.Parse(actor.ManifestJson);
+        if (!manifest.RootElement.TryGetProperty("rolePolicy", out var role) ||
+            !role.TryGetProperty("specializationKeys", out var skills) || skills.ValueKind != JsonValueKind.Array ||
+            !skills.EnumerateArray().Any(k => k.ValueEquals(skill))) return MeasurementReadiness.Unavailable;
+        if (actor.ConfigurationSyncStatus is AgentConfigurationSyncStatus.Refreshing or AgentConfigurationSyncStatus.Restarting)
+            return MeasurementReadiness.Configuring;
+        if (actor.ConfigurationSyncStatus is not (AgentConfigurationSyncStatus.Current or AgentConfigurationSyncStatus.PendingNextStart))
+            return MeasurementReadiness.Unavailable;
         if (actor.ConfigurationSyncStatus == AgentConfigurationSyncStatus.PendingNextStart &&
             await db.AgentRuntimeInstances.AnyAsync(r => r.AgentInstallationId == installation &&
                 (r.Status == AgentRuntimeStatus.Queued || r.Status == AgentRuntimeStatus.Starting ||
                  r.Status == AgentRuntimeStatus.WaitingForMcpSession || r.Status == AgentRuntimeStatus.Running ||
-                 r.Status == AgentRuntimeStatus.CompletionReported || r.Status == AgentRuntimeStatus.Stopping), ct)) return false;
-        using var manifest = JsonDocument.Parse(actor.ManifestJson);
-        return manifest.RootElement.TryGetProperty("rolePolicy", out var role) &&
-            role.TryGetProperty("specializationKeys", out var skills) && skills.ValueKind == JsonValueKind.Array &&
-            skills.EnumerateArray().Any(k => k.ValueEquals(skill));
+                 r.Status == AgentRuntimeStatus.CompletionReported || r.Status == AgentRuntimeStatus.Stopping), ct))
+            return MeasurementReadiness.Configuring;
+        return MeasurementReadiness.Ready;
     }
 
     internal static bool IsVerificationRequest(W.WorkExecutionOutcomeV1 outcome, int criteria)
@@ -161,6 +211,30 @@ public sealed partial class WorkOrchestrator
         if (run.Status != WorkSprintExecutionStatus.Active || policy.Stages.Any(s => s.Key == V.Stage) ||
             policy.Stages.SingleOrDefault(s => s.Key == "quality") is not { Type: WorkOrchestrationStageType.AgentExecution } quality)
             return;
+        // Older dispatchers treated a configuration refresh as lost authority. Only resume
+        // an unissued dispatch with its original, still-current binding and waiting review.
+        foreach (var item in run.Items.Where(i => (!onlyItem.HasValue || onlyItem == i.Id) &&
+                     i.Status == WorkItemExecutionStatus.Blocked && i.CurrentStageKey == V.Stage &&
+                     i.BlockedReason == MeasurementAuthorityChanged))
+        {
+            if (item.WorkItem is not { Status: WorkTaskStatus.Blocked, BlockReason: MeasurementAuthorityChanged,
+                    WaitingDependencyJson: null, WaitingReason: null, NextReviewAt: null, WaitingOnOrganizationUserId: null,
+                    ClaimEventId: null } ||
+                WorkOrchestrationBoardState.CurrentStage(item) is not { Status: WorkStageExecutionStatus.Blocked,
+                    LastError: MeasurementAuthorityChanged, LastOutcomeCode: null, AgentInstallationId: { } verifier,
+                    PrincipalKind: WorkOrchestrationPrincipalKind.AgentInstallation,
+                    StageType: WorkOrchestrationStageType.AgentExecution } stage ||
+                stage.Attempts.Any(a => a.Status != WorkExecutionAttemptStatus.Failed || a.ResultJson != null) ||
+                RetryAttemptCount(stage) >= quality.MaximumAttempts ||
+                !await SupportsMeasurementAsync(run.OrganizationId, verifier, V.VerifierSkill, ct) ||
+                await MeasurementAsync(run, stage, ct) is not { } request ||
+                !item.Stages.Any(r => r.Id == request.ReviewStageId && r.Traversal == stage.Traversal &&
+                    r.StageKey == "technical-review" && r.Status == WorkStageExecutionStatus.Backoff && r.RetryAt == null))
+                continue;
+            ResumeBlockedStage(run, stage, now);
+            AddEvent(run, item.Id, stage.Id, null, "review.verification.authority-revalidated",
+                new { request.ReviewAttemptId, request.PublicationId, verifier });
+        }
         foreach (var item in run.Items.Where(i => (!onlyItem.HasValue || onlyItem == i.Id) && i.Status == WorkItemExecutionStatus.Blocked &&
             i.CurrentStageKey == "technical-review" && i.WorkItem != null))
         {

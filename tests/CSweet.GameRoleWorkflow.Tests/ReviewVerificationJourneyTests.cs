@@ -38,6 +38,19 @@ public sealed partial class ReviewVerificationJourneyTests(ITestOutputHelper out
     private int launches;
 
     [Theory]
+    [InlineData("lease-expired")]
+    [InlineData("lease-faulted")]
+    [InlineData("lease-reassigned")]
+    [InlineData("lease-exhausted")]
+    [InlineData("lease-refreshing")]
+    [InlineData("lease-retained-refresh")]
+    [InlineData("lease-retained-reassigned")]
+    [InlineData("lease-retained-superseded")]
+    [InlineData("lease-retained-hold")]
+    public Task Interrupted_verification_uses_the_quality_budget_and_retains_the_original_request(string scenario)
+        => ExerciseVerification(scenario, Respond);
+
+    [Theory]
     [InlineData("upgrade")]
     [InlineData("fresh")]
     [InlineData("decision")]

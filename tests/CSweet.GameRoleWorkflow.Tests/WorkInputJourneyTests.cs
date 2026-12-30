@@ -90,6 +90,12 @@ public sealed partial class FreshTeamSprintJourneyTests
         await comments.AddCommentAsync(platform.Organization, platform.Board, ticket.Id, human.ApplicationUserId.Value,
             new("I will check.", "update"));
         Assert.Null(await platform.ClaimAsync(platform.Engineer));
+        var waiting = await db.WorkStageExecutions.AsNoTracking().SingleAsync(s => s.Id == assignment.StageExecutionId);
+        Assert.Equal(WorkStageExecutionStatus.Backoff, waiting.Status);
+        Assert.Equal(WorkInputRequest.OutcomeCode, waiting.LastOutcomeCode);
+        Assert.False(await db.WorkOrchestrationEvents.AnyAsync(e => e.EventType == "work.input.stopped"));
+        db.ChangeTracker.Clear();
+        await team.StartHostsAsync();
         var answer = "Use JSON. " + new string('z', 16384) + " End of specification.";
         for (var delivery = 0; delivery < 2; delivery++)
             await comments.AddCommentAsync(platform.Organization, platform.Board, ticket.Id, human.ApplicationUserId.Value,
@@ -98,6 +104,9 @@ public sealed partial class FreshTeamSprintJourneyTests
         var resumed = lease.Payload.Deserialize<WorkExecutionAssignment>(JsonSerializerOptions.Web)!;
         Assert.Equal(assignment.StageExecutionId, resumed.StageExecutionId);
         Assert.Contains(answer, Assert.Single(resumed.Evidence!, e => e.Kind == WorkInputRequest.EvidenceKind).Value);
+        Assert.Equal(assignment.AssignmentRevision, resumed.AssignmentRevision);
+        Assert.NotEqual(assignment.AttemptId, resumed.AttemptId);
+        Assert.Single(await db.WorkOrchestrationEvents.Where(e => e.EventType == "work.input.available").ToListAsync());
         Assert.Null(await platform.ClaimAsync(platform.Engineer));
     }
 

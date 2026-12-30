@@ -267,7 +267,7 @@ public sealed partial class WorkOrchestrator(
     {
         var attempt = stage.Attempts.Single(x => x.Status is WorkExecutionAttemptStatus.Pending or WorkExecutionAttemptStatus.Running);
         if (!attempt.AgentWorkItemId.HasValue) return;
-        var state = await inbox.ReadStateAsync(attempt.AgentWorkItemId.Value, cancellationToken);
+        var state = await inbox.ReconcileExecutionAsync(attempt.AgentWorkItemId.Value, cancellationToken);
         if (state.Status == AgentWorkStatus.WaitingForBudget) return;
         if (state.Status == AgentWorkStatus.Leased)
         {
@@ -964,10 +964,18 @@ public sealed partial class WorkOrchestrator(
         if (stage.StageKey == Shared.ReviewVerification.Stage)
         {
             var check = await MeasurementAsync(execution, stage, cancellationToken);
-            if (check == null || !await SupportsMeasurementAsync(execution.OrganizationId, installationId,
-                Shared.ReviewVerification.VerifierSkill, cancellationToken))
+            var readiness = check == null ? MeasurementReadiness.Unavailable :
+                await MeasurementReadinessAsync(execution.OrganizationId, installationId,
+                    Shared.ReviewVerification.VerifierSkill, cancellationToken);
+            if (readiness != MeasurementReadiness.Ready)
             {
-                Block(stage, "The verification assignment, publication or authority changed. Reconcile the current review.", now);
+                if (readiness == MeasurementReadiness.Configuring)
+                {
+                    execution.Revision--;
+                    await HoldPrerequisiteAsync(execution, stage, now,
+                        "Waiting for the assigned verifier to finish applying its configuration.", cancellationToken);
+                }
+                else Block(stage, MeasurementAuthorityChanged, now);
                 await WorkOrchestrationBoardState.SaveBoardChangesAsync(db, execution, now, cancellationToken);
                 await transaction.CommitAsync(cancellationToken);
                 return;
@@ -1136,6 +1144,18 @@ public sealed partial class WorkOrchestrator(
             ClearInput(item);
             stage.LastOutcomeCode = null;
         }
+        else if (await InterruptedConsultationAsync(stage, cancellationToken) is { } interrupted)
+        {
+            var input = await InspectConsultationAsync(board, item, interrupted, cancellationToken);
+            if (interrupted.Worker != installationId || input.Evidence == null)
+            {
+                StopInput(execution, stage, interrupted, input.Error ?? "The previous consultation changed before recovery.", now);
+                await WorkOrchestrationBoardState.SaveBoardChangesAsync(db, execution, now, cancellationToken);
+                await transaction.CommitAsync(cancellationToken);
+                return;
+            }
+            assignment = assignment with { Evidence = [.. assignment.Evidence, input.Evidence] };
+        }
         var workerId = await db.CoreOrganizationUsers.AsNoTracking().Where(u => u.OrganizationId == execution.OrganizationId &&
                 u.IsActive && u.AgentInstallationId == installationId).Select(u => (Guid?)u.Id).SingleOrDefaultAsync(cancellationToken);
         if (workerId.HasValue)
@@ -1148,6 +1168,8 @@ public sealed partial class WorkOrchestrator(
                 stage.StageKey, item.TypeKey, cancellationToken);
             if (history.Count > 0)
                 assignment = assignment with { Evidence = [.. assignment.Evidence, ProjectWorkflowHistory.Evidence(history)] };
+            assignment = await WithCollaborationAsync(board, stage, assignment,
+                deliverySpecification?.AcceptanceCriteria ?? planning?.AcceptanceCriteria ?? [], cancellationToken);
         }
         if (db.Database.IsNpgsql())
         {

@@ -1,0 +1,226 @@
+{
+  "organization": "d532c870-0ff8-41da-ae88-ce6698b8bfac",
+  "project": "1de4c198-e894-48b7-b0a8-af7699f59afa",
+  "events": [
+    {
+      "id": "16-first-claim",
+      "observedAt": "2026-12-30T04:48:42.016336Z",
+      "from": "Headquarters",
+      "to": "Adrian",
+      "purpose": "Implement the three-file static site for Sprint 2",
+      "result": "Adrian claimed #16 after seven capacity requeues. The ticket requires Chromium against the root of a clean checkout.",
+      "nextOwner": "Adrian",
+      "source": "CoreWorkTasks 00145ce8-f898-409f-bd74-59ff1e8c2401, AgentWorkItems 791151e9-7a8a-43e8-9b90-cad7ffbc1530"
+    },
+    {
+      "id": "16-first-publication",
+      "observedAt": "2026-12-30T04:57:25.861373Z",
+      "from": "Adrian",
+      "to": "Victor",
+      "purpose": "Submit the initial board and piece for technical review",
+      "result": "Both browser checks passed on build/. The published change included three root files, three copies and four generated test results.",
+      "nextOwner": "Victor",
+      "source": "SourceControlPublications 8145903d-f27c-43d1-a754-8e56f2383336, commit 8adafaab7ce8752e56ed61434e414a62dd70481a"
+    },
+    {
+      "id": "16-return-inventory",
+      "observedAt": "2026-12-30T05:04:56.280095Z",
+      "from": "Victor",
+      "to": "Adrian",
+      "purpose": "Review rendering and the clean checkout",
+      "result": "Victor accepted the rendering evidence and returned the submission for extra files. The root entry point was present.",
+      "nextOwner": "Adrian",
+      "source": "WorkStageExecutions a93c0000-8028-4a1b-a4cc-1c52ca8c25e4, WorkExecutionAttempts.ResultJson"
+    },
+    {
+      "id": "16-rework-claim",
+      "observedAt": "2026-12-30T05:07:10.078642Z",
+      "from": "Headquarters",
+      "to": "Adrian",
+      "purpose": "Resume implementation on assignment revision 2",
+      "result": "Fifteen capacity requeues preceded one work claim. One intervening runtime handled two attention checks only.",
+      "nextOwner": "Adrian",
+      "source": "AgentWorkItems 4af35c00-fbf5-4cab-93ee-85f95f655918, AgentRuntimeInstances 4f74c028-3540-46a4-869d-777e98c21680"
+    },
+    {
+      "id": "16-root-validation",
+      "observedAt": "2026-12-30T05:15:08.515788Z",
+      "from": "Adrian",
+      "to": "Gabriel",
+      "purpose": "Verify the root site before resubmission",
+      "result": "The SDK rejected the root path before running Chromium. The outcome recorded development.validation_failed and retained checkpoint 1a0af0fb8b9f.",
+      "nextOwner": "Gabriel",
+      "source": "WorkExecutionAttempts 89ece6f8-cfbf-4040-98a7-9484a83f1e7d"
+    },
+    {
+      "id": "16-directed-repair",
+      "observedAt": "2026-12-30T05:15:13.146175Z",
+      "from": "Gabriel",
+      "to": "Adrian",
+      "purpose": "Retry the failed check from the retained checkpoint",
+      "result": "One retry request. Adrian claimed attempt 2 at 05:15:13.634 UTC in the same runtime.",
+      "nextOwner": "Adrian",
+      "source": "WorkStageExecutions 68f0bf94-0956-4b8b-ba00-66568b89f41b, AgentWorkItems 3b6dca9d-35e3-4ae0-b8c1-05c51a6e5096"
+    },
+    {
+      "id": "16-staging-check",
+      "observedAt": "2026-12-30T05:19:42.170835Z",
+      "from": "Adrian",
+      "to": "Headquarters",
+      "purpose": "Check the candidate in a separate directory",
+      "result": "The inventory check and both browser checks on .verify-staging passed. Only the first publication existed at 05:20:16 UTC.",
+      "nextOwner": "Adrian",
+      "source": "SourceControlWorkspaces assignment 2, CheckpointSummaryJson source 39c8c76f0a22, SourceControlPublications"
+    },
+    {
+      "id": "16-resubmitted",
+      "observedAt": "2026-12-30T05:20:27.614501Z",
+      "from": "Adrian",
+      "to": "Headquarters",
+      "purpose": "Publish the saved correction for review",
+      "result": "The patch adds three game files, .gitignore and .csweet/pipeline.json. No build copies or browser results remain. The active RepositoryV1 pipeline requires the declaration.",
+      "nextOwner": "Headquarters",
+      "source": "SourceControlPublications da19629b-8dd1-4a6b-8a81-edf85801ada0, ReviewPatch, ProjectPipeline.Specification"
+    },
+    {
+      "id": "16-review-dispatched",
+      "observedAt": "2026-12-30T05:20:30.385167Z",
+      "from": "Headquarters",
+      "to": "Victor",
+      "purpose": "Review the new publication",
+      "result": "One dispatch after integration preflight. Still pending at 05:22:24 UTC after Debug restarted.",
+      "nextOwner": "Victor",
+      "source": "WorkStageExecutions 1a3ded49-64c6-4379-89e7-9467e162c07d, AgentWorkItems c56857c6-5c4b-4b83-b16f-be07922583bd"
+    },
+    {
+      "id": "16-review-excludes-helpers",
+      "observedAt": "2026-12-30T05:28:15.615296Z",
+      "from": "Victor",
+      "to": "Headquarters",
+      "purpose": "Review corrected inventory",
+      "result": "Victor excluded .gitignore and .csweet/pipeline.json from the count. The platform integrated the candidate and dispatched independent QA.",
+      "nextOwner": "Rohan",
+      "source": "WorkExecutionAttempts for c56857c6-5c4b-4b83-b16f-be07922583bd, criterion 4, WorkStageExecutions c6fa2047-6163-4ca2-b50f-25e61dfdcd5b"
+    },
+    {
+      "id": "16-qa-counts-helpers",
+      "observedAt": "2026-12-30T05:35:01.856188Z",
+      "from": "Rohan",
+      "to": "Adrian",
+      "purpose": "Check the integrated revision against the clean-checkout criterion",
+      "result": "QA passed rendering and returned the task with 3/5 criteria met. The integrated patch showed both extra files. Adrian claimed rework at 05:35:36 UTC.",
+      "nextOwner": "Adrian",
+      "source": "WorkStageExecutions 57894571-ecb3-4bb0-b7cf-86521f84f4b9, integrated commit 6ed0baa4e3edcbba65c7fe6551b8674ffb79fe38"
+    },
+    {
+      "id": "16-five-file-resubmission",
+      "observedAt": "2026-12-30T05:38:52.424185Z",
+      "from": "Adrian",
+      "to": "Victor",
+      "purpose": "Respond to QA's file count finding",
+      "result": "The saved plan and submission allow both helpers. Only .gitignore changed, adding two rules. The five tracked files remain. A new technical review was dispatched.",
+      "nextOwner": "Victor",
+      "source": "AgentWorkItems 486bbe18-2ffb-4495-b5ed-4f55ae785d70, SourceControlPublications 423c03ba-f724-4a23-b328-69a37e06aa62, review f2fb76fc-5537-4f63-9485-d26d4fd6a00b"
+    },
+    {
+      "id": "16-independent-check-request",
+      "observedAt": "2026-12-30T05:42:57.671820Z",
+      "from": "Victor",
+      "to": "Rohan",
+      "purpose": "Verify criterion 5 from a clean root checkout",
+      "result": "The review accepted both helpers for criterion 4 and requested independent evidence for criterion 5. Rohan claimed the request at 05:42:58 UTC. No result by 05:47:10 UTC.",
+      "nextOwner": "Rohan",
+      "source": "WorkExecutionAttempts for f2fb76fc-5537-4f63-9485-d26d4fd6a00b, review.verification.requested, AgentWorkItems 87ea2b43-bdbf-42d5-b664-4a49871d60e3"
+    },
+    {
+      "id": "16-discussion-audit",
+      "observedAt": "2026-12-30T05:46:52.146339Z",
+      "from": "Headquarters",
+      "to": "Observer",
+      "purpose": "Distinguish delivered updates from requests for a decision",
+      "result": "Nine comments, 21 completed notifications, zero requested replies. The developer read both verdicts. No directed clarification of the count appeared on the ticket or in the observed team chats.",
+      "nextOwner": "Ticket participants and board manager",
+      "source": "WorkItemComments, AgentPlatformEventOutbox, AgentWorkItems, AgentRunLogs, AuditEvents for read_work_item_comments, CoreConversationMessages, AgentInstallationGrants and ScopedActionGrants"
+    },
+    {
+      "id": "16-abandoned-verification",
+      "observedAt": "2026-12-30T06:54:31.082213Z",
+      "from": "Headquarters",
+      "to": "Observer",
+      "purpose": "Check whether the original verification progressed after its deadline",
+      "result": "The verification was still Running with the original work ID. Its last confirmation was 05:43:42 UTC and the work deadline passed at 06:43:25 UTC. No new result or replacement claim was visible.",
+      "nextOwner": "Headquarters orchestration and assigned verifier",
+      "source": "WorkStageExecutions and AgentWorkAttempts for 87ea2b43-bdbf-42d5-b664-4a49871d60e3"
+    },
+    {
+      "id": "16-acceptance-fault",
+      "observedAt": "2026-12-30T07:53:02.002166Z",
+      "from": "Headquarters",
+      "to": "Board manager",
+      "purpose": "Settle the expired independent measurement",
+      "result": "The first startup discovered the expired work but failed while looking for review-verification in the pinned policy. The temporary stage uses quality. The lease and first attempt remained unsettled and the board manager received a workflow alert.",
+      "nextOwner": "Headquarters orchestration",
+      "source": "stage.faulted b4bc8988-b49e-4570-9f2d-e51dd8273d2f and the API console stack in AgentWorkInbox.RecordTicketFailureAsync"
+    },
+    {
+      "id": "16-sdk-and-agent-publication",
+      "observedAt": "2026-12-30T07:54:37.0820553Z",
+      "from": "Operator",
+      "to": "Release channels",
+      "purpose": "Publish the collaboration change while preserving the original assignment",
+      "result": "Both 5.80.0 NuGet packages downloaded. All 49 GitHub release tags matched their commits. The 47 bundles matched the SDK package and their checksums. Two repositories publish source. This intervention changed no ticket, decision or installed agent.",
+      "nextOwner": "Headquarters operator",
+      "source": "glimmer-studios-stackfall-d532c870-2026-12-29-ticket-16.releases.md"
+    },
+    {
+      "id": "16-installed-agents",
+      "observedAt": "2026-12-30T08:07:12Z",
+      "from": "Operator",
+      "to": "Installed Agents",
+      "purpose": "Apply the verified releases through Headquarters",
+      "result": "Nine active employee installations and the Personal Assistant were Built, Active and enabled. The producer, technical director, director and chief of staff manifests changed only in version. No ticket retry, answer or scope change was submitted.",
+      "nextOwner": "Headquarters orchestration",
+      "source": "Installed Agents and read-only AgentInstallations joined to AgentPackageVersions"
+    },
+    {
+      "id": "16-expiry-rebuild",
+      "observedAt": "2026-12-30T08:24:35Z",
+      "from": "Operator",
+      "to": "Headquarters",
+      "purpose": "Restart Debug with the synthetic stage policy fix",
+      "result": "The user rebuilt and restarted AppHost in Visual Studio. The operator did not change the ticket or request a retry.",
+      "nextOwner": "Headquarters orchestration",
+      "source": "API process and Debug assembly timestamps"
+    },
+    {
+      "id": "16-expiry-reconciled",
+      "observedAt": "2026-12-30T08:24:40.23205Z",
+      "from": "Headquarters",
+      "to": "Independent verification",
+      "purpose": "Settle the original expired QA lease",
+      "result": "One recovery event linked the original fault and work 87ea2b43-bdbf-42d5-b664-4a49871d60e3. The first attempt failed as infrastructure. The three-attempt quality policy scheduled backoff until 08:25:10.941674Z.",
+      "nextOwner": "Headquarters dispatch",
+      "source": "review.verification.expiry-reconciled and WorkExecutionAttempts"
+    },
+    {
+      "id": "16-configuration-stop",
+      "observedAt": "2026-12-30T08:25:12.164901Z",
+      "from": "Headquarters",
+      "to": "Gabriel",
+      "purpose": "Check readiness before issuing another measurement",
+      "result": "Dispatch reported an authority change. The retained revisions, publication and assigned installations matched. QA had revision 1 applied and revision 2 desired. The old refresh had expired before claim. No second attempt was created.",
+      "nextOwner": "Headquarters dispatch",
+      "source": "work.owner.alerted, WorkStageExecutions, AgentInstallations and configuration work 981377f9-01c4-4fa4-8487-ad9a024801c2"
+    },
+    {
+      "id": "16-qa-refresh",
+      "observedAt": "2026-12-30T08:34:36.855995Z",
+      "from": "Rohan",
+      "to": "Headquarters",
+      "purpose": "Acknowledge the pending installation configuration",
+      "result": "The replacement runtime applied revision 2. Current and desired revisions matched. The retained dispatch stop remained in place on the previous API build.",
+      "nextOwner": "Headquarters orchestration",
+      "source": "ConfigurationUpdate for revision 2 and AgentInstallations"
+    }
+  ]
+}

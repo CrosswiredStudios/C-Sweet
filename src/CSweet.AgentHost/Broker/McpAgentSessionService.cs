@@ -109,6 +109,9 @@ public sealed class McpAgentSessionService(
                 x.AgentInstallationId == installation.Id &&
                 x.Kind == CSweet.Domain.Setup.AgentWorkKind.ConfigurationUpdate &&
                 x.SourceId == revision &&
+                // A disconnected runtime may leave expired work pending until the first claim.
+                // It cannot acknowledge this revision on the replacement runtime.
+                x.DeadlineAt > now &&
                 (x.Status == AgentWorkStatus.Pending || x.Status == AgentWorkStatus.Leased),
                 cancellationToken);
             if (!refreshAlreadyQueued)

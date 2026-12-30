@@ -9,6 +9,7 @@ using CSweet.Domain.Setup;
 using CSweet.Application.Setup;
 using CSweet.Contracts.Plugins;
 using CSweet.Infrastructure.Persistence;
+using CSweet.Infrastructure.WorkManagement;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Shared = CSweet.WorkManagement.Contracts;
@@ -949,8 +950,10 @@ public sealed partial class AgentWorkInbox(
             {
                 var policy = await db.WorkOrchestrationPolicyRevisions.Include(x => x.Stages)
                     .SingleAsync(x => x.Id == sprint.PolicyRevisionId, token);
-                willRetry = !AgentWorkFailure.IsNonRetryable(error) && stage.Attempts.Count < policy.Stages.Single(x => x.Key == stage.StageKey).MaximumAttempts &&
-                    error != CSweet.Infrastructure.WorkManagement.AgentTicketFeedback.RepeatedIssueError;
+                willRetry = !AgentWorkFailure.IsNonRetryable(error) &&
+                    error != AgentTicketFeedback.RepeatedIssueError &&
+                    WorkOrchestrator.RetryAttemptCount(stage) <
+                        policy.Stages.Single(x => x.Key == WorkOrchestrator.PolicyKey(stage)).MaximumAttempts;
             }
         }
         CSweet.Infrastructure.WorkManagement.AgentTicketFeedback.FailureEvidence? evidence = null;
@@ -1091,12 +1094,41 @@ public sealed partial class AgentWorkInbox(
         return payload.RootElement.Clone();
     }
 
+    // After the absolute deadline no replacement runtime is admitted for this work.
+    // Stage reconciliation owns the surrounding save, including the existing retry policy.
+    internal async Task<AgentWorkState> ReconcileExecutionAsync(Guid workId, CancellationToken ct)
+    {
+        var item = await db.AgentWorkItems.AsNoTracking().SingleAsync(x => x.Id == workId, ct);
+        if (item.Status is not (AgentWorkStatus.Pending or AgentWorkStatus.Leased) ||
+            item.DeadlineAt > timeProvider.GetUtcNow()) return State(item);
+        var now = await db.LeaseTimeAsync(timeProvider, ct);
+        var expired = await db.AgentWorkItems.Include(x => x.Attempts).SingleAsync(x => x.Id == workId, ct);
+        if (expired.Status is not (AgentWorkStatus.Pending or AgentWorkStatus.Leased) ||
+            expired.DeadlineAt > now) return State(expired);
+        var leased = expired.Status == AgentWorkStatus.Leased;
+        foreach (var attempt in expired.Attempts.Where(a => a.FinishedAt == null))
+        {
+            attempt.FinishedAt = now;
+            attempt.Error = LeaseExpiredError;
+        }
+        expired.Status = AgentWorkStatus.DeadLetter;
+        expired.LastError = leased ? PriorRuntimeLeaseExpired : DeadlineElapsedBeforeClaimReason;
+        await RecordTicketFailureAsync(expired, expired.AttemptCount, expired.LastError, now, ct);
+        AgentRuntimeMetrics.Work("dead_lettered", expired.Kind);
+        return State(expired);
+    }
+
     public async Task<AgentWorkState> ReadStateAsync(
         Guid workId,
         CancellationToken cancellationToken)
     {
         var item = await db.AgentWorkItems.AsNoTracking()
             .SingleAsync(x => x.Id == workId, cancellationToken);
+        return State(item);
+    }
+
+    private AgentWorkState State(AgentWorkItem item)
+    {
         AgentWorkCompletion? completion = null;
         if (item.ProtectedResult is not null)
             completion = JsonSerializer.Deserialize<AgentWorkCompletion>(

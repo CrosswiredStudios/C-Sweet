@@ -8,7 +8,7 @@ namespace CSweet.GameRoleWorkflow.Tests;
 
 public sealed class WorkInputInferenceTests
 {
-    private sealed class LiveInputTheoryAttribute : TheoryAttribute
+    internal sealed class LiveInputTheoryAttribute : TheoryAttribute
     {
         public LiveInputTheoryAttribute()
         {
