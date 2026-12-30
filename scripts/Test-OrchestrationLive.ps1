@@ -10,6 +10,7 @@ param(
     [Parameter(ParameterSetName = 'Reports')][switch]$P2Archive,
     [Parameter(ParameterSetName = 'Reports')][switch]$P3Archive,
     [Parameter(ParameterSetName = 'Reports')][switch]$P6Archive,
+    [Parameter(ParameterSetName = 'Reports')][switch]$P7Archive,
     [string]$GameDirectorRepositoryRoot = '',
     [string]$SourceRepositoriesRoot = (Split-Path (Split-Path $PSScriptRoot -Parent) -Parent)
 )
@@ -38,6 +39,13 @@ $checks = [ordered]@{
             'FreshTeamSprintJourneyTests.Live_returned_plan_isolates_a_retained_queue_during_pickup',
             'FreshTeamSprintJourneyTests.Live_P7_links_existing_work_without_an_empty_sprint',
             'FreshTeamSprintJourneyTests.Live_P7_plans_independent_document_increments',
+            'FreshTeamSprintJourneyTests.Live_P8_QA_checks_the_delivered_rules_before_closure',
+            'FreshTeamSprintJourneyTests.Live_P8_QA_returns_the_wrong_score_rule',
+            'FreshTeamSprintJourneyTests.Live_P8_independent_peer_checks_the_same_delivery',
+            'FreshTeamSprintJourneyTests.Live_P8_QA_checks_deployment_readback',
+            'ProjectLifecycleJourneyTests.Live_manager_selects_and_reviews_demo_gates(scenario: "legacy", expected: "Pending")',
+            'ProjectLifecycleJourneyTests.Live_manager_selects_and_reviews_demo_gates(scenario: "ticket", expected: "Approved")',
+            'ProjectLifecycleJourneyTests.Live_manager_selects_and_reviews_demo_gates(scenario: "missing", expected: "Pending")',
             'FreshTeamSprintJourneyTests.Live_producer_separates_reminders_from_the_release_decision',
             'FreshTeamSprintJourneyTests.Live_director_separates_reminders_from_the_release_decision',
             'FreshTeamSprintJourneyTests.Live_software_report_reaches_independent_QA',
@@ -110,7 +118,49 @@ function Assert-OrchestrationLiveReport([string]$directory, [string]$key) {
     Write-Host "Verified $count distinct passing cases in $key.trx"
 }
 
+function Assert-TargetReport([string]$directory) {
+    $report = Get-Content (Join-Path $directory 'deployment.json') -Raw | ConvertFrom-Json
+    $seen = $report.observations
+    if ($report.target -cnotmatch '^csweet-t14-[a-f0-9]{12}$' -or
+        $report.unacknowledgedProvider -cne $report.receipts[1].provider -or
+        $report.receipts.Count -ne 5 -or @($report.receipts.route | Sort-Object -Unique).Count -ne 1 -or
+        @($report.receipts.image | Sort-Object -Unique).Count -ne 3 -or
+        ($report.receipts.mode -join ',') -cne 'normal,normal,bypass,normal,normal') {
+        throw 'The deployment report does not identify the isolated target and release sequence.'
+    }
+    foreach ($item in $report.receipts) {
+        if ($item.route -notmatch '^127\.0\.0\.1:[0-9]+$' -or $item.image -cnotmatch '^sha256:[a-f0-9]{64}$' -or
+            $item.provider -cnotmatch '^[a-f0-9]{64}$' -or $item.source -cnotmatch '^[a-f0-9]{64}$' -or
+            $item.commit -cnotmatch '^(?:[a-f0-9]{40}|[a-f0-9]{64})$') { throw 'Missing deployment identity.' }
+    }
+    $observed = @{ old = 0; initial = 1; restart = 1; misconfigured = 2; rollback = 3; recovered = 4 }
+    foreach ($name in $observed.Keys) {
+        $sample = $seen.$name
+        $expected = if ($name -in 'old','initial','restart','misconfigured') { 1 } else { $observed[$name] }
+        $correct = $name -in 'initial','restart','recovered'
+        $rows = if ($correct) { 'start,inside,end' } else { 'before,start,inside,end,after' }
+        if ($sample.ready -ne $true -or $sample.denied -ne 403 -or $sample.priorCount -ne 5 -or
+            $sample.image -cne $report.receipts[$observed[$name]].image -or
+            $sample.expected -cne $report.receipts[$expected].image -or
+            ($sample.rows -join ',') -cne $rows -or $sample.passed -ne $correct) {
+            throw "Deployment readback failed for $name."
+        }
+    }
+    if (!$report.cleanup -or !$seen.initial.passed -or !$seen.restart.passed -or !$seen.recovered.passed -or
+        $seen.old.passed -ne $false -or $seen.misconfigured.passed -ne $false -or
+        $seen.old.image -eq $seen.old.expected -or $seen.rollback.image -ne $seen.old.image -or
+        $seen.misconfigured.image -ne $seen.initial.image -or $seen.recovered.image -eq $seen.initial.image -or
+        @($report.receipts.provider | Sort-Object -Unique).Count -ne 5 -or
+        ($report.receipts.operation -join ',') -ne 'control,promotion,misconfigured,rollback,recovery') {
+        throw 'Incomplete deployment, recovery or cleanup evidence.'
+    }
+}
+
 if ($PSCmdlet.ParameterSetName -eq 'Reports') {
+    if ($P7Archive -and ($P6Archive -or $P1Archive -or $P2Archive -or $P3Archive)) { throw 'Select one archive.' }
+    if ($P7Archive -or $P6Archive -or $P1Archive -or $P2Archive -or $P3Archive) {
+        $checks.workflow.cases = @($checks.workflow.cases | Where-Object { $_ -notlike '*Live_P8_*' -and $_ -notlike 'ProjectLifecycleJourneyTests.*' })
+    } else { Assert-TargetReport $VerifyReports }
     if ($P6Archive -and ($P1Archive -or $P2Archive -or $P3Archive)) { throw 'Select only one historical phase.' }
     if ($P6Archive -or $P1Archive -or $P2Archive -or $P3Archive) {
         $checks.workflow.cases = @($checks.workflow.cases | Where-Object { $_ -notlike '*Live_P7_*' })
@@ -191,6 +241,10 @@ foreach ($key in $checks.Keys) {
 $available = Invoke-RestMethod "$endpoint/models" -MaximumRedirection 0 -TimeoutSec 15
 if ($available.data.id -cnotcontains $Model) { throw 'The requested model is unavailable.' }
 Write-Host "Recording $Model results in $run"
+$deployment = Join-Path $run 'deployment.json'
+& python -B (Join-Path $PSScriptRoot 'test-delivery-target.py') $deployment
+if ($LASTEXITCODE) { throw "Deployment exercise failed. Inspect $deployment before proceeding." }
+Assert-TargetReport $run
 $failures = @()
 foreach ($key in $checks.Keys) {
     $suite = $checks[$key]
@@ -198,15 +252,15 @@ foreach ($key in $checks.Keys) {
     $prefixes = switch ($key) {
         'qa' { 'CSWEET_QA_IMAGE_LIVE','CSWEET_RECORD' }
         'sdk' { 'CSWEET_REVIEW' }
-        'workflow' { 'CSWEET_CORRECTION','CSWEET_NEON_CHECKPOINT','CSWEET_RECOVERY' }
+        'workflow' { 'CSWEET_CORRECTION','CSWEET_NEON_CHECKPOINT','CSWEET_RECOVERY','CSWEET_GATE' }
     }
     foreach ($prefix in $prefixes) {
         $urlKey = if ($key -eq 'sdk') { 'CSWEET_REVIEW_MODEL_URL' } else { "${prefix}_URL" }
         $envArgs += @('--environment', "$urlKey=$endpoint", '--environment', "${prefix}_MODEL=$Model")
     }
     if ($key -eq 'workflow') {
-        $envArgs += @('--environment', "CSWEET_REVIEW_INPUT=$planning", '--environment', 'CSWEET_NEON_CHECKPOINT_MODE=live',
-            '--environment', 'CSWEET_NEON_CHECKPOINT_OUTPUT_TOKENS=8192')
+        $envArgs += @('--environment', "CSWEET_DEPLOYMENT_REPORT=$deployment", '--environment', "CSWEET_REVIEW_INPUT=$planning", '--environment', 'CSWEET_NEON_CHECKPOINT_MODE=live',
+            '--environment', 'CSWEET_NEON_CHECKPOINT_OUTPUT_TOKENS=8192', '--environment', 'CSWEET_GATE_OUTPUT_TOKENS=8192')
     }
     $methods = $suite.cases | ForEach-Object { $_.Split('(')[0] } | Sort-Object -Unique
     $filter = ($methods | ForEach-Object { "FullyQualifiedName~$_" }) -join '|'

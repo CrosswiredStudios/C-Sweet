@@ -73,6 +73,7 @@ public sealed class PlanningLifecycleJourneyTests
     public async Task SprintReworkAndAcceptanceLeadToOneExplicitFinalProductAndEvidenceBoundClosure()
     {
         await using var f=await HierarchicalDeliveryServiceTests.Fixture.Create(true);
+        f.AcceptDocument = true;
         await HierarchicalTaskRuntimeTests.RunJourney(f,true);
         Assert.Contains(await f.Db.AgentPlatformEventOutbox.ToListAsync(),e=>e.EventType==WorkstreamEventNames.SprintChangedV1);
         for(var i=0;i<12;i++) {
@@ -115,6 +116,8 @@ public sealed class PlanningLifecycleJourneyTests
             .RegisterCapability<ControlWorkDeliveryPlanRequest,WorkDeliveryPlanResponse>(WorkDeliveryCapabilities.Control,(r,ct)=>f.Service.ControlAsync(f.Org,f.Manager.Id,r,ct))
             .RegisterCapability<ReadWorkDeliveryPlansRequest,IReadOnlyList<WorkDeliveryPlanResponse>>(WorkDeliveryCapabilities.Read,(r,ct)=>f.Service.ReadAsync(f.Org,f.Manager.Id,r,ct));
         var approved=new WorkApprovedSource(sourceId,revisionId,digest);
+        (await f.Db.Workstreams.SingleAsync(p=>p.Id==f.Project)).Outcome="Requirement works";
+        await f.Db.SaveChangesAsync();
         var specification=new FinalProductSpecification(f.Project,f.Board.Id,f.Manager.Id,digest,new(["Deliver requirement"],["Requirement works"]),
             [increment.Scopes.Single(s=>s.Scope=="Release").TicketWorkflow!.TicketId],[],
             [new("assess-product","review",new("assess-product","Human",f.Technical.Id))]) {CompletionSource=approved};
@@ -122,15 +125,22 @@ public sealed class PlanningLifecycleJourneyTests
         var proof=new WorkstreamDeliveryCompletion(final.Id,final.ScopeRevision,approved);
         var project=await f.Db.Workstreams.SingleAsync(p=>p.Id==f.Project);
         await Assert.ThrowsAsync<InvalidOperationException>(()=>WorkstreamDeliveryCompletionValidator.ValidateAsync(f.Db,project,proof,default));
-        project.Outcome="Requirement works";
-        await f.Db.SaveChangesAsync();
+
         var completionService=new WorkstreamDeliveryCompletionService(f.Db,TimeProvider.System,f.Service);
         var complete=new CompleteWorkstreamDeliveryRequest(f.Project,project.Revision,proof,"verified-project-close");
         await Assert.ThrowsAsync<UnauthorizedAccessException>(()=>completionService.CompleteAsync(f.Org,f.Author.Id,complete,default));
         await Assert.ThrowsAsync<InvalidOperationException>(()=>completionService.CompleteAsync(f.Org,f.Manager.Id,complete,default));
         f.PlanId=final.Id;await f.Service.PulseAsync();await f.Approve((await f.Read()).Executions.Single());await f.Service.PulseAsync();
         Assert.Equal("Completed",(await f.Read()).Status);
-        await WorkstreamDeliveryCompletionValidator.ValidateAsync(f.Db,project,proof,default);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => WorkstreamDeliveryCompletionValidator.ValidateAsync(f.Db,project,proof,default));
+        Assert.True((await WorkstreamDeliveryCompletionValidator.ValidateAsync(f.Db,project,proof,default,f.Service)).Satisfied);
+        // A board full of completed tickets cannot cover a criterion added after this plan was frozen.
+        var originalCriteria = project.SuccessCriteriaJson;
+        project.SuccessCriteriaJson = """["The score is saved when a life is lost"]""";
+        await f.Db.SaveChangesAsync();
+        await Assert.ThrowsAsync<InvalidOperationException>(()=>completionService.CompleteAsync(f.Org,f.Manager.Id,complete,default));
+        project.SuccessCriteriaJson = originalCriteria;
+        await f.Db.SaveChangesAsync();
         var service = new WorkOutcomeService(f.Db,TimeProvider.System,f.Service);
         Task<WorkOutcomePage> ReadOutcomes() => service.ReadAsync(project,new(f.Project),true,default);
         var before = await ReadOutcomes();
@@ -148,6 +158,16 @@ public sealed class PlanningLifecycleJourneyTests
         Assert.True(verified.Status=="Verified",string.Join(", ", verified.Reasons));
         Assert.Equal(f.Technical.Id,Assert.Single(verified.Evidence).ReviewerId);
         Assert.True((await WorkstreamDeliveryCompletionValidator.ValidateAsync(f.Db,project,proof,default,f.Service)).Satisfied);
+        var late = new CSweet.Domain.WorkManagement.WorkDeliveryFinding { Id=Guid.NewGuid(), OrganizationId=f.Org,
+            PlanId=increment.Id, ExecutionId=increment.Executions.First().Id, Summary="New blocking evidence", FindingDigest="late" };
+        var concurrent = new WorkstreamDeliveryCompletionService(f.Db, TimeProvider.System,
+            new DuringInspection(f.Service, async () => { f.Db.Add(late); await f.Db.SaveChangesAsync(); }));
+        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(()=>concurrent.CompleteAsync(f.Org,f.Manager.Id,complete,default));
+        Assert.Empty(await f.Db.WorkDeliveryMutationReceipts.Where(r=>r.Operation=="project-completion").ToListAsync());
+        await Assert.ThrowsAsync<InvalidOperationException>(()=>completionService.CompleteAsync(f.Org,f.Manager.Id,complete,default));
+        late.Status = "Resolved";
+        late.ResolutionEvidence = "Verified for the current revision";
+        await f.Db.SaveChangesAsync();
         var original = attempt.ResultJson;
         var outcome = JsonSerializer.Deserialize<WorkExecutionOutcomeV1>(original!,Json)!;
         var result = outcome.Output.Deserialize<WorkDeliveryReviewResult>(Json)!;
@@ -188,15 +208,53 @@ public sealed class PlanningLifecycleJourneyTests
         participation.RemovedAt=DateTimeOffset.UtcNow;await f.Db.SaveChangesAsync();
         await Assert.ThrowsAsync<UnauthorizedAccessException>(()=>completionService.CompleteAsync(f.Org,f.Manager.Id,complete,default));
         participation.RemovedAt=null;await f.Db.SaveChangesAsync();
+        await Assert.ThrowsAsync<InvalidOperationException>(()=>completionService.CompleteAsync(f.Org,f.Manager.Id,complete,default));
+        Assert.Empty(await f.Db.WorkOutcomeRecords.Where(x=>x.Key==WorkOutcomeService.AcceptanceKey).ToListAsync());
+        var revisedPolicy = policy with { Rule = WorkOutcomePolicy.All, Quorum = null, RequiredStageIds = [stage.Id] };
+        var superseding = new WorkstreamDecisionRecord { Id=Guid.NewGuid(), OrganizationId=f.Org,WorkstreamId=f.Project,
+            TypeKey=WorkOutcomePolicy.DecisionType,AuthorityRuleKey=WorkOutcomePolicy.Authority,Status=DecisionStatuses.Decided,
+            SelectedOptionId="quorum",DecidedByOrganizationUserId=f.Technical.Id,TypeDataJson=JsonSerializer.Serialize(revisedPolicy,Json),
+            Revision=1, SupersedesDecisionId=decision.Id };
+        decision.SupersededByDecisionId=superseding.Id;
+        f.Db.WorkstreamDecisions.Add(superseding);
+        await f.Db.SaveChangesAsync();
+        var updated=await service.ReconcileAsync(f.Org,f.Manager.Id,new(f.Project,(await ReadOutcomes()).Basis,
+            [link with {Decision=new(superseding.Id,1)}],"authorized-revision"),default);
+        Assert.True(updated.Applied);
         var closed=await completionService.CompleteAsync(f.Org,f.Manager.Id,complete,default);
         var closedEvent = await f.Db.AgentPlatformEventOutbox.SingleAsync(x=>x.IdempotencyKey.StartsWith("delivery-completed:"));
-        Assert.Contains("missing-review",closedEvent.DataJson);
+        Assert.DoesNotContain("missing-review",closedEvent.DataJson);
+        var proofRow = Assert.Single(await f.Db.WorkOutcomeRecords.Where(x=>x.Key==WorkOutcomeService.AcceptanceKey).ToListAsync());
+        var receipt=JsonSerializer.Deserialize<DeliveryAcceptance>(proofRow.DataJson,Json)!;
+        Assert.Equal(candidate.Digest,receipt.Candidate.Digest);
+        Assert.Equal(attempt.Id,Assert.Single(Assert.Single(receipt.Outcomes).Evidence).AttemptId);
         Assert.True(closed.Applied);Assert.Equal(WorkstreamStatus.Completed,project.Status);Assert.Equal(lifecycleStage,project.LifecycleStage);
         Assert.Equal(closed.Revision,(await completionService.CompleteAsync(f.Org,f.Manager.Id,complete,default)).Revision);
         Assert.Single(await f.Db.WorkDeliveryMutationReceipts.Where(r=>r.Operation=="project-completion").ToListAsync());
+        var unavailable = new DeliveryAcceptanceReview(f.Db, TimeProvider.System,
+            new DuringInspection(f.Service, () => throw new TimeoutException("Repository unavailable")));
+        await Assert.ThrowsAsync<TimeoutException>(() => unavailable.CheckAsync(f.Org,f.Project,project.Revision,default));
+        Assert.False(await f.Db.WorkOutcomeRecords.AnyAsync(x => x.Key == WorkOutcomeService.ReviewKey));
+        Assert.False(await f.Db.AgentPlatformEventOutbox.AnyAsync(x => x.IdempotencyKey.StartsWith("acceptance-review:")));
+        var monitor = new DeliveryAcceptanceReview(f.Db,TimeProvider.System,f.Service);
+        Assert.False(await monitor.CheckAsync(f.Org,f.Project,project.Revision,default));
         (await f.Db.CoreArtifacts.SingleAsync(a=>a.Id==sourceId)).AcceptedRevisionId=Guid.NewGuid();await f.Db.SaveChangesAsync();
+        Assert.True(await monitor.CheckAsync(f.Org,f.Project,project.Revision,default));
+        Assert.False(await monitor.CheckAsync(f.Org,f.Project,project.Revision,default));
+        Assert.Single(await f.Db.AgentPlatformEventOutbox.Where(x=>x.IdempotencyKey.StartsWith("acceptance-review:")).ToListAsync());
+        Assert.Equal(proofRow.DataJson, (await f.Db.WorkOutcomeRecords.AsNoTracking().SingleAsync(x=>x.Key==WorkOutcomeService.AcceptanceKey)).DataJson);
         Assert.Contains("source-changed-or-revoked", Assert.Single((await ReadOutcomes()).Outcomes).Reasons);
         await Assert.ThrowsAsync<InvalidOperationException>(()=>WorkstreamDeliveryCompletionValidator.ValidateAsync(f.Db,project,proof,default));
+    }
+
+    private sealed class DuringInspection(IOutcomeCandidateCheck inner, Func<Task> onRead) : IOutcomeCandidateCheck
+    {
+        public async Task CheckAsync(CSweet.Domain.WorkManagement.WorkDeliveryPlan plan,
+            CSweet.Domain.WorkManagement.WorkDeliveryExecution execution, CancellationToken ct)
+        {
+            await inner.CheckAsync(plan,execution,ct);
+            await onRead();
+        }
     }
 
     private sealed class Audit:IAuditEventWriter

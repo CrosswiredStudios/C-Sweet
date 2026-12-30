@@ -17,7 +17,7 @@ public sealed class WorkstreamDeliveryCompletionService(CSweetDbContext db,TimeP
     {
         if(string.IsNullOrWhiteSpace(request.IdempotencyKey)||request.IdempotencyKey.Length>200)
             throw new ArgumentException("Provide a bounded completion command key.");
-        await using var tx=db.Database.IsRelational()?await db.Database.BeginTransactionAsync(IsolationLevel.Serializable,ct):null;
+        await using var tx=db.Database.IsRelational()?await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted,ct):null;
         await new ProjectWorkPolicy(db,clock).LockAsync(org,ct);
         var project=await db.Workstreams.SingleAsync(p=>p.Id==request.WorkstreamId&&p.OrganizationId==org,ct);
         if(project.AccountableManagerOrganizationUserId!=actorId||!await db.CoreOrganizationUsers.AnyAsync(p=>p.Id==actorId&&p.OrganizationId==org&&p.IsActive&&p.ArchivedAt==null,ct)||
@@ -34,6 +34,7 @@ public sealed class WorkstreamDeliveryCompletionService(CSweetDbContext db,TimeP
         if(project.Status is WorkstreamStatus.Cancelled or WorkstreamStatus.Completed)
             throw new InvalidOperationException("A terminal project cannot be reopened or completed by another delivery command.");
         var coverage = await WorkstreamDeliveryCompletionValidator.ValidateAsync(db,project,request.Evidence,ct,candidates,clock);
+        new WorkOutcomeService(db,clock,candidates).RecordAcceptance(project, actorId, coverage);
         var now=clock.GetUtcNow();project.Status=WorkstreamStatus.Completed;project.Revision++;project.UpdatedAt=now;
         db.ProjectManagerReservations.RemoveRange(await db.ProjectManagerReservations.Where(r=>r.WorkstreamId==project.Id).ToListAsync(ct));
         db.WorkDeliveryMutationReceipts.Add(new(){Id=Guid.NewGuid(),OrganizationId=org,ActorId=actorId,PlanId=request.Evidence.PlanId,

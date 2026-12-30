@@ -613,6 +613,8 @@ public static class DependencyInjection
         builder.Services.AddScoped<CSweet.Infrastructure.WorkManagement.OverviewIssueReader>();
         builder.Services.AddScoped<CSweet.Infrastructure.WorkManagement.WorkIssueCommissionDispatcher>();
         builder.Services.AddHostedService<CSweet.Infrastructure.WorkManagement.WorkIssueDispatchWorker>();
+        builder.Services.AddScoped<DeliveryAcceptanceReview>();
+        builder.Services.AddHostedService<DeliveryAcceptanceReviewWorker>();
         builder.Services.AddScoped<ProjectHealthReader>();
         builder.Services.AddScoped<ProjectHealthService>();
         builder.Services.AddScoped<CurrentActivityFeedReader>();

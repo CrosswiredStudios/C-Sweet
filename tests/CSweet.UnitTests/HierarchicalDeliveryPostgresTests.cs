@@ -16,8 +16,10 @@ public sealed class HierarchicalDeliveryPostgresTests
     {
         var settings = new NpgsqlConnectionStringBuilder(Environment.GetEnvironmentVariable("CSWEET_COMPUTE_TEST_DATABASE"));
         Assert.Contains(settings.Host, new[] { "localhost", "127.0.0.1", "::1" });
-        settings.Database = "delivery_test_" + Guid.NewGuid().ToString("N"); settings.Pooling = false;
-        var options = new DbContextOptionsBuilder<CSweetDbContext>().UseNpgsql(settings.ConnectionString).Options;
+        settings.Database = "delivery_test_" + Guid.NewGuid().ToString("N");
+        settings.Pooling = true;
+        await using var source = NpgsqlDataSource.Create(settings.ConnectionString);
+        var options = new DbContextOptionsBuilder<CSweetDbContext>().UseNpgsql(source).Options;
         await using var f = new HierarchicalDeliveryServiceTests.Fixture(artifact, options);
         try
         {

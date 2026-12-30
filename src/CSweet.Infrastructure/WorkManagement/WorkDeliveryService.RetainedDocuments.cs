@@ -7,6 +7,30 @@ namespace CSweet.Infrastructure.WorkManagement;
 
 public sealed partial class WorkDeliveryService
 {
+    // A final release can reference earlier accepted release tickets from different plans.
+    // Carry their exact documents into the reviewed candidate instead of silently reviewing an empty set.
+    private async Task IncludeFinalDocumentsAsync(WorkDeliveryPlan plan, HashSet<Guid> inputs,
+        List<WorkDeliveryDocumentCandidate> documents, CancellationToken ct)
+    {
+        var prior = await db.WorkDeliveryPlans.AsNoTracking().Include(p => p.Executions)
+            .Where(p => p.OrganizationId == plan.OrganizationId && p.WorkstreamId == plan.WorkstreamId &&
+                p.Id != plan.Id && p.Status == "Completed").ToArrayAsync(ct);
+        foreach (var parent in prior)
+        foreach (var scope in Scopes(parent).Where(s => s.TicketWorkflow != null && inputs.Contains(s.TicketWorkflow.TicketId)))
+        {
+            var accepted = parent.Executions.SingleOrDefault(e => e.Scope == scope.Scope && e.WorkItemId == scope.ItemId &&
+                e.Status == "Completed" && e.ScopeRevision == parent.ScopeRevision);
+            if (accepted == null || Candidate(accepted) is not { } candidate)
+                throw new InvalidOperationException("The selected release input has no accepted result.");
+            foreach (var doc in candidate.Documents)
+            {
+                if (documents.Any(d => d.ItemId == doc.ItemId && d != doc))
+                    throw new InvalidOperationException("Select one current document revision for each delivery.");
+                if (!documents.Contains(doc)) documents.Add(doc);
+            }
+        }
+    }
+
     // A corrective release keeps the old workflow tickets as evidence. Those tickets
     // belong to the rejected plan, so walking only the new plan stops at their IDs.
     private async Task IncludeRetainedDocumentsAsync(WorkDeliveryPlan plan, WorkDeliveryExecution execution,

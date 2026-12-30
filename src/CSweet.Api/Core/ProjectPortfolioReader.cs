@@ -189,6 +189,9 @@ internal static class ProjectPortfolioReader
                 .Select(a => new { a.WorkstreamId, a.Id, a.Title }).First()).ToListAsync(token);
         var buildProjects = await db.Set<PipelineRun>().Where(r => ids.Contains(r.WorkstreamId) && r.Status == "Succeeded" &&
             r.BuildId != null).Select(r => r.WorkstreamId).Distinct().ToListAsync(token);
+        var receipts = await db.WorkOutcomeRecords.AsNoTracking().Where(r => r.OrganizationId == org &&
+            ids.Contains(r.WorkstreamId) && (r.Key == WorkOutcomeService.AcceptanceKey || r.Key == WorkOutcomeService.ReviewKey))
+            .Select(r => new { r.WorkstreamId, r.Revision, r.Key, r.CreatedAt }).ToListAsync(token);
         var result = new List<ProjectPortfolioItem>();
         foreach (var p in projects)
         {
@@ -197,6 +200,10 @@ internal static class ProjectPortfolioReader
                 ? (await ProjectBuildCatalog.ReadAsync(db, org, p.Id, token, latestOnly: true)).FirstOrDefault() : null;
             result.Add(p with
             {
+                VerifiedDeliveryAt = receipts.FirstOrDefault(r => r.WorkstreamId == p.Id &&
+                    r.Revision == p.Revision && r.Key == WorkOutcomeService.AcceptanceKey)?.CreatedAt,
+                DeliveryNeedsReview = receipts.Any(r => r.WorkstreamId == p.Id &&
+                    r.Revision == p.Revision && r.Key == WorkOutcomeService.ReviewKey),
                 CanChangeIcon = actor.EmployeeType == EmployeeType.Human && actor.ArchivedAt == null &&
                     (admin || actor.Id == p.AccountableManagerOrganizationUserId),
                 HasGenAiProvider = provider, Usage = admin ? Total(byProject[p.Id]) : null,

@@ -147,7 +147,7 @@ $platform = @{
     'BootstrapTeamRosterTests' = 14
     'TrustedMergeOutputSurvivesPersistenceAndScopedBrokerRead' = 3
     'ProfileArtifactMetadataTests' = 9
-    'WorkOutcomeTests' = 14
+    'WorkOutcomeTests' = 15
     'PlanningLifecycleJourneyTests' = 4
     'ProjectIntakeMigrationTests' = 2
     'Queue_policy_rejects_unrunnable_exits' = 1
@@ -185,6 +185,9 @@ if ($IncludePostgres) {
     $platform['ReviewPatchPublicationTests'] = 5
     $platform['OrchestrationIsolationPostgresTests'] = 1
     $platform['WorkOutcomePostgresTests'] = 3
+    $platform['FreshPlanningPostgresJourneyTests'] = 3
+    $platform['DeliveryCorrectionPostgresTests'] = 1
+    $platform['HierarchicalDeliveryPostgresTests'] = 5
     $platform['WorkEvidencePostgresTests'] = 2
     $platform['WorkSchedulingPostgresTests'] = 11
     $platform['AgentPlatformEventDispatcherTests'] = 15
@@ -199,6 +202,10 @@ if ($IncludePostgres) {
     Write-Host 'The concurrent PostgreSQL gate requires -IncludePostgres. This run covers portable checks only.'
 }
 $journeys = @{
+    'P8_final_review_binds_the_full_request_after_restart' = 4
+    'P8_managed_acceptance_uses_the_same_proof_as_direct_completion' = 1
+    'Completed_work_reviews_only_current_evidence_once_across_restart' = 7
+    'Retained_game_reconciles_verified_phases_once_after_restart' = 7
     'AuthorSource_access_follows_the_lease_and_recovers_the_original_stage_once' = 13
     'P3_manager_binds_only_the_reserved_direction_and_replays_once' = 2
     'Marcus_checks_the_stopped_session_then_asks_Gabriel_and_returns_to_the_pending_decision' = 2

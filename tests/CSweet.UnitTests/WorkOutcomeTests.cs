@@ -32,7 +32,7 @@ public sealed class WorkOutcomeTests
             SuccessCriteriaJson = """["Preserve the score","Support keyboard controls"]""" });
         db.WorkstreamProfileDefinitions.Add(new() { Id = Guid.NewGuid(), Key = "arcade", Version = 1,
             MetadataSchemaJson = "{}", DefinitionDigest = "approved",
-            DefinitionJson = """{"lifecycle":{"stages":[{"key":"Delivery"},{"key":"Completed"}],"transitions":[{"from":"Delivery","to":"Completed"}]}}""" });
+            DefinitionJson = """{"lifecycle":{"stages":[{"key":"Delivery"},{"key":"Completed"},{"key":"Cancelled"}],"transitions":[{"from":"Delivery","to":"Completed"},{"from":"Delivery","to":"Cancelled"}]}}""" });
         await db.SaveChangesAsync();
         return db;
     }
@@ -214,14 +214,24 @@ public sealed class WorkOutcomeTests
     }
 
     [Fact]
-    public async Task Legacy_managed_closure_observes_missing_evidence_without_changing_status_rules()
+    public async Task Managed_closure_cannot_bypass_final_review_with_a_lifecycle_change()
     {
         await using var db = await Seed();
-        await Change(db, new { lifecycleStage = "Completed" });
-        Assert.Equal(WorkstreamStatus.Completed, (await db.Workstreams.SingleAsync()).Status);
-        var wake = JsonSerializer.Deserialize<GenericResourceEvent>((await db.AgentPlatformEventOutbox.SingleAsync()).DataJson, Web)!;
-        Assert.Contains("missing-final-candidate", JsonSerializer.Serialize(wake, Web));
-        Assert.Contains("no-coverage", JsonSerializer.Serialize(wake, Web));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Change(db, new { lifecycleStage = "Completed" }));
+        db.ChangeTracker.Clear();
+        Assert.NotEqual(WorkstreamStatus.Completed, (await db.Workstreams.SingleAsync()).Status);
+        Assert.Empty(await db.AgentPlatformEventOutbox.ToListAsync());
+        Assert.Empty(await db.WorkOutcomeRecords.ToListAsync());
+    }
+
+    [Fact]
+    public async Task Explicit_cancellation_releases_the_project_without_accepting_a_result()
+    {
+        await using var db = await Seed();
+        await Change(db, new { lifecycleStage = "Cancelled" });
+        Assert.Equal(WorkstreamStatus.Cancelled, (await db.Workstreams.SingleAsync()).Status);
+        Assert.Empty(await db.WorkOutcomeRecords.Where(x => x.Key == WorkOutcomeService.AcceptanceKey).ToListAsync());
+        Assert.Single(await db.AgentPlatformEventOutbox.ToListAsync());
     }
 
     [Theory]
