@@ -138,7 +138,7 @@ public sealed partial class InternalGitRepositoryStore(IOptions<InternalGitStora
                 }
                 var mergeBase = (await RunAsync(path, ["merge-base", targetRef, request.ExpectedSha!], cancellationToken)).Trim();
                 ValidateSha(mergeBase);
-                var changes = (await RunAsync(path, ["diff", "--no-ext-diff", "--no-textconv", "--name-only", "-z", mergeBase, request.ExpectedSha!, "--"], cancellationToken))
+                var changes = (await RunAsync(path, ["diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--name-only", "-z", mergeBase, request.ExpectedSha!, "--"], cancellationToken))
                     .Split('\0', StringSplitOptions.RemoveEmptyEntries);
                 var patch = await RunAsync(path, ["diff", "--no-ext-diff", "--no-textconv", mergeBase, request.ExpectedSha!, "--"], cancellationToken);
                 return new(request.Name!, [], [], changes, patch);

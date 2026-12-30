@@ -45,7 +45,7 @@ public sealed partial class InternalGitRepositoryStore
         {
             // Proof that the named commit is what the platform holds, with the same change list and
             // summary an inspection of an uploaded snapshot reports. Nothing is recorded.
-            var inspected = (await RunAsync(repository, ["diff", "--no-ext-diff", "--no-textconv", "--name-only", "-z", baseSha, tree, "--"], ct))
+            var inspected = (await RunAsync(repository, ["diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--name-only", "-z", baseSha, tree, "--"], ct))
                 .Split('\0', StringSplitOptions.RemoveEmptyEntries);
             if (request.PreviewIntegration && target != null && target != baseSha && inspected.Length > 0 &&
                 await PreviewIntegrationAsync(repository, baseSha, tree, target, ct, pushed) is { } preview)
@@ -58,12 +58,13 @@ public sealed partial class InternalGitRepositoryStore
         // Review the complete proposal against the integration target, as snapshot publication does.
         var reviewBase = target is null ? baseSha : (await RunAsync(repository, ["merge-base", target, baseSha], ct)).Trim();
         ValidateSha(reviewBase);
-        var changed = (await RunAsync(repository, ["diff", "--no-ext-diff", "--no-textconv", "--name-only", "-z", reviewBase, tree, "--"], ct))
+        var changed = (await RunAsync(repository, ["diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--name-only", "-z", reviewBase, tree, "--"], ct))
             .Split('\0', StringSplitOptions.RemoveEmptyEntries);
         // A correction assignment may start at an existing, unintegrated publication.
         // It remains a reviewable proposal when its tree adds changes to the integration target.
         if (pushed == baseSha && changed.Length == 0)
             throw new InvalidOperationException("The work branch holds no commits to publish.");
+        request.FileBoundary?.Verify(changed);
         var summary = await ReviewPatchAsync(repository, reviewBase, tree, changed, ct);
 
         var receipt = (await RunAsync(repository, ["for-each-ref", "--format=%(objectname)", receiptRef], ct)).Trim();

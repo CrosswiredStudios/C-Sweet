@@ -67,9 +67,9 @@ public sealed class OrchestrationBaselineTests
     }
 
     [Theory]
-    [InlineData("Write src/score.ts", null, true)]
-    [InlineData("Read src/score.ts without editing it", null, true)]
-    [InlineData("Write only src/score.tsx", null, true)]
+    [InlineData("Write src/score.ts", null, false)]
+    [InlineData("Read src/score.ts without editing it", null, false)]
+    [InlineData("Write only src/score.tsx", null, false)]
     [InlineData("Write src/paddle.ts", null, false)]
     [InlineData("Maintain the scoreboard", "src/score.ts", true)]
     [InlineData("Maintain the scoreboard", "src/score.tsx", false)]
@@ -91,15 +91,15 @@ public sealed class OrchestrationBaselineTests
                 new WorkTask { Id = peer, OrganizationId = org, BoardId = board, Kind = WorkItemKind.Task,
                     Title = note, Status = WorkTaskStatus.Ready, PlanningSpecificationJson = explicitTarget is null
                         ? null : Plan(new EvidenceWriteScope([explicitTarget], [Guid.NewGuid()])) });
+            if (conflict)
+            {
+                await Assert.ThrowsAsync<InvalidOperationException>(() => seed.SaveChangesAsync());
+                Assert.Empty(await seed.CoreWorkTasks.AsNoTracking().ToListAsync());
+                seed.CoreWorkTasks.Local.Single(t => t.Id == peer).Status = WorkTaskStatus.Completed;
+            }
             await seed.SaveChangesAsync();
         }
         await using var db = new CSweetDbContext(store);
-        if (conflict)
-        {
-            await Assert.ThrowsAsync<InvalidOperationException>(() => WorkEvidenceOwnership.ReadAsync(db, org, task, default));
-            (await db.CoreWorkTasks.SingleAsync(t => t.Id == peer)).Status = WorkTaskStatus.Completed;
-            await db.SaveChangesAsync();
-        }
         var scope = await WorkEvidenceOwnership.ReadAsync(db, org, task, default);
         Assert.NotNull(scope);
         scope.VerifyChanges(["src/score.ts"]);

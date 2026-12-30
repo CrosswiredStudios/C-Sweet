@@ -86,6 +86,8 @@ public sealed partial class AgentWorkspaceBroker(
             throw new InvalidOperationException("The assigned private repository is not ready.");
 
         var work = await db.CoreWorkTasks.AsNoTracking().SingleAsync(x => x.Id == workspace.WorkItemId && x.OrganizationId == workspace.OrganizationId, cancellationToken);
+        await WorkManagement.WorkEvidenceOwnership.RequireCompleteAsync(db, work, cancellationToken);
+        await WorkManagement.WorkEvidenceOwnership.ReadAsync(db, work.OrganizationId, work.Id, cancellationToken);
         await new CSweet.Infrastructure.Core.ProjectWorkPolicy(db, TimeProvider.System).RequireIfConfiguredAsync(work, cancellationToken);
         await AuthorizeWorkspaceTeamAsync(workspace, cancellationToken);
 

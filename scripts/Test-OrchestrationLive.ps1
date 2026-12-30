@@ -9,6 +9,7 @@ param(
     [Parameter(ParameterSetName = 'Reports')][switch]$P1Archive,
     [Parameter(ParameterSetName = 'Reports')][switch]$P2Archive,
     [Parameter(ParameterSetName = 'Reports')][switch]$P3Archive,
+    [Parameter(ParameterSetName = 'Reports')][switch]$P6Archive,
     [string]$GameDirectorRepositoryRoot = '',
     [string]$SourceRepositoriesRoot = (Split-Path (Split-Path $PSScriptRoot -Parent) -Parent)
 )
@@ -35,6 +36,8 @@ $checks = [ordered]@{
         project = "$root/tests/CSweet.GameRoleWorkflow.Tests"
         cases = @('FreshTeamSprintJourneyTests.Live_returned_plan_starts_third_sprint_and_leases_only_new_work',
             'FreshTeamSprintJourneyTests.Live_returned_plan_isolates_a_retained_queue_during_pickup',
+            'FreshTeamSprintJourneyTests.Live_P7_links_existing_work_without_an_empty_sprint',
+            'FreshTeamSprintJourneyTests.Live_P7_plans_independent_document_increments',
             'FreshTeamSprintJourneyTests.Live_producer_separates_reminders_from_the_release_decision',
             'FreshTeamSprintJourneyTests.Live_director_separates_reminders_from_the_release_decision',
             'FreshTeamSprintJourneyTests.Live_software_report_reaches_independent_QA',
@@ -108,6 +111,10 @@ function Assert-OrchestrationLiveReport([string]$directory, [string]$key) {
 }
 
 if ($PSCmdlet.ParameterSetName -eq 'Reports') {
+    if ($P6Archive -and ($P1Archive -or $P2Archive -or $P3Archive)) { throw 'Select only one historical phase.' }
+    if ($P6Archive -or $P1Archive -or $P2Archive -or $P3Archive) {
+        $checks.workflow.cases = @($checks.workflow.cases | Where-Object { $_ -notlike '*Live_P7_*' })
+    }
     if (($P1Archive -and $P2Archive) -or ($P3Archive -and ($P1Archive -or $P2Archive))) { throw 'Select only one historical phase.' }
     if ($P1Archive -or $P2Archive -or $P3Archive) {
         $checks.workflow.cases = @($checks.workflow.cases | Where-Object {
@@ -167,6 +174,8 @@ foreach ($key in $checks.Keys) {
         $expected = if ($agents.Contains($package)) {
             $manifest = if ($package -eq 'CSweet.Agent.Director.VideoGame' -and $GameDirectorRepositoryRoot) {
                 Join-Path $GameDirectorRepositoryRoot 'csweet-plugin.json'
+            } elseif ($package -eq 'CSweet.Agent.TechnicalDirector.VideoGame' -and $env:CSweetGameTechnicalDirectorRepositoryRoot) {
+                Join-Path $env:CSweetGameTechnicalDirectorRepositoryRoot 'csweet-plugin.json'
             } else {
                 Join-Path $SourceRepositoriesRoot "$($agents[$package])/csweet-plugin.json"
             }

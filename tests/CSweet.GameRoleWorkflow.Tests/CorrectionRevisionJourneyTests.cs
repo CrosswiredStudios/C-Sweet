@@ -46,20 +46,34 @@ public sealed partial class FreshTeamSprintJourneyTests
     public Task P2_returned_plan_leases_beside_a_retained_fault(bool alternate) =>
         RunRevisionJourneyAsync(false, alternate, isolate: true);
 
+    [Theory, Trait("Category","AgentHarness")]
+    [InlineData("linked")]
+    [InlineData("documents")]
+    public Task P7_reconciles_the_returned_register_without_duplicate_work(string variant) =>
+        RunRevisionJourneyAsync(false, variant:variant);
+
+    [SavedReviewFact, Trait("Category","LiveModel"), Trait("Category","AgentHarness")]
+    public Task Live_P7_links_existing_work_without_an_empty_sprint() => RunRevisionJourneyAsync(true, variant:"linked");
+
+    [SavedReviewFact, Trait("Category","LiveModel"), Trait("Category","AgentHarness")]
+    public Task Live_P7_plans_independent_document_increments() => RunRevisionJourneyAsync(true, variant:"documents");
+
     private sealed record BoardRow(Guid Id, string Title, string Identifier, string Status, string Description, string Kind, bool IsExecutable);
-    private async Task RunRevisionJourneyAsync(bool live, bool alternate = false, bool isolate = false)
+    private async Task RunRevisionJourneyAsync(bool live, bool alternate = false, bool isolate = false, string? variant = null)
     {
         var json = JsonSerializerOptions.Web;
         T Load<T>(string name) => JsonSerializer.Deserialize<T>(File.ReadAllText(Path.Combine(
             Environment.GetEnvironmentVariable("CSWEET_REVIEW_INPUT")!, name + ".json")), json)!;
-        var pitch = live ? string.Join("\n\n", Load<JsonElement[]>("sources").Select(s => s.GetProperty("content").GetString())) :
+        var historical = live && variant == null;
+        var pitch = variant == "documents" ? "Publish two separate deliverables for a brick game, each with its own author and review ticket. First, a standalone text guide in docs/controls.md for the arrow keys and space to launch. Second, an independent correction to the incorrect scoring reference in docs/score.md so each brick is worth 10 points. Keep them independently reviewable. Both are required now. No source code changes." :
+            historical ? string.Join("\n\n", Load<JsonElement[]>("sources").Select(s => s.GetProperty("content").GetString())) :
             "Deliver a game with a score. Preserve results in the score display when the game ends. Keep earlier evidence intact.";
         var model = new FirstSprintModel(false) { Pitch = pitch, SplitDelivery = true };
         await using var platform = new FreshTeamSprintPlatform(useSoftwareDeveloper: alternate);
         await platform.OpenAsync(pitch);
         await platform.SeedReviewedWebPipelineAsync();
         var now = DateTimeOffset.UtcNow;
-        var old = live ? Load<BoardRow[]>("history") : [
+        var old = historical ? Load<BoardRow[]>("history") : [
             new(Guid.NewGuid(), "Implement points", "G-1", "Completed", "Earlier points", "Task", true),
             new(Guid.NewGuid(), "Review capture", "G-2", "Ready", "Investigate tests/capture.json", "Task", false)];
         var sprints = Enumerable.Range(1,3).Select(n => new Sprint { Id = Guid.NewGuid(), OrganizationId = platform.Organization,
@@ -71,32 +85,50 @@ public sealed partial class FreshTeamSprintJourneyTests
         var rows = old.Select((r,i) => new WorkTask { Id = r.Id, OrganizationId = platform.Organization, BoardId = platform.Board,
             BoardColumnId = column, Title = r.Title, Description = r.Description, Identifier = r.Identifier, IdentifierSequence = i+1,
             Status = Enum.Parse<WorkTaskStatus>(r.Status), Kind = Enum.Parse<WorkItemKind>(r.Kind),
-            ParentWorkTaskId = !live ? null : i is 7 or 9 ? old[0].Id : i is 8 or >= 10 and <= 16 ? old[7].Id : null,
-            PlanningRevision = !live ? 1 : i < 7 ? 2 : r.IsExecutable ? 3 : 1,
+            ParentWorkTaskId = !historical ? null : i is 7 or 9 ? old[0].Id : i is 8 or >= 10 and <= 16 ? old[7].Id : null,
+            PlanningRevision = !historical ? 1 : i < 7 ? 2 : r.IsExecutable ? 3 : 1,
             IsExecutable = r.IsExecutable, SprintId = r.IsExecutable ? sprints[i is 8 or 11 ? 0 : 1].Id : null,
             CreatedAt = now, UpdatedAt = now }).ToArray();
         platform.Db.CoreWorkTasks.AddRange(rows);
         (await platform.Db.Set<WorkBoard>().SingleAsync(b=>b.Id == platform.Board)).NextItemSequence = old.Length + 1;
         await platform.Db.SaveChangesAsync();
         var prior = rows.ToDictionary(t => t.Id, t => (t.Status,t.SprintId,t.PlanningRevision,t.AssignmentRevision));
-        var findings = live ? Load<RefinementFinding[]>("findings") :
+        var findings = variant == "linked" ? new RefinementFinding[] { new(Guid.NewGuid(), "Investigate tests/capture.json on the existing open ticket G-2. No new implementation is requested.") } :
+            variant == "documents" ? new RefinementFinding[] {
+                new(Guid.Parse("00000000-0000-0000-0000-000000000001"), "Missing standalone controls guide in docs/controls.md. Needs an independent task."),
+                new(Guid.Parse("00000000-0000-0000-0000-000000000002"), "Bug in the scoring reference docs/score.md. Correct on its own ticket.") } :
+            historical ? Load<RefinementFinding[]>("findings") :
             [new(Guid.NewGuid(), "The score disappears at game over"), new(Guid.NewGuid(), "The capture needs investigation")];
-        var feedback = live ? Load<string>("feedback") : "The retained refinement needs reconciliation with its owner: Keep the open investigation intact and restore the score display.";
-        var draft = live ? Load<WorkRefinementDraft>("proposal") : new WorkRefinementDraft("Earlier draft", [
+        var feedback = variant != null ? "The retained refinement needs reconciliation with its owner: " +
+            (variant == "linked" ? "The proposal duplicates G-2. Link that investigation, do not issue another task." :
+                "Both documents are independently required now. Use a separate increment per document with its own evidence. The controls guide is new work and the scoring reference is a bug.") :
+            historical ? Load<string>("feedback") : "The retained refinement needs reconciliation with its owner: Keep the open investigation intact and restore the score display.";
+        var draft = historical ? Load<WorkRefinementDraft>("proposal") : new WorkRefinementDraft("Earlier draft", [
             new("Epic","Score","Score",["Record score"],null,[],null), new("Story","Display","Display",["Record score"],0,[],null),
             new("Task","Capture","Write tests/capture.json",["Record score"],1,[],platform.Engineer.Role) ]);
+        if (variant == "documents") draft = draft with { Items = draft.Items.Select(i => i with {
+            Title="Merged draft", Description="Combine both documents into a single reference", AcceptanceCriteria=["Combined guide"] }).ToArray() };
         var team = new PlanningTeam(platform,model,planningCard:JsonSerializer.Deserialize<PersonalTodoItem>("{}")! with {
             Id=Guid.NewGuid(), BoardId=Guid.NewGuid(), OwnerOrganizationUserId=platform.Gabriel.OrganizationUserId, Status="Completed",
             CorrelationId="earlier-planning" },includeQuality:true,restoreTeam:true);
-        var input = live ? Load<WorkRefinementRequest>("request") : new WorkRefinementRequest(platform.Project,platform.Board,
+        var input = historical ? Load<WorkRefinementRequest>("request") : new WorkRefinementRequest(platform.Project,platform.Board,
             "Restore the score and investigate the capture",new(platform.PitchId,platform.RevisionId,FreshTeamSprintPlatform.Digest(pitch)),
             [new("Epic","video-game.milestone.v1",false,null),new("Story","video-game.feature.v1",false,"Epic"),
              new("Task","video-game.task.v1",true,"Story")],[new(platform.Engineer.Role,"Code","specialist-execution")],[]);
+        if (variant == "documents") input = input with {
+            Kinds = [.. input.Kinds, new("Bug","video-game.bug.v1",true,"Story")],
+            Roles=[new(platform.Engineer.Role,"Artifact","specialist-execution")] };
         var baseline = await platform.ReadOutcomesAsync();
         var outcome = Assert.Single(baseline.Outcomes, x => x.Origin == "outcome");
         Assert.Equal(pitch.Trim(), outcome.Statement);
         Assert.Equal(platform.Gabriel.OrganizationUserId, outcome.AccountableOwnerId);
-        await team.ResumeReviewAsync(input,draft,findings,feedback,model,live,output.WriteLine);
+        await team.ResumeReviewAsync(input,draft,findings,feedback,model,live,output.WriteLine,variant);
+        if (variant == "linked")
+        {
+            Assert.False(await platform.Db.WorkSprints.AnyAsync(s => s.Status == WorkSprintStatus.Active));
+            Assert.Equal(prior.Count,await platform.Db.CoreWorkTasks.CountAsync(t => t.BoardId == platform.Board));
+            return;
+        }
         var sprint = Assert.Single(await platform.Db.WorkSprints.Where(s => s.Status == WorkSprintStatus.Active).ToArrayAsync());
         Assert.Equal(3,sprint.Sequence);
         var all = await platform.Db.CoreWorkTasks.AsNoTracking().Where(t=>t.BoardId == platform.Board).ToArrayAsync();
@@ -105,7 +137,9 @@ public sealed partial class FreshTeamSprintJourneyTests
             var t = all.Single(x=>x.Id==id);
             Assert.Equal(unchanged,(t.Status,t.SprintId,t.PlanningRevision,t.AssignmentRevision));
         }
-        var task = Assert.Single(all,t => t.IsExecutable && !prior.ContainsKey(t.Id));
+        var additions = all.Where(t => t.IsExecutable && !prior.ContainsKey(t.Id)).ToArray();
+        Assert.Equal(variant == "documents" ? 2 : 1, additions.Length);
+        var task = additions.First(t => t.SprintId == sprint.Id);
         Assert.Equal(sprint.Id,task.SprintId);
         Assert.NotNull(task.EstimateProvenanceJson);
         // Inject only the historical fault and its control in the isolated fixture.
@@ -116,10 +150,12 @@ public sealed partial class FreshTeamSprintJourneyTests
         Assert.NotNull(assignment.ResultContract);
         Assert.Equal(WorkSchema.Version, assignment.ResultContract.Version);
         Assert.NotEmpty(assignment.PermittedOutcomes);
+        if (variant == "documents") task = Assert.Single(additions,t => t.Id == assignment.ItemId);
         Assert.Equal(task.Id,assignment.ItemId);
         Assert.Equal(sprint.Id,assignment.SprintId);
         Assert.Equal(1,lease.Attempt);
         if (isolate) await platform.VerifyIsolatedPickupAsync(sprint.Id, task.Id, lease.WorkId);
+        if (!isolate && variant == null) await ReviewIncompleteIncrementAsync(platform, team, lease, assignment, live);
         var remaining = await platform.ReadOutcomesAsync();
         Assert.True(remaining.IsComplete);
         Assert.Equal(baseline.Basis, remaining.Basis);
@@ -135,7 +171,7 @@ public sealed partial class FreshTeamSprintJourneyTests
     internal sealed partial class PlanningTeam
     {
         internal async Task ResumeReviewAsync(WorkRefinementRequest request, WorkRefinementDraft prior, RefinementFinding[] findings,
-            string feedback, FirstSprintModel model, bool live, Action<string> log)
+            string feedback, FirstSprintModel model, bool live, Action<string> log, string? variant)
         {
             reviewingRelease = true;
             var now = DateTimeOffset.UtcNow;
@@ -208,8 +244,12 @@ public sealed partial class FreshTeamSprintJourneyTests
                     await platform.Db.SaveChangesAsync(ct);
                     return Respond(platform.Victor,r);
                 });
-            using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(6) };
+            var http = RevisionInference;
             int calls = 0;
+            // The historical judgment already rejected the initial draft. Exercise the last
+            // permitted revision on the alternate team and prove no rejected item was published.
+            var returnFirstRevision = !live && variant == null && platform.Engineer.Role == "software-developer";
+            int managerReviews = 0;
             foreach (var actor in platform.SavedParticipants.Where(p=>platforms.ContainsKey(p.OrganizationUserId)))
                 SetModel(actor,live ? Environment.GetEnvironmentVariable("CSWEET_CORRECTION_MODEL")! : "fixture",async (r,ct) => {
                     var messages = r.GetProperty("messages").EnumerateArray().Select(m => new {
@@ -230,19 +270,34 @@ public sealed partial class FreshTeamSprintJourneyTests
                             await File.WriteAllTextAsync(Path.Combine(trace, $"response-{calls}.json"), text,ct);
                         return new { text };
                     }
+                    if (first.Contains("Revise the rejected") && variant != null)
+                    {
+                        var increments = variant == "linked" ? Array.Empty<object>() :
+                            new[] { "controls", "score" }.Select((name,n) => (object)new { kind=n==0?"Task":"Bug",
+                                title="Document "+name, description="Publish the approved "+name+" reference with independent review.",
+                                roleKey=platform.Engineer.Role, acceptanceCriteria=new[]{ name+" guide is accurate" },
+                                plannedEdits=new[]{ "docs/"+name+".md" }, verifications=Array.Empty<object>() }).ToArray();
+                        return new { text=JsonSerializer.Serialize(new { rationale="Keep coverage explicit", amendments=Array.Empty<object>(),
+                            increments, coverage=findings.Select((f,index)=>new { kind=variant=="linked"?"existing":"next",index,reason=f.Summary }) }) };
+                    }
                     object responseObject = first.Contains("Revise the rejected") ? new {
-                        rationale="Keep the investigation separate from the score repair.",
+                        rationale=managerReviews == 0 ? "Keep the investigation separate from the score repair." :
+                            "Add a separate game-over score regression while leaving the investigation untouched.",
                         amendments = Array.Empty<object>(), next=new { title="Restore score display",description="Keep the final score visible after game over and test the result.",
                             roleKey=platform.Engineer.Role, acceptanceCriteria=new[]{"The final score remains visible at game over."},
                             plannedEdits=new[]{"src/score.ts"}, verifications=Array.Empty<object>() },
                         coverage=new object[]{new { kind="next",reason="Restore score" },new { kind="existing",index=0,reason="Investigation" }} } :
-                        first.Contains("Review this proposed additive") ? new { withinApprovedScope=true,reason="Only missing work" } : model.Answer(actor,r);
+                        first.Contains("Review this proposed additive") ?
+                            new { withinApprovedScope=++managerReviews > 1 || !returnFirstRevision,
+                                reason=returnFirstRevision && managerReviews == 1 ? "Give the scoring regression its own check." : "Only missing work" }
+                            : model.Answer(actor,r);
                     return new { text=JsonSerializer.Serialize(responseObject,JsonSerializerOptions.Web) };
                 });
             var wake = new AgentAttentionReviewDueEvent(Guid.NewGuid(),now,now.AddMinutes(5),AgentAttentionReasons.Startup);
             await StartHostsAsync();
             await DeliverStoppedAsync(wake);
-            await PlanAsync();
+            await PlanAsync(reachedWait: () => variant == "linked" && queue.Get(original.Id).Status == "Completed" &&
+                queue.Get(blocked.Id).Status == "Completed");
             var accepted = calls;
             await StartHostsAsync();
             await DeliverStoppedAsync(wake);
@@ -250,21 +305,49 @@ public sealed partial class FreshTeamSprintJourneyTests
             Assert.True(replay.Succeeded,replay.Error);
             Assert.Equal(accepted,calls);
             var directory = await producer.CreateContext().Platform.PersonalTodo.ListAsync();
-            Assert.Single(directory.Boards.SelectMany(b=>b.Items),card => card.CorrelationId?.StartsWith("producer-estimation:")==true &&
-                card.WorkContext?.BoardId==board && card.CorrelationId!=$"producer-estimation:{board:N}:{digest}:3:sprint-v5");
+            var estimates = directory.Boards.SelectMany(b=>b.Items).Where(card => card.CorrelationId?.StartsWith("producer-estimation:")==true &&
+                card.WorkContext?.BoardId==board && card.CorrelationId!=$"producer-estimation:{board:N}:{digest}:3:sprint-v5").ToArray();
+            Assert.Equal(variant == "linked" ? 0 : 1, estimates.Length);
             Assert.Equal("Completed",queue.Get(original.Id).Status);
             Assert.Equal("Completed",queue.Get(blocked.Id).Status);
             Assert.Equal(findings.Length,await platform.Db.Set<WorkDeliveryFinding>().CountAsync(f=>f.PlanId==plan.Id && f.Status=="Open"));
             var revisions = sessions.Values.Where(s=>s.Id!=sessionId && s.Turns[0].Artifact?.Type==ScopedWorkRefinement.RequestType).ToArray();
             Assert.InRange(revisions.Length,1,RefinementRecovery.RevisionLimit);
+            if (returnFirstRevision)
+            {
+                Assert.Equal(RefinementRecovery.RevisionLimit,revisions.Length);
+                var declined = revisions.First().Id;
+                Assert.False(await platform.Db.CoreWorkTasks.AnyAsync(t => t.ProposalCoordinationSessionId == declined));
+            }
             var revised = revisions.Last();
             var returned = revised.Turns.Last().Artifact!;
             var bound = revised.Turns.First().Artifact!.Payload.Deserialize<WorkRefinementRequest>(JsonSerializerOptions.Web)!;
             var approved = await ScopedWorkRefinement.ReadDraftAsync(returned,bound,producer.CreateContext().Platform.Artifacts,default);
             Assert.Equal(findings.OrderBy(f => f.Id).Select(f=>f.Id),approved.Register!.Findings.Select(f=>f.FindingId));
             var published = await platform.Db.CoreWorkTasks.Where(t=>t.ProposalCoordinationSessionId==revised.Id).ToListAsync();
-            Assert.Equal(3,published.Count);
+            var manifest = await producer.CreateContext().Platform.ReadOperatingStateAsync<RefinementPublication>(
+                RefinementPublication.Key(returned.Key + ":" + returned.Digest),default);
+            Assert.NotNull(manifest);
+            Assert.Equal(approved.Register.Findings,manifest.Payload.Links);
+            Assert.Equal(approved.Items.Count,manifest.Payload.ItemKeys.Count);
+            Assert.Equal(manifest.Payload.ItemKeys.Order(),published.Select(t=>t.ProposalItemKey).Order());
+            if (variant == "linked") {
+                Assert.Empty(published);
+                Assert.Equal("existing",Assert.Single(approved.Register.Findings).Kind);
+                return;
+            }
+            Assert.Equal(variant == "documents" ? 6 : 3,published.Count);
             Assert.All(published,t=>Assert.Equal(returned.Digest,t.ProposalArtifactDigest));
+            if (variant == "documents")
+            {
+                var leaves = published.Where(t => t.IsExecutable).ToArray();
+                Assert.Equal(2,leaves.Length);
+                var documents = leaves.Select(t => JsonSerializer.Deserialize<WorkItemPlanningSpecification>(t.PlanningSpecificationJson!,JsonSerializerOptions.Web)!).ToArray();
+                Assert.All(documents,d => Assert.Equal("Artifact",d.DeliveryKind));
+                Assert.Equal(new[]{"docs/controls.md","docs/score.md"},documents.SelectMany(d=>EvidenceWriteScope.Read(d.Constraints)!.Targets).Order());
+                Assert.Equal(2,documents.SelectMany(d=>EvidenceWriteScope.Read(d.Constraints)!.FindingIds).Distinct().Count());
+                return;
+            }
             var selected = Assert.Single(published,t=>t.IsExecutable);
             var specification = JsonSerializer.Deserialize<WorkItemPlanningSpecification>(selected.PlanningSpecificationJson!,JsonSerializerOptions.Web)!;
             Assert.Equal(approved.Register.PlannedEdits,EvidenceWriteScope.Read(specification.Constraints)!.Targets);

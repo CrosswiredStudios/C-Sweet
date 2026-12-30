@@ -87,7 +87,7 @@ internal sealed partial class FreshTeamSprintPlatform(bool useSoftwareDeveloper 
     public static string Digest(string value) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
 
     private static readonly string[] BoardActions = [C.WorkBoardActions.Read, C.WorkBoardActions.Configure,
-        C.WorkBoardActions.ConfigureColumns, C.WorkItemActions.Read, C.WorkItemActions.Create, C.WorkItemActions.RevisePlanning,
+        C.WorkBoardActions.ConfigureColumns, C.WorkItemActions.ReadTypes, C.WorkItemActions.Read, C.WorkItemActions.Create, C.WorkItemActions.RevisePlanning,
         C.WorkItemActions.FinalizeDelivery, C.WorkItemActions.Estimate, C.WorkItemActions.Move, C.WorkItemActions.ReadComments, C.WorkItemActions.Comment,
         C.WorkSprintActions.Read, C.WorkSprintActions.ReadReports, C.WorkSprintActions.Create, C.WorkSprintActions.ManageCapacity, C.WorkSprintActions.ManageScope,
         C.WorkOrchestrationActions.ConfigureProfile, C.WorkOrchestrationActions.Preflight, C.WorkOrchestrationActions.Start,
