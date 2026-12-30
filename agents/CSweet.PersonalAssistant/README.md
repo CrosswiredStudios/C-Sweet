@@ -1,8 +1,8 @@
 # C-Sweet Personal Assistant
 
-[Version 0.2.1](releases/0.2.1.md) uses Agent SDK 5.66.0 to retry transient lease renewal failures within the confirmed lease.
+[Version 0.3.0](releases/0.3.0.md) uses Agent SDK 5.80.0 for authorized ticket discussions and recovery after interruptions.
 
-Standalone protocol-v2 SDK agent, bundled with C-Sweet and installed once per user outside business employment. Version **0.2.1**, package ID com.csweet.personal-assistant, SDK package **5.66.0**.
+Standalone protocol-v2 SDK agent, bundled with C-Sweet and installed once per user outside business employment. Version **0.3.0**, package ID com.csweet.personal-assistant, SDK package **5.80.0**.
 
 PersonalAssistantAgent handles typed conversation and repository-analysis callbacks. IPersonalAssistantReasoner separates reasoning from callback validation and transport. PersonalAssistantReasoner uses AgentRuntimeContext.CreateChatClient; provider credentials, repositories, staging storage, business provisioning, and documents remain in the control plane.
 

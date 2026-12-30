@@ -133,8 +133,13 @@ public sealed class McpAgentSessionServiceTests
             issue.AccessToken, issue.Session.SessionId, CancellationToken.None));
     }
 
-    [Fact]
-    public async Task Establish_RetriesConfigurationRevisionAfterPriorRefreshDeadLetters()
+    [Theory]
+    [InlineData(AgentWorkStatus.DeadLetter, -5, true)]
+    [InlineData(AgentWorkStatus.Pending, -5, true)]
+    [InlineData(AgentWorkStatus.Leased, 0, true)]
+    [InlineData(AgentWorkStatus.Pending, 5, false)]
+    [InlineData(AgentWorkStatus.Leased, 5, false)]
+    public async Task Establish_ReplacesOnlyUnclaimableConfigurationWork(AgentWorkStatus status, int minutes, bool replace)
     {
         await using var fixture = await Fixture.CreateAsync();
         fixture.Installation.SetupState = PluginSetupState.Ready;
@@ -154,12 +159,11 @@ public sealed class McpAgentSessionServiceTests
             SourceType = "configuration-control-plane",
             SourceId = "1",
             IdempotencyKey = $"configuration:{fixture.Installation.Id:N}:1",
-            Status = AgentWorkStatus.DeadLetter,
+            Status = status,
             AvailableAt = fixture.Clock.GetUtcNow().AddMinutes(-10),
-            DeadlineAt = fixture.Clock.GetUtcNow().AddMinutes(-5),
+            DeadlineAt = fixture.Clock.GetUtcNow().AddMinutes(minutes),
             CreatedAt = fixture.Clock.GetUtcNow().AddMinutes(-10),
-            CompletedAt = fixture.Clock.GetUtcNow().AddMinutes(-5),
-            LastError = "The work deadline elapsed."
+            CompletedAt = status == AgentWorkStatus.DeadLetter ? fixture.Clock.GetUtcNow().AddMinutes(-5) : null
         });
         await fixture.Db.SaveChangesAsync();
 
@@ -169,8 +173,9 @@ public sealed class McpAgentSessionServiceTests
             .Where(x => x.Kind == AgentWorkKind.ConfigurationUpdate)
             .OrderBy(x => x.CreatedAt)
             .ToListAsync();
-        Assert.Equal(2, work.Count);
-        Assert.Equal(AgentWorkStatus.DeadLetter, work[0].Status);
+        Assert.Equal(replace ? 2 : 1, work.Count);
+        Assert.Equal(status, work[0].Status);
+        if (!replace) return;
         Assert.Equal(AgentWorkStatus.Pending, work[1].Status);
         Assert.Contains($"runtime:{fixture.Runtime.Id:N}", work[1].IdempotencyKey, StringComparison.Ordinal);
     }

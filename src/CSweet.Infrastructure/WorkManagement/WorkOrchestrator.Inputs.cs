@@ -15,8 +15,9 @@ namespace CSweet.Infrastructure.WorkManagement;
 public sealed partial class WorkOrchestrator
 {
     private sealed record InputWait(Guid Stage, Guid Attempt, Guid Worker, long Assignment, long Plan,
-        WorkInputRequest Request, Guid? Recipient, Guid? Question);
+        WorkInputRequest Request, Guid? Recipient, Guid? Question, Guid[]? RespondingInstallations = null);
     private sealed record InputState(Wire.WorkExecutionEvidence? Evidence = null, string? Error = null);
+    private sealed record AnswerBinding(Guid Question, Guid Worker, long Assignment, long Plan, Guid[] RespondingInstallations);
 
     private static InputWait? ReadInput(WorkTask ticket) => ticket.WaitingDependencyJson is { } json
         ? JsonSerializer.Deserialize<InputWait>(json, JsonOptions) : null;
@@ -104,7 +105,30 @@ public sealed partial class WorkOrchestrator
         var wait = new InputWait(stage.Id, attempt.Id, worker, ticket.AssignmentRevision,
             ticket.PlanningRevision, request, null, null);
         string reason;
-        if (request.WaitForCompletion)
+        if (request.Consult is { } selected)
+        {
+            if (request.WaitForCompletion || request.SourceItemId.HasValue || request.Need.Length > 5000 ||
+                selected.Length is 0 or > TicketDiscussionContext.MaximumPeers || selected.Distinct().Count() != selected.Length)
+                return "Select one to four different teammates for a single ticket question.";
+            var people = await ParticipantsAsync(board, ticket, worker, ct);
+            var sender = people.SingleOrDefault(p => p.Installation == worker);
+            var peers = people.Where(p => p.Installation != worker && p.CanAnswer && selected.Contains(p.Employee)).ToDictionary(p => p.Employee);
+            if (sender == null || peers.Count != selected.Length)
+                return "A participant cannot access or answer this ticket. Review the current team.";
+            var names = string.Join(" ", selected.Select(id => $"@{peers[id].Name}:"));
+            var question = new WorkItemComment
+            {
+                Id = Guid.NewGuid(), OrganizationId = run.OrganizationId, WorkItemId = ticket.Id,
+                AuthorKind = GrantSubjectKind.AgentInstallation, AuthorSubjectId = worker, AuthorDisplayName = sender.Name,
+                Body = $"{names} {request.Need.Trim()}", Kind = "discussion.request", CausationId = $"work-input:{attempt.Id:N}",
+                IdempotencyKey = $"work-input:{attempt.Id:N}", CreatedAt = now
+            };
+            await WorkItemDiscussion.PublishAsync(db, run, question, attempt.Id, ct, selected);
+            wait = wait with { Recipient = selected[0], Question = question.Id,
+                RespondingInstallations = selected.Select(id => peers[id].Installation).ToArray() };
+            reason = $"Waiting for {string.Join(", ", selected.Select(id => peers[id].Name))}. {request.Need}";
+        }
+        else if (request.WaitForCompletion)
         {
             if (WouldCycle(run, ticket.Id, source!.WorkItemId)) return "This would create a circular wait. Request clarification or revise the plan.";
             reason = $"Waiting for {source.ItemIdentifier} — {source.WorkItem!.Title}. {request.Need}";
@@ -212,7 +236,55 @@ public sealed partial class WorkOrchestrator
                     task.PlanningRevision, task.MergeCommitSha, status = "Completed" }, JsonOptions), "application/json"));
         }
 
-        return await InspectReplyAsync(run, board, ticket, wait, ct);
+        return wait.Request.Consult == null ? await InspectReplyAsync(run, board, ticket, wait, ct)
+            : await InspectConsultationAsync(board, ticket, wait, ct);
+    }
+
+    // A replacement lease must not ask an already answered question. Recover the binding, then
+    // read the current comments and grants again. An event payload alone cannot authorize work.
+    private async Task<InputWait?> InterruptedConsultationAsync(WorkStageExecution stage, CancellationToken ct)
+    {
+        if (stage.Attempts.MaxBy(a => a.Attempt) is not { Status: WorkExecutionAttemptStatus.Failed, ErrorCategory: "infrastructure" } ||
+            stage.Attempts.Where(a => a.Status == WorkExecutionAttemptStatus.Completed).MaxBy(a => a.Attempt)
+                is not { ResultJson: { } json } previous ||
+            !json.Contains(WorkInputRequest.OutcomeCode, StringComparison.Ordinal) ||
+            JsonSerializer.Deserialize<Wire.WorkExecutionOutcomeV1>(json, JsonOptions) is not { OutcomeCode: WorkInputRequest.OutcomeCode } outcome ||
+            outcome.Output.Deserialize<WorkInputRequest>(JsonOptions) is not { Consult: { Length: > 0 } peers } request) return null;
+        var record = await db.WorkOrchestrationEvents.AsNoTracking().Where(e => e.StageExecutionId == stage.Id &&
+            e.AttemptId == previous.Id && e.EventType == "work.input.available").Select(e => e.DataJson).SingleOrDefaultAsync(ct);
+        if (record == null || JsonSerializer.Deserialize<AnswerBinding>(record, JsonOptions) is not { } binding) return null;
+        return new(stage.Id, previous.Id, binding.Worker, binding.Assignment, binding.Plan, request,
+            peers[0], binding.Question, binding.RespondingInstallations);
+    }
+
+    private async Task<InputState> InspectConsultationAsync(WorkBoard board, WorkTask ticket, InputWait wait, CancellationToken ct)
+    {
+        var people = await ParticipantsAsync(board, ticket, wait.Worker, ct);
+        var selected = wait.Request.Consult!;
+        if (ticket.AssignmentRevision != wait.Assignment || ticket.PlanningRevision != wait.Plan ||
+            wait.RespondingInstallations is not { } ids || ids.Length != selected.Length ||
+            !people.Any(p => p.Installation == wait.Worker) ||
+            !selected.Select((employee, i) => people.Any(p => p.Employee == employee && p.Installation == ids[i] && p.CanAnswer)).All(ok => ok))
+            return new(Error: "Participation or access changed. Review the remaining question.");
+        var comments = db.WorkItemComments.AsNoTracking().Where(c => c.OrganizationId == board.OrganizationId &&
+            c.WorkItemId == ticket.Id && c.DeletedAt == null && c.AuthorKind == GrantSubjectKind.AgentInstallation);
+        var question = await comments.SingleOrDefaultAsync(c => c.Id == wait.Question, ct);
+        if (question is not { Revision: 1, Kind: "discussion.request" } || question.AuthorSubjectId != wait.Worker ||
+            question.CausationId != $"work-input:{wait.Attempt:N}")
+            return new(Error: "The original question changed. Recheck the evidence.");
+        var key = $"{question.Id:D}:{question.Revision}";
+        var replies = await comments.Where(c => ids.Contains(c.AuthorSubjectId) && c.Kind == "discussion.reply" &&
+                c.CausationId == key && c.CreatedAt >= question.CreatedAt)
+            .OrderBy(c => c.CreatedAt).ThenBy(c => c.Id).ToListAsync(ct);
+        var answers = new List<TicketAnswer>();
+        foreach (var id in ids)
+        {
+            var reply = replies.FirstOrDefault(c => c.AuthorSubjectId == id);
+            if (reply == null) return new();
+            answers.Add(new(people.Single(p => p.Installation == id).Name, reply.Id, reply.Revision, reply.Body));
+        }
+        return new(new(TicketDiscussionContext.AnswersKind, "Ticket consultation",
+            JsonSerializer.Serialize(new TicketAnswers(question.Id, question.Body, answers.ToArray()), JsonOptions), "application/json"));
     }
 
     private async Task<InputState> InspectReplyAsync(WorkSprintExecution run, WorkBoard board, WorkTask ticket, InputWait wait, CancellationToken ct)
@@ -281,8 +353,12 @@ public sealed partial class WorkOrchestrator
         var item = stage.ItemExecution!;
         var ticket = item.WorkItem!;
         var kind = "work.input." + status;
-        var detail = new { wait.Request.SourceItemId, wait.Question, wait.Recipient, wait.Attempt };
-        AddEvent(run, item.Id, stage.Id, wait.Attempt, kind, detail);
+        var detail = new { wait.Request.SourceItemId, wait.Question, wait.Recipient, wait.Request.Consult, wait.Attempt };
+        object retained = status == "available" && wait.RespondingInstallations != null
+            ? new { detail.SourceItemId, detail.Question, detail.Recipient, detail.Consult, detail.Attempt,
+                wait.Worker, wait.Assignment, wait.Plan, wait.RespondingInstallations }
+            : detail;
+        AddEvent(run, item.Id, stage.Id, wait.Attempt, kind, retained);
         var board = db.WorkBoards.Local.Single(b => b.Id == run.BoardId);
         if (board.WorkstreamId is not { } projectId) return;
         var hint = new Wire.GenericResourceEvent(Guid.NewGuid(), now,

@@ -190,6 +190,8 @@ internal sealed partial class FreshTeamSprintPlatform(bool useSoftwareDeveloper 
         Db.AgentInstallations.Add(new() { Id = installation, InstallationKey = Guid.NewGuid(), BusinessId = Organization.ToString(),
             PackageVersion = package, Schedule = new() { Id = Guid.NewGuid(), IsEnabled = true },
             Grant = new() { Id = Guid.NewGuid(), ProvidedCapabilitiesJson = JsonSerializer.Serialize(capabilities),
+                EventSubscriptionsJson = manifest.TryGetProperty("events", out var events) &&
+                    events.TryGetProperty("subscribes", out var subscriptions) ? subscriptions.GetRawText() : "[]",
                 RequiredCapabilitiesJson = JsonSerializer.Serialize(manifest.GetProperty("requires").EnumerateArray().Select(r => r.GetProperty("name").GetString())) } });
         people[person.Id] = new(person.Id, installation, name, role);
         members.Add(new(person.Id.ToString(), name, "Agent", null, null, "Peer", "Online") { AgentInstallationId = installation,

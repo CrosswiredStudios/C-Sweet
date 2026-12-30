@@ -52,6 +52,7 @@ public sealed partial class WorkDispatchRecoveryTests
         await using var db = CreateDb();
         var state = await Seed(db, 2, "technical-review");
         var json = JsonSerializerOptions.Web;
+        var interrupted = scenario.StartsWith("lease-", StringComparison.Ordinal);
         var run = state.Execution;
         var org = run.OrganizationId;
         var board = await db.WorkBoards.SingleAsync();
@@ -83,18 +84,24 @@ public sealed partial class WorkDispatchRecoveryTests
         db.Add(previous);
         var digest = new string('a', 64);
         var protection = new EphemeralDataProtectionProvider();
-        var inbox = new AgentWorkInbox(db, protection, TimeProvider.System);
+        var clock = new McpAgentSessionServiceTests.MutableTimeProvider(now);
+        TimeProvider time = interrupted ? clock : TimeProvider.System;
+        var inbox = new AgentWorkInbox(db, protection, time);
         candidate ??= IntegratedSha;
         var git = new VerificationGit(candidate, source, target ?? new string('d', 40));
-        WorkOrchestrator Restart() => new(db, new AgentWorkInbox(db, protection, TimeProvider.System),
-            null!, new Runtime(db), [new TaskIntegrationWorkActionExecutor(db, git, TimeProvider.System)], TimeProvider.System, NullLogger<WorkOrchestrator>.Instance);
+        WorkOrchestrator Restart() => new(db, new AgentWorkInbox(db, protection, time),
+            null!, new Runtime(db), [new TaskIntegrationWorkActionExecutor(db, git, time)], time, NullLogger<WorkOrchestrator>.Instance);
         async Task Pulse()
         {
+            if (interrupted) clock.Advance(TimeSpan.FromMilliseconds(10));
             db.ChangeTracker.Clear();
             await (Task)typeof(WorkOrchestrator).GetMethod("ReconcileExecutionAsync",
                 System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
                 .Invoke(Restart(), [run.Id, CancellationToken.None])!;
         }
+        static string Manifest(params string[] skills) => JsonSerializer.Serialize(new {
+            provides = new[] { new { name = Shared.WorkManagementCapabilityNames.ExecutionRun } },
+            rolePolicy = new { specializationKeys = skills } });
         WorkItemStageAssignment Assign(string stage, string role, AgentInstallation installation)
         {
             var employee = new OrganizationUser { Id = Guid.NewGuid(), OrganizationId = org, IsActive = true,
@@ -106,9 +113,8 @@ public sealed partial class WorkDispatchRecoveryTests
             installation.RevisionStatus = PluginRevisionStatus.Active;
             var skill = stage == "technical-review" ? Shared.ReviewVerification.ReviewerSkill : Shared.ReviewVerification.VerifierSkill;
             installation.Grant ??= ExecutionGrant();
-            installation.PackageVersion = new() { Id = Guid.NewGuid(), ManifestJson = JsonSerializer.Serialize(new {
-                provides = new[] { new { name = "work.execution.run" } },
-                rolePolicy = new { specializationKeys = scenario == "fresh" ? new[] { skill } : Array.Empty<string>() } }) };
+            installation.PackageVersion = new() { Id = Guid.NewGuid(),
+                ManifestJson = scenario == "fresh" ? Manifest(skill) : Manifest() };
             db.Add(installation.PackageVersion);
             if (installation != state.Installation) db.Add(installation);
             db.AddRange(employee, new TeamMembership { Id = Guid.NewGuid(), TeamId = team, OrganizationId = org, OrganizationUserId = employee.Id });
@@ -133,7 +139,7 @@ public sealed partial class WorkDispatchRecoveryTests
         foreach (var stage in new[] { "quality", "specialist-execution", "task-integration", "done" })
         {
             var definition = new WorkOrchestrationStage { Id = Guid.NewGuid(), Key = stage, Name = stage, TimeoutSeconds = 300,
-                MaximumAttempts = 3, Type = stage switch
+                MaximumAttempts = stage == "quality" && scenario == "lease-exhausted" ? 1 : 3, Type = stage switch
                 {
                     "task-integration" => WorkOrchestrationStageType.TrustedPlatformAction,
                     "done" => WorkOrchestrationStageType.Terminal,
@@ -195,7 +201,7 @@ public sealed partial class WorkDispatchRecoveryTests
         async Task<Shared.WorkExecutionOutcomeV1> Deliver(WorkItemStageAssignment actor, string stage)
         {
             var runtime = new AgentRuntimeInstance { Id = Guid.NewGuid(), AgentInstallationId = actor.AgentInstallationId!.Value,
-                TickId = Guid.NewGuid(), QueuedAt = now, RuntimeDeadlineAt = now.AddMinutes(10) };
+                TickId = Guid.NewGuid(), QueuedAt = time.GetUtcNow(), RuntimeDeadlineAt = time.GetUtcNow().AddMinutes(10) };
             db.Add(runtime);
             await db.SaveChangesAsync();
             var session = new McpAgentSession { Id = Guid.NewGuid(), AgentInstallationId = runtime.AgentInstallationId,
@@ -326,7 +332,7 @@ public sealed partial class WorkDispatchRecoveryTests
         {
             var skill = actor.Id == reviewer.AgentInstallationId ? Shared.ReviewVerification.ReviewerSkill :
                 actor.Id == verifier.AgentInstallationId && scenario != "old-qa" ? Shared.ReviewVerification.VerifierSkill : "";
-            actor.PackageVersion!.ManifestJson = JsonSerializer.Serialize(new { rolePolicy = new { specializationKeys = new[] { skill } } });
+            actor.PackageVersion!.ManifestJson = Manifest(skill);
         }
         if (scenario == "paused") (await db.WorkSprints.SingleAsync()).Status = WorkSprintStatus.Paused;
         if (scenario == "superseded") (await db.SourceControlPublications.SingleAsync()).Status = SourceControlPublicationStatus.Superseded;
@@ -339,6 +345,115 @@ public sealed partial class WorkDispatchRecoveryTests
             return;
         }
         Assert.Single(await db.WorkOrchestrationEvents.Where(e => e.EventType == "review.verification.requested").ToListAsync());
+        if (interrupted)
+        {
+            var actor = verifier.AgentInstallationId!.Value;
+            var lost = new AgentRuntimeInstance { Id = Guid.NewGuid(), AgentInstallationId = actor,
+                TickId = Guid.NewGuid(), QueuedAt = now, RuntimeDeadlineAt = now.AddMinutes(10) };
+            db.Add(lost);
+            await db.SaveChangesAsync();
+            var session = new McpAgentSession { Id = Guid.NewGuid(), AgentInstallationId = actor,
+                RuntimeInstanceId = lost.Id, TickId = lost.TickId, OrganizationId = org.ToString() };
+            var claim = await inbox.ClaimAsync(session, default);
+            Assert.NotNull(claim);
+            var assignment = claim.Payload.Deserialize<Shared.WorkExecutionAssignment>(json)!;
+            Assert.Equal(Shared.ReviewVerification.Stage, assignment.StageKey);
+            Assert.Equal(actor, assignment.AgentInstallationId);
+            await Pulse();
+            var work = await db.AgentWorkItems.SingleAsync(w => w.Id == claim.WorkId);
+            clock.Advance(work.DeadlineAt - clock.GetUtcNow() + TimeSpan.FromSeconds(1));
+            var check = await db.WorkStageExecutions.Include(s => s.ItemExecution)!.ThenInclude(i => i!.WorkItem)
+                .SingleAsync(s => s.Id == assignment.StageExecutionId);
+            Assert.Equal(WorkStageExecutionStatus.Running, check.Status);
+            var priorFault = scenario is "lease-faulted" or "lease-reassigned";
+            if (priorFault)
+            {
+                // Retained pre-upgrade state after the missing synthetic policy key faulted acceptance.
+                var stopped = check.ItemExecution!;
+                var card = stopped.WorkItem!;
+                check.Status = WorkStageExecutionStatus.Blocked;
+                stopped.Status = WorkItemExecutionStatus.Blocked;
+                card.Status = WorkTaskStatus.Blocked;
+                check.LastError = stopped.BlockedReason = card.BlockReason = "Workflow fault";
+                check.LastOutcomeCode = WorkOrchestrator.Faulted;
+                check.UpdatedAt = clock.GetUtcNow();
+                db.WorkOrchestrationEvents.Add(new() { Id = Guid.NewGuid(), OrganizationId = org,
+                    BoardId = board.Id, SprintExecutionId = run.Id, ItemExecutionId = stopped.Id,
+                    StageExecutionId = check.Id, AttemptId = assignment.AttemptId, EventType = "stage.faulted",
+                    IdempotencyKey = $"fault:{check.Id:N}:{run.PolicyRevisionId:N}:{card.Revision}:Accept.InvalidOperationException",
+                    OccurredAt = check.UpdatedAt, DataJson = JsonSerializer.Serialize(new { card.AssignmentRevision }, json) });
+                card.Revision++;
+                if (scenario == "lease-reassigned") card.AssignmentRevision++;
+            }
+            await db.SaveChangesAsync();
+            await Pulse();
+            await Pulse();
+            var rest = await db.WorkStageExecutions.Include(s => s.Attempts).SingleAsync(s => s.Id == check.Id);
+            if (scenario == "lease-reassigned")
+            {
+                Assert.Equal(WorkOrchestrator.Faulted, rest.LastOutcomeCode);
+                Assert.Single(rest.Attempts);
+                Assert.Empty(await db.WorkOrchestrationEvents.Where(e => e.EventType == "review.verification.expiry-reconciled").ToListAsync());
+                return;
+            }
+            Assert.Equal(AgentWorkStatus.DeadLetter, (await db.AgentWorkItems.SingleAsync(w => w.Id == claim.WorkId)).Status);
+            Assert.Equal("lease_expired", (await db.AgentWorkAttempts.SingleAsync(a => a.AgentWorkItemId == claim.WorkId)).Error);
+            Assert.Equal(priorFault ? 1 : 0, await db.WorkOrchestrationEvents.CountAsync(e => e.EventType == "review.verification.expiry-reconciled"));
+            if (scenario == "lease-exhausted")
+            {
+                Assert.Equal(WorkStageExecutionStatus.Failed, rest.Status);
+                Assert.Single(rest.Attempts);
+                return;
+            }
+            Assert.Equal(WorkStageExecutionStatus.Backoff, rest.Status);
+            clock.Advance(rest.RetryAt!.Value - clock.GetUtcNow());
+            var retained = scenario.StartsWith("lease-retained-", StringComparison.Ordinal);
+            if (retained || scenario == "lease-refreshing")
+            {
+                (await db.AgentInstallations.SingleAsync(i => i.Id == actor)).ConfigurationSyncStatus =
+                    AgentConfigurationSyncStatus.Refreshing;
+                if (retained)
+                {
+                    var stopped = await db.WorkItemExecutions.Include(i => i.WorkItem).SingleAsync(i => i.Id == rest.ItemExecutionId);
+                    var card = stopped.WorkItem!;
+                    rest.Status = WorkStageExecutionStatus.Blocked;
+                    stopped.Status = WorkItemExecutionStatus.Blocked;
+                    card.Status = WorkTaskStatus.Blocked;
+                    rest.LastError = stopped.BlockedReason = card.BlockReason =
+                        "The verification assignment, publication or authority changed. Reconcile the current review.";
+                    if (scenario == "lease-retained-reassigned") card.AssignmentRevision++;
+                    if (scenario == "lease-retained-superseded")
+                        (await db.SourceControlPublications.SingleAsync()).Status = SourceControlPublicationStatus.Superseded;
+                    if (scenario == "lease-retained-hold") card.BlockReason = "Awaiting a separate decision.";
+                }
+                await db.SaveChangesAsync();
+                await Pulse();
+                await Pulse();
+                var waiting = await db.WorkStageExecutions.Include(s => s.Attempts).SingleAsync(s => s.Id == check.Id);
+                Assert.Single(waiting.Attempts);
+                Assert.Equal(retained ? WorkStageExecutionStatus.Blocked : WorkStageExecutionStatus.Pending, waiting.Status);
+                if (!retained)
+                    Assert.Single(await db.WorkOrchestrationEvents.Where(e => e.StageExecutionId == check.Id &&
+                        e.EventType == "stage.prerequisite.missing").ToListAsync());
+                (await db.AgentInstallations.SingleAsync(i => i.Id == actor)).ConfigurationSyncStatus =
+                    AgentConfigurationSyncStatus.Current;
+                await db.SaveChangesAsync();
+            }
+            await Pulse();
+            await Pulse();
+            var attempts = await db.WorkExecutionAttempts.Where(a => a.StageExecutionId == check.Id).ToListAsync();
+            Assert.Equal(scenario == "lease-retained-refresh" ? 1 : 0, await db.WorkOrchestrationEvents
+                .CountAsync(e => e.EventType == "review.verification.authority-revalidated"));
+            if (retained && scenario != "lease-retained-refresh")
+            {
+                Assert.Single(attempts);
+                Assert.Equal(WorkStageExecutionStatus.Blocked, (await db.WorkStageExecutions.SingleAsync(s => s.Id == check.Id)).Status);
+                return;
+            }
+            Assert.Equal(2, attempts.Count);
+            Assert.Single(attempts, a => a.AgentWorkItemId != claim.WorkId && a.Status == WorkExecutionAttemptStatus.Pending);
+            Assert.Single(await db.WorkOrchestrationEvents.Where(e => e.EventType == "review.verification.requested").ToListAsync());
+        }
         var measured = await Deliver(verifier, Shared.ReviewVerification.Stage);
         Assert.Equal(Shared.ReviewVerification.Measured, measured.OutcomeCode);
         await Pulse();
@@ -393,7 +508,7 @@ public sealed partial class WorkDispatchRecoveryTests
         await Pulse();
         await Pulse();
         Assert.Equal(1, git.Promotions);
-        Assert.Equal(schemaFailure ? 6 : 5, await db.WorkExecutionAttempts.CountAsync(a => a.StageExecutionId != previous.Id));
+        Assert.Equal(schemaFailure || interrupted ? 6 : 5, await db.WorkExecutionAttempts.CountAsync(a => a.StageExecutionId != previous.Id));
         Assert.Equal(WorkTaskStatus.Completed, (await db.CoreWorkTasks.SingleAsync()).Status);
         var validation = Assert.Single(await db.SourceControlValidations.ToListAsync());
         Assert.Equal(IntegratedSha, validation.CommitSha);
