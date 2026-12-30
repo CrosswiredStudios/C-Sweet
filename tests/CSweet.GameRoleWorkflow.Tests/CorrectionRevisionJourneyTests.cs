@@ -92,6 +92,10 @@ public sealed partial class FreshTeamSprintJourneyTests
             "Restore the score and investigate the capture",new(platform.PitchId,platform.RevisionId,FreshTeamSprintPlatform.Digest(pitch)),
             [new("Epic","video-game.milestone.v1",false,null),new("Story","video-game.feature.v1",false,"Epic"),
              new("Task","video-game.task.v1",true,"Story")],[new(platform.Engineer.Role,"Code","specialist-execution")],[]);
+        var baseline = await platform.ReadOutcomesAsync();
+        var outcome = Assert.Single(baseline.Outcomes, x => x.Origin == "outcome");
+        Assert.Equal(pitch.Trim(), outcome.Statement);
+        Assert.Equal(platform.Gabriel.OrganizationUserId, outcome.AccountableOwnerId);
         await team.ResumeReviewAsync(input,draft,findings,feedback,model,live,output.WriteLine);
         var sprint = Assert.Single(await platform.Db.WorkSprints.Where(s => s.Status == WorkSprintStatus.Active).ToArrayAsync());
         Assert.Equal(3,sprint.Sequence);
@@ -116,6 +120,15 @@ public sealed partial class FreshTeamSprintJourneyTests
         Assert.Equal(sprint.Id,assignment.SprintId);
         Assert.Equal(1,lease.Attempt);
         if (isolate) await platform.VerifyIsolatedPickupAsync(sprint.Id, task.Id, lease.WorkId);
+        var remaining = await platform.ReadOutcomesAsync();
+        Assert.True(remaining.IsComplete);
+        Assert.Equal(baseline.Basis, remaining.Basis);
+        Assert.Equal("Unverified", Assert.Single(remaining.Outcomes, x => x.Key == outcome.Key).Status);
+        Assert.Equal(findings.OrderBy(f => f.Id).Select(f => (f.Id, f.Summary)),
+            remaining.Outcomes.Where(x => x.FindingId != null).OrderBy(x => x.FindingId)
+                .Select(x => (x.FindingId!.Value, x.Statement)));
+        Assert.All(remaining.Outcomes, x => Assert.NotEmpty(x.Reasons));
+        output.WriteLine($"P6 outcome retained. {findings.Length} outstanding findings, no new proof from a lease.");
         output.WriteLine($"Sprint {sprint.Sequence} active, {task.Title}, attempt {lease.Attempt}. Preserved {old.Length} records, {findings.Length} findings.");
     }
 
@@ -261,6 +274,14 @@ public sealed partial class FreshTeamSprintJourneyTests
 
 internal sealed partial class FreshTeamSprintPlatform
 {
+    internal async Task<WorkOutcomePage> ReadOutcomesAsync()
+    {
+        var runtime = new AgentTestRuntime().RegisterCapability<JsonElement, JsonElement>(
+            PlatformCapabilities.WorkstreamOutcomesRead,
+            (request, _) => InvokeAsync(Gabriel, PlatformCapabilities.WorkstreamOutcomesRead, request));
+        return await runtime.CreateContext().Platform.ReadAllWorkOutcomesAsync(Project);
+    }
+
     internal async Task EnableRevisionDocumentsAsync(AgentTestRuntime runtime)
     {
         Grant(Victor.AgentInstallationId,CSweet.Contracts.Core.ArtifactActions.Create,GrantScopeKind.Organization,Organization);

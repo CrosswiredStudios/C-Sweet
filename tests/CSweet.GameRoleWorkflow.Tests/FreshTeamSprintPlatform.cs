@@ -434,7 +434,7 @@ internal sealed partial class FreshTeamSprintPlatform(bool useSoftwareDeveloper 
             new(new HashSet<string>(), new HashSet<string>(), new HashSet<string> { action }, 1));
         var request = new RequestCapability { RequestId = Guid.NewGuid().ToString(), Capability = action, Payload = JsonPayload.From(JsonSerializer.SerializeToUtf8Bytes(input)) };
         // Exercise the same wire validation as the gateway before dispatching approval requests and reads.
-        if (action is W.WorkRecoveryCapabilities.Read or PlatformCapabilities.ArtifactRead or W.DecisionCapabilityNames.ReadV1 or W.DecisionCapabilityNames.RequestV1)
+        if (action is W.WorkstreamCapabilityNames.ReadOutcomesV1 or W.WorkRecoveryCapabilities.Read or PlatformCapabilities.ArtifactRead or W.DecisionCapabilityNames.ReadV1 or W.DecisionCapabilityNames.RequestV1)
             JsonSchemaValidator.Validate(input, McpToolCatalog.Registered.Single(t => t.Capability == action).InputSchema);
         IPlatformCapabilityHandler handler = recovery.CanHandle(action) ? recovery : artifacts.CanHandle(action) ? artifacts : governance.CanHandle(action) ? governance : work;
         await foreach (var response in handler.HandleAsync(session, request, default))

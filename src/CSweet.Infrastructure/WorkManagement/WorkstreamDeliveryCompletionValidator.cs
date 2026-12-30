@@ -9,7 +9,8 @@ namespace CSweet.Infrastructure.WorkManagement;
 /// <summary>Governed project closure binds approved scope to an explicitly declared accepted final product.</summary>
 public static class WorkstreamDeliveryCompletionValidator
 {
-    public static async Task ValidateAsync(CSweetDbContext db, Workstream project, WorkstreamDeliveryCompletion proof, CancellationToken ct)
+    public static async Task<WorkOutcomeObservation> ValidateAsync(CSweetDbContext db, Workstream project, WorkstreamDeliveryCompletion proof, CancellationToken ct,
+        IOutcomeCandidateCheck? candidates = null, TimeProvider? clock = null)
     {
         var plan = await db.WorkDeliveryPlans.AsNoTracking().Include(p=>p.Executions).Include(p=>p.Findings)
             .SingleOrDefaultAsync(p=>p.Id==proof.PlanId&&p.OrganizationId==project.OrganizationId&&p.WorkstreamId==project.Id,ct);
@@ -24,6 +25,7 @@ public static class WorkstreamDeliveryCompletionValidator
         if (await db.CoreWorkTasks.AnyAsync(t=>t.Board!=null&&t.Board.WorkstreamId==project.Id&&t.ArchivedAt==null&&
             t.Status!=WorkTaskStatus.Completed&&t.Status!=WorkTaskStatus.Cancelled,ct))
             throw new InvalidOperationException("Complete or explicitly dispose the remaining project work before closure.");
+        return await new WorkOutcomeService(db, clock ?? TimeProvider.System, candidates).ObserveAsync(project, proof, ct);
     }
 
     internal static async Task RequireCurrentSourceAsync(CSweetDbContext db,Guid org,Guid project,WorkApprovedSource source,CancellationToken ct)

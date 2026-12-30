@@ -17489,6 +17489,39 @@ namespace CSweet.Infrastructure.Persistence.Migrations
                     b.ToTable("WorkInstructionPublications");
                 });
 
+            modelBuilder.Entity("CSweet.Domain.WorkManagement.WorkOutcomeRecord", b =>
+                {
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("WorkstreamId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Key")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<long>("Revision")
+                        .HasColumnType("bigint");
+
+                    b.Property<Guid?>("ActorId")
+                        .HasColumnType("uuid");
+
+                    b.Property<long>("ApprovedRevision")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("DataJson")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("OrganizationId", "WorkstreamId", "Key", "Revision");
+
+                    b.ToTable("WorkOutcomeRecords");
+                });
+
             modelBuilder.Entity("CSweet.Domain.WorkManagement.WorkIssueCase", b =>
                 {
                     b.Property<Guid>("Id")

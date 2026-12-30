@@ -273,7 +273,7 @@ public sealed partial class WorkDeliveryService
             repository.Connection!.Provider.ToString(), repository.Connection.SourceAccessInstallationId, repository.Owner, repository.Name,
             operation, branch.SourceBranch, branch.TargetBranch, key, source, target, candidate);
 
-    internal async Task RequireCandidateCurrentAsync(WorkDeliveryPlan plan, WorkDeliveryExecution execution, CancellationToken ct)
+    internal async Task RequireCandidateCurrentAsync(WorkDeliveryPlan plan, WorkDeliveryExecution execution, CancellationToken ct, bool recoverPromotion = true)
     {
         var candidate = Candidate(execution) ?? throw new InvalidOperationException("The aggregate has no current candidate.");
         if (candidate.ScopeRevision != plan.ScopeRevision) throw new InvalidOperationException("The candidate's scope is stale.");
@@ -285,7 +285,7 @@ public sealed partial class WorkDeliveryService
             var repository = await RepositoryAsync(plan.OrganizationId, entry.RepositoryId, ct);
             var branch = new WorkDeliveryBranchBinding(entry.RepositoryId, execution.Scope, execution.WorkItemId, entry.SourceBranch, entry.TargetBranch);
             var refs = await sourceControl.DeliveryBranchAsync(Operation(plan, repository, branch, "inspect", "inspect:" + execution.Id.ToString("N")), ct);
-            if (!execution.Promotions.Any(x => x.RepositoryId == entry.RepositoryId && x.Status == "Completed") &&
+            if (recoverPromotion && !execution.Promotions.Any(x => x.RepositoryId == entry.RepositoryId && x.Status == "Completed") &&
                 refs.SourceCommitSha == entry.SourceCommitSha && refs.TargetCommitSha == entry.CandidateCommitSha && entry.SourceBranch != entry.TargetBranch)
             {
                 var recovered = await sourceControl.DeliveryBranchAsync(Operation(plan, repository, branch, "receipt",

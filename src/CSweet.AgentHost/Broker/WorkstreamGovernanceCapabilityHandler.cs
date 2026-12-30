@@ -25,7 +25,8 @@ public sealed class WorkstreamGovernanceCapabilityHandler(
     AgentEmployeeIdentityResolver identityResolver,
     TimeProvider clock,
     CSweet.Application.Communications.ICommunicationHubService? hub = null,
-    CSweet.Application.Communications.IExecutiveDecisionService? executiveDecisions = null) : IPlatformCapabilityHandler
+    CSweet.Application.Communications.IExecutiveDecisionService? executiveDecisions = null,
+    CSweet.Infrastructure.WorkManagement.IOutcomeCandidateCheck? candidates = null) : IPlatformCapabilityHandler
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private static readonly IReadOnlySet<string> Capabilities = new HashSet<string>(StringComparer.Ordinal)
@@ -33,6 +34,8 @@ public sealed class WorkstreamGovernanceCapabilityHandler(
         W.WorkstreamCapabilityNames.ReadV1,
         W.WorkstreamCapabilityNames.PlanProposeV2,
         W.WorkstreamCapabilityNames.ChangeProposeV1,
+        W.WorkstreamCapabilityNames.ReadOutcomesV1,
+        W.WorkstreamCapabilityNames.ReconcileOutcomesV1,
         W.WorkstreamCapabilityNames.CompleteDeliveryV1,
         W.WorkstreamCapabilityNames.AdvanceLifecycleV1,
         W.WorkstreamCapabilityNames.GateReadV1,
@@ -82,7 +85,11 @@ public sealed class WorkstreamGovernanceCapabilityHandler(
                     organizationId, installationId, actor.Id, Read<W.WorkstreamPlanProposalV2Request>(request), token),
                 W.WorkstreamCapabilityNames.ChangeProposeV1 => await ProposeChangeAsync(
                     organizationId, installationId, actor.Id, Read<W.WorkstreamChangeProposalRequest>(request), token),
-                W.WorkstreamCapabilityNames.CompleteDeliveryV1 => await new CSweet.Infrastructure.WorkManagement.WorkstreamDeliveryCompletionService(db,clock)
+                W.WorkstreamCapabilityNames.ReadOutcomesV1 => await ReadOutcomesAsync(
+                    organizationId, actor.Id, Read<W.ReadWorkOutcomesRequest>(request), token),
+                W.WorkstreamCapabilityNames.ReconcileOutcomesV1 => await new CSweet.Infrastructure.WorkManagement.WorkOutcomeService(db, clock, candidates)
+                    .ReconcileAsync(organizationId, actor.Id, Read<W.ReconcileWorkOutcomesRequest>(request), token),
+                W.WorkstreamCapabilityNames.CompleteDeliveryV1 => await new CSweet.Infrastructure.WorkManagement.WorkstreamDeliveryCompletionService(db,clock,candidates)
                     .CompleteAsync(organizationId,actor.Id,Read<W.CompleteWorkstreamDeliveryRequest>(request),token),
                 W.WorkstreamCapabilityNames.AdvanceLifecycleV1 => await new WorkstreamLifecycleService(db, clock)
                     .AdvanceAsync(organizationId, actor.Id, Read<W.AdvanceWorkstreamLifecycleRequest>(request), token),
@@ -118,6 +125,17 @@ public sealed class WorkstreamGovernanceCapabilityHandler(
         { return Failure(request.RequestId, PlatformCapabilityErrorCode.ApprovalRequired, exception.Message[18..]); }
         catch (InvalidOperationException exception) { return Failure(request.RequestId, PlatformCapabilityErrorCode.Conflict, exception.Message); }
         catch (KeyNotFoundException exception) { return Failure(request.RequestId, PlatformCapabilityErrorCode.NotFound, exception.Message); }
+    }
+
+    private async Task<W.WorkOutcomePage> ReadOutcomesAsync(Guid organizationId, Guid actorId,
+        W.ReadWorkOutcomesRequest request, CancellationToken token)
+    {
+        var project = await RequireVisibleWorkstreamAsync(organizationId, actorId, request.WorkstreamId, false, token);
+        var full = project.AccountableManagerOrganizationUserId == actorId ||
+            await db.WorkstreamSupervisionAssignments.AsNoTracking().AnyAsync(x => x.OrganizationId == organizationId &&
+                x.WorkstreamId == project.Id && x.SupervisorOrganizationUserId == actorId && x.EndsAt == null, token);
+        return await new CSweet.Infrastructure.WorkManagement.WorkOutcomeService(db, clock, candidates)
+            .ReadAsync(project, request, full, token);
     }
 
     private async Task<W.WorkstreamDetail> ReadWorkstreamAsync(

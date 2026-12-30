@@ -10,7 +10,7 @@ using W = CSweet.WorkManagement.Contracts;
 namespace CSweet.Infrastructure.Core;
 
 /// <summary>Materializes approval-bound Workstream commands against an immutable profile digest.</summary>
-public sealed class WorkstreamManagedActionExecutor(CSweetDbContext db, TimeProvider clock) : IManagedActionExecutor
+public sealed class WorkstreamManagedActionExecutor(CSweetDbContext db, TimeProvider clock, IOutcomeCandidateCheck? candidates = null) : IManagedActionExecutor
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
@@ -211,6 +211,8 @@ public sealed class WorkstreamManagedActionExecutor(CSweetDbContext db, TimeProv
         var profile = await db.WorkstreamProfileDefinitions.AsNoTracking().SingleAsync(x =>
             x.Key == workstream.ProfileKey && x.Version == workstream.ProfileVersion && x.DefinitionDigest == workstream.ProfileDefinitionDigest, token);
         var previousName = workstream.Name;
+        var previousOutcome = workstream.Outcome;
+        var previousCriteria = workstream.SuccessCriteriaJson;
         var upgrade = await WorkstreamProfileUpgrade.ResolveAsync(db, workstream, request.Changes, token);
         if (upgrade is not null)
         {
@@ -225,10 +227,15 @@ public sealed class WorkstreamManagedActionExecutor(CSweetDbContext db, TimeProv
                 selection.Deserialize<W.WorkstreamGatePlan>(JsonOptions) ?? throw new ArgumentException("Missing gate plan."), actor.Id, token);
         }
         else ApplyChanges(workstream, profile, request.Changes);
+        var outcomes = new WorkOutcomeService(db, clock, candidates);
+        await outcomes.RecordScopeChangeAsync(workstream, previousOutcome, previousCriteria, proposal.Id, actor.Id, token);
+        WorkOutcomeObservation? coverage = null;
         var completeDelivery = request.Changes.TryGetProperty("deliveryCompletion",out var completion);
         if (completeDelivery)
-            await WorkstreamDeliveryCompletionValidator.ValidateAsync(db,workstream,
-                completion.Deserialize<W.WorkstreamDeliveryCompletion>(JsonOptions) ?? throw new ArgumentException("Completion evidence is missing."),token);
+            coverage = await WorkstreamDeliveryCompletionValidator.ValidateAsync(db,workstream,
+                completion.Deserialize<W.WorkstreamDeliveryCompletion>(JsonOptions) ?? throw new ArgumentException("Completion evidence is missing."),token,candidates,clock);
+        else if (workstream.LifecycleStage.Equals("Completed", StringComparison.OrdinalIgnoreCase))
+            coverage = await outcomes.ObserveAsync(workstream, null, token);
         var projectSetup = new ProjectSetupService(db, clock, new(db, clock));
         await new ProjectWorkPolicy(db, clock).LockAsync(proposal.OrganizationId, token);
         if (completeDelivery || workstream.LifecycleStage.Equals("Completed", StringComparison.OrdinalIgnoreCase) || workstream.LifecycleStage.Equals("Cancelled", StringComparison.OrdinalIgnoreCase))
@@ -253,7 +260,7 @@ public sealed class WorkstreamManagedActionExecutor(CSweetDbContext db, TimeProv
         var changed = new W.GenericResourceEvent(Guid.NewGuid(), now, context, "Workstream", workstream.Id,
             workstream.Revision, workstream.ProfileKey ?? "workstream", "changed",
             JsonSerializer.SerializeToElement(new { proposalId = proposal.Id, approverId = actor.Id,
-                workstream.ProfileVersion, workstream.ProfileDefinitionDigest, request.Changes }, JsonOptions));
+                workstream.ProfileVersion, workstream.ProfileDefinitionDigest, request.Changes, coverage }, JsonOptions));
         // Save with the approved state change so delivery cannot resume against an uncommitted pin.
         db.AgentPlatformEventOutbox.Add(new AgentPlatformEventOutboxItem
         {

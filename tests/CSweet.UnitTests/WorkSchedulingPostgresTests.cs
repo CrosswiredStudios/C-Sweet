@@ -11,7 +11,7 @@ namespace CSweet.UnitTests;
 [Trait("Category", "AgentHarness")]
 public sealed class WorkSchedulingPostgresTests
 {
-    private sealed class PostgresAttribute : TheoryAttribute
+    internal sealed class PostgresAttribute : TheoryAttribute
     {
         public PostgresAttribute()
         {
@@ -20,7 +20,7 @@ public sealed class WorkSchedulingPostgresTests
         }
     }
 
-    private sealed class Database : IAsyncDisposable
+    internal sealed class Database : IAsyncDisposable
     {
         private readonly NpgsqlConnectionStringBuilder settings =
             new(Environment.GetEnvironmentVariable("CSWEET_P2_DATABASE"));

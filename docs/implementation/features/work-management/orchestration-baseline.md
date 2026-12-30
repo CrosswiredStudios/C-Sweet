@@ -388,3 +388,55 @@ Each of the four planning trials reached an active third sprint and one first-at
 `Test-OrchestrationBaseline.ps1 -IncludePostgres` recorded 1,329 passing cases with no skips in `artifacts/orchestration/ecd4973d2a5c48779a7bb04091a5ae54`. The starter passed 9, first contact 3, platform 1,201, game workflows 68 and delivery 48. The 11 scheduling PostgreSQL cases passed, including all six simultaneous limits. Both 65-dependent cases passed within the unchanged visit budget. All three Office recovery variants passed. The separate package-only Release API build used SDK 5.77.0 and WorkManagement.Contracts 5.33.0. It retained the existing nullable warning in `BuildPackageRestore`.
 
 Use `Test-OrchestrationLive.ps1 -VerifyReports` with each live archive directory for offline verification. P5 changes Headquarters and AgentHost. It does not change the installed agent packages.
+
+## P6 required outcomes
+
+### Scope and authority
+
+`WorkOutcomeService` reads the original project outcome and every success criterion. It keeps repeated criteria distinct and separates open findings from approved scope. Planning, starting another sprint and accepting a lease carry no proof value. Existing projects need no data rewrite. Empty or damaged criteria produce explicit gaps. A document's contents still require human or agent judgment to identify requirements that were never recorded in governance. The reader does not infer approval from prose.
+
+`WorkstreamManagedActionExecutor` retains the before and after inventories when an approved change edits scope. `PlanningObligationCatalog.Bind` supplies stable keys for unchanged entries. Removed obligations stay visible until an exact authorized replacement or withdrawal. New keys never reuse a retired identity. A replacement can name several successors and several predecessors can reference the same successor. Changes in management transfer the current responsibility without rewriting earlier judgments.
+
+`ReadWorkOutcomesAsync` accepts a project, optional retained revisions and a cursor. Pages hold 1 to 50 entries. `ReadAllWorkOutcomesAsync` checks the project, revisions, uniqueness and expected count. Inspect `IsComplete` before drawing conclusions. An incomplete or historical inventory cannot establish current coverage. A complete inventory may still contain unverified obligations. The accountable manager and active supervisors can inspect scoped links. A team member gets the current brief with an explicit restricted result. An installation needs the read capability in either case.
+
+`ReconcileWorkOutcomesAsync` requires the separate write capability and the current accountable manager. Copy the reviewed basis, reference exact records and supply a stable mutation key. Unmentioned links stay intact. A stale basis returns current references without writes. A replay returns its original receipt. A changed payload under the same key is rejected. A PostgreSQL project row lock serializes competing commands. The revision header, changed links, receipt and workstream wake commit together. Reconnect by reading current state. A wake grants no authority.
+
+### Evidence and completion
+
+Each binding references accepted source revisions, published planning sessions, project work, issues, findings or actual review attempts. The verifier checks the completed plan, current scope and review, candidate digest, exact criterion, positive review verdict, reviewer, document lineage, build and compute state as applicable. Source control inspection cannot recover a promotion or trigger a build. An unavailable independent check leaves the outcome unverified. Rechecking the facts does not execute the work again.
+
+`WorkOutcomePolicy` uses the existing decision protocol. The decision type, authority action, selected option, obligation, approved basis, decision revision and issuing authority must agree. An alternative, quorum, expiry or disposition requires that decision. The default rule requires every supplied review, with a minimum of one. Repeated observations by the same reviewer count once. The historical binding retains the selected policy and issuer when the live decision is superseded.
+
+`WorkstreamDeliveryCompletionValidator` keeps all existing guards. Both the direct capability and approved change path record the observation in their existing completion event. A legacy lifecycle-only close records missing final evidence. P6 is observational. A completed project may have unverified outcomes. P8 owns enforcement.
+
+### Running and upgrading
+
+The additive migration is `20261229190000_RequiredOutcomes`. Run it before using the new readers. Older agents retain existing callbacks and grants. Keep the journal and receipt tables if rolling application binaries back. Reversing the migration drops coverage history. Publish Work Management Contracts 5.34.0 ahead of Agent SDK and Testing 5.78.0, then rebuild Headquarters and AgentHost against those packages. No installed agent package changes in this phase.
+
+### P6 deterministic verification
+
+The isolated baseline `796db61cca374112b3a1c5305db025bc` passed all 1,350 cases. The generated starter ran 9, first contact 3, platform 1,222, game workflows 68 and delivery 48. There were no skips. Reports are under `artifacts/orchestration`.
+
+- `OutcomeReaderTests.Outcome_pages_preserve_scope_and_signal_gaps` ran nine SDK harness cases. The reader detected stale, incomplete, repeated, mixed-project and restricted pages.
+- `WorkOutcomeTests` ran 14 cases. `Coverage_survives_restart_replay_and_reassignment_without_conferring_approval` used a fresh host and database context for every delivery. It observed one accepted link change, one receipt and one wake on replay. The decision journey submitted a real broker request, failed without authority, then consumed the authorized response. The repository test simulated a changed branch and observed exactly two inspections with no promotion.
+- `WorkOutcomePostgresTests` ran three cases on disposable PostgreSQL 17. The additive migration replayed on an existing project, preserved its original revision and matched the EF snapshot. Concurrent identical and competing commands each produced one accepted mutation and one event.
+- `PlanningLifecycleJourneyTests` ran four cases. `SprintReworkAndAcceptanceLeadToOneExplicitFinalProductAndEvidenceBoundClosure` verified the accepted review, then challenged its verdict, reviewer, candidate, freshness, quorum and source. The existing closure still succeeded with a recorded quorum gap. `Legacy_managed_closure_observes_missing_evidence_without_changing_status_rules` checked the approved lifecycle path.
+- `Returned_plan_starts_third_sprint_and_leases_only_new_work_once` and `P2_returned_plan_leases_beside_a_retained_fault` ran four scripted scenarios across the game and software developers. Both implementations retained the goal, both test findings and all previously completed work.
+
+The first P6 baseline `dd7668d02a63420cbe6aee1242599301` hit the scheduler's 30-second visit limit in the cancelled-prerequisite case while other suites and a Release build were running. The same case had timed out during P5 development. Both cases passed separately. `OrchestrationVisitCollection` now isolates these wall-clock checks from unrelated test classes. The full rerun measured 2.24 seconds for the cancelled prerequisite and 2.35 for the failed prerequisite. Neither production scheduling limits nor concurrency within the scenarios changed. These timings do not constitute a production load test.
+
+Separate checks passed 127 contracts tests, 1,124 SDK tests, two HelloAgent tests and 275 production QA tests. The four SDK live cases run in the live gate. The Release API built from the local candidate feed with both sibling overrides disabled. `BuildPackageRestore` retained its prior nullable warning. Package filenames, NuGet versions and dependency pins were checked. Local packages and focused reports are in `artifacts/orchestration-p6`.
+
+### P6 live verification
+
+The production-agent harness used the saved Prism Break inputs and live `muse-glimmer-1.5` inference. Each pass ran four QA, four SDK and ten workflow cases. `Test-OrchestrationLive.ps1 -VerifyReports` checked all three archives. The 54 execution IDs were distinct, no live cases were skipped and each archive verified 62 assembly hashes. The first pass preceded the timing isolation and decision fixture changes. Only the two test assemblies changed. Both final passes used identical assembly manifests.
+
+| Local archive under `artifacts/orchestration` | Passed | Sprint 3 pickup | With retained queue |
+|---|---:|---:|---:|
+| `live-3ff1c3ed1e03462dbff39281e7d29d7f` | 18/18 | 23.2 s | 35.0 s |
+| `live-3c0e8d0053b342f48cd0096f0693f1ef` | 18/18 | 19.8 s | 31.5 s |
+| `live-2b87e88e380d40a8a9bce6e6cb86611c` | 18/18 | 20.9 s | 33.1 s |
+
+`Live_returned_plan_starts_third_sprint_and_leases_only_new_work` and `Live_returned_plan_isolates_a_retained_queue_during_pickup` each reached an active third sprint and one new assignment on attempt one. In all six trials the prior 24 records retained their statuses, sprint assignments and revisions. The approved goal retained its key and all 19 original findings matched by ID and text. The read did not award proof for the lease.
+
+Planning, review and correction judgments used live prompts. The harness performed SDK outcome reads through the real governance handler before planning and after pickup. P6 introduced no new agent prompt or automatic write grant. Reconciliation, decision authority, negative verdicts, stale inputs and replay were checked with controlled fixtures. The software developer substitution used the existing local 2.16.1 source. The checks cover isolated businesses and one inference model. They do not establish autonomous final acceptance of the game, cross-model equivalence or deployment to the running business.

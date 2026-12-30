@@ -11,8 +11,14 @@ using W = CSweet.WorkManagement.Contracts;
 
 namespace CSweet.UnitTests;
 
+// These probes use the production wall-clock visit limit. Keep unrelated test collections
+// off the worker while measuring it. Races within a scenario still run concurrently.
+[CollectionDefinition(nameof(OrchestrationBaselineTests), DisableParallelization = true)]
+public sealed class OrchestrationVisitCollection { }
+
 // Characterize retained state separately from the requirements for publishing new policies.
 // Replace each defect expectation with its recovery invariant in the phase named below.
+[Collection(nameof(OrchestrationBaselineTests))]
 public sealed class OrchestrationBaselineTests
 {
     private readonly Guid column = Guid.NewGuid();

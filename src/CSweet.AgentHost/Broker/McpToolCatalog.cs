@@ -135,6 +135,10 @@ public sealed class McpToolCatalog(
             "Propose a profile-bound Workstream, accountable manager, authority envelope, milestones, and gates."),
         Approval(W.WorkstreamCapabilityNames.ChangeProposeV1, "propose_workstream_change",
             "Propose an optimistic-concurrency Workstream change bound to its current profile digest."),
+        Read(W.WorkstreamCapabilityNames.ReadOutcomesV1, "read_project_outcomes",
+            "Inspect approved requirements, accountable ownership, retained coverage and gaps on one visible project page."),
+        HiddenWrite(W.WorkstreamCapabilityNames.ReconcileOutcomesV1, "reconcile_project_outcomes",
+            "Link work and evidence against an exact reviewed basis as the accountable manager. Grants no approval."),
         HiddenWrite(W.WorkstreamCapabilityNames.CompleteDeliveryV1,"record_verified_project_delivery","Record project completion against explicit accepted final-product evidence. Grants no scope change or public-launch authority."),
         HiddenWrite(W.WorkstreamCapabilityNames.AdvanceLifecycleV1, "advance_workstream_lifecycle",
             "Record one verified project phase transition as its accountable manager. Preserves all gate decisions and release authority."),
@@ -660,6 +664,8 @@ public sealed class McpToolCatalog(
         return capability switch
         {
         ResourceCapabilities.Request => ContractToolSchema.Create(typeof(ResourceRequest)),
+        W.WorkstreamCapabilityNames.ReadOutcomesV1 => ContractToolSchema.Create(typeof(W.ReadWorkOutcomesRequest)),
+        W.WorkstreamCapabilityNames.ReconcileOutcomesV1 => ContractToolSchema.Create(typeof(W.ReconcileWorkOutcomesRequest)),
         W.WorkstreamCapabilityNames.CompleteDeliveryV1 => ContractToolSchema.Create(typeof(W.CompleteWorkstreamDeliveryRequest)),
         W.WorkstreamCapabilityNames.AdvanceLifecycleV1 => ContractToolSchema.Create(typeof(W.AdvanceWorkstreamLifecycleRequest)),
         ResourceCapabilities.Read => ContractToolSchema.Create(typeof(ResourceRead)),
