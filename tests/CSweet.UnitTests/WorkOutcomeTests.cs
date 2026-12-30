@@ -1,0 +1,330 @@
+using System.Text.Json;
+using CSweet.Agent.SDK;
+using CSweet.Agent.Testing;
+using CSweet.AgentHost.Broker;
+using CSweet.Domain.Core;
+using CSweet.Domain.Setup;
+using CSweet.Infrastructure.Core;
+using CSweet.Infrastructure.Persistence;
+using CSweet.Infrastructure.WorkManagement;
+using CSweet.WorkManagement.Contracts;
+using Microsoft.EntityFrameworkCore;
+
+namespace CSweet.UnitTests;
+
+[Trait("Category", "AgentHarness")]
+public sealed class WorkOutcomeTests
+{
+    private static readonly JsonSerializerOptions Web = JsonSerializerOptions.Web;
+    private static readonly Guid Org = Guid.NewGuid(), Project = Guid.NewGuid(), First = Guid.NewGuid(), Second = Guid.NewGuid();
+    private readonly DbContextOptions<CSweetDbContext> options = new DbContextOptionsBuilder<CSweetDbContext>()
+        .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options;
+
+    private async Task<CSweetDbContext> Seed()
+    {
+        var db = new CSweetDbContext(options);
+        foreach (var person in new[] { First, Second })
+            db.CoreOrganizationUsers.Add(new() { Id = person, OrganizationId = Org, AgentInstallationId = person,
+                DisplayName = "Manager", EmployeeType = EmployeeType.Agent, IsActive = true });
+        db.Workstreams.Add(new() { Id = Project, OrganizationId = Org, AccountableManagerOrganizationUserId = First,
+            Name = "Arcade", Status = WorkstreamStatus.Active, Outcome = "Playable game", ProfileKey = "arcade",
+            ProfileVersion = 1, ProfileDefinitionDigest = "approved", LifecycleStage = "Delivery",
+            SuccessCriteriaJson = """["Preserve the score","Support keyboard controls"]""" });
+        db.WorkstreamProfileDefinitions.Add(new() { Id = Guid.NewGuid(), Key = "arcade", Version = 1,
+            MetadataSchemaJson = "{}", DefinitionDigest = "approved",
+            DefinitionJson = """{"lifecycle":{"stages":[{"key":"Delivery"},{"key":"Completed"}],"transitions":[{"from":"Delivery","to":"Completed"}]}}""" });
+        await db.SaveChangesAsync();
+        return db;
+    }
+
+    private static async Task<CapabilityResult> Invoke(CSweetDbContext db, Guid actor, string capability, object body, bool granted = true)
+    {
+        var handler = new WorkstreamGovernanceCapabilityHandler(db, new TestAuditEventWriter(), new AgentEmployeeIdentityResolver(db), TimeProvider.System);
+        var session = new AgentSession("session", "project-observer", actor.ToString(), Org.ToString(), "runtime", "tick",
+            new AuthorizedAgentGrant(new HashSet<string>(), new HashSet<string>(), granted ? new HashSet<string> { capability } : new HashSet<string>(), 1));
+        var request = new RequestCapability { RequestId = "outcomes", Capability = capability,
+            Payload = JsonPayload.From(JsonSerializer.SerializeToUtf8Bytes(body, Web)) };
+        await foreach (var response in handler.HandleAsync(session, request, default)) return response;
+        throw new InvalidOperationException("Missing response.");
+    }
+
+    private sealed class Observer : CSweetAgentBase
+    {
+        public override string AgentId => "project.observer";
+        public override string Version => "1.0.0";
+        public WorkOutcomePage? Page;
+        public WorkOutcomeReceipt? Receipt;
+        protected override async Task<AgentWorkResult> ExecuteCapabilityCoreAsync(
+            AgentCapabilityRequest request, AgentRuntimeContext context, CancellationToken token)
+        {
+            if (request.Arguments.TryGetProperty("changes", out _))
+                Receipt = await context.Platform.ReconcileWorkOutcomesAsync(request.Arguments.Deserialize<ReconcileWorkOutcomesRequest>(Web)!, token);
+            Page = await context.Platform.ReadAllWorkOutcomesAsync(Project, token: token);
+            return AgentWorkResult.Success(new { Page.Total });
+        }
+    }
+
+    private async Task<Observer> Deliver(Guid actor, object payload)
+    {
+        await using var db = new CSweetDbContext(options);
+        var runtime = new AgentTestRuntime();
+        foreach (var capability in new[] { WorkstreamCapabilityNames.ReadOutcomesV1, WorkstreamCapabilityNames.ReconcileOutcomesV1 })
+            runtime.RegisterCapability<JsonElement, JsonElement>(capability, async (request, _) =>
+            {
+                var reply = await Invoke(db, actor, capability, request);
+                Assert.True(reply.Succeeded, reply.Error);
+                return JsonSerializer.Deserialize<JsonElement>(reply.Payload.Span);
+            });
+        var observer = new Observer();
+        var result = await new AgentTestHost(observer, runtime).ExecuteCapabilityAsync("inspect", payload);
+        Assert.True(result.Succeeded, result.Error);
+        return observer;
+    }
+
+    [Fact]
+    public async Task Coverage_survives_restart_replay_and_reassignment_without_conferring_approval()
+    {
+        await using var db = await Seed();
+        var page = (await Deliver(First, new { })).Page!;
+        Assert.True(page.IsComplete);
+        Assert.Equal(3, page.Total);
+        var key = page.Outcomes.First().Key;
+        Assert.Empty(db.WorkOutcomeRecords);
+        var command = new ReconcileWorkOutcomesRequest(Project, page.Basis, [new(key, "Awaiting independent evidence")], "link");
+        var first = await Deliver(First, command);
+        var replay = await Deliver(First, command);
+        Assert.Equal(first.Receipt!.Basis, replay.Receipt!.Basis);
+        Assert.Equal([key], replay.Receipt.ChangedKeys);
+        Assert.Single(db.AgentPlatformEventOutbox);
+        Assert.Single(db.DurableMutationReceipts);
+        Assert.Single(db.WorkOutcomeRecords.Where(x => x.Key == key));
+        var conflict = await Deliver(First, command with { IdempotencyKey = "new" });
+        Assert.False(conflict.Receipt!.Applied);
+        Assert.Equal(first.Page!.Basis, conflict.Receipt.Basis);
+        Assert.False((await Invoke(db, First, WorkstreamCapabilityNames.ReconcileOutcomesV1,
+            command with { Changes = [new(key, "Changed content")] })).Succeeded);
+        var project = await db.Workstreams.SingleAsync();
+        project.AccountableManagerOrganizationUserId = Second;
+        project.Revision++;
+        await db.SaveChangesAsync();
+        Assert.False((await Invoke(db, First, WorkstreamCapabilityNames.ReconcileOutcomesV1, command)).Succeeded);
+        var transferred = (await Deliver(Second, new { })).Page!;
+        Assert.All(transferred.Outcomes, x => { Assert.Equal(Second, x.AccountableOwnerId); Assert.Equal("Unverified", x.Status); });
+        Assert.Equal(command.Changes[0].Rationale, transferred.Outcomes.Single(x => x.Key == key).Coverage!.Rationale);
+        var noop = await Deliver(Second, command with { Expected = transferred.Basis, IdempotencyKey = "unchanged" });
+        Assert.Empty(noop.Receipt!.ChangedKeys);
+        Assert.Single(db.AgentPlatformEventOutbox);
+    }
+
+    [Fact]
+    public async Task Coverage_requires_scope_and_grant_and_restricted_members_get_an_explicit_gap()
+    {
+        await using var db = await Seed();
+        var read = WorkstreamCapabilityNames.ReadOutcomesV1;
+        var request = new ReadWorkOutcomesRequest(Project);
+        Assert.False((await Invoke(db, First, read, request, false)).Succeeded);
+        Assert.False((await Invoke(db, Second, read, request)).Succeeded);
+        var team = Guid.NewGuid();
+        db.WorkstreamTeamAssignments.Add(new() { Id = Guid.NewGuid(), WorkstreamId = Project, OrganizationId = Org, TeamId = team });
+        db.TeamMemberships.Add(new() { Id = Guid.NewGuid(), TeamId = team, OrganizationId = Org, OrganizationUserId = Second });
+        await db.SaveChangesAsync();
+        var page = (await Deliver(Second, request)).Page!;
+        Assert.False(page.IsComplete);
+        Assert.Contains("coverage-restricted", page.IncompleteReasons);
+        Assert.All(page.Outcomes, x => Assert.Null(x.Coverage));
+        Assert.False((await Invoke(db, Second, read, request with { ApprovedRevision = 1 })).Succeeded);
+    }
+
+    [Fact]
+    public async Task Paging_rejects_stale_and_malformed_cursors_and_preserves_identical_criteria()
+    {
+        await using var db = await Seed();
+        var project = await db.Workstreams.SingleAsync();
+        project.SuccessCriteriaJson = JsonSerializer.Serialize(Enumerable.Repeat("Score", 102));
+        await db.SaveChangesAsync();
+        var inventory = (await Deliver(First, new { })).Page!;
+        Assert.Equal(103, inventory.Total);
+        Assert.True(inventory.IsComplete);
+        Assert.Equal(103, inventory.Outcomes.Select(x => x.Key).Distinct().Count());
+        var service = new WorkOutcomeService(db, TimeProvider.System);
+        var request = new ReadWorkOutcomesRequest(Project, PageSize: 1);
+        var page = await service.ReadAsync(project, request, true, default);
+        Assert.False(page.IsComplete);
+        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => service.ReadAsync(project, request with { Cursor = "1.bad" }, true, default));
+        project.Revision++;
+        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => service.ReadAsync(project, request with { Cursor = page.NextCursor }, true, default));
+        project.SuccessCriteriaJson = "[";
+        var broken = await service.ReadAsync(project, request, true, default);
+        Assert.Contains("invalid-criteria", broken.IncompleteReasons);
+        Assert.False(broken.IsComplete);
+    }
+
+    private static async Task<Guid> Change(CSweetDbContext db, object changes)
+    {
+        var workstream = await db.Workstreams.SingleAsync();
+        var request = new WorkstreamChangeProposalRequest(Project, workstream.Revision, "Change approved requirements",
+            JsonSerializer.SerializeToElement(changes), "Update the brief", Guid.NewGuid().ToString("N"));
+        var proposal = new ActionProposal { Id = Guid.NewGuid(), OrganizationId = Org, ActionType = "workstream.change.v1",
+            Status = ProposalStatus.Approved, PayloadJson = JsonSerializer.Serialize(new { profileDefinitionDigest = "approved", payload = request }, Web) };
+        await new WorkstreamManagedActionExecutor(db, TimeProvider.System).ExecuteAsync(proposal, await db.CoreOrganizationUsers.SingleAsync(x => x.Id == First));
+        await db.SaveChangesAsync();
+        return proposal.Id;
+    }
+
+    [Fact]
+    public async Task Reordered_scope_split_and_superseded_decision_retain_lineage_and_history()
+    {
+        await using var db = await Seed();
+        var project = await db.Workstreams.SingleAsync();
+        var service = new WorkOutcomeService(db, TimeProvider.System);
+        Task<WorkOutcomePage> Read(long? approved = null, long? version = null) =>
+            service.ReadAsync(project, new(Project, approved, version), true, default);
+        var before = await Read();
+        await Change(db, new { successCriteria = new[] { "Support keyboard controls", "Preserve the score" } });
+        Assert.Equal(before.Outcomes.Select(x => x.Key), (await Read()).Outcomes.Select(x => x.Key));
+        var id = await Change(db, new { successCriteria = new[] { "Support keyboard controls", "Keep score on loss", "Keep score on win" } });
+        var changed = await Read();
+        var old = Assert.Single(changed.Outcomes, x => x.RemovedAt != null);
+        Assert.Equal(id, old.ChangeProposalId);
+        Assert.Contains("change-needs-disposition", old.Reasons);
+        var successors = changed.Outcomes.Where(x => x.IntroducedAt == 3).Select(x => x.Key).ToArray();
+        Assert.Equal(2, successors.Length);
+        var policy = new WorkOutcomePolicy(old.Key, changed.Basis.Digest, "split", WorkOutcomePolicy.Replace, Successors: successors);
+        var decision = new WorkstreamDecisionRecord { Id = Guid.NewGuid(), OrganizationId = Org, WorkstreamId = Project,
+            TypeKey = WorkOutcomePolicy.DecisionType, AuthorityRuleKey = WorkOutcomePolicy.Authority,
+            Status = DecisionStatuses.Decided, SelectedOptionId = "split", DecidedByOrganizationUserId = Second,
+            TypeDataJson = JsonSerializer.Serialize(policy, Web), Revision = 2 };
+        db.WorkstreamDecisions.Add(decision);
+        await db.SaveChangesAsync();
+        var action = new ReconcileWorkOutcomesRequest(Project, changed.Basis,
+            [new(old.Key, "Split the approved score check", Decision: new(decision.Id, 2))], "split");
+        await service.ReconcileAsync(Org, First, action, default);
+        var split = await Read();
+        Assert.Equal("Replaced", split.Outcomes.Single(x => x.Key == old.Key).Status);
+        Assert.All(split.Outcomes.Where(x => successors.Contains(x.Key)), x => Assert.Contains(old.Key, x.Predecessors));
+        decision.SupersededByDecisionId = Guid.NewGuid(); decision.Revision++;
+        await db.SaveChangesAsync();
+        Assert.Contains("decision-missing-or-stale", (await Read()).Outcomes.Single(x => x.Key == old.Key).Reasons);
+        await Change(db, new { successCriteria = new[] { "Preserve the score", "Keep score on loss", "Keep score on win" } });
+        var history = await Read(version: 1);
+        Assert.True(history.Historical);
+        Assert.Equal(Second, history.Outcomes.Single(x => x.Key == old.Key).PolicyOwnerId);
+        Assert.Equal(3, (await Read(1)).Total);
+        Assert.NotEqual(old.Key, (await Read()).Outcomes.Single(x => x.Statement == old.Statement && x.RemovedAt == null).Key);
+    }
+
+    [Fact]
+    public async Task Legacy_managed_closure_observes_missing_evidence_without_changing_status_rules()
+    {
+        await using var db = await Seed();
+        await Change(db, new { lifecycleStage = "Completed" });
+        Assert.Equal(WorkstreamStatus.Completed, (await db.Workstreams.SingleAsync()).Status);
+        var wake = JsonSerializer.Deserialize<GenericResourceEvent>((await db.AgentPlatformEventOutbox.SingleAsync()).DataJson, Web)!;
+        Assert.Contains("missing-final-candidate", JsonSerializer.Serialize(wake, Web));
+        Assert.Contains("no-coverage", JsonSerializer.Serialize(wake, Web));
+    }
+
+    [Theory]
+    [InlineData("work")]
+    [InlineData("issue")]
+    [InlineData("finding")]
+    [InlineData("proposal")]
+    [InlineData("decision")]
+    [InlineData("source")]
+    [InlineData("proof")]
+    public async Task Unknown_or_foreign_targets_are_rejected_atomically(string kind)
+    {
+        await using var db = await Seed();
+        var page = (await Deliver(First, new { })).Page!;
+        var key = page.Outcomes.First().Key;
+        var id = Guid.NewGuid();
+        var other = new Workstream { Id = Guid.NewGuid(), OrganizationId = Guid.NewGuid() };
+        db.Add(other);
+        db.WorkIssueCases.Add(new() { Id = id, OrganizationId = other.OrganizationId, WorkstreamId = other.Id });
+        await db.SaveChangesAsync();
+        var link = new WorkOutcomeCoverage(key, "Attach evidence");
+        link = kind switch
+        {
+            "work" => link with { WorkItemIds = [id] },
+            "issue" => link with { IssueIds = [id] },
+            "finding" => link with { FindingIds = [id] },
+            "proposal" => link with { ProposalSessionIds = [id] },
+            "decision" => link with { Decision = new(id, 1) },
+            "source" => link with { Source = new(id, id, "digest") },
+            _ => link with { Proofs = [new(id, id, id, "candidate")] }
+        };
+        var response = await Invoke(db, First, WorkstreamCapabilityNames.ReconcileOutcomesV1,
+            new ReconcileWorkOutcomesRequest(Project, page.Basis, [new(page.Outcomes.Last().Key, "Other link"), link], "invalid"));
+        Assert.False(response.Succeeded);
+        Assert.Empty(db.WorkOutcomeRecords);
+        Assert.Empty(db.AgentPlatformEventOutbox);
+        Assert.Empty(db.DurableMutationReceipts);
+    }
+
+    [Fact]
+    public async Task Observing_a_changed_branch_never_recovers_a_promotion_or_queues_a_build()
+    {
+        await using var f = await HierarchicalDeliveryServiceTests.Fixture.Create(false);
+        var repo = Assert.Single(f.Repositories);
+        var entry = new WorkDeliveryRepositoryCandidate(repo, "review", "main", "source", "target", "candidate");
+        var plan = new CSweet.Domain.WorkManagement.WorkDeliveryPlan
+            { Id = Guid.NewGuid(), OrganizationId = f.Org, WorkstreamId = f.Project, ScopeRevision = 1 };
+        var execution = new CSweet.Domain.WorkManagement.WorkDeliveryExecution
+        {
+            Id = Guid.NewGuid(), PlanId = plan.Id, Scope = "Release", ScopeRevision = 1,
+            CandidateJson = JsonSerializer.Serialize(new WorkDeliveryCandidate("sample", 1, [entry], []), Web)
+        };
+        IOutcomeCandidateCheck verifier = f.Service;
+        f.Host.SetHead(repo, "review", "source");
+        f.Host.SetHead(repo, "main", "target");
+        await verifier.CheckAsync(plan, execution, default);
+        f.Host.SetHead(repo, "main", "candidate");
+        await Assert.ThrowsAsync<InvalidOperationException>(() => verifier.CheckAsync(plan, execution, default));
+        Assert.Equal(2, f.Host.BranchCalls);
+        Assert.Empty(execution.Promotions);
+        Assert.Empty(f.Host.SuccessfulPromotions);
+        Assert.False(f.Db.ChangeTracker.HasChanges());
+    }
+
+    [Fact]
+    public async Task Decision_cannot_be_removed_by_relinking_or_reused_for_another_outcome()
+    {
+        await using var db = await Seed();
+        var service = new WorkOutcomeService(db, TimeProvider.System);
+        var project = await db.Workstreams.SingleAsync();
+        var page = await service.ReadAsync(project, new(Project), true, default);
+        var key = page.Outcomes[0].Key;
+        var option = new WorkOutcomePolicy(key, page.Basis.Digest, "accepted", WorkOutcomePolicy.Waive);
+        db.WorkstreamSupervisionAssignments.Add(new() { Id = Guid.NewGuid(), OrganizationId = Org, WorkstreamId = Project,
+            SupervisorOrganizationUserId = Second, RoleKey = "supervisor" });
+        await db.SaveChangesAsync();
+        var request = new DecisionRequest(Project, WorkOutcomePolicy.DecisionType, "Accept the missing score check for this release?",
+            WorkOutcomePolicy.Authority, [new("accepted", "Accept this exception", null), new("declined", "Keep the check", null)],
+            "declined", [], null, "The score check is outstanding.", null, "score-policy", JsonSerializer.SerializeToElement(option, Web));
+        var proposed = await Invoke(db, First, DecisionCapabilityNames.RequestV1, request);
+        Assert.True(proposed.Succeeded, proposed.Error);
+        var pending = JsonSerializer.Deserialize<DecisionRecord>(proposed.Payload.Span, Web)!;
+        var link = new WorkOutcomeCoverage(key, "Exception requested", Decision: new(pending.Id, pending.Revision));
+        await Assert.ThrowsAsync<ArgumentException>(() => service.ReconcileAsync(Org, First,
+            new(Project, page.Basis, [link], "waive"), default));
+        var choice = new DecideDecisionRequest(pending.Id, pending.Revision, "accepted", "Approved for this limited release.", "scope");
+        Assert.False((await Invoke(db, Second, DecisionCapabilityNames.DecideV1, choice)).Succeeded);
+        db.WorkstreamAuthorityEnvelopes.Add(new() { Id = Guid.NewGuid(), OrganizationId = Org, WorkstreamId = Project,
+            AgentAuthorizedActionKeysJson = JsonSerializer.Serialize(new[] { WorkOutcomePolicy.Authority }) });
+        await db.SaveChangesAsync();
+        var reply = await Invoke(db, Second, DecisionCapabilityNames.DecideV1, choice);
+        Assert.True(reply.Succeeded, reply.Error);
+        var decided = JsonSerializer.Deserialize<DecisionRecord>(reply.Payload.Span, Web)!;
+        link = link with { Decision = new(decided.Id, decided.Revision) };
+        var applied = await Deliver(First, new ReconcileWorkOutcomesRequest(Project, page.Basis, [link], "waive"));
+        var receipt = applied.Receipt!;
+        var next = applied.Page!;
+        Assert.Equal(Second, next.Outcomes.Single(x => x.Key == key).PolicyOwnerId);
+        Assert.Equal("Waived", next.Outcomes.Single(x => x.Key == key).Status);
+        foreach (var invalid in new[] { link with { Decision = null }, link with { Key = page.Outcomes[1].Key } })
+            await Assert.ThrowsAsync<ArgumentException>(() => service.ReconcileAsync(Org, First,
+                new(Project, receipt.Basis, [invalid], Guid.NewGuid().ToString("N")), default));
+        Assert.Single(db.DurableMutationReceipts);
+        Assert.Single(db.AgentPlatformEventOutbox.Where(x => x.EventType == WorkstreamEventNames.ChangedV2));
+    }
+}

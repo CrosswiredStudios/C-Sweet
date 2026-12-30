@@ -71,6 +71,7 @@ public sealed partial class CSweetDbContext : IdentityDbContext<ApplicationUser,
     public DbSet<SourceControlBusinessSettings> SourceControlBusinessSettings => Set<SourceControlBusinessSettings>();
 
     public DbSet<TaskDeliveryReview> TaskDeliveryReviews => Set<TaskDeliveryReview>();
+    public DbSet<WorkOutcomeRecord> WorkOutcomeRecords => Set<WorkOutcomeRecord>();
     public DbSet<WorkDeliveryPlan> WorkDeliveryPlans => Set<WorkDeliveryPlan>();
     public DbSet<WorkTaskIntegrationReceipt> WorkTaskIntegrationReceipts => Set<WorkTaskIntegrationReceipt>();
     public DbSet<WorkDeliveryExecution> WorkDeliveryExecutions => Set<WorkDeliveryExecution>();
@@ -1065,6 +1066,12 @@ public sealed partial class CSweetDbContext : IdentityDbContext<ApplicationUser,
         modelBuilder.Entity<InferenceSpend>().HasIndex(x => new { x.RunLogId, x.Attempt }).IsUnique();
         modelBuilder.Entity<InferenceSpend>().HasIndex(x => new { x.OrganizationId, x.ProjectId });
         modelBuilder.Entity<InferenceBudgetProposal>().HasIndex(x => new { x.OrganizationId, x.Status });
+        modelBuilder.Entity<WorkOutcomeRecord>(e =>
+        {
+            e.HasKey(x => new { x.OrganizationId, x.WorkstreamId, x.Key, x.Revision });
+            e.Property(x => x.Key).HasMaxLength(100);
+            e.Property(x => x.DataJson).HasColumnType("text");
+        });
         ConfigureIssues(modelBuilder);
         ConfigureChiefLeadership(modelBuilder);
         ConfigureResourceCleanup(modelBuilder);

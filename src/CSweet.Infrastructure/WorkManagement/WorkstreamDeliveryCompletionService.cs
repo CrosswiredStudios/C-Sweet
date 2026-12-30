@@ -11,7 +11,7 @@ using Microsoft.EntityFrameworkCore;
 namespace CSweet.Infrastructure.WorkManagement;
 
 /// <summary>Record verified delivery as a fact under an explicit grant; no scope change, lifecycle-stage jump or public launch.</summary>
-public sealed class WorkstreamDeliveryCompletionService(CSweetDbContext db,TimeProvider clock)
+public sealed class WorkstreamDeliveryCompletionService(CSweetDbContext db,TimeProvider clock, IOutcomeCandidateCheck? candidates = null)
 {
     public async Task<CSweet.Agent.SDK.MutationResponse> CompleteAsync(Guid org,Guid actorId,CompleteWorkstreamDeliveryRequest request,CancellationToken ct)
     {
@@ -33,17 +33,17 @@ public sealed class WorkstreamDeliveryCompletionService(CSweetDbContext db,TimeP
         if(project.Revision!=request.ExpectedRevision)throw new DbUpdateConcurrencyException("The project changed before delivery completion.");
         if(project.Status is WorkstreamStatus.Cancelled or WorkstreamStatus.Completed)
             throw new InvalidOperationException("A terminal project cannot be reopened or completed by another delivery command.");
-        await WorkstreamDeliveryCompletionValidator.ValidateAsync(db,project,request.Evidence,ct);
+        var coverage = await WorkstreamDeliveryCompletionValidator.ValidateAsync(db,project,request.Evidence,ct,candidates,clock);
         var now=clock.GetUtcNow();project.Status=WorkstreamStatus.Completed;project.Revision++;project.UpdatedAt=now;
         db.ProjectManagerReservations.RemoveRange(await db.ProjectManagerReservations.Where(r=>r.WorkstreamId==project.Id).ToListAsync(ct));
         db.WorkDeliveryMutationReceipts.Add(new(){Id=Guid.NewGuid(),OrganizationId=org,ActorId=actorId,PlanId=request.Evidence.PlanId,
             Operation="project-completion",IdempotencyKey=request.IdempotencyKey,RequestDigest=digest,CreatedAt=now});
         var changed=new GenericResourceEvent(Guid.NewGuid(),now,new(org,project.Id,null,null,null,null,null,request.Evidence.PlanId,null,null),
-            "Workstream",project.Id,project.Revision,project.ProfileKey??"workstream","delivery.completed",JsonSerializer.SerializeToElement(request.Evidence,WorkDeliveryService.Json));
+            "Workstream",project.Id,project.Revision,project.ProfileKey??"workstream","delivery.completed",JsonSerializer.SerializeToElement(new { request.Evidence.PlanId, request.Evidence.ScopeRevision, request.Evidence.ApprovedSource, coverage }, WorkDeliveryService.Json));
         db.AgentPlatformEventOutbox.Add(new(){Id=Guid.NewGuid(),OrganizationId=org,EventType=WorkstreamEventNames.ChangedV2,
             DataJson=JsonSerializer.Serialize(changed,WorkDeliveryService.Json),IdempotencyKey=$"delivery-completed:{project.Id:N}:{project.Revision}",
             Status=AgentPlatformEventOutboxStatus.Pending,OccurredAt=now,NextAttemptAt=now});
         await db.SaveChangesAsync(ct);if(tx is not null)await tx.CommitAsync(ct);
-        return new(true,project.Revision,null,"Verified project delivery recorded. Public launch was not authorized or performed.");
+        return new(true,project.Revision,null,"Verified project delivery recorded. Public launch was not authorized or performed. " + coverage.Summary);
     }
 }

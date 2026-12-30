@@ -143,6 +143,8 @@ $platform = @{
     'BootstrapTeamRosterTests' = 14
     'TrustedMergeOutputSurvivesPersistenceAndScopedBrokerRead' = 3
     'ProfileArtifactMetadataTests' = 9
+    'WorkOutcomeTests' = 14
+    'PlanningLifecycleJourneyTests' = 4
     'ProjectIntakeMigrationTests' = 2
     'Queue_policy_rejects_unrunnable_exits' = 1
     'Audit_pages_retained_pins' = 2
@@ -178,6 +180,7 @@ $platform = @{
 if ($IncludePostgres) {
     $platform['ReviewPatchPublicationTests'] = 5
     $platform['OrchestrationIsolationPostgresTests'] = 1
+    $platform['WorkOutcomePostgresTests'] = 3
     $platform['WorkSchedulingPostgresTests'] = 11
     $platform['AgentPlatformEventDispatcherTests'] = 15
     $platform['Simultaneous_capacity_release_allows_one_durable_permit'] = 6

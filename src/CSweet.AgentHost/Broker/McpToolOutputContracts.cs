@@ -33,6 +33,8 @@ internal static class McpToolOutputContracts
         [WorkSprintActions.Read] = typeof(IReadOnlyList<W.WorkSprint>),
         [W.WorkDeliveryCapabilities.Read] = typeof(IReadOnlyList<W.WorkDeliveryPlanResponse>),
         [W.WorkstreamCapabilityNames.GateReadV1] = typeof(IReadOnlyList<W.WorkstreamGateSummary>),
+        [W.WorkstreamCapabilityNames.ReadOutcomesV1] = typeof(W.WorkOutcomePage),
+        [W.WorkstreamCapabilityNames.ReconcileOutcomesV1] = typeof(W.WorkOutcomeReceipt),
         [W.WorkstreamCapabilityNames.CompleteDeliveryV1] = typeof(MutationResponse),
         [W.WorkstreamCapabilityNames.AdvanceLifecycleV1] = typeof(MutationResponse),
         [W.DecisionCapabilityNames.ReadV1] = typeof(IReadOnlyList<W.DecisionRecord>),

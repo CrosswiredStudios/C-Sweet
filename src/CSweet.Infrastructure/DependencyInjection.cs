@@ -544,6 +544,7 @@ public static class DependencyInjection
         builder.Services.AddScoped<IWorkOrchestrator>(s => s.GetRequiredService<WorkOrchestrator>());
         builder.Services.AddSingleton<DeliveryArchiveCache>();
         builder.Services.AddScoped<WorkDeliveryService>();
+        builder.Services.AddScoped<IOutcomeCandidateCheck>(s => s.GetRequiredService<WorkDeliveryService>());
         builder.Services.AddScoped<IWorkDeliveryService>(s => s.GetRequiredService<WorkDeliveryService>());
         var trustedServiceKey = builder.Configuration["CSweet:SourceControl:TrustedServiceKeyBase64"];
         var trustedServiceKeyFile = builder.Configuration["CSweet:SourceControl:TrustedServiceKeyFile"];
