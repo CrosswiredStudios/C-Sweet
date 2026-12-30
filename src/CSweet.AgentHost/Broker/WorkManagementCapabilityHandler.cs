@@ -1968,9 +1968,11 @@ public sealed partial class WorkManagementCapabilityHandler(
                 .Where(x => x.BoardColumnId == column.Id)
                 .MaxAsync(x => (long?)x.BoardRank, cancellationToken) ?? 0) + 1024,
             DueDate = input.DueDate,
-            PlanningSpecificationJson = input.Planning is null
-                ? null
-                : JsonSerializer.Serialize(input.Planning, JsonOptions),
+            PlanningSpecificationJson = input.Planning is null ? null : JsonSerializer.Serialize(
+                input.Planning.Workflow?.ProjectCompletionSource != null && board.WorkstreamId is Guid finalProject
+                    ? await CSweet.Infrastructure.WorkManagement.WorkOutcomeService.WithApprovedCriteriaAsync(
+                        db, organizationId, finalProject, input.Planning, cancellationToken)
+                    : input.Planning, JsonOptions),
             ProposalCoordinationSessionId = input.ProposalProvenance?.CoordinationSessionId,
             ProposalArtifactDigest = input.ProposalProvenance?.ArtifactDigest,
             ProposalItemKey = input.ProposalProvenance?.ProposalItemKey,

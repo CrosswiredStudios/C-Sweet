@@ -380,6 +380,8 @@ public sealed partial class WorkDeliveryService
                 throw new InvalidOperationException("A delivered document does not match its exact revision.");
             documents.Add(new(task.Id, artifact, revision, digest));
         }
+        if (ScopeFor(plan, execution).TicketWorkflow?.ProjectCompletionSource != null)
+            await IncludeFinalDocumentsAsync(plan, descendants, documents, ct);
         if (repositoryCandidates.Count == 0 && execution.Scope == WorkExecutionScopes.Release)
             await IncludeRetainedDocumentsAsync(plan, execution, documents, ct);
         var unsigned = new WorkDeliveryCandidate("", plan.ScopeRevision, repositoryCandidates, documents.OrderBy(x => x.ItemId).ToArray());

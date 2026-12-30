@@ -44,6 +44,7 @@ public sealed partial class WorkOutcomeService
                         if (link.Source == null) errors.Add("missing-approved-source");
                         else if (final != null && final.ApprovedSource != link.Source) errors.Add("different-final-source");
                         CollectProof(row, link, policy, final, errors, evidence);
+                        if (evidence.Any(x => x.ReviewerId == scope.Owner)) errors.Add("independent-review-required");
                         if (errors.Count == 0) status = "Verified";
                     }
                 }
@@ -102,6 +103,8 @@ public sealed partial class WorkOutcomeService
                 stage.Status != WorkStageExecutionStatus.Completed || stage.OrganizationUserId is not Guid reviewer ||
                 reviewer == Guid.Empty || reviewer == plan.ManagerOrganizationUserId ||
                 (link.WorkItemIds ?? []).Any(id => Items[id].Worker == reviewer) ||
+                scope.ChildAssignments.SelectMany(a => a.Stages).Any(s => s.OrganizationUserId == reviewer &&
+                    s.StageKey is "development" or "specialist-execution") ||
                 execution.Stages.Any(s => s.StageKey == stage.StageKey && s.Traversal > stage.Traversal))
                 return "independent-review-required";
             var attempt = stage.Attempts.MaxBy(a => a.Attempt);
@@ -114,6 +117,15 @@ public sealed partial class WorkOutcomeService
                 review.CandidateDigest != candidate.Digest ||
                 review.Criteria?.Any(c => c is { Satisfied: true } && c.Criterion == row.Statement && !string.IsNullOrWhiteSpace(c.Evidence)) != true)
                 return "review-unconfirmed";
+            if (review.Criteria.Any(c => c is null) || review.Findings == null || review.Validations == null ||
+                review.Validations.Any(v => v is null)) return "review-unconfirmed";
+            try
+            {
+                ValidateCriteria(scope.Planning.AcceptanceCriteria, true, review.Summary, review.Criteria, review.Findings);
+                if (scope.TicketWorkflow.Steps.Single(x => x.Key == stage.StageKey).Handler == "quality")
+                    ValidateQualityEvidence(candidate, review);
+            }
+            catch (InvalidOperationException) { return "review-unconfirmed"; }
             if (ageHours.HasValue && now - reviewed > TimeSpan.FromHours(ageHours.Value)) return "review-expired";
             foreach (var doc in candidate.Documents)
             {

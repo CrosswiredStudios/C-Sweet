@@ -33,6 +33,8 @@ public sealed record ProjectPortfolioItem(
     public int BlockedItems { get; init; }
     public ProjectBoardActivity? Blocker { get; init; }
     public bool ReleaseReady { get; init; }
+    public DateTimeOffset? VerifiedDeliveryAt { get; init; }
+    public bool DeliveryNeedsReview { get; init; }
     public Guid? IconArtifactId { get; init; }
     public bool CanChangeIcon { get; init; }
     public bool HasGenAiProvider { get; init; }

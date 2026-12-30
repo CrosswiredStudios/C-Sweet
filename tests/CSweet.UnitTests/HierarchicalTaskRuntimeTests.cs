@@ -9,6 +9,7 @@ using CSweet.Infrastructure.WorkManagement;
 using CSweet.WorkManagement.Contracts;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Fixture = CSweet.UnitTests.HierarchicalDeliveryServiceTests.Fixture;
 using WorkSprint = CSweet.Domain.WorkManagement.WorkSprint;
@@ -19,6 +20,17 @@ namespace CSweet.UnitTests;
 public sealed class HierarchicalTaskRuntimeTests
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+
+    private sealed class JourneyErrors : ILogger<WorkOrchestrator>
+    {
+        internal List<Exception> Failures { get; } = [];
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel level) => level >= LogLevel.Error;
+        public void Log<TState>(LogLevel level, EventId id, TState state, Exception? exception, Func<TState, Exception?, string> format)
+        {
+            if (IsEnabled(level)) Failures.Add(new InvalidOperationException(format(state, exception), exception));
+        }
+    }
 
     [Fact]
     public async Task CodeJourneyAdvancesThroughIntegrationQaReworkAndDoneWithIdenticalStageTimestamps()
@@ -126,8 +138,13 @@ public sealed class HierarchicalTaskRuntimeTests
     {
         foreach (var person in new[] { f.Author, f.Qa, f.Technical }.Where(person => person.EmployeeType == EmployeeType.Human))
         {
-            person.ApplicationUserId = Guid.NewGuid();
-            f.Db.Users.Add(new CSweet.Infrastructure.Auth.ApplicationUser { Id = person.ApplicationUserId.Value, UserName = person.Id.ToString("N") });
+            var active = await f.Db.CoreOrganizationUsers.SingleAsync(x => x.Id == person.Id);
+            if (active.ApplicationUserId == null)
+            {
+                active.ApplicationUserId = Guid.NewGuid();
+                f.Db.Users.Add(new CSweet.Infrastructure.Auth.ApplicationUser { Id = active.ApplicationUserId.Value, UserName = person.Id.ToString("N") });
+            }
+            person.ApplicationUserId = active.ApplicationUserId;
         }
         var authorKey = game ? "specialist-execution" : "development";
         if (game)
@@ -221,11 +238,13 @@ public sealed class HierarchicalTaskRuntimeTests
         TimeProvider clock = identicalStageTimestamps ? new FrozenClock(DateTimeOffset.UtcNow.AddMinutes(1)) : TimeProvider.System;
         var manual = new WorkOrchestrationService(f.Db, clock);
         var inbox = new AgentWorkInbox(f.Db, new EphemeralDataProtectionProvider(), clock);
+        var errors = new JourneyErrors();
         var runtime = new WorkOrchestrator(f.Db, inbox, null!, claimAs is null ? null! : new WorkDispatchRecoveryTests.Runtime(f.Db),
-            [new TaskIntegrationWorkActionExecutor(f.Db, f.Client, clock)], clock, NullLogger<WorkOrchestrator>.Instance);
+            [new TaskIntegrationWorkActionExecutor(f.Db, f.Client, clock)], clock, errors);
         async Task Pulse()
         {
             await runtime.PulseAsync();
+            if (errors.Failures.Count != 0) throw new AggregateException(errors.Failures);
             execution = await f.Db.WorkSprintExecutions.Include(r => r.Items).ThenInclude(i => i.WorkItem)
                 .Include(r => r.Items).ThenInclude(i => i.Stages).ThenInclude(s => s.Attempts)
                 .SingleAsync(r => r.Id == execution.Id);
@@ -282,9 +301,10 @@ public sealed class HierarchicalTaskRuntimeTests
                 artifactId = Guid.NewGuid(); revisionId = Guid.NewGuid(); var content = "Exact deliverable revision " + cycle;
                 digest = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(content)));
                 f.Db.CoreArtifacts.Add(new() { Id = artifactId, OrganizationId = f.Org, OriginWorkItemId = f.Task.Id, WorkstreamId = f.Project,
-                    TeamId = f.Board.TeamId, CreatedByOrganizationUserId = f.Author.Id, LatestRevisionId = revisionId, Title = "Deliverable" });
+                    TeamId = f.Board.TeamId, CreatedByOrganizationUserId = f.Author.Id, LatestRevisionId = revisionId,
+                    AcceptedRevisionId = f.AcceptDocument ? revisionId : null, Title = "Deliverable" });
                 f.Db.ArtifactRevisions.Add(new() { Id = revisionId, ArtifactId = artifactId, OrganizationId = f.Org, Content = content, ContentSha256 = digest,
-                    CreatedByOrganizationUserId = f.Author.Id, Number = 1, IdempotencyKey = "delivered:" + revisionId.ToString("N") });
+                    CreatedByOrganizationUserId = f.Author.Id, Number = 1, Status = f.AcceptDocument ? ArtifactRevisionStatus.Accepted : default, IdempotencyKey = "delivered:" + revisionId.ToString("N") });
                 authorOutput = legacyArtifact
                     ? new { ArtifactId = artifactId, RevisionId = revisionId, Sha256 = digest }
                     : new WorkArtifactDelivery(artifactId, revisionId, digest);

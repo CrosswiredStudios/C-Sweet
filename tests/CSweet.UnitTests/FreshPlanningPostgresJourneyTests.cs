@@ -44,6 +44,7 @@ public sealed class FreshPlanningPostgresJourneyTests
         await admin.OpenAsync(); await using (var create = new NpgsqlCommand($"CREATE DATABASE \"{settings.Database}\"",admin)) await create.ExecuteNonQueryAsync();
         try {
             await using var f = new HierarchicalDeliveryServiceTests.Fixture(setupCriterion is null,new DbContextOptionsBuilder<CSweetDbContext>().UseNpgsql(settings.ConnectionString).Options);
+            f.AcceptDocument = true;
             await f.Db.Database.MigrateAsync();
             await f.Db.Database.OpenConnectionAsync();
             var audit = new TestAuditEventWriter();
@@ -212,6 +213,8 @@ public sealed class FreshPlanningPostgresJourneyTests
                 if(sequence==1)originalIds.AddRange(ids);else foreach(var id in originalIds)Assert.Equal(WorkTaskStatus.Completed,(await f.Db.CoreWorkTasks.SingleAsync(i=>i.Id==id)).Status);
             }
             Assert.Equal(2,await f.Db.WorkSprints.CountAsync());Assert.All(await f.Db.WorkSprints.ToArrayAsync(),s=>Assert.Equal(WorkSprintStatus.Completed,s.Status));
+            (await f.Db.Workstreams.SingleAsync(p=>p.Id==f.Project)).Outcome="Requirement works";
+            await f.Db.SaveChangesAsync();
             var specification=new FinalProductSpecification(f.Project,f.Board.Id,publisher.Id,source.Digest,new(["Deliver requirement"],["Requirement works"]),releases,[],
                 [new("assess-product","review",new("assess-product","Human",f.Technical.Id))]) {CompletionSource=source};
             var final=await FinalProductDelivery.PrepareAsync(specification,context,default);f.PlanId=final.Id;
@@ -219,10 +222,23 @@ public sealed class FreshPlanningPostgresJourneyTests
             await Assert.ThrowsAsync<InvalidOperationException>(()=>WorkstreamDeliveryCompletionValidator.ValidateAsync(f.Db,project,proof,default));
             await f.Service.PulseAsync();await f.Approve((await f.Read()).Executions.Single());await f.Service.PulseAsync();
             Assert.Equal("Completed",(await f.Read()).Status);
-            var completion=new WorkstreamDeliveryCompletionService(f.Db,TimeProvider.System);
             var command=new W.CompleteWorkstreamDeliveryRequest(f.Project,project.Revision,proof,"verified-close");
-            Assert.True((await completion.CompleteAsync(f.Org,f.Manager.Id,command,default)).Applied);
-            Assert.True((await completion.CompleteAsync(f.Org,f.Manager.Id,command,default)).Applied);
+            async Task<MutationResponse> FinishAsync(W.CompleteWorkstreamDeliveryRequest request)
+            {
+                await using var host = new CSweetDbContext(new DbContextOptionsBuilder<CSweetDbContext>()
+                    .UseNpgsql(settings.ConnectionString).Options);
+                var delivery = new WorkDeliveryService(host, new ScopedActionAuthorizationService(host), f.Client, TimeProvider.System);
+                return await new WorkstreamDeliveryCompletionService(host,TimeProvider.System,delivery)
+                    .CompleteAsync(f.Org,f.Manager.Id,request,default);
+            }
+            // Two independent processes receive the same completion after restart.
+            var receipts = await Task.WhenAll(FinishAsync(command), FinishAsync(command));
+            Assert.All(receipts, r => Assert.True(r.Applied));
+            Assert.Single(receipts.Select(r => r.Revision).Distinct());
+            await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => FinishAsync(command with { IdempotencyKey = "competing-close" }));
+            Assert.Single(await f.Db.WorkOutcomeRecords.Where(r => r.Key == WorkOutcomeService.AcceptanceKey).ToListAsync());
+            Assert.Single(await f.Db.AgentPlatformEventOutbox.Where(r => r.IdempotencyKey.StartsWith("delivery-completed:")).ToListAsync());
+            Assert.Single(await f.Db.WorkDeliveryMutationReceipts.Where(r => r.Operation=="project-completion").ToListAsync());
             Assert.Equal(2,await f.Db.WorkSprints.CountAsync()); // final acceptance creates no empty successor
         } finally {Assert.StartsWith("planning_journey_",settings.Database);await using var drop=new NpgsqlCommand($"DROP DATABASE \"{settings.Database}\" WITH (FORCE)",admin);await drop.ExecuteNonQueryAsync();}
     }

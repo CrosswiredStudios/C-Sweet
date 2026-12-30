@@ -170,7 +170,7 @@ Recovery, attempt acceptance, queue and terminal transitions, trusted actions, r
 
 `RecordFaultAsync` discards the failed unit and checks that the recorded cursor still matches. It writes `stage.faulted` with a diagnostic ID, the board manager, policy pin, task revision and attempt context. Where a stage exists, the existing authorized notification path routes the incident. The operator log carries the exception. The ticket carries a short explanation. A faulted stage is excluded from automatic retries. Provider or storage interruptions log an operational failure and preserve the last committed cursor for a later pass. A completed predecessor stays committed if its dependent fails at dispatch.
 
-`RefreshPrerequisites` names the outstanding tickets and keeps waiting work out of dispatch. Only completed prerequisites release a wait. Failure or cancellation calls for a manager to replace the prerequisite, change scope or cancel the affected work. A dependent wait does not create another incident.
+`RefreshPrerequisitesAsync` names the outstanding tickets and keeps waiting work out of dispatch. Only completed prerequisites release a wait. Failure or cancellation calls for a manager to replace the prerequisite, change scope or cancel the affected work. A dependent wait does not create another incident.
 
 ### Repairing the retained queue defect
 
@@ -475,3 +475,61 @@ The 20-case gate ran three times with `muse-glimmer-1.5`. Each pass verified 4 Q
 | `live-9832158088454506a821142a11a08eac` | 20/20 | 22.53 s | 18.23 s |
 
 All six historical cases reached Sprint 3 with one first-attempt lease for the new item and 24 prior records preserved. The three extended cases also reached the first repair traversal after a real technical rejection. `Live_P7_links_existing_work_without_an_empty_sprint` kept the prior ticket and issued no new estimate or sprint. `Live_P7_plans_independent_document_increments` published two independent sets of targets and bound each finding to the corresponding work. These timings measure isolated test duration.
+
+## P8 acceptance
+
+The input is Headquarters `0bdd95e5` plus the P8 changes. The isolated check uses Work Management Contracts 5.34.0, SDK and Testing 5.79.0, Producer 6.49.0, Technical Director 6.29.0 and QA 5.19.2. P8 changes Headquarters, the UI and the test harness. There is no new agent or schema migration. Rebuild Headquarters and the UI. For P7, update the Producer and Technical Director through Installed Agents and review the Producer's new board type read permission. A manager can keep existing accepted work and submit the final review against it.
+
+### What qualifies as complete
+
+- `WorkOutcomeService.WithApprovedCriteriaAsync` checks the accepted project source and carries the approved outcome and criteria into the final ticket at both creation boundaries. A plan can omit a requirement. The independent reviewer must still address it. `WorkDeliveryService.IncludeFinalDocumentsAsync` brings exact document revisions forward from completed input releases on the same project.
+- `WorkstreamDeliveryCompletionValidator.ValidateAsync` checks the current source and plan, open work, prior findings, deferred evidence and all mandatory outcomes. `WorkOutcomeService.FinalAsync` binds the current release execution to a nonempty candidate and the latest completed review attempts. Previously unlinked criteria can use that proof. Explicit bindings, authorized scope decisions, evidence requirements and expiry still apply. `Facts.Inspect` checks the reviewer, the actual verdict, each criterion, document authorship and revision, quality evidence and the candidate. A successful execution callback can return a rejected product.
+- Direct completion and approved managed changes use this check. A manager must resolve a change to scope separately. Cancelling work does not count as evidence. The general project status control cannot close a governed project by bypassing delivery. Old completed projects do not receive synthetic receipts.
+- `AcceptanceStampAsync` compares authoritative facts before and after evaluation. The PostgreSQL transaction locks the project and checks the revision. A changed basis requires another read. The accepted transition persists a `$acceptance` outcome record and notification with the project change. Only the direct command uses a project-completion mutation receipt. The managed path uses the existing action audit binding. Acceptance grants no launch or deployment authority.
+- `DeliveryAcceptanceReviewWorker` scans up to 20 eligible completed projects per five-minute pass. A later invalidation records one linked `$acceptance-review` with an outbox event. The overview shows the original verification time and when review is needed. The check preserves the receipt and never runs a build, reopens a sprint or repeats a delivery. A transport timeout during a subsequent check leaves the accepted record pending its next scheduled inspection. Initial completion still requires current proof.
+
+### Verification boundaries
+
+Run `scripts/Test-OrchestrationBaseline.ps1 -IncludePostgres` with `CSWEET_P2_DATABASE` pointing to a disposable local PostgreSQL server with database creation rights. The delivery fixtures explicitly start an active business. A draft business cannot receive PostgreSQL scheduler work. Use Release builds of the QA and SDK test projects and the same source roots throughout.
+
+`scripts/Test-OrchestrationLive.ps1` requires the approved model endpoint, the saved planning input directory, Git, Python, Docker and the locally available `python:3.13-slim` image. For current reports use `-VerifyReports <directory>`. The 20-case P7 format requires `-P7Archive`. Report verification does not call the model.
+
+`FinalAcceptanceJourneyTests.cs` starts from retained work. It exercises a real delivery assignment and worker lease, the production reviewer callback, the returned verdict, a new host and the completion service. The harness supplies the prior delivery and invokes the manager's authorized final command. The scoring reference deliberately omits the life-loss rule from the proposed plan. Its correct and incorrect variants distinguish the review callback from approval. The deterministic checks script the model reply. The live checks route the original prompt through the model broker and require a recorded model call.
+
+`scripts/test-delivery-target.py` uses a small fixture-authored private export service with synthetic records. It builds committed revisions into Docker images, switches a single loopback route, drops a provider acknowledgment in a separate process and checks provider identity before replay. The observer checks the running image, inclusive boundaries, access denial, an existing feature and restart behavior. It exercises a healthy old version, a misconfigured release, denied and authorized rollback, corrected promotion and cleanup. The live QA agent receives observed rows and release identity. This checks the isolated deployment adapter and the review of its observations. It does not establish autonomous software authorship, a customer pipeline deployment or a full company release trial. Keep external deployment supervised pending the P9 portfolio.
+
+### Live acceptance evidence
+
+The fixed build used production agents, the approved saved planning inputs, Software Developer 2.16.0 and `muse-glimmer-1.5`. Each run covered four QA, four SDK and nineteen cross-agent cases. Report verification checked 81 distinct executions and identical manifests with 62 assembly hashes per run. Each target had its own deployment history and confirmed cleanup. Evidence is local under `artifacts/orchestration-p8/check/csweet/artifacts/orchestration`. The sibling source revisions are in `artifacts/orchestration-p8/check/provenance.txt`.
+
+| Run | Passed | Historical Sprint 3 pickup | Pickup with a retained fault |
+|---|---:|---:|---:|
+| `live-241c83f718df4548abe633339aacbcc7` | 27/27 | 23.40 s | 26.82 s |
+| `live-0c02d49711504c21b6058fe5af2b68e7` | 27/27 | 28.74 s | 24.57 s |
+| `live-eb9aaf91381a432d981de226411b184b` | 27/27 | 41.10 s | 21.90 s |
+
+All six historical pickups retained 24 records and 19 findings, activated Sprint 3 and leased new work on attempt one. The live judgments included QA accepting the correct scoring reference, returning the rule that erases points after a life loss and reviewing the observed export result. The Technical Director separately evaluated the correct reference. The Producer evaluated the prototype with current evidence, a missing playtest and an older delegation. The independent release command did not grant public launch authority. The offline verifier also rejected six altered deployment reports covering restart, lost reply, route, cleanup, old version and rollback.
+
+### Earlier failures and remaining limits
+
+- During the preliminary 24-case runs, `live-4ae8819577d5462fa8ee4b64763ea9d4` failed `Live_P7_plans_independent_document_increments`. The Producer did not accept a publishable proposal within the allowed attempts. The original run recorded the block and sequence of calls without the actual rejection reasoning. Four isolated live reproductions with local response tracing passed. No retry budget, model prompt, approval rule or assertion changed for those runs. The three subsequent 27-case runs passed that scenario. The intermittent rejection remains unexplained.
+- The P7 pull request checks passed. The separate branch-push [Agent harness run](https://github.com/CrosswiredStudios/C-Sweet/actions/runs/52670938290) failed. Local comparison found the same 20 failing test identities on P6 and P7. This is outside the passing acceptance suite.
+- The delivery test project needs `ShatterpointExecutionTests.PublishRetainedFixtureAsync` from the existing Software Developer 2.16.1 sources described in the baseline. A checkout of 2.16.0 alone lacks this test helper. Adding the test file alone for diagnosis produced 47 of 48 passing cases. The older agent rejected the retained failure fixture in the software variant of `ReviewCorrectionRealIntegrationFailedQaReviewedReworkAndPassedQaReachDone`. Both variants passed using the existing 2.16.1 source. The 103-file developer parity check passed. No P8 change to either developer implementation was made.
+
+### Final comparison and deterministic results
+
+With the existing local Software Developer 2.16.1 source, the additional live run `live-33b29b544e0c4a38ac3ca8ec5a6e4290` passed 27/27. Both historical planning cases retained the earlier records and findings and leased on the first attempt. Offline report verification found 108 distinct executions across the four expanded runs. The 2.16.1 comparison is a separate assembly set. No release or installation of that local change was performed.
+
+The complete isolated `-IncludePostgres` run `b9905406967544ba8056770d22547f4d` used that same 2.16.1 source. All 1,386 cases passed with zero skips.
+
+| Suite | Passed |
+|---|---:|
+| Generated agent | 9 |
+| First contact | 3 |
+| Platform, including PostgreSQL | 1,237 |
+| Game role workflows | 89 |
+| Delivery workflows | 48 |
+
+The five new deterministic agent harness cases are `P8_final_review_binds_the_full_request_after_restart` (four cases across two reviewers and both verdicts) and `P8_managed_acceptance_uses_the_same_proof_as_direct_completion` (one case). They verify the worker lease, actual returned review, blocked versus accepted outcomes, restart, replay and retained work. The platform suites include five hierarchical PostgreSQL tests, three fresh planning PostgreSQL tests, one correction rollback test, four planning lifecycle cases, seven deferred evidence cases and fifteen work outcome cases. The lifecycle regression distinguishes late findings, expired and replaced decisions, unavailable inspections and revoked proof. The concurrent completion regression requires one receipt and notification.
+
+Supplementary runs passed all 40 deterministic `ProjectLifecycleJourneyTests`, 275 QA tests and 1,130 SDK tests. The SDK's four opt-in checks ran in the live suite. These runs overlap the phase gate and are reported separately. This evidence covers isolated fixtures and one model. The running company was not changed.

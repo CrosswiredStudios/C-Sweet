@@ -16,6 +16,10 @@ public sealed partial class ProjectSetupService
         if (next == WorkstreamStatus.Active) await ReserveManagerAsync(actor.OrganizationId, project.AccountableManagerOrganizationUserId!.Value, id, null, ct);
         else
         {
+            if (next == WorkstreamStatus.Completed && (project.SourceProposalId != null ||
+                await db.WorkDeliveryPlans.AnyAsync(x => x.WorkstreamId == id && x.OrganizationId == project.OrganizationId, ct) ||
+                await db.WorkOutcomeRecords.AnyAsync(x => x.WorkstreamId == id && x.OrganizationId == project.OrganizationId, ct)))
+                throw new InvalidOperationException("Complete this project through its final delivery review so each approved requirement can be checked.");
             if (next == WorkstreamStatus.Completed && await db.CoreWorkTasks.AnyAsync(x => x.BoardId == binding.BoardId && x.ArchivedAt == null && x.Status != WorkTaskStatus.Completed && x.Status != WorkTaskStatus.Cancelled, ct))
                 throw new InvalidOperationException("Finish or cancel the project's open tickets before completing it.");
             foreach (var reservation in await db.ProjectManagerReservations.Where(x => x.WorkstreamId == id).ToListAsync(ct)) db.ProjectManagerReservations.Remove(reservation);

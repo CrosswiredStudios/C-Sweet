@@ -438,6 +438,7 @@ public sealed class HierarchicalDeliveryServiceTests
 
     internal sealed class Fixture : IAsyncDisposable
     {
+        public bool AcceptDocument { get; set; }
         public CSweetDbContext Db { get; }
         public Guid Org = Guid.NewGuid(), Project = Guid.NewGuid(), PlanId;
         public OrganizationUser Manager = null!, Author = null!, Qa = null!, Technical = null!;
@@ -456,7 +457,7 @@ public sealed class HierarchicalDeliveryServiceTests
         public async Task Seed(bool twoRepositories = false, Guid? existingBusiness = null, bool includeWorkItems = true, Guid? firstRepositoryId = null)
         {
             if (existingBusiness is Guid businessId) Org = businessId;
-            else Db.CoreOrganizations.Add(new() { Id = Org, Name = "Fresh hierarchical project" });
+            else Db.CoreOrganizations.Add(new() { Id = Org, Name = "Fresh hierarchical project", Status = OrganizationStatus.Active });
             OrganizationUser Person(string name) => new() { Id = Guid.NewGuid(), OrganizationId = Org, DisplayName = name, IsActive = true, EmployeeType = EmployeeType.Human };
             Manager = Person("Manager"); Author = Person("Author"); Qa = Person("Independent QA"); Technical = Person("Technical reviewer");
             Db.CoreOrganizationUsers.AddRange(Manager, Author, Qa, Technical);

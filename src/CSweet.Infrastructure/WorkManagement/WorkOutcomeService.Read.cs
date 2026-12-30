@@ -81,7 +81,15 @@ public sealed partial class WorkOutcomeService
                 .Select(f => new { f.Id, f.Summary }).ToArrayAsync(ct);
             page.AddRange(available.Select(x => new Requirement($"finding:{x.Id:N}", "finding", x.Summary, 0, FindingId: x.Id)));
         }
-        var results = await EvaluateAsync(project, scope, page, revision, header, historical, null, ct);
+        DeliveryAcceptance? accepted = null;
+        if (canReadCoverage && !historical && project.Status == WorkstreamStatus.Completed)
+        {
+            var data = await Records(project).Where(x => x.Key == AcceptanceKey && x.Revision == project.Revision)
+                .Select(x => x.DataJson).SingleOrDefaultAsync(ct);
+            accepted = TryRead<DeliveryAcceptance>(data);
+        }
+        var product = accepted == null ? null : await FinalAsync(project, accepted.Final, ct);
+        var results = await EvaluateAsync(project, scope, page, revision, header, historical, accepted?.Final, ct, product?.Proofs);
         if (!canReadCoverage)
             results = results.Select(x => x with { ChangeProposalId = null, Reasons = ["coverage-restricted"] }).ToArray();
         var next = offset + page.Count;
@@ -94,9 +102,16 @@ public sealed partial class WorkOutcomeService
             f.Plan!.OrganizationId == project.OrganizationId && f.Plan.WorkstreamId == project.Id && f.Status == "Open");
 
     private async Task<WorkRequiredOutcome[]> EvaluateAsync(Workstream project, Scope scope, IReadOnlyList<Requirement> rows,
-        long revision, Head? header, bool historical, WorkstreamDeliveryCompletion? final, CancellationToken ct)
+        long revision, Head? header, bool historical, WorkstreamDeliveryCompletion? final, CancellationToken ct, WorkOutcomeProof[]? defaults = null)
     {
         var latest = await LatestAsync(project, rows.Select(r => r.Key).ToArray(), revision, ct);
+        if (!historical && defaults is { Length: > 0 } && final != null)
+            foreach (var row in rows.Where(x => x.RemovedAt == null && x.FindingId == null && !latest.ContainsKey(x.Key)))
+                latest.Add(row.Key, new WorkOutcomeRecord
+                {
+                    DataJson = Encode(new Binding(new(row.Key, "Independent review of the integrated result",
+                        final.ApprovedSource, Proofs: defaults), null, null))
+                });
         var links = latest.Values.Select(r => TryRead<Binding>(r.DataJson)?.Coverage).OfType<WorkOutcomeCoverage>().ToArray();
         var facts = await FactsAsync(project, links, ct);
         if (!historical)
@@ -110,6 +125,13 @@ public sealed partial class WorkOutcomeService
                 }
                 try { await candidates.CheckAsync(execution.Plan!, execution, ct); }
                 catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+                // An outage cannot invalidate a recorded acceptance. Let the review worker resume
+                // its read on the next pass. New approvals still fail closed when proof is unavailable.
+                catch (Exception ex) when (final != null && project.Status == WorkstreamStatus.Completed &&
+                    ex is HttpRequestException or IOException or TimeoutException or OperationCanceledException)
+                {
+                    throw;
+                }
                 catch (Exception ex) when (ex is HttpRequestException or IOException or TimeoutException or
                     InvalidOperationException or UnauthorizedAccessException or System.Text.Json.JsonException or OperationCanceledException)
                 {
@@ -132,7 +154,7 @@ public sealed partial class WorkOutcomeService
         var plans = await db.WorkDeliveryPlans.Where(p => p.OrganizationId == org && p.WorkstreamId == id)
             .OrderBy(p => p.Id).Select(p => new { p.Id, p.Revision, p.ScopeRevision, p.Status }).ToArrayAsync(ct);
         var decisions = await db.WorkstreamDecisions.Where(d => d.OrganizationId == org && d.WorkstreamId == id)
-            .OrderBy(d => d.Id).Select(d => new { d.Id, d.Revision }).ToArrayAsync(ct);
+            .OrderBy(d => d.Id).Select(d => new { d.Id, d.Revision, d.Status, d.SupersededByDecisionId }).ToArrayAsync(ct);
         var issues = await db.WorkIssueCases.Where(x => x.OrganizationId == org && x.WorkstreamId == id)
             .OrderBy(x => x.Id).Select(x => new { x.Id, x.Revision }).ToArrayAsync(ct);
         var work = await db.CoreWorkTasks.Where(t => t.OrganizationId == org && t.Board!.WorkstreamId == id)

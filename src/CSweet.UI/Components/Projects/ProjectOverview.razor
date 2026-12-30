@@ -12,6 +12,17 @@
 <div class="overview">
     <div class="columns">
         <div class="work">
+            @if (Portfolio?.VerifiedDeliveryAt is { } acceptedAt)
+            {
+                @if (Portfolio.DeliveryNeedsReview)
+                {
+                    <MudAlert Severity="Severity.Warning">Some of the evidence used to accept this project can no longer be confirmed. The project lead needs to review the delivery. The original acceptance is still on file.</MudAlert>
+                }
+                else
+                {
+                    <MudAlert Severity="Severity.Success">The team verified the final delivery against the approved requirements on @acceptedAt.ToString("D"). Public release requires separate approval.</MudAlert>
+                }
+            }
             @if (Project.Blocker is { } blocker)
             {
                 <ProjectBlocker Ticket="blocker" WorkHref="@Link("work")" />

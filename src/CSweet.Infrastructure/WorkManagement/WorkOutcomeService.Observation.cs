@@ -11,6 +11,8 @@ namespace CSweet.Infrastructure.WorkManagement;
 public sealed record WorkOutcomeObservation(long CoverageRevision, int Requirements, int Unverified, int OpenFindings,
     string[] Reasons)
 {
+    [System.Text.Json.Serialization.JsonIgnore]
+    public DeliveryAcceptance? Acceptance { get; init; }
     public bool Satisfied => Requirements != 0 && Unverified == 0 && OpenFindings == 0 && Reasons.Length == 0;
     public string Summary => Satisfied ? "All recorded requirements have supporting evidence."
         : "Some project requirements still need verification. Review the project outcomes for details.";
@@ -18,7 +20,7 @@ public sealed record WorkOutcomeObservation(long CoverageRevision, int Requireme
 
 public sealed partial class WorkOutcomeService
 {
-    // Observation only. Persist the comparison alongside the existing completion event, never grant completion here.
+    // A read never grants completion. Only the shared closure validator can return an acceptable result.
     public async Task<WorkOutcomeObservation> ObserveAsync(Workstream project, WorkstreamDeliveryCompletion? final,
         CancellationToken ct)
     {
@@ -32,16 +34,28 @@ public sealed partial class WorkOutcomeService
         if (final == null) reasons.Add("missing-final-candidate");
         var open = await OpenFindings(project).CountAsync(ct);
         if (open > 0) reasons.Add("unresolved-finding");
+        var target = final == null ? null : await FinalAsync(project, final, ct);
+        if (target == null) reasons.Add("missing-final-review");
+        var inventory = new List<WorkRequiredOutcome>();
         var missing = 0;
         foreach (var page in scope.Rows.Chunk(50))
         {
-            var rows = await EvaluateAsync(project, scope, page, version, header, false, final, ct);
+            var rows = await EvaluateAsync(project, scope, page, version, header, false, final, ct, target?.Proofs);
+            inventory.AddRange(rows);
             foreach (var row in rows.Where(x => x.Status == "Unverified"))
             {
                 missing++;
                 reasons.UnionWith(row.Reasons);
             }
         }
-        return new(version, scope.Rows.Length, missing, open, reasons.Order(StringComparer.Ordinal).ToArray());
+        if (!inventory.Any(row => row.Status == "Verified")) reasons.Add("no-verified-result");
+        if (target is { } current && inventory.SelectMany(x => x.Evidence).Any(e => e.CandidateDigest != current.Candidate.Digest))
+            reasons.Add("different-final-candidate");
+        return new(version, scope.Rows.Length, missing, open, reasons.Order(StringComparer.Ordinal).ToArray())
+        {
+            Acceptance = target is { } product && missing == 0 && reasons.Count == 0
+                ? new(final!, new(scope.Revision, version, scope.Hash), scope.Proposal, inventory.ToArray(), product.Candidate, product.Execution)
+                : null
+        };
     }
 }

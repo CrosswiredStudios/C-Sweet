@@ -188,6 +188,7 @@ public sealed class WorkstreamManagedActionExecutor(CSweetDbContext db, TimeProv
     {
         var request = payload.Deserialize<W.WorkstreamChangeProposalRequest>(JsonOptions)
             ?? throw new InvalidOperationException("The Workstream change command is invalid.");
+        await new ProjectWorkPolicy(db, clock).LockAsync(proposal.OrganizationId, token);
         var workstream = await db.Workstreams.SingleOrDefaultAsync(x =>
             x.OrganizationId == proposal.OrganizationId && x.Id == request.WorkstreamId, token)
             ?? throw new InvalidOperationException("The Workstream no longer exists.");
@@ -210,6 +211,24 @@ public sealed class WorkstreamManagedActionExecutor(CSweetDbContext db, TimeProv
             throw new InvalidOperationException("The Workstream profile digest changed after the proposal was reviewed.");
         var profile = await db.WorkstreamProfileDefinitions.AsNoTracking().SingleAsync(x =>
             x.Key == workstream.ProfileKey && x.Version == workstream.ProfileVersion && x.DefinitionDigest == workstream.ProfileDefinitionDigest, token);
+        // Reject invalid closure requests before mutating the tracked project or appending scope history.
+        var completeDelivery = request.Changes.TryGetProperty("deliveryCompletion", out var completion);
+        var stages = request.Changes.EnumerateObject().Where(p => p.Name == "lifecycleStage")
+            .Select(p => RequiredString(p.Value, "lifecycleStage", 80)).ToArray();
+        if (stages.Length > 1 || request.Changes.EnumerateObject().Count(p => p.Name == "deliveryCompletion") > 1)
+            throw new InvalidOperationException("Provide one project change and one set of completion evidence.");
+        var nextStage = stages.SingleOrDefault();
+        if (completeDelivery)
+        {
+            if (workstream.Status is WorkstreamStatus.Cancelled or WorkstreamStatus.Completed ||
+                workstream.LifecycleStage.Equals("Cancelled", StringComparison.OrdinalIgnoreCase) ||
+                nextStage is not null && !nextStage.Equals("Completed", StringComparison.OrdinalIgnoreCase) ||
+                request.Changes.EnumerateObject().Any(x => x.Name is not ("deliveryCompletion" or "lifecycleStage")))
+                throw new InvalidOperationException("Approve changes to the project separately before accepting its final delivery.");
+            if (nextStage is not null) ValidateLifecycleTransition(profile.DefinitionJson, workstream.LifecycleStage, nextStage);
+        }
+        else if ((nextStage ?? workstream.LifecycleStage).Equals("Completed", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("The project needs independent proof of final delivery before completion.");
         var previousName = workstream.Name;
         var previousOutcome = workstream.Outcome;
         var previousCriteria = workstream.SuccessCriteriaJson;
@@ -226,24 +245,27 @@ public sealed class WorkstreamManagedActionExecutor(CSweetDbContext db, TimeProv
             await new WorkstreamGateReviewService(db, clock).ApplyPlanAsync(workstream,
                 selection.Deserialize<W.WorkstreamGatePlan>(JsonOptions) ?? throw new ArgumentException("Missing gate plan."), actor.Id, token);
         }
-        else ApplyChanges(workstream, profile, request.Changes);
+        else if (!completeDelivery) ApplyChanges(workstream, profile, request.Changes);
         var outcomes = new WorkOutcomeService(db, clock, candidates);
         await outcomes.RecordScopeChangeAsync(workstream, previousOutcome, previousCriteria, proposal.Id, actor.Id, token);
         WorkOutcomeObservation? coverage = null;
-        var completeDelivery = request.Changes.TryGetProperty("deliveryCompletion",out var completion);
         if (completeDelivery)
+        {
             coverage = await WorkstreamDeliveryCompletionValidator.ValidateAsync(db,workstream,
                 completion.Deserialize<W.WorkstreamDeliveryCompletion>(JsonOptions) ?? throw new ArgumentException("Completion evidence is missing."),token,candidates,clock);
-        else if (workstream.LifecycleStage.Equals("Completed", StringComparison.OrdinalIgnoreCase))
-            coverage = await outcomes.ObserveAsync(workstream, null, token);
+        }
         var projectSetup = new ProjectSetupService(db, clock, new(db, clock));
-        await new ProjectWorkPolicy(db, clock).LockAsync(proposal.OrganizationId, token);
-        if (completeDelivery || workstream.LifecycleStage.Equals("Completed", StringComparison.OrdinalIgnoreCase) || workstream.LifecycleStage.Equals("Cancelled", StringComparison.OrdinalIgnoreCase))
+        if (completeDelivery || workstream.LifecycleStage.Equals("Cancelled", StringComparison.OrdinalIgnoreCase))
         {
-            if ((completeDelivery || workstream.LifecycleStage.Equals("Completed", StringComparison.OrdinalIgnoreCase)) && await db.CoreWorkTasks.AnyAsync(x => x.Board != null && x.Board.WorkstreamId == workstream.Id &&
+            if (completeDelivery && await db.CoreWorkTasks.AnyAsync(x => x.Board != null && x.Board.WorkstreamId == workstream.Id &&
                 x.ArchivedAt == null && x.Status != WorkTaskStatus.Completed && x.Status != WorkTaskStatus.Cancelled, token))
                 throw new InvalidOperationException("Finish or cancel the project's open tickets before completing it.");
-            workstream.Status = completeDelivery || workstream.LifecycleStage.Equals("Completed", StringComparison.OrdinalIgnoreCase) ? WorkstreamStatus.Completed : WorkstreamStatus.Cancelled;
+            if (coverage is not null)
+            {
+                outcomes.RecordAcceptance(workstream, actor.Id, coverage);
+                if (nextStage is not null) workstream.LifecycleStage = nextStage;
+            }
+            workstream.Status = completeDelivery ? WorkstreamStatus.Completed : WorkstreamStatus.Cancelled;
             foreach (var reservation in await db.ProjectManagerReservations.Where(x => x.WorkstreamId == workstream.Id).ToListAsync(token))
                 db.ProjectManagerReservations.Remove(reservation);
         }

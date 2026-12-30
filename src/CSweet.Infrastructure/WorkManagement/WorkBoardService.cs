@@ -485,6 +485,9 @@ public sealed partial class WorkBoardService(
         if (executable && CSweet.Agent.SDK.EvidenceWriteScope.Read(request.Planning?.Constraints) is { } scope)
             await WorkEvidenceOwnership.CheckAsync(db, organizationId, boardId, Guid.Empty, scope, cancellationToken);
 
+        if (request.Planning?.Workflow?.ProjectCompletionSource != null && board.WorkstreamId is Guid finalProject)
+            request = request with { Planning = await WorkOutcomeService.WithApprovedCriteriaAsync(
+                db, organizationId, finalProject, request.Planning, cancellationToken) };
         var normalized = await WorkItemMentionCodec.NormalizeAndValidateAsync(
             db, organizationId, request.Title, request.Description, request.Mentions,
             cancellationToken);
