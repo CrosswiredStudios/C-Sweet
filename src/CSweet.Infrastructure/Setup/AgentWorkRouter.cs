@@ -88,34 +88,32 @@ public sealed class AgentWorkRouter(
     public async Task<IReadOnlySet<Guid>> RecoverStaffingDeliveriesAsync(CancellationToken ct)
     {
         var recipients = new HashSet<Guid>();
-        Guid? cursor = null;
-        while (true)
+        var now = timeProvider.GetUtcNow();
+        var page = await db.AgentWorkItems.Where(w => w.Status == AgentWorkStatus.DeadLetter &&
+            w.SourceType == "platform-event" && w.AttemptCount == 1 &&
+            InferenceSourceAttribution.StaffingEvents.Contains(w.Name) &&
+            w.LastError != null && w.LastError.StartsWith(InferenceAttributionRecovery.Denial))
+            .OrderBy(w => EF.Property<DateTimeOffset?>(w, "StaffingExaminedAt") != null)
+            .ThenBy(w => EF.Property<DateTimeOffset?>(w, "StaffingExaminedAt")).ThenBy(w => w.Id)
+            .Take(50).ToListAsync(ct);
+        foreach (var work in page)
         {
-            var page = await db.AgentWorkItems.Where(w => w.Status == AgentWorkStatus.DeadLetter &&
-                w.SourceType == "platform-event" && w.AttemptCount == 1 &&
-                InferenceSourceAttribution.StaffingEvents.Contains(w.Name) &&
-                w.LastError != null && w.LastError.StartsWith(InferenceAttributionRecovery.Denial) &&
-                (cursor == null || w.Id.CompareTo(cursor.Value) > 0))
-                .OrderBy(w => w.Id).Take(50).ToListAsync(ct);
-            if (page.Count == 0) return recipients;
-            foreach (var work in page)
-            {
-                if (!await InferenceAttributionRecovery.CanRetryAsync(db, work, ct)) continue;
-                var installation = await db.AgentInstallations.AsNoTracking().Include(i => i.Grant)
-                    .SingleOrDefaultAsync(i => i.Id == work.AgentInstallationId && i.BusinessId == work.OrganizationId &&
-                        i.IsEnabled && i.RevisionStatus == PluginRevisionStatus.Active && i.SetupState == PluginSetupState.Ready, ct);
-                if (installation == null || !Subscriptions(installation.Grant).Contains(work.Name) ||
-                    !await db.CoreOrganizationUsers.AnyAsync(u => u.OrganizationId.ToString() == work.OrganizationId &&
-                        u.AgentInstallationId == installation.Id && u.IsActive, ct)) continue;
-                work.Status = AgentWorkStatus.Pending;
-                work.AvailableAt = timeProvider.GetUtcNow();
-                work.DeadlineAt = work.AvailableAt.AddHours(1);
-                work.LastError = null;
-                recipients.Add(installation.Id);
-            }
-            await db.SaveChangesAsync(ct);
-            cursor = page[^1].Id;
+            db.Entry(work).Property("StaffingExaminedAt").CurrentValue = now;
+            if (!await InferenceAttributionRecovery.CanRetryAsync(db, work, ct)) continue;
+            var installation = await db.AgentInstallations.AsNoTracking().Include(i => i.Grant)
+                .SingleOrDefaultAsync(i => i.Id == work.AgentInstallationId && i.BusinessId == work.OrganizationId &&
+                    i.IsEnabled && i.RevisionStatus == PluginRevisionStatus.Active && i.SetupState == PluginSetupState.Ready, ct);
+            if (installation == null || !Subscriptions(installation.Grant).Contains(work.Name) ||
+                !await db.CoreOrganizationUsers.AnyAsync(u => u.OrganizationId.ToString() == work.OrganizationId &&
+                    u.AgentInstallationId == installation.Id && u.IsActive, ct)) continue;
+            work.Status = AgentWorkStatus.Pending;
+            work.AvailableAt = now;
+            work.DeadlineAt = now.AddHours(1);
+            work.LastError = null;
+            recipients.Add(installation.Id);
         }
+        if (page.Count > 0) await db.SaveChangesAsync(ct);
+        return recipients;
     }
 
     public static Guid AttentionEventId(string key) =>

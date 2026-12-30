@@ -29,7 +29,12 @@ public sealed partial class WorkOrchestrator
                 i.Stages.Any(s => s.StageKey == i.CurrentStageKey && s.Traversal == i.Traversal &&
                     (s.Status == WorkStageExecutionStatus.Backoff && s.RetryAt != null ||
                      s.Status == WorkStageExecutionStatus.Pending &&
-                     (s.StageType == WorkOrchestrationStageType.Queue || s.StageType == WorkOrchestrationStageType.Terminal)))),
+                     (s.StageType == WorkOrchestrationStageType.Queue || s.StageType == WorkOrchestrationStageType.Terminal) &&
+                     // A stopped prerequisite cannot advance this cursor. Leave the
+                     // independent readiness pass to record or clear the wait.
+                     !i.WorkItem!.Dependencies.Any(link => db.WorkItemExecutions.Any(source =>
+                         source.SprintExecutionId == executionId && source.WorkItemId == link.DependsOnWorkItemId &&
+                         (source.Status == WorkItemExecutionStatus.Cancelled || source.Status == WorkItemExecutionStatus.Failed)))))),
             Step.Trusted => query.Where(i => i.Stages.Any(s => s.StageKey == i.CurrentStageKey &&
                 s.Traversal == i.Traversal && s.StageType == WorkOrchestrationStageType.TrustedPlatformAction)),
             _ => query
@@ -166,7 +171,7 @@ public sealed partial class WorkOrchestrator
             return true;
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
-        catch (DbUpdateConcurrencyException)
+        catch (Exception error) when (error is DbUpdateConcurrencyException || WorkCapacity.ConcurrentWriter(error))
         {
             await ObserveWinnerAsync(id, ct);
         }

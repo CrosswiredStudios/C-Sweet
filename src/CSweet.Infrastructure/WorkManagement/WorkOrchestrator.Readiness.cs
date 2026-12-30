@@ -23,13 +23,23 @@ public sealed partial class WorkOrchestrator
         return downstream;
     }
 
-    internal static List<WorkStageExecution> OrderReadyWork(WorkSprintExecution run, IEnumerable<WorkStageExecution> ready)
+    internal static List<WorkStageExecution> OrderReadyWork(WorkSprintExecution run,
+        IEnumerable<WorkStageExecution> ready, DateTimeOffset? now = null)
     {
         var downstream = DownstreamCounts(run);
         var active = run.Items.SelectMany(i => i.Stages).Where(s => s.AgentInstallationId.HasValue &&
             s.Status is WorkStageExecutionStatus.Dispatching or WorkStageExecutionStatus.Running)
             .GroupBy(s => s.AgentInstallationId!.Value).ToDictionary(g => g.Key, g => g.Count());
-        var queues = ready.GroupBy(s => new { s.ItemExecution!.WorkItem!.Priority, s.AgentInstallationId });
+        // An overdue cursor moves ahead of every fresh arrival. Only the
+        // overdue band uses strict age, so peers retain worker distribution,
+        // downstream impact and repair preference.
+        DateTimeOffset? Deadline(WorkStageExecution s)
+        {
+            var since = s.CreatedAt == default ? s.ItemExecution!.WorkItem!.CreatedAt : s.CreatedAt;
+            if (!now.HasValue || since == default) return null;
+            return since <= now.Value.AddMinutes(-5) ? since : null;
+        }
+        var queues = ready.GroupBy(s => new { Aged = Deadline(s), s.ItemExecution!.WorkItem!.Priority, s.AgentInstallationId });
         // Reduce the window for another target advance when priority, load and
         // dependency impact are tied. Never hold a worker idle for a repair.
         static bool Repair(WorkStageExecution s) =>
@@ -41,10 +51,11 @@ public sealed partial class WorkOrchestrator
             .ThenBy(s => s.ItemExecution!.WorkItem!.BoardRank)
             .ThenBy(s => s.ItemExecution!.WorkItem!.CreatedAt)
             .ThenBy(s => s.ItemExecution!.ItemIdentifier, StringComparer.Ordinal)
-            .Select((stage, index) => new { stage, group.Key.Priority,
+            .Select((stage, index) => new { stage, group.Key.Aged, group.Key.Priority,
                 load = index + active.GetValueOrDefault(group.Key.AgentInstallationId.GetValueOrDefault()),
                 unlocks = downstream.GetValueOrDefault(stage.ItemExecution!.WorkItemId) }))
-            .OrderByDescending(x => x.Priority).ThenBy(x => x.load).ThenByDescending(x => x.unlocks)
+            .OrderByDescending(x => x.Aged.HasValue).ThenBy(x => x.Aged)
+            .ThenByDescending(x => x.Priority).ThenBy(x => x.load).ThenByDescending(x => x.unlocks)
             .ThenByDescending(x => Repair(x.stage))
             .ThenBy(x => x.stage.ItemExecution!.WorkItem!.BoardRank)
             .ThenBy(x => x.stage.ItemExecution!.WorkItem!.CreatedAt)

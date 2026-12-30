@@ -18,7 +18,7 @@ On December 29, 2026 the baseline at platform revision `d0c1d8bd` plus the new t
 | `Independent_review_loop` | A bounded inspection detour hides an unlimited author and review cycle. | A bare unlimited cycle fails and a genuinely bounded return passes. | P1 policy |
 | `Brick_review_submission_is_reconciled_once_after_host_restart` | Empty collections, empty strings and whitespace satisfy the old scoring proof check. | Missing evidence and a numeric item fail. A valid observation reaches exactly one review. Replay the real lease through two fresh hosts, complete through the inbox and inspect accepted events. | P1 contracts and runtime |
 | `P3_audio_choice_can_be_attached_to_a_completed_items_unrelated_QA_reminder` | A fresh sound budget question from a manager can be shown on the failed personal reminder for completed keyboard QA. | The same question belongs on the actual release issue. Neither case answers it or alters completed QA. This is a synthetic reproduction of the #11 and #20 mismatch. | P3 decisions |
-| `P5_continuously_active_plans_hide_the_last_business_until_a_slot_opens` | Two passes both examine plans 1–100 and miss the other business. | Pausing plan 1 admits plan 101 on the third pass in the disposable store. The later fix must reach it without a pause. | P5 scheduling |
+| `P5_all_active_plans_are_examined_across_two_pulses_without_a_pause` | The P0 probe missed the second business on successive pages until plan 1 was paused. | P5 visits the second business in the first page, then all 101 plans after a restart. Every plan stays active at its original revision. | P5 scheduling |
 | `P7_scoring_file_ownership_from_prose` | A read-only mention and a longer filename both conflict with the reviewed target. | A declared shared writer conflicts, a distinct declaration succeeds and publication still rejects an out-of-scope edit. Re-read after the other task closes. | P7 planning and workspace |
 
 ## State, integrations and waits
@@ -345,3 +345,46 @@ Both runs used `muse-glimmer-1.5` and the same saved Prism Break inputs. The ver
 All four planning trials started Sprint 3, preserved 24 records and 19 findings, and leased new work on attempt one. Each checkout recovery required scope from the manager before the final QA lease. The Engineer and Software Developer each resumed the same stage on attempt three, proved both targets and handed the result to independent review. These timings include live inference and apply to the isolated test scenarios.
 
 The separate contract suite passed 127 tests. SDK verification passed 1,115 deterministic tests plus the two HelloAgent tests. Its four deferred model cases passed in both live runs. The QA suite passed 275 deterministic tests against the candidate packages. The isolated Release API build succeeded with sibling SDK and contract references disabled. It reported the existing nullable warning in `BuildPackageRestore`.
+
+## P5 scheduling and capacity
+
+### Operation and upgrade
+
+Apply `FairWorkScheduling` with the normal Headquarters database upgrade and run the matching API and AgentHost builds together. Drain older schedulers before enabling these workers. Older binaries do not honor the new claims. No agent action, project reset or manual retry is needed. The migration adds nullable scheduling times and a generation starting at zero. The first scan includes existing active records, even when no notification arrives. Removing the migration discards rotation history, so stop all new workers before any schema rollback.
+
+- `WorkSchedule.PageAsync` reads IDs, business IDs and generations from active execution and plan records in active businesses. Each page holds at most 100 candidates. It rotates across businesses, then boards, then plans. A delivery plan uses its first current board in ID order, with the project as fallback until a board exists. The plan still reconciles all its declared scopes in dependency order. The database computes turns from active keys, including live claims. It only hydrates a selected graph after a claim succeeds.
+- `WorkSchedule.ClaimAsync` conditionally updates a single generation with PostgreSQL row locking and skips busy rows. Examination advances the turn even when no work is created. `RequireCurrentAsync` fences dispatch against expired authority. Release only affects the same generation. Failed hosts leave a 60-second expiry. Idle plans are due for a safety check after five seconds. An explicit wake can shorten that wait. Neither a wake nor a claim grants execution rights.
+- `WorkPulse.RunAsync` gives sprint and delivery separate loops, scopes and coalesced wake channels. Each loop can run four businesses at once, one visit per business at a time. It stops starting visits after 45 seconds. A visit has a cooperative 30-second cancellation budget. Cancellation cannot forcibly interrupt a provider that ignores its token. The platform event dispatcher runs the staffing recovery scan separately, with its own scope, a 30-second budget and a rotating 50-row page. Onboarding and ordinary events use due time and stable ordering.
+- `WorkOrchestrator.OrderReadyWork` gives a waiting stage precedence over new critical work after five minutes. Ordinary peers retain the worker distribution, dependency and repair preferences. `WorkCapacity.AvailableAsync` counts the durable dispatching and running stages across both paths. PostgreSQL serializable transactions reject competing writes that would oversubscribe the same capacity. A losing transaction rolls back its grants, attempt, inbox and wake. The next pulse reads current state. Runtime activation follows commit. Office still enforces resource requirements and owns the actual environment reservations.
+- `LeaseClock.LeaseTimeAsync` uses PostgreSQL time in production and the configured test clock in controlled fixtures. A lease renewal changes the expiry concurrency token. A reclaim based on a pre-renewal read must reload the winner. The normal attempt number and lease token continue to fence late replies.
+
+### Evidence boundaries
+
+The EF memory provider exercises rotation, order and public agent callbacks. Its fixtures use explicit wakes and can omit the organization row. PostgreSQL tests exercise the production discovery SQL, disabled business check, generation, lock, expiry, migration and simultaneous writers. The race fixture synchronizes two transactions after both read the last available slot. It uses the production admission check and persists independent attempt IDs. Agent handoff and activation are verified separately through the production callbacks.
+
+In a local PostgreSQL 17 query-plan check, 100,000 synthetic plans included 1,001 active rows across 20 businesses. The first-page query used a sequential scan before the scheduling index and an index scan afterwards. One warm run measured 18.171 ms and 11.281 ms respectively. These measurements cover discovery alone. The window functions still rank the active keys, so the page size bounds returned IDs and graph loads, while database cost grows with the active population.
+
+### Regressions covered
+
+- `Active_prefix_cannot_hide_the_last_business_or_a_peer_after_restart` opens a fresh host and connection for each page. It verifies the last business on the first page and all plans within two or eleven pages. No plan has to pause, consume an attempt or change revision.
+- `Only_one_host_can_claim_and_stale_release_cannot_undo_recovery` races two hosts, expires the winning claim in the test database, then checks replacement, stale fencing, wake and business suspension. `A_locked_tenant_cannot_delay_the_other_business_and_is_revisited_after_release` holds a real PostgreSQL row lock during a hosted pulse.
+- `Simultaneous_capacity_release_allows_one_durable_permit` covers global, business, board, stage, hard column and worker limits. `Victor_waits_for_real_Office_capacity_then_claims_one_review_after_restart` follows the original callback and verifies the activation, revision and corresponding unique outbox key. The compute suite verifies competing environment requests and dispatch claims.
+- `P2_returned_plan_leases_beside_a_retained_fault` and its live counterpart now fill the first page with 100 older active boards before scheduling the producer's new assignment. The tests verify the deferred board has no dispatch on the first page. A fresh dispatcher must lease the published work on its first attempt while retaining the unrelated fault, its dependency and the completed control.
+- The first full P5 run exposed a 30-second visit cancellation with 65 dependents of a stopped prerequisite. `WorkOrchestrator.CandidatesAsync` excludes pending terminal and queue cursors with a failed or cancelled prerequisite from advancement. The independent readiness pass still writes the reason on every held item. The test retains its two-pass assertions and the same time budget.
+
+### Live trials on December 29, 2026
+
+Both final runs used the same production assemblies and `muse-glimmer-1.5` with the approved saved Prism Break planning inputs. The offline verifier checked each archive and the assembly lists matched. All 36 execution IDs were distinct. An earlier passing run preceded the prerequisite query revision and is excluded from these totals.
+
+| Archive under `artifacts/orchestration` | QA | SDK | Cross-agent | Sprint 3 | Sprint 3 behind 100 active boards |
+| --- | --- | --- | --- | --- | --- |
+| `live-7714bdbf35fb4e3593240a9d5a9fb7ed` | 4/4 | 4/4 | 10/10 | 20.3 s | 25.6 s |
+| `live-e65a6da9a96d49b48b05fc929215c904` | 4/4 | 4/4 | 10/10 | 20.0 s | 28.3 s |
+
+Each of the four planning trials reached an active third sprint and one first-attempt lease for the new assignment. All preserved 24 records and 19 findings. Planning, management judgment, review and agent repair decisions ran through the production prompts. The harness supplied the retained project inputs, simulated platform faults and verified the subsequent durable effects. The PostgreSQL contention cases use controlled barriers and no model. These results cover isolated test businesses. They do not indicate a deployment or a change to the user's running business.
+
+### Final deterministic gate
+
+`Test-OrchestrationBaseline.ps1 -IncludePostgres` recorded 1,329 passing cases with no skips in `artifacts/orchestration/ecd4973d2a5c48779a7bb04091a5ae54`. The starter passed 9, first contact 3, platform 1,201, game workflows 68 and delivery 48. The 11 scheduling PostgreSQL cases passed, including all six simultaneous limits. Both 65-dependent cases passed within the unchanged visit budget. All three Office recovery variants passed. The separate package-only Release API build used SDK 5.77.0 and WorkManagement.Contracts 5.33.0. It retained the existing nullable warning in `BuildPackageRestore`.
+
+Use `Test-OrchestrationLive.ps1 -VerifyReports` with each live archive directory for offline verification. P5 changes Headquarters and AgentHost. It does not change the installed agent packages.

@@ -1,4 +1,4 @@
-using CSweet.Application.WorkManagement;
+using CSweet.Infrastructure.WorkManagement;
 
 namespace CSweet.Api.WorkManagement;
 
@@ -6,24 +6,25 @@ public sealed class WorkOrchestrationWorker(
     IServiceScopeFactory scopes,
     ILogger<WorkOrchestrationWorker> logger) : BackgroundService
 {
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
+        Task.WhenAll(RunAsync(WorkLane.Sprint, stoppingToken), RunAsync(WorkLane.Delivery, stoppingToken));
+
+    private async Task RunAsync(WorkLane lane, CancellationToken stoppingToken)
     {
+        var wake = false;
         while (!stoppingToken.IsCancellationRequested)
         {
             try
             {
-                using var scope = scopes.CreateScope();
-                await scope.ServiceProvider.GetRequiredService<IWorkOrchestrator>()
-                    .PulseAsync(stoppingToken);
-                await scope.ServiceProvider.GetRequiredService<IWorkDeliveryService>()
-                    .PulseAsync(stoppingToken);
+                await using var scope = scopes.CreateAsyncScope();
+                await scope.ServiceProvider.GetRequiredService<WorkPulse>().RunAsync(lane, wake, stoppingToken);
             }
-            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
             catch (Exception exception)
             {
-                logger.LogError(exception, "Board work orchestration pulse failed.");
+                logger.LogError(exception, "{Lane} orchestration pulse failed.", lane);
             }
-            await CSweet.Infrastructure.WorkManagement.WorkItemDiscussion.WaitForChangeAsync(TimeSpan.FromSeconds(5), stoppingToken);
+            wake = await WorkItemDiscussion.WaitForChangeAsync(lane, TimeSpan.FromSeconds(5), stoppingToken);
         }
     }
 }

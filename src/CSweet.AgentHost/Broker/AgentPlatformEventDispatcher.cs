@@ -17,32 +17,33 @@ public sealed class AgentPlatformEventDispatcher(
     AgentPlatformEventWake? wake = null) : BackgroundService
 {
     private const int BatchSize = 50;
-    private DateTimeOffset nextStaffingRecovery;
+    protected override Task ExecuteAsync(CancellationToken stoppingToken) => Task.WhenAll(
+        AgentDispatchLoop.RunAsync(DispatchPendingAsync, clock, logger, stoppingToken, wake: wake),
+        AgentDispatchLoop.RunAsync(RecoverAsync, clock, logger, stoppingToken, TimeSpan.FromMinutes(5)));
 
-    protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
-        AgentDispatchLoop.RunAsync(DispatchPendingAsync, clock, logger, stoppingToken, wake: wake);
+    private async Task RecoverAsync(CancellationToken token)
+    {
+        using var budget = CancellationTokenSource.CreateLinkedTokenSource(token);
+        budget.CancelAfter(TimeSpan.FromSeconds(30));
+        await using var recovery = scopeFactory.CreateAsyncScope();
+        var router = recovery.ServiceProvider.GetRequiredService<AgentWorkRouter>();
+        var recipients = await router.RecoverStaffingDeliveriesAsync(budget.Token);
+        foreach (var recipient in recipients)
+            await recovery.ServiceProvider.GetRequiredService<IAgentRuntimeManager>().EnsureRuntimeQueuedAsync(
+                recipient, "Recovered staffing notification after billing attribution repair.",
+                interactive: true, cancellationToken: budget.Token);
+    }
 
     internal async Task DispatchPendingAsync(CancellationToken cancellationToken)
     {
         var now = clock.GetUtcNow();
-        if (now >= nextStaffingRecovery)
-        {
-            nextStaffingRecovery = now.AddMinutes(5);
-            await using var recovery = scopeFactory.CreateAsyncScope();
-            var router = recovery.ServiceProvider.GetRequiredService<AgentWorkRouter>();
-            var recipients = await router.RecoverStaffingDeliveriesAsync(cancellationToken);
-            foreach (var recipient in recipients)
-                await recovery.ServiceProvider.GetRequiredService<IAgentRuntimeManager>().EnsureRuntimeQueuedAsync(
-                    recipient, "Recovered staffing notification after billing attribution repair.",
-                    interactive: true, cancellationToken: cancellationToken);
-        }
         List<AgentPlatformEventOutboxItem> pending;
         await using (var scope = scopeFactory.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<CSweetDbContext>();
             pending = await db.AgentPlatformEventOutbox.AsNoTracking()
                 .Where(x => x.Status == AgentPlatformEventOutboxStatus.Pending && x.NextAttemptAt <= now)
-                .OrderBy(x => x.OccurredAt).ThenBy(x => x.Id)
+                .OrderBy(x => x.NextAttemptAt).ThenBy(x => x.OccurredAt).ThenBy(x => x.Id)
                 .Take(BatchSize).ToListAsync(cancellationToken);
         }
 
@@ -171,7 +172,7 @@ public sealed class AgentPlatformEventDispatcher(
     }
 
     internal static IReadOnlyList<IReadOnlyList<AgentPlatformEventOutboxItem>> PendingHintGroups(IReadOnlyList<AgentPlatformEventOutboxItem> pending) =>
-        pending.GroupBy(HintKey).Select(g => (IReadOnlyList<AgentPlatformEventOutboxItem>)g.OrderBy(x => x.OccurredAt).ThenBy(x => x.Id).ToArray()).ToArray();
+        pending.GroupBy(HintKey).Select(g => (IReadOnlyList<AgentPlatformEventOutboxItem>)g.OrderBy(x => x.NextAttemptAt).ThenBy(x => x.OccurredAt).ThenBy(x => x.Id).ToArray()).ToArray();
 
     private static string HintKey(AgentPlatformEventOutboxItem item)
     {

@@ -110,6 +110,12 @@ $common += @('-p:UseLocalCSweetAgentSdk=true', "-p:CSweetAgentSdkRepositoryRoot=
     "-p:CSweetSourceRepositoriesRoot=$SourceRepositoriesRoot", "-p:CSweetGameDirectorRepositoryRoot=$GameDirectorRepositoryRoot")
 $platform = @{
     'OrchestrationBaselineTests' = 16
+    'WorkSchedulingTests' = 2
+    'AgentWorkInboxTests' = 86
+    'Lease_ExpiresAfterThreeMinutes' = 1
+    'P5_all_active_plans_are_examined_across_two_pulses_without_a_pause' = 1
+    'P2_stopped_prerequisite_holds_only_its_dependents_across_pages' = 2
+    'AgentOnboardingRecoveryTests' = 5
     'P2_retained_queue_and_unrelated_completed_score_review' = 2
     # Keep restart, grant, evidence, QA and integration consumers of the scheduler in the gate.
     'ArtifactReviewReworkTests' = 12
@@ -172,6 +178,14 @@ $platform = @{
 if ($IncludePostgres) {
     $platform['ReviewPatchPublicationTests'] = 5
     $platform['OrchestrationIsolationPostgresTests'] = 1
+    $platform['WorkSchedulingPostgresTests'] = 11
+    $platform['AgentPlatformEventDispatcherTests'] = 15
+    $platform['Simultaneous_capacity_release_allows_one_durable_permit'] = 6
+    $platform['DatabaseInsertFailureCannotBlockLongKeysOrPitchApprovalAndAcknowledgementReplayIsIdempotent'] = 1
+    $platform['ComputePostgresTests.Concurrent_dispatch_claims_return_one_executable_packet'] = 1
+    $platform['ComputePostgresTests.Concurrent_triggers_retry_to_one_reservation'] = 4
+    $platform['ComputePostgresTests.VerifiedOfficeRecoversAcrossDatabaseReconnect'] = 2
+    $platform['ComputePostgresTests.InventoryAndApprovalWakeSurviveDatabaseReconnect'] = 2
     $platform['ProjectHealthPostgresTests'] = 3
 } else {
     Write-Host 'The concurrent PostgreSQL gate requires -IncludePostgres. This run covers portable checks only.'
@@ -200,14 +214,19 @@ $journeys = @{
 $game = ($journeys.Keys | Sort-Object | ForEach-Object { "FullyQualifiedName~$_" }) -join '|'
 $platformSuites = @('P4_', 'Checkpoint_retry_publishes_once_and_preserves_review_evidence', 'WorkDispatchRecoveryTests', 'ProjectHealthTests', 'AgentCoordinationServiceTests', 'WorkDependencyDocumentTests',
     'TrustedMergeOutputSurvivesPersistenceAndScopedBrokerRead') +
-    @($platform.Keys | Where-Object { $_.EndsWith('Tests') })
+    @($platform.Keys | Where-Object { $_.EndsWith('Tests') -or $_.StartsWith('ComputePostgresTests.') })
 $platformFilter = ($platformSuites | ForEach-Object { "FullyQualifiedName~$_" }) -join '|'
+$previousDeliveryDatabase = $env:CSWEET_EVENT_DELIVERY_TEST_DATABASE
 $previousDatabase = $env:CSWEET_COMPUTE_TEST_DATABASE
 try {
-    if ($IncludePostgres) { $env:CSWEET_COMPUTE_TEST_DATABASE = $env:CSWEET_P2_DATABASE }
+    if ($IncludePostgres) {
+        $env:CSWEET_COMPUTE_TEST_DATABASE = $env:CSWEET_P2_DATABASE
+        $env:CSWEET_EVENT_DELIVERY_TEST_DATABASE = $env:CSWEET_P2_DATABASE
+    }
     Invoke-OrchestrationSuite 'CSweet.UnitTests' $platformFilter $platform
 } finally {
     $env:CSWEET_COMPUTE_TEST_DATABASE = $previousDatabase
+    $env:CSWEET_EVENT_DELIVERY_TEST_DATABASE = $previousDeliveryDatabase
 }
 Invoke-OrchestrationSuite 'CSweet.GameRoleWorkflow.Tests' "Category=AgentHarness&Category!=LiveModel&($game)" $journeys
 Invoke-OrchestrationSuite 'CSweet.DeliveryWorkflow.Tests' 'FullyQualifiedName~AgentDeliveryJourneyTests&Category=AgentHarness&Category!=LiveModel' @{

@@ -15,17 +15,21 @@ namespace CSweet.Infrastructure.WorkManagement;
 public static partial class WorkItemDiscussion
 {
     // Coalesce local wakeups. Retained comments and completed inbox entries survive restarts and cross-process delivery.
-    private static readonly System.Threading.Channels.Channel<bool> Wakeups =
-        System.Threading.Channels.Channel.CreateBounded<bool>(1);
+    private static readonly System.Threading.Channels.Channel<bool>[] Wakeups =
+        [System.Threading.Channels.Channel.CreateBounded<bool>(1),
+         System.Threading.Channels.Channel.CreateBounded<bool>(1)];
 
-    public static void SignalOrchestration() => Wakeups.Writer.TryWrite(true);
+    public static void SignalOrchestration()
+    {
+        foreach (var channel in Wakeups) channel.Writer.TryWrite(true);
+    }
 
-    public static async Task WaitForChangeAsync(TimeSpan recoveryInterval, CancellationToken stoppingToken)
+    public static async Task<bool> WaitForChangeAsync(WorkLane lane, TimeSpan recoveryInterval, CancellationToken stoppingToken)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
         timeout.CancelAfter(recoveryInterval);
-        try { await Wakeups.Reader.ReadAsync(timeout.Token); }
-        catch (OperationCanceledException) when (timeout.IsCancellationRequested) { }
+        try { return await Wakeups[(int)lane].Reader.ReadAsync(timeout.Token); }
+        catch (OperationCanceledException) when (timeout.IsCancellationRequested) { return false; }
     }
 
     public const string Changed = "com.csweet.work.item.discussion.changed.v1";

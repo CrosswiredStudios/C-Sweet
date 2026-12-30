@@ -1951,6 +1951,7 @@ public sealed partial class CSweetDbContext : IdentityDbContext<ApplicationUser,
 
         modelBuilder.Entity<AgentWorkItem>(entity =>
         {
+            entity.Property<DateTimeOffset?>("StaffingExaminedAt");
             entity.HasKey(x => x.Id);
             entity.Property(x => x.OrganizationId).HasMaxLength(200).IsRequired();
             entity.Property(x => x.Kind).HasConversion<string>().HasMaxLength(24).IsRequired();
@@ -2001,6 +2002,7 @@ public sealed partial class CSweetDbContext : IdentityDbContext<ApplicationUser,
 
         modelBuilder.Entity<AgentWorkAttempt>(entity =>
         {
+            entity.Property(x => x.LeaseExpiresAt).IsConcurrencyToken();
             entity.HasKey(x => x.Id);
             entity.Property(x => x.FinishedAt).IsConcurrencyToken();
             entity.Property(x => x.LeaseTokenHash).HasMaxLength(64).IsRequired();

@@ -437,6 +437,11 @@ internal static class WorkManagementConfigurations
         modelBuilder.Entity<WorkSprintExecution>(entity =>
         {
             entity.HasKey(x => x.Id);
+            entity.Property<long>("ScheduleGeneration");
+            entity.Property<DateTimeOffset?>("ExaminedAt");
+            entity.Property<DateTimeOffset?>("NextExaminationAt");
+            entity.Property<DateTimeOffset?>("ScheduleExpiresAt");
+            entity.HasIndex("Status", "NextExaminationAt", "OrganizationId", "Id");
             entity.Property(x => x.Status).HasConversion<string>().HasMaxLength(24).IsRequired();
             entity.Property(x => x.PolicySnapshotJson).HasColumnType("jsonb").IsRequired();
             entity.Property(x => x.AssignmentSnapshotJson).HasColumnType("jsonb").IsRequired();
@@ -486,6 +491,11 @@ internal static class WorkManagementConfigurations
         modelBuilder.Entity<WorkDeliveryPlan>(entity =>
         {
             entity.HasKey(x => x.Id);
+            entity.Property<long>("ScheduleGeneration");
+            entity.Property<DateTimeOffset?>("ExaminedAt");
+            entity.Property<DateTimeOffset?>("NextExaminationAt");
+            entity.Property<DateTimeOffset?>("ScheduleExpiresAt");
+            entity.HasIndex("Status", "NextExaminationAt", "OrganizationId", "Id");
             entity.Property(x => x.Name).HasMaxLength(160).IsRequired();
             entity.Property(x => x.Status).HasMaxLength(32).IsRequired();
             entity.Property(x => x.Revision).IsConcurrencyToken();

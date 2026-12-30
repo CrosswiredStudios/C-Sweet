@@ -30,34 +30,35 @@ public sealed partial class WorkOrchestrator(
 
     private const int PageSize = 64;
 
-    public async Task PulseAsync(CancellationToken cancellationToken = default)
+    public Task PulseAsync(CancellationToken cancellationToken = default) =>
+        new WorkSchedule(db, timeProvider, false).RunAsync(ExamineAsync, cancellationToken);
+
+    private WorkSchedule.Visit? currentVisit;
+
+    internal async Task ExamineAsync(WorkSchedule.Visit visit, CancellationToken cancellationToken)
     {
-        Guid? after = null;
-        while (true)
+        currentVisit = visit;
+        try
         {
-            var executions = await db.WorkSprintExecutions.AsNoTracking()
-                .Where(x => (x.Status == WorkSprintExecutionStatus.Active || x.Status == WorkSprintExecutionStatus.AwaitingAcceptance)
-                    && (after == null || x.Id.CompareTo(after.Value) > 0))
-                .OrderBy(x => x.Id).Select(x => x.Id).Take(PageSize).ToArrayAsync(cancellationToken);
-            foreach (var id in executions)
-            {
-                try
-                {
-                    await ReconcileExecutionAsync(id, cancellationToken);
-                }
-                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
-                catch (DbUpdateConcurrencyException)
-                {
-                    await ObserveWinnerAsync(id, cancellationToken);
-                }
-                catch (Exception error)
-                {
-                    logger.LogError(error, "Board orchestration reconciliation failed for sprint execution {ExecutionId}.", id);
-                }
-                finally { db.ChangeTracker.Clear(); }
-            }
-            if (executions.Length < PageSize) return;
-            after = executions[^1];
+            await ReconcileExecutionAsync(visit.Id, cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+        catch (DbUpdateConcurrencyException)
+        {
+            await ObserveWinnerAsync(visit.Id, cancellationToken);
+        }
+        catch (Exception error) when (WorkCapacity.ConcurrentWriter(error))
+        {
+            await ObserveWinnerAsync(visit.Id, cancellationToken);
+        }
+        catch (Exception error)
+        {
+            logger.LogError(error, "Board orchestration reconciliation failed for sprint execution {ExecutionId}.", visit.Id);
+        }
+        finally
+        {
+            currentVisit = null;
+            db.ChangeTracker.Clear();
         }
     }
 
@@ -176,7 +177,7 @@ public sealed partial class WorkOrchestrator(
         var candidates = OrderReadyWork(execution, execution.Items
             .Where(item => !deferred.Contains(item.Id) && item.Status == WorkItemExecutionStatus.Pending &&
                 DependenciesComplete(item, execution.Items))
-            .Select(item => FindStage(item)).OfType<WorkStageExecution>().Where(IsDispatchable));
+            .Select(item => FindStage(item)).OfType<WorkStageExecution>().Where(IsDispatchable), now);
         var scopes = candidates.Any(s => s.StageKey is "specialist-execution" or "development")
             ? await WorkChangeScopes.ReadAsync(db, execution, cancellationToken) : new WorkChangeScopes();
         foreach (var stage in scopes.PreferIndependent(candidates))
@@ -809,7 +810,9 @@ public sealed partial class WorkOrchestrator(
         CancellationToken cancellationToken, TaskIntegrationWorkActionExecutor? integration, bool capacity,
         WorkChangeScopes? scopes = null)
     {
-        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        await using var transaction = db.Database.IsNpgsql()
+            ? await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, cancellationToken)
+            : await db.Database.BeginTransactionAsync(cancellationToken);
         // Compete with manager assignment edits on the same concurrency token.
         // A stale dispatch rolls back its inbox work and grants with the transaction.
         execution.Revision++;
@@ -1150,8 +1153,8 @@ public sealed partial class WorkOrchestrator(
         {
             // Capacity includes other boards. Recheck it in the short reservation window,
             // after provider work and immediately before writing the inbox and attempt.
-            await db.Database.ExecuteSqlRawAsync(
-                "SELECT pg_advisory_xact_lock(hashtextextended('work-stage-capacity', 0))", cancellationToken);
+            if (currentVisit != null)
+                await new WorkSchedule(db, timeProvider, false).RequireCurrentAsync(currentVisit, cancellationToken);
             if (!await HasCapacityAsync(execution, policy, stage, cancellationToken))
             {
                 await transaction.RollbackAsync(cancellationToken);
@@ -1458,71 +1461,9 @@ public sealed partial class WorkOrchestrator(
             ? Shared.WorkSchema.Check(schema, outcome.Output)?.ToString() : null;
     }
 
-    internal async Task<bool> HasCapacityAsync(
-        WorkSprintExecution execution, WorkOrchestrationPolicyRevision policy,
-        WorkStageExecution stage, CancellationToken cancellationToken)
-    {
-        var active = new[] { WorkStageExecutionStatus.Dispatching, WorkStageExecutionStatus.Running };
-        if (await db.WorkStageExecutions.CountAsync(x => active.Contains(x.Status), cancellationToken) >= policy.GlobalConcurrencyLimit) return false;
-        if (await db.WorkStageExecutions.CountAsync(x => active.Contains(x.Status) &&
-                (x.ItemExecution!.SprintExecution!.OrganizationId == execution.OrganizationId || x.DeliveryExecution!.Plan!.OrganizationId == execution.OrganizationId), cancellationToken) >= policy.OrganizationConcurrencyLimit) return false;
-        if (await db.WorkStageExecutions.CountAsync(x => active.Contains(x.Status) &&
-                (x.ItemExecution!.SprintExecution!.BoardId == execution.BoardId || x.DeliveryExecution!.BoardId == execution.BoardId), cancellationToken) >= policy.BoardConcurrencyLimit) return false;
-        var definition = policy.Stages.Single(x => x.Key == PolicyKey(stage));
-        var stageLimit = definition.ConcurrencyLimit ?? policy.DefaultStageConcurrencyLimit;
-        if (await db.WorkStageExecutions.CountAsync(x => active.Contains(x.Status) && (x.StageKey == definition.Key || definition.Key == "quality" && x.StageKey == Shared.ReviewVerification.Stage) &&
-                (x.ItemExecution!.SprintExecution!.BoardId == execution.BoardId || x.DeliveryExecution!.BoardId == execution.BoardId), cancellationToken) >= stageLimit) return false;
-        if (definition.ColumnId.HasValue)
-        {
-            var column = await db.WorkBoardColumns.AsNoTracking().SingleAsync(
-                x => x.Id == definition.ColumnId.Value, cancellationToken);
-            if (column.WipPolicy == WorkBoardWipPolicy.HardLimit && column.WipLimit.HasValue)
-            {
-                var columnStageKeys = policy.Stages.Where(x => x.ColumnId == column.Id).Select(x => x.Key).ToArray();
-                var inColumn = await db.WorkItemExecutions.CountAsync(x =>
-                    x.SprintExecution!.BoardId == execution.BoardId &&
-                    (x.WorkItem!.BoardColumnId == column.Id ||
-                     x.Stages.Any(s => s.Status == WorkStageExecutionStatus.Dispatching && columnStageKeys.Contains(s.StageKey))) &&
-                    x.Id != stage.ItemExecutionId &&
-                    x.Status != WorkItemExecutionStatus.Completed &&
-                    x.Status != WorkItemExecutionStatus.Cancelled,
-                    cancellationToken);
-                if (inColumn >= column.WipLimit.Value) return false;
-            }
-        }
-        if (!stage.AgentInstallationId.HasValue) return true;
-        var installationLimit = await InstallationConcurrencyLimitAsync(
-            stage.AgentInstallationId.Value, cancellationToken);
-        var assigneeLimit = Math.Min(policy.DefaultAssigneeConcurrencyLimit, installationLimit);
-        return await db.WorkStageExecutions.CountAsync(x =>
-            x.Id != stage.Id && x.AgentInstallationId == stage.AgentInstallationId &&
-            (active.Contains(x.Status) || x.LastOutcomeCode == "awaiting-compute" &&
-                (x.Status == WorkStageExecutionStatus.Backoff || x.Status == WorkStageExecutionStatus.Pending)),
-            cancellationToken) < assigneeLimit;
-    }
-
-    private async Task<int> InstallationConcurrencyLimitAsync(
-        Guid installationId, CancellationToken cancellationToken)
-    {
-        var manifest = await db.AgentInstallations.AsNoTracking()
-            .Where(x => x.Id == installationId)
-            .Select(x => x.PackageVersion!.ManifestJson)
-            .SingleAsync(cancellationToken);
-        try
-        {
-            using var document = JsonDocument.Parse(manifest);
-            if (document.RootElement.TryGetProperty("runtime", out var runtime) &&
-                runtime.TryGetProperty("maximumConcurrentJobs", out var maximum) &&
-                maximum.TryGetInt32(out var value) && value > 0)
-                return value;
-        }
-        catch (JsonException)
-        {
-            // Preflight will block installations with invalid manifests. Keep this
-            // scheduler pass conservative if persisted data is damaged.
-        }
-        return 1;
-    }
+    internal Task<bool> HasCapacityAsync(WorkSprintExecution execution, WorkOrchestrationPolicyRevision policy,
+        WorkStageExecution stage, CancellationToken cancellationToken) =>
+        new WorkCapacity(db).AvailableAsync(execution.OrganizationId, execution.BoardId, stage, policy, cancellationToken);
 
     private static bool DependenciesComplete(WorkItemExecution item, IEnumerable<WorkItemExecution> sprintItems)
     {

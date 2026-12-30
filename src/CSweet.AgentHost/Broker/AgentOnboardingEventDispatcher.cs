@@ -28,7 +28,7 @@ public sealed class AgentOnboardingEventDispatcher(
         var now = clock.GetUtcNow();
         var pending = await scanDb.AgentOnboardingEventOutbox.AsNoTracking()
             .Where(x => (x.Status == AgentOnboardingEventOutboxStatus.Pending || x.Status == AgentOnboardingEventOutboxStatus.Failed) && x.NextAttemptAt <= now)
-            .OrderBy(x => x.OccurredAt).Take(50)
+            .OrderBy(x => x.NextAttemptAt).ThenBy(x => x.OccurredAt).ThenBy(x => x.Id).Take(50)
             .Select(x => new { x.Id, x.OrganizationId, x.Status, x.Attempts, x.NextAttemptAt, Installation = scanDb.CoreOrganizationUsers.Where(a => a.Id == x.AgentOrganizationUserId).Select(a => a.AgentInstallationId).FirstOrDefault() })
             .ToArrayAsync(cancellationToken);
         foreach (var candidate in pending)

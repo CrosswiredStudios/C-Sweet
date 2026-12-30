@@ -44,7 +44,7 @@ public sealed class OrchestrationIsolationPostgresTests
         try
         {
             await owner.Database.EnsureCreatedAsync();
-            var org = new Organization { Id = Guid.NewGuid(), Name = "Arcade" };
+            var org = new Organization { Id = Guid.NewGuid(), Name = "Arcade", Status = OrganizationStatus.Active };
             var board = new WorkBoard { Id = Guid.NewGuid(), OrganizationId = org.Id, Name = "Brick scoring", Key = "GAME" };
             var sprint = new WorkSprint { Id = Guid.NewGuid(), OrganizationId = org.Id, BoardId = board.Id,
                 Status = WorkSprintStatus.Active, Sequence = 1, Name = "Score" };

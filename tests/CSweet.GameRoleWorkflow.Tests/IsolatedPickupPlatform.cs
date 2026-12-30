@@ -34,6 +34,40 @@ internal sealed partial class FreshTeamSprintPlatform
         child.Dependencies.Add(new() { WorkItemId = child.Id, DependsOnWorkItemId = broken.Id });
         await Db.SaveChangesAsync();
         Db.ChangeTracker.Clear();
+        await AddOlderBoardsAsync(run);
+    }
+
+    // Fill the first discovery page with active boards waiting on retained
+    // faults. They remain active for the entire pickup and replay.
+    private async Task AddOlderBoardsAsync(WorkSprintExecution current)
+    {
+        for (int i = 0; i < 100; i++)
+        {
+            var board = Guid.NewGuid();
+            var sprint = Guid.NewGuid();
+            var ticket = new WorkTask { Id = Guid.NewGuid(), OrganizationId = Organization, BoardId = board,
+                SprintId = sprint, Identifier = $"WAIT-{i}", Title = "Retained review", Status = WorkTaskStatus.Assigned };
+            var item = new WorkItemExecution { Id = Guid.NewGuid(), WorkItemId = ticket.Id, WorkItem = ticket,
+                Status = WorkItemExecutionStatus.Blocked, CurrentStageKey = "retired-queue", ItemIdentifier = ticket.Identifier };
+            item.Stages.Add(new() { Id = Guid.NewGuid(), ItemExecutionId = item.Id, StageKey = item.CurrentStageKey,
+                Status = WorkStageExecutionStatus.Blocked, LastOutcomeCode = "orchestration-fault",
+                StageType = WorkOrchestrationStageType.Queue, PrincipalKind = WorkOrchestrationPrincipalKind.PlatformAction });
+            Db.WorkSprintExecutions.Add(new WorkSprintExecution
+            {
+                Id = Guid.NewGuid(), OrganizationId = Organization, BoardId = board, SprintId = sprint,
+                Status = WorkSprintExecutionStatus.Active, PolicyRevisionId = current.PolicyRevisionId,
+                StartedAt = current.StartedAt.AddHours(-1).AddSeconds(i), Items = [item]
+            });
+        }
+        await Db.SaveChangesAsync();
+        Db.ChangeTracker.Clear();
+        await Dispatcher(new AgentWorkInbox(Db, protection, clock)).PulseAsync();
+        var examined = await Db.WorkSprintExecutions.AsNoTracking()
+            .Where(r => EF.Property<DateTimeOffset?>(r, "ExaminedAt") != null &&
+                r.Status == WorkSprintExecutionStatus.Active).Select(r => r.Id).ToArrayAsync();
+        Assert.Equal(100, examined.Length);
+        Assert.DoesNotContain(current.Id, examined);
+        Assert.Empty(await Db.WorkExecutionAttempts.Where(a => a.StageExecution!.ItemExecution!.SprintExecutionId == current.Id).ToListAsync());
     }
 
     public async Task VerifyIsolatedPickupAsync(Guid sprint, Guid taskId, Guid workId)

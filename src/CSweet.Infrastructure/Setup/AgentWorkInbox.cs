@@ -240,7 +240,7 @@ public sealed partial class AgentWorkInbox(
         McpAgentSession session,
         CancellationToken cancellationToken)
     {
-        var now = timeProvider.GetUtcNow();
+        var now = await db.LeaseTimeAsync(timeProvider, cancellationToken);
         var installation = await db.AgentInstallations.AsNoTracking()
             .SingleOrDefaultAsync(x => x.Id == session.AgentInstallationId && x.BusinessId == session.OrganizationId &&
                 x.IsEnabled && x.RevisionStatus == PluginRevisionStatus.Active, cancellationToken);
@@ -266,6 +266,7 @@ public sealed partial class AgentWorkInbox(
             await db.Database.ExecuteSqlInterpolatedAsync(
                 $"SELECT pg_advisory_xact_lock(hashtextextended({lockKey}, 0))",
                 cancellationToken);
+            now = await db.LeaseTimeAsync(timeProvider, cancellationToken);
         }
 
         if (await db.AgentRuntimeInstances.AsNoTracking().AnyAsync(x => x.Id == session.RuntimeInstanceId &&
@@ -537,7 +538,7 @@ public sealed partial class AgentWorkInbox(
     {
         var attempt = await GetActiveAttemptAsync(
             session, workId, attemptNumber, leaseToken, cancellationToken);
-        var now = timeProvider.GetUtcNow();
+        var now = await db.LeaseTimeAsync(timeProvider, cancellationToken);
         attempt.LastConfirmedAt = now;
         attempt.LeaseExpiresAt = now.Add(LeaseDuration);
         await RenewPersonalTaskClaimAsync(attempt.AgentWorkItem!, now, cancellationToken);
@@ -656,7 +657,7 @@ public sealed partial class AgentWorkInbox(
         if (sequence <= attempt.LastProgressSequence)
             return;
         attempt.LastProgressSequence = sequence;
-        attempt.LastConfirmedAt = timeProvider.GetUtcNow();
+        attempt.LastConfirmedAt = await db.LeaseTimeAsync(timeProvider, cancellationToken);
         attempt.LeaseExpiresAt = attempt.LastConfirmedAt.Value.Add(LeaseDuration);
         if (value.ValueKind == JsonValueKind.Object && value.TryGetProperty("kind", out var kind) && kind.GetString() == "workspace-tool" &&
             value.TryGetProperty("phase", out var phase) && phase.GetString() == "started" && value.TryGetProperty("commandDigest", out var digest) &&
@@ -732,8 +733,8 @@ public sealed partial class AgentWorkInbox(
                 return;
             throw new InvalidOperationException("The work attempt was already completed with different content.");
         }
-        ValidateLease(session, item, attempt, leaseToken);
-        var now = timeProvider.GetUtcNow();
+        var now = await db.LeaseTimeAsync(timeProvider, cancellationToken);
+        ValidateLease(session, item, attempt, leaseToken, now);
         if (completion.FailureCode == "runtime.media.wait")
         {
             if (item.SourceType != "WorkStageExecution" || item.Name != "work.execution.run" ||
@@ -842,7 +843,7 @@ public sealed partial class AgentWorkInbox(
         var attempt = await GetActiveAttemptAsync(
             session, workId, attemptNumber, leaseToken, cancellationToken);
         var item = attempt.AgentWorkItem!;
-        var now = timeProvider.GetUtcNow();
+        var now = await db.LeaseTimeAsync(timeProvider, cancellationToken);
         attempt.LastConfirmedAt = now;
         attempt.FinishedAt = now;
         attempt.Error = Truncate(error, 2048);
@@ -1247,7 +1248,8 @@ public sealed partial class AgentWorkInbox(
                 x => x.AgentWorkItemId == workId && x.Attempt == attemptNumber,
                 cancellationToken)
             ?? throw new InvalidOperationException("The work attempt does not exist.");
-        ValidateLease(session, attempt.AgentWorkItem!, attempt, leaseToken);
+        ValidateLease(session, attempt.AgentWorkItem!, attempt, leaseToken,
+            await db.LeaseTimeAsync(timeProvider, cancellationToken));
         return attempt;
     }
 
@@ -1255,9 +1257,9 @@ public sealed partial class AgentWorkInbox(
         McpAgentSession session,
         AgentWorkItem item,
         AgentWorkAttempt attempt,
-        string leaseToken)
+        string leaseToken,
+        DateTimeOffset now)
     {
-        var now = timeProvider.GetUtcNow();
         if (attempt.RuntimeInstanceId != session.RuntimeInstanceId ||
             item.AgentInstallationId != session.AgentInstallationId ||
             item.OrganizationId != session.OrganizationId ||

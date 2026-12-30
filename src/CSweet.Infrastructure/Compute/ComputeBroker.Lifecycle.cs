@@ -4,6 +4,7 @@ using System.Text.Json;
 using CSweet.Application.Compute;
 using CSweet.Application.Setup;
 using CSweet.Domain.Compute;
+using CSweet.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
 namespace CSweet.Infrastructure.Compute;
@@ -44,7 +45,7 @@ public sealed partial class ComputeBroker
                 await RequireActorAsync(organizationId, installationId, environment.WorkstreamId, request.Action, token, environment.Id);
             var grants = deletionAuthority is null
                 ? await GrantsAsync(organizationId, installationId, environment.WorkstreamId, token) : [];
-            var now = clock.GetUtcNow();
+            var now = await db.LeaseTimeAsync(clock, token);
             if (deletionAuthority is null) RequireAction(grants, request.Action, now);
             var receipt = await db.ComputeOperations.AsNoTracking().SingleOrDefaultAsync(x => x.OrganizationId == organizationId &&
                 x.InstallationId == installationId && x.IdempotencyKey == request.IdempotencyKey, token);
