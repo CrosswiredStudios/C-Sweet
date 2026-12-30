@@ -325,8 +325,11 @@ public sealed partial class CSweetDbContext : IdentityDbContext<ApplicationUser,
     {
         ApplyNewAgentLimitsAsync(default).GetAwaiter().GetResult();
         var waitSources = ChangedPersonalWaitSources();
-        using var internetTransaction = (waitSources.Length > 0 || HasRuntimeGrantChanges() || HasProviderDataWrites() || HasCompletedInferenceReceipts()) && Database.IsRelational() && Database.CurrentTransaction is null
+        var holders = ChangedEvidenceHolders();
+        var documents = ChangedEvidenceDocuments();
+        using var internetTransaction = (holders.Length > 0 || documents.Length > 0 || waitSources.Length > 0 || HasRuntimeGrantChanges() || HasProviderDataWrites() || HasCompletedInferenceReceipts()) && Database.IsRelational() && Database.CurrentTransaction is null
             ? Database.BeginTransaction() : null;
+        CheckEvidenceHoldersAsync(holders, documents, default).GetAwaiter().GetResult();
         CaptureRuntimeInternetRevocationsAsync().GetAwaiter().GetResult();
         CapturePersonalDependencyWakesAsync(waitSources, default).GetAwaiter().GetResult();
         CaptureCoordinationWakesAsync().GetAwaiter().GetResult();
@@ -362,8 +365,11 @@ public sealed partial class CSweetDbContext : IdentityDbContext<ApplicationUser,
     {
         await ApplyNewAgentLimitsAsync(cancellationToken);
         var waitSources = ChangedPersonalWaitSources();
-        await using var internetTransaction = (waitSources.Length > 0 || HasRuntimeGrantChanges() || HasProviderDataWrites() || HasCompletedInferenceReceipts()) && Database.IsRelational() && Database.CurrentTransaction is null
+        var holders = ChangedEvidenceHolders();
+        var documents = ChangedEvidenceDocuments();
+        await using var internetTransaction = (holders.Length > 0 || documents.Length > 0 || waitSources.Length > 0 || HasRuntimeGrantChanges() || HasProviderDataWrites() || HasCompletedInferenceReceipts()) && Database.IsRelational() && Database.CurrentTransaction is null
             ? await Database.BeginTransactionAsync(cancellationToken) : null;
+        await CheckEvidenceHoldersAsync(holders, documents, cancellationToken);
         await CaptureRuntimeInternetRevocationsAsync(cancellationToken);
         await CapturePersonalDependencyWakesAsync(waitSources, cancellationToken);
         await CaptureCoordinationWakesAsync(cancellationToken);

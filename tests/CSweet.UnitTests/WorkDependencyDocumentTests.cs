@@ -16,6 +16,71 @@ public sealed class WorkDependencyDocumentTests
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     [Fact]
+    public async Task Incomplete_proposal_cannot_be_assigned_until_all_reviewed_members_exist()
+    {
+        var options = new DbContextOptionsBuilder<CSweetDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options;
+        var org = Guid.NewGuid(); var board = Guid.NewGuid(); var session = Guid.NewGuid();
+        var group = CSweet.Agent.SDK.RefinementPublication.Group(["first","second"]);
+        WorkTask Member(string key) => new() { Id=Guid.NewGuid(), BoardId=board, OrganizationId=org,
+            ProposalItemKey=key, ProposalArtifactDigest="digest", ProposalCoordinationSessionId=session,
+            IsExecutable=true, Status=WorkTaskStatus.Ready, PlanningSpecificationJson=JsonSerializer.Serialize(
+                new Shared.WorkItemPlanningSpecification(["Required"],["Verify"],[group]), Json) };
+        await using var db = new CSweetDbContext(options);
+        var first = Member("first");
+        db.Add(first);
+        await db.SaveChangesAsync();
+        first.Status=WorkTaskStatus.Assigned;
+        await Assert.ThrowsAsync<InvalidOperationException>(() => db.SaveChangesAsync());
+        await using var restart = new CSweetDbContext(options);
+        var retained = await restart.CoreWorkTasks.SingleAsync();
+        Assert.Equal(WorkTaskStatus.Ready, retained.Status);
+        restart.Add(Member("second"));
+        await restart.SaveChangesAsync();
+        retained.Status=WorkTaskStatus.Assigned;
+        await restart.SaveChangesAsync();
+        Assert.Equal(2,await restart.CoreWorkTasks.CountAsync());
+    }
+
+    [Fact]
+    public async Task Only_the_active_document_writer_can_revise_the_pinned_base()
+    {
+        var options = new DbContextOptionsBuilder<CSweetDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options;
+        var org=Guid.NewGuid(); var project=Guid.NewGuid(); var installation=Guid.NewGuid(); var prior=Guid.NewGuid();
+        var board=new WorkBoard { Id=Guid.NewGuid(), OrganizationId=org, WorkstreamId=project };
+        var document=new Artifact { Id=Guid.NewGuid(), WorkstreamId=project, OrganizationId=org, LatestRevisionId=prior };
+        var scope=new CSweet.Agent.SDK.EvidenceWriteScope([],[]) { Claims=[
+            new("document",project,document.Id.ToString(),CSweet.Agent.SDK.ResourceAccess.Write,PriorRevisionId:prior)] };
+        await using var db = new CSweetDbContext(options);
+        db.AddRange(board,document);
+        await db.SaveChangesAsync();
+        var task = new WorkTask { Id=Guid.NewGuid(), BoardId=board.Id, OrganizationId=org,
+            AssignedAgentInstallationId=installation, Status=WorkTaskStatus.Running, PlanningSpecificationJson=JsonSerializer.Serialize(
+                new Shared.WorkItemPlanningSpecification(["Update"],["Verify"],[scope.Constraint()]),Json) };
+        db.Add(task);
+        await db.SaveChangesAsync();
+        var revision=new ArtifactRevision { Id=Guid.NewGuid(), ArtifactId=document.Id, OrganizationId=org,
+            CreatedByAgentInstallationId=Guid.NewGuid(), BaseRevisionId=prior };
+        db.Add(revision);
+        await Assert.ThrowsAsync<InvalidOperationException>(()=>db.SaveChangesAsync());
+        revision.CreatedByAgentInstallationId=installation;
+        revision.BaseRevisionId=Guid.NewGuid();
+        await Assert.ThrowsAsync<InvalidOperationException>(()=>db.SaveChangesAsync());
+        revision.BaseRevisionId=prior;
+        await db.SaveChangesAsync();
+        Assert.Single(await db.ArtifactRevisions.ToListAsync());
+    }
+
+    [Fact]
+    public void Complete_publication_diff_checks_deletions_and_other_writers()
+    {
+        var scope = new CSweet.Contracts.SourceControl.ReviewedFileBoundary(["new.ts"], []);
+        scope.Verify(["new.ts"]);
+        Assert.Throws<InvalidOperationException>(()=>scope.Verify(["removed.ts","new.ts"]));
+        Assert.Throws<InvalidOperationException>(()=>new CSweet.Contracts.SourceControl.ReviewedFileBoundary(
+            null, ["claimed.ts"]).Verify(["claimed.ts"]));
+    }
+
+    [Fact]
     public async Task Publication_rechecks_review_ownership_and_the_actual_edits_after_planning()
     {
         await using var db = new CSweetDbContext(new DbContextOptionsBuilder<CSweetDbContext>()
@@ -38,7 +103,7 @@ public sealed class WorkDependencyDocumentTests
             Guid.Empty,scope with { Targets=["src/other.ts"] },default));
         review.Description = "Also review SRC/engine.ts";
         await db.SaveChangesAsync();
-        await Assert.ThrowsAsync<InvalidOperationException>(()=>WorkEvidenceOwnership.ReadAsync(db,org,task.Id,default));
+        Assert.NotNull(await WorkEvidenceOwnership.ReadAsync(db,org,task.Id,default));
         review.Status = WorkTaskStatus.Completed;
         await db.SaveChangesAsync();
         Assert.NotNull(await WorkEvidenceOwnership.ReadAsync(db,org,task.Id,default));

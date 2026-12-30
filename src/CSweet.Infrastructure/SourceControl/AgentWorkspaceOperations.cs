@@ -23,6 +23,26 @@ public sealed partial class AgentWorkspaceBroker
             ? await WorkManagement.WorkEvidenceOwnership.ReadAsync(db, workspace.OrganizationId, workspace.WorkItemId, cancellationToken)
             : null;
         var repository = workspace.Repository!;
+        var integration = string.IsNullOrWhiteSpace(workspace.IntegrationTargetBranch) ? repository.DefaultBranch : workspace.IntegrationTargetBranch;
+        async Task<ReviewedFileBoundary?> PublicationBoundaryAsync()
+        {
+            var reserved = await WorkManagement.WorkEvidenceOwnership.ReservedPathsAsync(db,
+                workspace.OrganizationId, workspace.WorkItemId, workspace.RepositoryId, integration, cancellationToken);
+            var allowed = evidence?.Targets.Concat(evidence.Claims.Where(c => c.Kind == "file" &&
+                c.Access == CSweet.Agent.SDK.ResourceAccess.Write && c.ResourceId == workspace.RepositoryId &&
+                c.IntegrationTarget == integration).Select(c => c.Slot)).ToArray();
+            return allowed == null && reserved.Length == 0 ? null : new(allowed, reserved);
+        }
+        async Task VerifyAsync(IEnumerable<string> changed)
+        {
+            var current = await AuthorizeWorkspaceOperationAsync(request, cancellationToken);
+            var boundary = await WorkManagement.WorkEvidenceOwnership.ReadAsync(db, workspace.OrganizationId, workspace.WorkItemId, cancellationToken);
+            if (boundary?.Constraint() != evidence?.Constraint() || current.BaseCommitSha != workspace.BaseCommitSha ||
+                current.IntegrationTargetBranch != workspace.IntegrationTargetBranch)
+                throw new InvalidOperationException("The authorized candidate or evidence changed during inspection.");
+            boundary?.VerifyChanges(changed, workspace.RepositoryId,
+                string.IsNullOrWhiteSpace(workspace.IntegrationTargetBranch) ? repository.DefaultBranch : workspace.IntegrationTargetBranch);
+        }
         var lockOwner = await db.CoreOrganizationUsers.AsNoTracking().Where(u => u.OrganizationId == workspace.OrganizationId &&
             u.AgentInstallationId == workspace.AgentInstallationId && u.IsActive).Select(u => u.Id).SingleAsync(cancellationToken);
         var lease = new WorkspaceVolumeLease(workspace.OrganizationId, workspace.AgentInstallationId, workspace.Id,
@@ -52,8 +72,10 @@ public sealed partial class AgentWorkspaceBroker
             if (evidence != null)
             {
                 var preview = await gitHost.PublishInternalPushedAsync(publicationRequest with { VerifyOnly = true }, cancellationToken);
-                evidence.VerifyChanges(preview.ChangedFiles);
+                await VerifyAsync(preview.ChangedFiles);
             }
+            if (request.Operation == "publish")
+                publicationRequest = publicationRequest with { FileBoundary = await PublicationBoundaryAsync() };
             var pushed = await gitHost.PublishInternalPushedAsync(publicationRequest, cancellationToken);
             if (request.Operation == "inspect")
                 return new(pushed.Status == "IntegrationConflict" ? pushed.Status :
@@ -92,6 +114,7 @@ public sealed partial class AgentWorkspaceBroker
             var snapshot = new InternalGitSnapshotOperation(workspace.OrganizationId, workspace.RepositoryId, workspace.Id, verb, baseSha,
                 workspace.BranchName, (string.IsNullOrWhiteSpace(workspace.IntegrationTargetBranch) ? repository.DefaultBranch : workspace.IntegrationTargetBranch), request.IdempotencyKey, export.Archive, export.Manifest.Sha256,
                 export.Manifest.FileCount, export.Manifest.TotalBytes, request.CommitMessage, LockOwnerId: lockOwner);
+            if (verb == "publish") snapshot = snapshot with { FileBoundary = await PublicationBoundaryAsync() };
             if (repository.Connection!.Provider == SourceControlProvider.InternalGit) return await gitHost.ApplyInternalSnapshotAsync(snapshot, cancellationToken);
             if (repository.Connection.SourceAccessInstallationId is not > 0 || !long.TryParse(repository.ExternalRepositoryId, out var externalId) || externalId <= 0)
                 throw new InvalidOperationException("The GitHub source access identity is unavailable.");
@@ -103,7 +126,7 @@ public sealed partial class AgentWorkspaceBroker
         }
         // Inspect and publish the same immutable export, never a second read of a changing volume.
         if (evidence != null)
-            evidence.VerifyChanges((await ApplyAsync("inspect", workspace.BaseCommitSha)).ChangedFiles);
+            await VerifyAsync((await ApplyAsync("inspect", workspace.BaseCommitSha)).ChangedFiles);
         var result = await ApplyAsync(operation, workspace.BaseCommitSha);
         if (request.Operation == "cleanup")
         {

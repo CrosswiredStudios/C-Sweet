@@ -42,13 +42,31 @@ public sealed record DeleteInternalRepositoryRequest(string ConfirmName, long Ex
 public sealed record InternalGitRefRequest(string Operation, string Ref, string ExpectedSha, string? TargetSha = null);
 public sealed record InternalGitSnapshotOperation(Guid OrganizationId, Guid RepositoryId, Guid WorkspaceId,
     string Operation, string BaseSha, string Branch, string DefaultBranch, string IdempotencyKey,
-    byte[] Archive, string ArchiveManifestSha, int FileCount, long TotalBytes, string? CommitMessage = null, bool AllowLfs = true, Guid? LockOwnerId = null);
+    byte[] Archive, string ArchiveManifestSha, int FileCount, long TotalBytes, string? CommitMessage = null, bool AllowLfs = true, Guid? LockOwnerId = null)
+{
+    public ReviewedFileBoundary? FileBoundary { get; init; }
+}
 /// <summary>Publish commits an agent already pushed to its work branch. No commit is created.
 /// With <c>VerifyOnly</c> nothing is recorded: the result only confirms that the work branch tip is the named
 /// commit and descends from the base, which is what a source checkpoint needs.</summary>
 public sealed record InternalGitPushedPublication(Guid OrganizationId, Guid RepositoryId, Guid WorkspaceId,
     string BaseSha, string Branch, string DefaultBranch, string IdempotencyKey, string PushedSha, Guid? LockOwnerId = null,
-    bool VerifyOnly = false, bool PreviewIntegration = false);
+    bool VerifyOnly = false, bool PreviewIntegration = false)
+{
+    public ReviewedFileBoundary? FileBoundary { get; init; }
+}
+
+/// <summary>Headquarters supplies the boundary. Apply it to the complete diff under the repository lock.</summary>
+public sealed record ReviewedFileBoundary(IReadOnlyList<string>? Allowed, IReadOnlyList<string> Reserved)
+{
+    public void Verify(IEnumerable<string> changes)
+    {
+        var permitted = Allowed?.ToHashSet(StringComparer.Ordinal);
+        var reserved = Reserved.ToHashSet(StringComparer.Ordinal);
+        if (changes.Any(path => permitted != null && !permitted.Contains(path) || reserved.Contains(path)))
+            throw new InvalidOperationException("This publication would change a file outside the reviewed scope or owned by another ticket.");
+    }
+}
 public sealed record InternalGitSnapshotResult(string Status, string BaseSha, string? CommitSha,
     IReadOnlyList<string> ChangedFiles, string DiffSummary, string? LatestTargetSha = null);
 public sealed record InternalGitMergeRequest(Guid OrganizationId, Guid RepositoryId, Guid PublicationId,

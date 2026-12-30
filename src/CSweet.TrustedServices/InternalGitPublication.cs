@@ -43,7 +43,7 @@ public sealed partial class InternalGitRepositoryStore
                 throw new InvalidDataException("Workspace snapshot differs from its broker manifest.");
             if (rejectPointers) await GitHubWorkspaceContent.ValidateAsync(extracted, ct);
             var tree = await WriteSnapshotTreeAsync(repository, extracted, temporary, request.BaseSha, request.OrganizationId, request.RepositoryId, ct, request.AllowLfs);
-            var changed = (await RunAsync(repository, ["diff", "--no-ext-diff", "--no-textconv", "--name-only", "-z", request.BaseSha, tree, "--"], ct))
+            var changed = (await RunAsync(repository, ["diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--name-only", "-z", request.BaseSha, tree, "--"], ct))
                 .Split('\0', StringSplitOptions.RemoveEmptyEntries);
             var summary = await RunAsync(repository, ["diff", "--no-ext-diff", "--no-textconv", "--stat", request.BaseSha, tree, "--"], ct);
             if (request.Operation == "inspect" && target != null && target != request.BaseSha && changed.Length > 0 &&
@@ -59,8 +59,9 @@ public sealed partial class InternalGitRepositoryStore
             var reviewBase = target is null ? request.BaseSha
                 : (await RunAsync(repository, ["merge-base", target, request.BaseSha], ct)).Trim();
             ValidateSha(reviewBase);
-            changed = (await RunAsync(repository, ["diff", "--no-ext-diff", "--no-textconv", "--name-only", "-z", reviewBase, tree, "--"], ct))
+            changed = (await RunAsync(repository, ["diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--name-only", "-z", reviewBase, tree, "--"], ct))
                 .Split('\0', StringSplitOptions.RemoveEmptyEntries);
+            request.FileBoundary?.Verify(changed);
             summary = await ReviewPatchAsync(repository, reviewBase, tree, changed, ct);
 
             // Ref transactions persist the receipt and publication together, surviving a lost HTTP response.

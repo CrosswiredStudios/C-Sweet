@@ -32,7 +32,11 @@ if ($RestoreConfigFile) { $common += "-p:RestoreConfigFile=$((Resolve-Path -Lite
 $agents = @($GameDirectorRepositoryRoot)
 foreach ($name in @('GameDesigner','ChiefOfStaff','UiUxAccessibilityDesigner.VideoGame','Engineer.VideoGame',
     'SoftwareDeveloper','QA.VideoGame','Producer.VideoGame','TechnicalDirector.VideoGame','CreativeDirector.VideoGame')) {
-    $agents += Join-Path $SourceRepositoriesRoot "CSweet.Agent.$name"
+    if ($name -eq 'TechnicalDirector.VideoGame' -and $env:CSweetGameTechnicalDirectorRepositoryRoot) {
+        $agents += $env:CSweetGameTechnicalDirectorRepositoryRoot
+    } else {
+        $agents += Join-Path $SourceRepositoriesRoot "CSweet.Agent.$name"
+    }
 }
 $inventory = foreach ($agent in $agents) {
     $manifest = Join-Path $agent 'csweet-plugin.json'
@@ -181,6 +185,7 @@ if ($IncludePostgres) {
     $platform['ReviewPatchPublicationTests'] = 5
     $platform['OrchestrationIsolationPostgresTests'] = 1
     $platform['WorkOutcomePostgresTests'] = 3
+    $platform['WorkEvidencePostgresTests'] = 2
     $platform['WorkSchedulingPostgresTests'] = 11
     $platform['AgentPlatformEventDispatcherTests'] = 15
     $platform['Simultaneous_capacity_release_allows_one_durable_permit'] = 6
@@ -198,6 +203,7 @@ $journeys = @{
     'P3_manager_binds_only_the_reserved_direction_and_replays_once' = 2
     'Marcus_checks_the_stopped_session_then_asks_Gabriel_and_returns_to_the_pending_decision' = 2
     'P2_returned_plan_leases_beside_a_retained_fault' = 2
+    'P7_reconciles_the_returned_register_without_duplicate_work' = 2
     'Breakout_setup_spike_and_provider_recipe' = 1
     'Prism_Breaker_first_epic_assigns' = 3
     'Prism_Breaker_exhausted_refinement' = 1
