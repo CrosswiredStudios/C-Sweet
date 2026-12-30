@@ -366,10 +366,10 @@ public sealed class OrchestrationBaselineTests
     }
 
     [Fact]
-    public async Task P5_continuously_active_plans_hide_the_last_business_until_a_slot_opens()
+    public async Task P5_all_active_plans_are_examined_across_two_pulses_without_a_pause()
     {
         var options = Store();
-        var start = DateTimeOffset.UtcNow;
+        var start = DateTimeOffset.UtcNow.AddHours(-1);
         var org = Guid.NewGuid();
         await using (var seed = new CSweetDbContext(options))
         {
@@ -378,22 +378,21 @@ public sealed class OrchestrationBaselineTests
                     WorkstreamId = Guid.NewGuid(), Name = i.ToString(), Status = "Active", CreatedAt = start.AddSeconds(i) });
             await seed.SaveChangesAsync();
         }
-        for (var pass = 1; pass <= 3; pass++)
+        var examined = new HashSet<int>();
+        for (var pass = 1; pass <= 2; pass++)
         {
             await using var db = new CSweetDbContext(options);
-            if (pass == 3)
-            {
-                (await db.WorkDeliveryPlans.SingleAsync(p => p.Name == "1")).Status = "Paused";
-                await db.SaveChangesAsync();
-                db.ChangeTracker.Clear();
-            }
             var seen = new HashSet<int>();
             db.ChangeTracker.Tracked += (_, e) =>
             {
                 if (e.FromQuery && e.Entry.Entity is WorkDeliveryPlan p) seen.Add(int.Parse(p.Name));
             };
             await new WorkDeliveryService(db, null!, null!, TimeProvider.System).PulseAsync();
-            Assert.Equal(Enumerable.Range(pass == 3 ? 2 : 1, 100), seen.Order());
+            Assert.Equal(100, seen.Count);
+            Assert.Contains(101, seen);
+            examined.UnionWith(seen);
+            Assert.Equal(101, await db.WorkDeliveryPlans.CountAsync(p => p.Status == "Active" && p.Revision == 1));
         }
+        Assert.Equal(Enumerable.Range(1, 101), examined.Order());
     }
 }

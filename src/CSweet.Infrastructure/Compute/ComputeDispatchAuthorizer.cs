@@ -19,7 +19,7 @@ public sealed class ComputeDispatchAuthorizer(CSweetDbContext db, ComputeBroker 
 
     public async Task<ComputeDispatchPacket?> ClaimOfficeWorkAsync(Guid officeId, IComputeDispatchSigner officeSigner, CancellationToken token)
     {
-        var now = clock.GetUtcNow();
+        var now = await db.LeaseTimeAsync(clock, token);
         var due = await (from operation in db.ComputeOperations.AsNoTracking()
                          join environment in db.ComputeEnvironments.AsNoTracking() on operation.EnvironmentId equals environment.Id
                          where environment.ProviderNodeId == officeId && OfficeComputePlacement.OfficeProviders.Contains(environment.ProviderId) &&
@@ -46,7 +46,7 @@ public sealed class ComputeDispatchAuthorizer(CSweetDbContext db, ComputeBroker 
         {
             await using var transaction = db.Database.IsRelational()
                 ? await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token) : null;
-            var now = clock.GetUtcNow();
+            var now = await db.LeaseTimeAsync(clock, token);
             var operation = await db.ComputeOperations.SingleOrDefaultAsync(x => x.Id == operationId, token);
             if (operation is null || operation.Status is not ("Pending" or "Dispatching" or "Reconciling") ||
                 operation.NextAttemptAt > now || operation.DispatchLeaseExpiresAt > now) return null;

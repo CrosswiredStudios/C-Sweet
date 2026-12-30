@@ -91,6 +91,7 @@ public sealed partial class AgentDeliveryJourneyTests
         var replay = (await RunReviewer(stale: historicalTimeout)).Deserialize<WorkExecutionOutcomeV1>(Json)!;
         Assert.Equal(assignment.AttemptId, replay.AttemptId);
         await inbox.CompleteAsync(session, first.WorkId, first.Attempt, first.LeaseToken, new(true, originalReply, null), default);
+        var before = (await f.Read()).Revision;
         await service.PulseAsync();
         await service.PulseAsync();
         var resumed = await inbox.ClaimAsync(session, default);
@@ -101,6 +102,10 @@ public sealed partial class AgentDeliveryJourneyTests
             return;
         }
         Assert.NotNull(resumed);
+        var after = (await f.Read()).Revision;
+        Assert.True(after > before);
+        var wakeKey = $"delivery:{f.PlanId:N}:{after}:execution.changed";
+        Assert.Single(await f.Db.AgentPlatformEventOutbox.Where(w => w.IdempotencyKey == wakeKey).ToListAsync());
         var next = resumed.Payload.Deserialize<WorkExecutionAssignment>(Json)!;
         Assert.Equal(assignment.Candidate!.Digest, next.Candidate!.Digest);
         Assert.Equal(assignment.AgentInstallationId, next.AgentInstallationId);

@@ -619,6 +619,7 @@ public sealed partial class AgentWorkInboxTests
     }
 
     [Fact]
+    [Trait("Category", "AgentHarness")]
     public async Task Lease_ExpiresAfterThreeMinutes()
     {
         var clock = new MutableTimeProvider(DateTimeOffset.UtcNow);
@@ -652,6 +653,15 @@ public sealed partial class AgentWorkInboxTests
 
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => inbox.RenewAsync(
             session, claimed!.WorkId, claimed.Attempt, claimed.LeaseToken, CancellationToken.None));
+        Assert.Null(await inbox.ClaimAsync(session, default)); // settle the expired generation
+        db.ChangeTracker.Clear();
+        var resumed = Assert.IsType<ClaimedAgentWork>(await inbox.ClaimAsync(session, default));
+        Assert.Equal(claimed.WorkId, resumed.WorkId);
+        Assert.Equal(2, resumed.Attempt);
+        Assert.NotEqual(claimed.LeaseToken, resumed.LeaseToken);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => inbox.RenewAsync(
+            session, claimed.WorkId, claimed.Attempt, claimed.LeaseToken, default));
+        Assert.Single(await db.AgentWorkAttempts.Where(a => a.FinishedAt == null).ToListAsync());
     }
 
     [Fact]

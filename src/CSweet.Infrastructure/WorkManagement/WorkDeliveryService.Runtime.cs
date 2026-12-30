@@ -15,15 +15,19 @@ public sealed partial class WorkDeliveryService
 {
     private const string ReviewDeadlineExpired = "The delivery review deadline expired; restore reviewer availability and request recovery.";
 
-    public async Task PulseAsync(CancellationToken ct = default)
+    public Task PulseAsync(CancellationToken ct = default) =>
+        new WorkSchedule(db, clock, true).RunAsync(ExamineAsync, ct);
+
+    internal async Task ExamineAsync(WorkSchedule.Visit visit, CancellationToken ct)
     {
-        var ids = await db.WorkDeliveryPlans.AsNoTracking().Where(x => x.Status == "Active").OrderBy(x => x.CreatedAt).Select(x => x.Id).Take(100).ToListAsync(ct);
-        foreach (var id in ids)
+        try
         {
+            if (db.Database.IsNpgsql()) db.ChangeTracker.Clear();
+            var id = visit.Id;
             var runtimeHints = new HashSet<Guid>();
             await using var tx = db.Database.IsRelational() ? await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, ct) : null;
-            var plan = await Load().SingleAsync(x => x.Id == id, ct);
-            if (plan.Status != "Active") continue;
+            var plan = await Load().SingleOrDefaultAsync(x => x.Id == id, ct);
+            if (plan?.Status != "Active") return;
             EnsureCorrections(plan);
             try
             {
@@ -72,14 +76,24 @@ public sealed partial class WorkDeliveryService
                     await RevokeDeliveryGrantsAsync(stopped, stage, ct);
                 }
             db.ChangeTracker.DetectChanges();
-            if (db.ChangeTracker.Entries().Any(x => x.State is EntityState.Added or EntityState.Modified))
+            // A dispatch may already have flushed all tracked mutations so later
+            // admissions can see its permit. It still needs one committed wake.
+            if (runtimeHints.Count > 0 || db.ChangeTracker.Entries().Any(x => x.State is EntityState.Added or EntityState.Modified))
             { plan.Revision++; plan.UpdatedAt = clock.GetUtcNow(); Queue(plan, "execution.changed"); }
-            await SaveDeliveryAsync(ct); if (tx is not null) { await tx.CommitAsync(ct); await tx.DisposeAsync(); }
+            if (runtimeHints.Count > 0)
+                await new WorkSchedule(db, clock, true).RequireCurrentAsync(visit, ct);
+            await SaveDeliveryAsync(ct);
+            if (tx is not null) { await tx.CommitAsync(ct); await tx.DisposeAsync(); }
             // Activation is a wake hint after the assignment, inbox and outbox commit.
             // Runtime preparation may reset its tracking context after a transient failure.
             if (runtimes is not null)
                 foreach (var installation in runtimeHints)
                     await runtimes.EnsureRuntimeQueuedAsync(installation, "Delivery review " + plan.Name, cancellationToken: ct);
+        }
+        catch (Exception error) when (WorkCapacity.ConcurrentWriter(error) || error is DbUpdateConcurrencyException)
+        {
+            // Lost the permit or the plan revision. No partial activation survives rollback.
+            db.ChangeTracker.Clear();
         }
     }
 
@@ -417,7 +431,11 @@ public sealed partial class WorkDeliveryService
         if (inbox is null || stage.AgentInstallationId is not { } installation) return;
         await RequireCandidateCurrentAsync(plan, execution, ct);
         if (await ResumePendingDeliveryDispatchAsync(plan, execution, stage, installation, ct))
-        { runtimeHints.Add(installation); return; }
+        {
+            await SaveDeliveryAsync(ct);
+            runtimeHints.Add(installation);
+            return;
+        }
         if (stage.Attempts.Count >= 3) { Stop(execution, "The bounded review retry budget is exhausted."); return; }
         // Queue behind a leased informational report so the inbox can prioritize this
         // assignment as soon as that report finishes. Waiting to enqueue until idle
@@ -427,15 +445,8 @@ public sealed partial class WorkDeliveryService
             (x.Status == AgentWorkStatus.Leased && (x.Kind != AgentWorkKind.Event || x.Name != CSweet.Agent.SDK.ProjectHealthEvents.OwnerReportRequested) || x.Status == AgentWorkStatus.Pending &&
                 x.AvailableAt <= clock.GetUtcNow() && x.Kind == AgentWorkKind.Capability), ct)) return;
         var policy = await db.WorkOrchestrationPolicies.AsNoTracking().Where(x => x.BoardId == execution.BoardId)
-            .SelectMany(x => x.Revisions.Where(r => r.Id == x.PublishedRevisionId)).SingleOrDefaultAsync(ct);
-        var active = new[] { WorkStageExecutionStatus.Dispatching, WorkStageExecutionStatus.Running };
-        if (await db.WorkStageExecutions.CountAsync(x => active.Contains(x.Status), ct) >= (policy?.GlobalConcurrencyLimit ?? 100) ||
-            await db.WorkStageExecutions.CountAsync(x => active.Contains(x.Status) &&
-                (x.ItemExecution!.SprintExecution!.OrganizationId == plan.OrganizationId || x.DeliveryExecution!.Plan!.OrganizationId == plan.OrganizationId), ct) >= (policy?.OrganizationConcurrencyLimit ?? 25) ||
-            await db.WorkStageExecutions.CountAsync(x => active.Contains(x.Status) &&
-                (x.ItemExecution!.SprintExecution!.BoardId == execution.BoardId || x.DeliveryExecution!.BoardId == execution.BoardId), ct) >= (policy?.BoardConcurrencyLimit ?? 10) ||
-            await db.WorkStageExecutions.CountAsync(x => active.Contains(x.Status) && x.StageKey == stage.StageKey &&
-                (x.ItemExecution!.SprintExecution!.BoardId == execution.BoardId || x.DeliveryExecution!.BoardId == execution.BoardId), ct) >= (policy?.DefaultStageConcurrencyLimit ?? 5)) return;
+            .SelectMany(x => x.Revisions.Where(r => r.Id == x.PublishedRevisionId)).Include(r => r.Stages).SingleOrDefaultAsync(ct);
+        if (!await new WorkCapacity(db).AvailableAsync(plan.OrganizationId, execution.BoardId, stage, policy, ct)) return;
         await AuthorizeBoardAsync(plan.OrganizationId, installation, execution.BoardId, CSweet.Contracts.WorkManagement.WorkItemActions.Read, ct);
         var attempt = new WorkExecutionAttempt { Id = Guid.NewGuid(), StageExecutionId = stage.Id, Attempt = stage.Attempts.Count + 1,
             Status = WorkExecutionAttemptStatus.Pending, CreatedAt = clock.GetUtcNow(), IdempotencyKey = $"delivery:{stage.Id:N}:{stage.Attempts.Count + 1}" };
@@ -495,6 +506,7 @@ public sealed partial class WorkDeliveryService
         var work = await inbox.EnqueueAssignmentAsync(assignment, attempt.IdempotencyKey, ct);
         attempt.AgentWorkItemId = work.Id; stage.Attempts.Add(attempt); db.WorkExecutionAttempts.Add(attempt); stage.Status = WorkStageExecutionStatus.Dispatching;
         execution.Status = "Running"; execution.Revision++;
+        await SaveDeliveryAsync(ct); // Later admissions in this transaction must count this permit.
         runtimeHints.Add(installation);
     }
 

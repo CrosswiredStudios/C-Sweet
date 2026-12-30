@@ -99,7 +99,7 @@ public sealed partial class ComputeBroker(CSweetDbContext db, IComputeTemplateCa
                 return View(existing);
             }
             var active = await RunningReservations(db, organizationId, installationId).CountAsync(token);
-            var now = clock.GetUtcNow();
+            var now = await db.LeaseTimeAsync(clock, token);
             var authority = new List<ComputeActionAuthorization>();
             // Every contributing action must independently accept the complete requested boundary.
             // Never merge an OS allowlist from one grant with resource limits from another.
@@ -243,7 +243,7 @@ public sealed partial class ComputeBroker(CSweetDbContext db, IComputeTemplateCa
 
     internal async Task<List<ScopedActionGrant>> GrantsAsync(Guid organizationId, Guid installationId, Guid workstreamId, CancellationToken token)
     {
-        var now = clock.GetUtcNow();
+        var now = await db.LeaseTimeAsync(clock, token);
         // Delegated infrastructure authority is unavailable until ancestor constraints can be verified.
         var grants = await db.ScopedActionGrants.AsNoTracking().Where(x => x.OrganizationId == organizationId &&
             x.SubjectKind == GrantSubjectKind.AgentInstallation && x.SubjectId == installationId && x.ParentGrantId == null &&

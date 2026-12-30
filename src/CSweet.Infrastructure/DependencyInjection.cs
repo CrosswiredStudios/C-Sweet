@@ -539,9 +539,12 @@ public static class DependencyInjection
         builder.Services.AddScoped<AgentOnboardingRecoveryService>();
         builder.Services.AddScoped<AgentWorkRouter>();
         builder.Services.AddScoped<IWorkOrchestrationService, WorkOrchestrationService>();
-        builder.Services.AddScoped<IWorkOrchestrator, WorkOrchestrator>();
+        builder.Services.AddScoped<WorkPulse>();
+        builder.Services.AddScoped<WorkOrchestrator>();
+        builder.Services.AddScoped<IWorkOrchestrator>(s => s.GetRequiredService<WorkOrchestrator>());
         builder.Services.AddSingleton<DeliveryArchiveCache>();
-        builder.Services.AddScoped<IWorkDeliveryService, WorkDeliveryService>();
+        builder.Services.AddScoped<WorkDeliveryService>();
+        builder.Services.AddScoped<IWorkDeliveryService>(s => s.GetRequiredService<WorkDeliveryService>());
         var trustedServiceKey = builder.Configuration["CSweet:SourceControl:TrustedServiceKeyBase64"];
         var trustedServiceKeyFile = builder.Configuration["CSweet:SourceControl:TrustedServiceKeyFile"];
         if (string.IsNullOrWhiteSpace(trustedServiceKey) && !string.IsNullOrWhiteSpace(trustedServiceKeyFile))
