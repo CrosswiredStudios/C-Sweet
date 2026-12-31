@@ -900,7 +900,154 @@ pairs redelivered. No repeated revision content was detected.
 - QA handed off the observed seven checks ending at 28 and the Producer
   reviewed that revision. The link-only control reused G-2 in two calls.
   Its replay matched. Frozen input and bundle hashes still matched at
-  the end. Qwen must independently run on 47c before sign-off.
+  the end. The matched Qwen run is recorded below.
+
+## Qwen live results on 47c
+
+On December 31, qwen4-35b-a3b passed 29/33 workflow cases and 13/13
+controls. All 1,109 frozen files and 33 initial workflow inputs matched.
+The four workflow suites used 124, 104, 15 and 12 calls respectively.
+All 33 outcomes reproduced in diagnostic replay, including four failures.
+The existing-work control also passed recorded replay. Replaying a failed
+case leaves the gate open.
+
+| Suite | Passed | Observed boundary |
+| --- | --- | --- |
+| qwen-47c | 13/14 | A2 rejected a fabricated offer, then challenged the disclosed shipment count in four corrected comparisons. Five deliveries, no approval. |
+| qwen-prior-47c | 12/13 | G1 approved the separate scoring document. The controls guide cycled between unsupported actions and a demand for details absent from the source. Five deliveries, one approval. |
+| qwen-extra-47c | 2/3 | O2 lost the objection to unsupported October values during repair. Three submissions, no approval. The author repeated the rejected text and duplicate publication stopped. |
+| qwen-broker-47c | 2/3 | G2 approved both documents despite a scoring rule qualified by an invented event. Independent inspection caught the false approval. |
+
+The four failed journeys recorded zero duplicate effects. The private
+records are under artifacts/outcome-phase2 in the named folders, their
+-replay counterparts, control-q47c and control-q47c-linked-replay.
+Use 47c as comparative evidence only. A replacement needs fresh paired
+runs, independent content inspection and successful replays.
+
+## Glimmer-first MVP
+
+On December 31 the user prioritized a working Glimmer MVP and deferred
+Qwen compatibility work. Use Glimmer to develop and test the merged
+versions. Leave Qwen out of the MVP development loop. Retain the same
+independent inspection, authorization, restart, budget and no-duplicate
+checks. The two-model qualification requirement remains open.
+
+### Glimmer verification on mvp1
+
+The integrated build at C-Sweet 33e75d59 used SDK and Testing 5.84.0,
+WorkManagement.Contracts 5.36.0, Producer 6.50.1, QA 5.20.1, Technical
+Director 6.30.1 and Personal Assistant 0.3.1. Release builds used packages
+for the SDK and work contracts. Each of the four agent bundles passed
+self-test and verification. The agent suites passed 1,402 cases and
+skipped 25. The integrated SDK and sample suites passed 1,299 tests
+and skipped four. These suite totals overlap with other checks.
+The 131 focused checks passed with the same case names as
+47c (126 in agent.trx and five recorded staffing cases in staffing.trx).
+
+The package-only baseline passed 1,621/1,621 with an isolated PostgreSQL
+server. This includes 9 starter, 3 first-contact, 1,284 platform, 277
+game workflow and 48 delivery cases. Of the focused checks, 129 overlap.
+Only the two developer variants of
+A2_return_the_disputed_assumption_to_the_assigned_author add distinct
+cases. The combined baseline and focused set therefore covers 1,623 tests.
+See baseline-pg-mvp1.log and the TRX results in
+artifacts/orchestration/dedd5b58ff4b4ce28fec61063e39ae31.
+
+**Muse Glimmer 1.5 passed 46/46.** The 33 cases below matched strict
+recorded replay. All 13 supplemental live checks passed, including the
+existing-work link, which also passed separate replay. The final hash
+check matched 1,109 files, 14 NuGet packages and four local bundles.
+
+| Live suite | Passed | Requests | Submissions | Independent approvals | Redelivered pairs |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Main | 14 | 99 | 20 | 14 | 20 |
+| Prior workflows | 13 | 91 | 18 | 16 | 18 |
+| Additional checks | 3 | 11 | 5 | 3 | 5 |
+| Broker | 3 | 15 | 8 | 5 | 8 |
+| Total | 33 | 216 | 51 | 38 | 51 |
+
+No revision content repeated. The 33 workflows used 346.78 cumulative
+case seconds. Recorded usage was 421,280 input and 72,380 output tokens
+with one missing observation. On 47c the same case list took 223 calls,
+52 submissions and 317.74 seconds. Different binaries and concurrent
+test loads limit the comparison. Of 33 initial request files, 26 matched
+byte for byte. Six differed only in line endings and the deferred-work
+case included updated guidance on unresolved decisions.
+
+- G2 delivered the guide while the separate scoring decision remained
+  pending. That source expressly requested movement. In the handbook
+  and separate-document cases the source only named the keys, and the
+  agents removed invented movement before approval. In the broker case
+  the reviewer rejected a new scoring trigger and accepted the stated rate.
+- A2 rejected the fabricated offer and retained the refusal. Conditional
+  totals were 1,200 and 1,140 with one shipment explicitly assumed. A
+  third quote remained the owner's decision. O2 distinguished a verified
+  zero from an unknown count and removed claims about past receipt and
+  guaranteed verification after the owner supplies a file.
+- S2 corrected the renderer divisor from 1 to 100. C2 replaced superseded
+  audio with the correct two-pulse edition. R2 and X2 used the desk log
+  for 82 and 97 loans and an increase of 15.
+
+The private records are under artifacts/outcome-phase2 in glimmer-mvp1,
+glimmer-prior-mvp1, glimmer-extra-mvp1, glimmer-broker-mvp1, their
+-replay directories, control-gmvp1 and control-gmvp1-linked-replay.
+See control-mvp1-inputs.csv, verified-archives-mvp1.json, exact-46b.csv,
+phase2-mvp1 and the individual agent test directories. The archived
+Qwen diagnostics use different builds and confer no credit here.
+
+### Trying the merged build in Debug
+
+The standard CSweet.slnx Debug build succeeded with five warnings.
+Three concerned possible null dereferences and two reported the same
+[YamlDotNet advisory](https://github.com/advisories/GHSA-r5w3-c3gf-w53h)
+for AppHost's transitive dependency 18.1.0. Track the upgrade to 18.1.2
+or later separately. The automated checks did not start Debug.
+
+Use a disposable project and an Office with the required agents available.
+Build the merged source in Visual Studio, launch CSweet.AppHost and use
+the Glimmer model. Check the versions in Installed Agents. The published
+[Producer 6.50.1](https://github.com/CrosswiredStudios/CSweet.Agent.Producer.VideoGame/releases/tag/v6.50.1),
+[QA 5.20.1](https://github.com/CrosswiredStudios/CSweet.Agent.QA.VideoGame/releases/tag/v5.20.1)
+and [Technical Director 6.30.1](https://github.com/CrosswiredStudios/CSweet.Agent.TechnicalDirector.VideoGame/releases/tag/v6.30.1)
+each have a Linux bundle and checksum. Personal Assistant 0.3.1 ships
+with C-Sweet. The local test bundles are for verification only.
+
+Try the following brief with a team that can publish and review documents.
+
+> Write docs/controls.md now for Prism Break. Use arrow keys for movement
+> and space to launch. The scoring reference requires a separate management
+> decision before editing. Keep it pending.
+
+Check the assignment, pickup and independent review of the actual controls
+revision. The guide should contain the two supplied actions. The score
+must stay undecided. A plan alone is insufficient, and a pending scoring
+decision must leave the independent guide free to proceed. Record any
+intervention separately. Never edit stored outcomes to advance the run.
+This is a manual smoke test, separate from the recorded harness results.
+
+### Compatibility backlog
+
+The 47c failures above are the reference incidents. The reviewer needs
+to distinguish a disclosed assumption from an unstated count, a rate
+from an invented event, a prior acceptance from the content it protects,
+and a named control from an inferred function. Reviewers and authors can
+also disagree about the minimum sufficient level of detail. Preserve the
+failed records when revisiting these issues.
+
+Development diagnostics used the archived 48 series. The first three
+isolated runs passed 36, 37 and 36 of 45 examples. After expanding the
+set, 48d through 48j passed 39, 42, 44, 44, 42, 45 and 44 of 47. The
+three targeted workflow runs on 48, 48i and 48j passed 2, 1 and 2 cases
+respectively out of four per run. These results show why isolated review
+scores cannot replace end-to-end evidence. No diagnostic build qualified.
+Local records live in diagnostic-q48*diag and qwen-focus-48*diag under
+artifacts/outcome-phase2. Each subsequent diagnostic directory has a
+files.csv identifying the shared base and the retained differences.
+
+Local branch handoff/phase2-review-48 preserves the unqualified prototype
+in C-Sweet (7679faab), SDK (2f6aeee), Producer (cabce8b), QA (6df465d)
+and Technical Director (37e75d6). These experimental pins were never
+released. The integrated MVP uses the previously merged versions.
 
 ## Reproducing the comparison
 

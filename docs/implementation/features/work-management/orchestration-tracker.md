@@ -12,7 +12,7 @@ No pass transfers between builds or substitutes for live evidence.
 | Phase | Scenario groups | Recommendations | Decision |
 | --- | --- | --- | --- |
 | 1. Model the work | G1 S1 R1 C1 A1 O1 P1 X1 | 2, 4, 10 | Candidate 27 passed representation and resource ownership. G1 delivery reopened for unsupported details |
-| 2. Plan and verify | G2 S2 R2 C2 A2 O2 P2 X2 | 1, 3, 4, 7, 10 | Scripted, Glimmer and Qwen exercises in all eight families. All eight gates open pending matched success |
+| 2. Plan and verify | G2 S2 R2 C2 A2 O2 P2 X2 | 1, 3, 4, 7, 10 | Glimmer drives MVP development. 47c passed 46/46 with Glimmer. Record Qwen compatibility separately. |
 | 3. Incremental repairs | G3 S3 R3 C3 A3 O3 P3 X3 | 5, 6, 10 | Pending phase 2 |
 | 4. Recover active work | G4 S4 R4 C4 A4 O4 P4 X4 | 8, 10 | Pending phase 3 |
 | 5. SDK cooperation | G5 S5 R5 C5 A5 O5 P5 X5 | 9, 10 | Pending phase 4 |
@@ -1823,12 +1823,28 @@ Qwen on another computer. Without those files, run both models on one
 new frozen build and retain each model's replay.
 
 
+## December 31 Glimmer MVP
+
+The [47c Qwen results](orchestration-phase-2-review.md#qwen-live-results-on-47c)
+reproduced four failures on the same build that passed Glimmer. All 33
+workflow replays agreed with the originals, including the failures.
+At the user's request, develop and evaluate the MVP with Muse Glimmer 1.5.
+Record Qwen incompatibilities for later. Do not spend development cycles
+tuning for Qwen or require a switch for the MVP. Keep the original paired
+qualification requirement visible and report each model separately.
+
+The server reported muse-glimmer-1.5. On mvp1, Glimmer passed
+46/46 live checks. All 33 workflow replays matched, with 51
+redelivered pairs and no repeated revision content. All 131 focused
+checks passed. The package-only PostgreSQL baseline passed all 1,621
+cases, including 129 of those focused checks. The integrated agents used SDK and
+Testing 5.84.0 and WorkManagement.Contracts 5.36.0. The unqualified
+5.84.1 experiment remains on separate local branches. See the
+[merged results](orchestration-phase-2-review.md#glimmer-verification-on-mvp1).
+
 ## Next action
 
-After the repository handoff, request Qwen 4 35B (qwen4-35b-a3b).
-Confirm the loaded model. Run the four sets on 47c with -MatchedRun
-pointing to each corresponding Glimmer run, then the 13 controls and
-recorded replays. Compare the actual submissions and independent verdicts.
-Preserve earlier evidence and require a matched Qwen run on the selected build.
-Pause before Phase 3 once Phase 2 is complete. Retain the later upgrade,
-rollback and release gates.
+Use Glimmer for the [local smoke test](orchestration-phase-2-review.md#trying-the-merged-build-in-debug).
+The Debug solution built successfully. The user launches it from
+Visual Studio. Inspect the actual guide and reserved decision separately.
+Pause before Phase 3. Retain the later upgrade, rollback and release gates.

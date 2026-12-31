@@ -2,15 +2,25 @@
 
 December 31, 2026 · Phase 2 in progress · Plan and verify the outcome
 
-**Seven groups accepted. G1 delivery reopened.** The Phase 1 assignment
-and replay checks passed on candidate 27. Reinspection found two Qwen
-guides that inferred movement from the name of a key. G1 must pass the
-stricter inspection on both models. The 48 groups in Phases 2–7 still require their own evidence. The current work
-covers safe publication, independent review and reuse of accepted proof.
-This report counts tests and outcomes separately. Replaying an existing delivery
-does not count as another successful delivery.
+**Glimmer MVP ready for a local trial.** The integrated build covers all
+eight Phase 2 families. The original two-model qualification remains open.
+Seven Phase 1 groups have full acceptance. G1 delivery reopened after
+Qwen inferred movement from the name of a key. The Glimmer rerun
+demonstrated safe publication, independent review and reuse of accepted
+proof. Replaying a delivery does not count as a new successful delivery.
 
 ## Current checkpoint
+
+**The merged build passed all 46 Glimmer checks and all 131 focused
+regressions.** All 33 workflows reproduced their recorded outcomes.
+There were 51 submissions, 38 independent approvals, 51 redelivered
+pairs and no repeated revision content. See the [MVP results](orchestration-phase-2-review.md#glimmer-verification-on-mvp1)
+and [local trial](orchestration-phase-2-review.md#trying-the-merged-build-in-debug).
+The PostgreSQL baseline passed 1,621/1,621. The focused set adds two
+distinct cases after accounting for overlap. The Debug build succeeded.
+The user starts the instance in Visual Studio.
+
+## Prior comparison
 
 **47c passed all 131 focused checks.** Glimmer found a scheduling
 problem on 46b. The reviewer separated a controls guide from a pending
@@ -25,8 +35,11 @@ passed 1,621/1,621 with PostgreSQL. Of the 131 focused cases, 129 overlap
 with that baseline. Glimmer passed all 46 live checks, including
 the scheduling decision. All 33 workflows matched strict replay. The
 [47c Glimmer results](orchestration-phase-2-review.md#glimmer-live-results-on-47c)
-include the submitted revisions and additional review costs. The next
-step is the matched Qwen run. No Debug restart or deployment is needed.
+include the submitted revisions and additional review costs.
+[Qwen passed 42/46](orchestration-phase-2-review.md#qwen-live-results-on-47c).
+Development now targets the [Glimmer MVP](orchestration-phase-2-review.md#glimmer-first-mvp).
+Keep the four Qwen issues in the compatibility backlog. A Glimmer result
+does not confer two-model qualification. No company data has changed.
 
 ## Build 45b
 All 124 focused tests passed. The 32 workflows matched recorded replay
