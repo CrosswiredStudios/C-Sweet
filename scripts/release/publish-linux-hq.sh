@@ -10,7 +10,7 @@ mkdir "$stage/feed"
 cat > "$stage/NuGet.Config" <<EOF
 <configuration><packageSources><clear/><add key="local" value="$stage/feed"/><add key="nuget.org" value="https://api.nuget.org/v3/index.json"/></packageSources></configuration>
 EOF
-props=("-p:RestoreConfigFile=$stage/NuGet.Config" -p:UseLocalIsolation=false -p:UseLocalOfficeContracts=false -p:UseLocalCSweetAgentSdk=false -p:UseLocalWorkManagementContracts=false)
+props=("-p:RestoreConfigFile=$stage/NuGet.Config" -p:UseLocalIsolation=false -p:UseLocalOfficeContracts=false -p:UseLocalCSweetAgentSdk=false -p:UseLocalCSweetWorkManagementContracts=false)
 # Same immutable prerequisite revisions as the Windows release.
 while IFS=$'\t' read -r name repo commit project version; do
   dep="$stage/$name"
