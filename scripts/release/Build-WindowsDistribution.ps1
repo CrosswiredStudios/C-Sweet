@@ -48,8 +48,7 @@ try {
 </packageSources></configuration>
 "@ | Set-Content $config -Encoding utf8
 
-    # These contracts are not yet published on NuGet. Build immutable revisions,
-    # then consume the resulting packages with all local project references off.
+    # Build pinned prerequisites in dependency order, even during NuGet indexing.
     foreach ($dependency in $dependencies) {
         $checkout = Join-Path $staging $dependency.package
         Invoke-Checked git @('init', '--quiet', $checkout)
@@ -59,6 +58,7 @@ try {
         $project = Join-Path $checkout $dependency.project
         Invoke-Checked dotnet @('pack', $project, '-c', 'Release', '-o', $feed,
             "-p:RestoreConfigFile=$config", "-p:RestorePackagesPath=$packages", '-p:UseLocalIsolation=false',
+            '-p:UseLocalCSweetWorkManagementContracts=false',
             '-p:ManagePackageVersionsCentrally=false', '-p:ContinuousIntegrationBuild=true')
         $nupkg = Join-Path $feed "$($dependency.package).$($dependency.version).nupkg"
         if (-not (Test-Path $nupkg)) { throw "Expected dependency package was not produced: $nupkg" }

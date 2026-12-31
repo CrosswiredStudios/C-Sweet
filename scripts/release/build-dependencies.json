@@ -12,5 +12,19 @@
     "project": "src/CSweet.Office.Contracts/CSweet.Office.Contracts.csproj",
     "package": "CSweet.Office.Contracts",
     "version": "0.15.1"
+  },
+  {
+    "repository": "https://github.com/CrosswiredStudios/CSweet.WorkManagement.Contracts.git",
+    "commit": "ab223b2aa3b14dca4f7b93b1dba1a741e4530768",
+    "project": "src/CSweet.WorkManagement.Contracts/CSweet.WorkManagement.Contracts.csproj",
+    "package": "CSweet.WorkManagement.Contracts",
+    "version": "5.36.0"
+  },
+  {
+    "repository": "https://github.com/CrosswiredStudios/CSweet.Agent.Sdk.git",
+    "commit": "633a0410140c04b4e47870ba0bfbe91c9d2de5fc",
+    "project": "src/CSweet.Agent.SDK/CSweet.Agent.SDK.csproj",
+    "package": "CSweet.Agent.SDK",
+    "version": "5.84.0"
   }
 ]

@@ -139,11 +139,12 @@ solution, avoiding MAUI workloads and development orchestration. All optional
 sibling project references are disabled. Published dependencies use the versions
 in `Directory.Packages.props`.
 
-Until Office.Contracts and its Isolation.Security dependency are available on NuGet,
-`scripts/release/build-dependencies.json` pins their public repository commits.
+The list in `scripts/release/build-dependencies.json` pins Isolation.Security
+before Office.Contracts and WorkManagement.Contracts before Agent.SDK.
+This lets both release builds restore the exact versions while NuGet indexes new packages.
 The script checks out those exact commits, packs them into a temporary feed, checks
 their package identities and versions, and consumes the packages. Update the pinned
-Office.Contracts revision and version together with its central package pin. No
+revisions and versions together with their central package pins. No
 floating branch builds or developer-local dependency packages are used by CI.
 
 The build fails on restore/publish errors or missing executable, runtime, or frontend
