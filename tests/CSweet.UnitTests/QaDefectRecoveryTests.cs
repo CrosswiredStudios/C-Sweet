@@ -129,6 +129,10 @@ public class QaDefectRecoveryTests
         Assert.Equal(0, Assert.Single(Shared.WorkItemVerifications.BrowserInteraction(repair)!.CriterionIndexes!));
         Assert.Single(await db.WorkItemDependencies.Where(d => d.WorkItemId == qa.Id && d.DependsOnWorkItemId == bug.Id).ToArrayAsync());
         Assert.Single(await db.WorkOrchestrationEvents.Where(e => e.EventType == "item.defect.created").ToArrayAsync());
+        var waiting = await db.CoreWorkTasks.AsNoTracking().SingleAsync(t => t.Id == qa.Id);
+        Assert.Equal(WorkTaskStatus.Ready, waiting.Status);
+        Assert.Null(waiting.BlockReason);
+        Assert.Contains(bug.Identifier!, waiting.WaitingReason);
         Assert.Equal(WorkTaskStatus.Completed, (await db.CoreWorkTasks.SingleAsync(t => t.Id == f.Task.Id)).Status);
         Assert.Null(await inbox.ClaimAsync(tester, default));
         var fix = Assert.IsType<ClaimedAgentWork>(await inbox.ClaimAsync(engineer, default));
@@ -169,6 +173,7 @@ public class QaDefectRecoveryTests
             db.ChangeTracker.Clear();
         }
         var retest = Assert.IsType<ClaimedAgentWork>(await inbox.ClaimAsync(tester, default));
+        Assert.Null((await db.CoreWorkTasks.AsNoTracking().SingleAsync(t => t.Id == qa.Id)).WaitingReason);
         var next = retest.Payload.Deserialize<Shared.WorkExecutionAssignment>(Json)!;
         Assert.Equal(qa.Id, next.TaskItemId);
         Assert.Equal(assignment.Traversal + 1, next.Traversal);

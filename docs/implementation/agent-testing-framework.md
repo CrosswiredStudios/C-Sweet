@@ -145,6 +145,41 @@ failed assertions distinct from provider errors and verify accepted effects afte
 | Producer and Director | The Producer maintainer reconstructs the November 17 Brickstorm checkpoint, marks reconstructed fields, and scripts the blocked Technical Director response. The Director maintainer authors a pitch-review scenario using the same package. Start shared fixtures with operating-state reads and writes, artifact and roster reads, and one coordination session. | The affected Producer revision reproduces the stall. The fix schedules a fresh generation attempt, and redelivery of that attempt creates one session. The Director scenario runs from a standalone checkout with packed dependencies. |
 | Evaluation tooling | Configure the model under test and judge independently by endpoint, credential reference, model and parameters. Support one live run by default and explicit repeated trials. Use deterministic state assertions first and an optional plain-language criterion evaluator with human-labeled examples. | Each live trial starts from fresh state. Report passes, behavioral failures, provider errors and judge errors. Verify quoted evidence against the emitted text and allow a missing-evidence result for an omission. Cache validated verdicts by text, facts, criterion, evaluator version and judge settings. |
 
+## Testing ownership and specialist holds
+
+`Partial_document_return_preserves_the_review_until_both_owners_are_reconciled` drives the stopped
+document callback with each of the two incomplete assignments. Test direct amendments against
+`WorkDeliveryService.ReturnReviewCriteriaAsync` as well. Until all exact linked failures are
+accounted for, preserve the document, its review attempt and the open issues. Verify a single
+review lease on the retained submission after a valid correction and restart.
+
+In `Second_checkout_stop_requires_confirmed_scope_before_the_last_QA_lease`, retain the specialist's
+actual turn. Check the manager's callback and the platform retry command independently. A hold or
+outstanding prerequisite must stop both paths, even with another retry key. In the reconfirmation
+case, replace the worker, collect a new observation and require the specialist to see it before
+retrying. The live test must find a positive recommendation on the session associated with the
+single accepted retry. A lease alone is insufficient evidence.
+
+## Testing runtime checks and repeated assessments
+
+Use `AgentTestHost.ActivateAsync` for a worker that reports a tool check before handling work.
+`FreshTeamSprintJourneyTests.Second_checkout_stop_requires_confirmed_scope_before_the_last_QA_lease`
+passes the QA activation result through `PluginOperationsCapabilityHandler` and
+`RuntimeCheckProjection.ApplyAsync`. The negative cases cover a failed check, worker shutdown
+after the decision, superseded scope, a hold and an exhausted attempt budget. The restart case
+requires the assigned worker to claim exactly one lease after duplicate deliveries.
+
+`Live_second_checkout_stop_requires_ticket_scope_and_one_final_lease` runs the packaged browser
+script inside the offline Office replay image. The worker loads a fresh local page with a unique title.
+The specialist sees the result and the existing ticket evidence. The specialist, manager and decision
+owner make their own judgments. The page establishes local browser access only. A separate checkout
+test verifies the assigned product obligations.
+
+For an evidence review, reject the first proposed report, then reuse the unchanged measurements.
+The QA case `local-vite-final-replay` requires one launch and one reconciliation while allowing a
+second independent audit. The SDK test `Evidence_assessment_shares_corrections_and_results_across_callbacks`
+covers the durable inference limit. Record model calls separately from browser launches and leases.
+
 ## Planning handoffs and regression scenarios
 
 Use Brickstorm for the first Producer regression and keep the Director pitch review as the independent package-adoption test. The November 17 Prism Break run adds a different failure. After a manual retry, Victor returned a validated Story at 21:42:44 UTC. Gabriel acknowledged it, read an older wait assessment, and deferred again at 21:42:52. The export records an earlier CEO escalation and the later manual retry. The timing of any earlier automatic retry needs a durable scheduling receipt. [Prism Break event snapshot](run-reviews/qwen-games-prism-break-ea3b1a6d-2026-11-17.events.json)

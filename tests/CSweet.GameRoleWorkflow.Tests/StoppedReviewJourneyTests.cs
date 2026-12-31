@@ -221,6 +221,30 @@ public sealed partial class FreshTeamSprintJourneyTests
                 { SourceKind = "Board", BoardSource = session.BoardSource, WorkContext = session.WorkContext };
             var result = await hosts[actor.OrganizationUserId].DeliverCoordinationTurnAsync(turn, Guid.NewGuid());
             Assert.True(result.Succeeded, result.Error);
+            var completedAdvice = sessions.Single(pair => pair.Value.Id == session.Id);
+            if (completedAdvice.Key.StartsWith("retry-advice:", StringComparison.Ordinal))
+            {
+                // Project the real SDK turns into the platform's retained coordination table.
+                // RetryAsync must see the transmitted recommendation, including a hold.
+                var evidence = completedAdvice.Value;
+                platform.Db.AgentCoordinationSessions.Add(new()
+                {
+                    Id = session.Id, OrganizationId = platform.Organization, WorkstreamId = platform.Project,
+                    SourceKind = "Board", SourceBoardId = platform.Board, IdempotencyKey = completedAdvice.Key,
+                    CreatedAt = evidence.CreatedAt, UpdatedAt = evidence.UpdatedAt,
+                    InitiatorOrganizationUserId = session.Initiator.OrganizationUserId, InitiatorInstallationId = session.Initiator.AgentInstallationId,
+                    TargetOrganizationUserId = actor.OrganizationUserId, TargetInstallationId = actor.AgentInstallationId,
+                    Status = Enum.Parse<CSweet.Domain.Communications.AgentCoordinationStatus>(evidence.Status),
+                    Turns = evidence.Turns.Select(t => new CSweet.Domain.Communications.AgentCoordinationTurn
+                    {
+                        Id = t.Id, SessionId = session.Id, SpeakerOrganizationUserId = t.SpeakerOrganizationUserId,
+                        Ordinal = t.Ordinal, Disposition = t.Disposition, Content = t.Content,
+                        ArtifactType = t.Artifact?.Type, ArtifactKey = t.Artifact?.Key, ArtifactIsFinalPage = t.Artifact?.IsFinalPage,
+                        ArtifactPayloadJson = t.Artifact?.Payload.GetRawText(), ArtifactDigest = t.Artifact?.Digest
+                    }).ToList()
+                });
+                await platform.Db.SaveChangesAsync();
+            }
             if (!finalize) return;
             // The real platform sends the target's completed artifact back on a finalization
             // turn while the session is still Summarizing. Recreate the receiving host first.

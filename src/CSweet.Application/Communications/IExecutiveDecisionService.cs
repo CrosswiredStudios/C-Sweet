@@ -32,7 +32,8 @@ public interface IExecutiveDecisionService
     Task<IReadOnlyList<PendingAgentQuestionResponse>> ListPendingForUserAsync(Guid organizationId,
         Guid actorOrganizationUserId, CancellationToken cancellationToken = default);
     Task<ExecutiveDecisionCardResponse> CreateAsync(CreateExecutiveDecisionCommand command, CancellationToken cancellationToken = default);
-    Task<IReadOnlyDictionary<Guid, ExecutiveDecisionCardResponse>> ListForMessagesAsync(Guid organizationId, Guid conversationId, CancellationToken cancellationToken = default);
+    Task<IReadOnlyDictionary<Guid, ExecutiveDecisionCardResponse>> ListForMessagesAsync(Guid organizationId, Guid conversationId,
+        CancellationToken cancellationToken = default, Guid? viewerId = null);
     Task<AnswerExecutiveDecisionResponse> AnswerAsync(Guid organizationId, Guid conversationId, Guid decisionId,
         Guid actorOrganizationUserId, AnswerExecutiveDecisionRequest request, CancellationToken cancellationToken = default);
     Task CancelPendingForTurnAsync(Guid chatTurnId, CancellationToken cancellationToken = default);

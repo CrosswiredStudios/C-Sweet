@@ -1,5 +1,10 @@
 # Memory System Implementation
 
+See the [December phased plan](../memory/README.md) for the proposed execution sequence.
+Start with the [baseline runner](../memory/harness.md) and [challenge catalogue](../memory/challenges.md)
+before changing production behavior. M07 remains the first production completion target.
+The historical status and acceptance evidence below have not been re-certified by the starter suite.
+
 Date: **October 9, 2026 PDT**
 
 Status: **Implementation in progress: 1 of 21 remaining work packages complete; 20 remain, with M02, M03, M04, M05, M06, M07, M09 and M17 in progress. Release acceptance is incomplete.**

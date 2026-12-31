@@ -1,0 +1,12 @@
+{
+  "rationale": "The accountable owner confirmed the missing second reference is G-3. Both G-2 and G-3 already exist as open investigations with distinct file targets (tests/capture.json and tests/second.json). The proposed item at index 2 would write tests/capture.json, which is already the target of the existing investigation G-2 (openWork index 0). No new work is needed; the reconciliation is complete by confirming the mapping.",
+  "amendments": [],
+  "increments": [],
+  "coverage": [
+    {
+      "kind": "existing",
+      "index": 0,
+      "reason": "The legacy entry with the missing identifier corresponds to G-2 (openWork index 0), which already investigates tests/capture.json. The accountable owner separately confirmed the missing second reference is G-3 (openWork index 1). Both investigations are preserved as-is; no new work is required."
+    }
+  ]
+}

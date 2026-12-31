@@ -14,7 +14,7 @@ namespace CSweet.GameRoleWorkflow.Tests;
 
 public sealed class PlanningDirectionJourneyTests
 {
-    [Fact]
+    [Fact, Trait("Category", "AgentHarness")]
     public async Task Producer_and_Technical_Director_reconcile_direction_once_without_a_new_scope_graph()
     {
         var web = new JsonSerializerOptions(JsonSerializerDefaults.Web);
@@ -64,7 +64,7 @@ public sealed class PlanningDirectionJourneyTests
                 var method = type.GetMethod("GenerateProgressivePlanningAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
                 var result = await (Task<AgentCoordinationTurnResult>)method.Invoke(technical, [technicalRuntime.CreateContext(), model,
                     new ChatMessage[] { new(ChatRole.User, r.InitialMessage) }, new string[] { "Approved arcade requirement." }, technicalCycle, request, ct, null, null])!;
-                Assert.NotNull(result.Artifact);
+                Assert.True(result.Artifact is not null, result.Content);
                 var artifact = result.Artifact!;
                 return retained = new(Guid.NewGuid(), Guid.NewGuid(), Guid.Empty, Guid.Empty, Guid.Empty, person, person,
                     r.Subject, r.Objective, [], "Completed", 2, 2, null, false, "Reviewed direction", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow,
@@ -96,9 +96,14 @@ public sealed class PlanningDirectionJourneyTests
         public int Calls;
         public Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default)
         {
-            Calls++; Assert.Contains("Keep the accepted plan intact", string.Join("\n", messages.Select(x => x.Text)));
+            Calls++;
+            using var input = JsonDocument.Parse(messages.Single(m => m.Text.StartsWith("{", StringComparison.Ordinal)).Text);
+            Assert.True(input.RootElement.GetProperty("reviewingOpenDecisions").GetBoolean());
+            var direction = input.RootElement.GetProperty("evidence").EnumerateArray().Single(e =>
+                e.GetProperty("text").GetString()!.Contains("quiet idle", StringComparison.Ordinal));
+            Assert.Equal(1, direction.GetProperty("index").GetInt32());
             return Task.FromResult(new ChatResponse(new ChatMessage(ChatRole.Assistant,
-                """{"questions":[{"index":0,"disposition":"resolved","reason":"Recorded direction stays within the approved idle requirement.","evidenceIndexes":[0],"workIndexes":[]}]}""")));
+                """{"questions":[{"index":0,"disposition":"resolved","reason":"Recorded direction stays within the approved idle requirement.","answer":"Keep the idle atmosphere quiet.","allPartsSettled":true,"evidenceIndexes":[1],"workIndexes":[]}]}""")));
         }
         public IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public object? GetService(Type type, object? key = null) => null;

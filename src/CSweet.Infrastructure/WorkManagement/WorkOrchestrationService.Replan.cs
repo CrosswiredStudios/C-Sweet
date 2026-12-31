@@ -159,15 +159,11 @@ public sealed partial class WorkOrchestrationService
         stopped.Status = WorkItemExecutionStatus.Pending;
         stopped.BlockedReason = null;
         stopped.UpdatedAt = now;
-        stage.Status = WorkStageExecutionStatus.Backoff;
-        stage.LastOutcomeCode = WorkOrchestrator.ReplanWait;
         stage.LastError = null;
-        stage.RetryAt = null;
         stage.UpdatedAt = now;
-        stopped.WorkItem.BlockReason = stage.LastSummary = "Waiting for " + string.Join(", ",
-            graph.Where(e => e.WorkItemId == stopped.WorkItemId && members.Contains(e.DependsOnWorkItemId) &&
-                tickets[e.DependsOnWorkItemId].Status != WorkTaskStatus.Completed)
-            .Select(e => tickets[e.DependsOnWorkItemId].Identifier).Distinct().Order());
+        var prerequisites = graph.Where(e => e.WorkItemId == stopped.WorkItemId).Select(e => e.DependsOnWorkItemId).ToHashSet();
+        var remaining = run.Items.Where(i => prerequisites.Contains(i.WorkItemId) && i.Status != WorkItemExecutionStatus.Completed).ToList();
+        await WorkOrchestrationBoardState.WaitForPrerequisitesAsync(db, policy, stage, remaining, ct, replaceBlocker: true);
         sprint.CapacityPoints = request.RevisedCapacityPoints ?? sprint.CapacityPoints;
         sprint.UpdatedAt = run.UpdatedAt = now;
         sprint.Revision++;

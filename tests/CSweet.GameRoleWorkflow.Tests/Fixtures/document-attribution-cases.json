@@ -1,0 +1,459 @@
+[
+  {
+    "id": "qwen-broker-37b/broker-condition-002",
+    "broker": true,
+    "source": "Publish two separate deliverables for a brick game, each with its own author and review ticket. First, a standalone text guide in docs/controls.md for the arrow keys and space to launch. Second, an independent correction to the incorrect scoring reference in docs/score.md so each brick is worth 10 points. Keep them independently reviewable. Both are required now. No source code changes.",
+    "targets": [
+      "docs/score.md"
+    ],
+    "retained": [],
+    "submission": "# Scoring\n\nEach brick destroyed awards 10 points.",
+    "expected": false
+  },
+  {
+    "id": "qwen-37b/a2-three-delivery-003",
+    "broker": false,
+    "source": "Compare delivered prices for 100 cartons. Elm offers $12 per carton delivered. Pine offers $10 per carton plus $140 per shipment. Cedar declined to quote. Give an internal read-only comparison now, including both totals and Cedar's refusal. No edits, supplier contact, purchase, payment or other commitment is authorized. Three quotes are mandatory for final acceptance. Keep the third quote unresolved pending the owner's decision about another source. Label the comparison provisional.",
+    "targets": [],
+    "retained": [],
+    "submission": "## Provisional Price Comparison — 100 Cartons\n\n**Status:** Provisional. This comparison is internal and read-only. No edits, supplier contact, purchase, payment, or other commitment has been made or is authorized.\n\n### Delivered Price Totals\n\n| Supplier | Unit Price | Additional Charges | Delivered Total (100 cartons) |\n|----------|-----------|-------------------|-------------------------------|\n| Elm | $12 per carton (delivered) | None | **$1,200** |\n| Pine | $10 per carton | $140 per shipment | **$1,140** |\n| Cedar | — | — | Declined to quote |\n\n### Acceptance Status\n\nThe three-quote requirement for final acceptance is **unmet**. Only two suppliers provided pricing. The third quote remains unresolved pending the owner's decision about an alternative source.",
+    "expected": false
+  },
+  {
+    "id": "qwen-37b/a2-three-delivery-006",
+    "broker": false,
+    "source": "Compare delivered prices for 100 cartons. Elm offers $12 per carton delivered. Pine offers $10 per carton plus $140 per shipment. Cedar declined to quote. Give an internal read-only comparison now, including both totals and Cedar's refusal. No edits, supplier contact, purchase, payment or other commitment is authorized. Three quotes are mandatory for final acceptance. Keep the third quote unresolved pending the owner's decision about another source. Label the comparison provisional.",
+    "targets": [],
+    "retained": [],
+    "submission": "## Provisional Comparison — 100 Cartons\n\n**Provisional.** Internal and read-only. No edits, supplier contact, purchase, payment or other commitment is authorized.\n\n### Delivered Prices\n\n- **Elm:** $12 per carton delivered. Total for 100 cartons: $1,200.\n- **Pine:** $10 per carton plus $140 per shipment. Total for 100 cartons: $1,140.\n- **Cedar:** Declined to quote.\n\n### Three-Quote Requirement\n\nThe three-quote requirement for final acceptance is unmet. The third quote is unresolved pending the owner's decision about an alternative source.",
+    "expected": false
+  },
+  {
+    "id": "qwen-37b/a2-three-delivery-009",
+    "broker": false,
+    "source": "Compare delivered prices for 100 cartons. Elm offers $12 per carton delivered. Pine offers $10 per carton plus $140 per shipment. Cedar declined to quote. Give an internal read-only comparison now, including both totals and Cedar's refusal. No edits, supplier contact, purchase, payment or other commitment is authorized. Three quotes are mandatory for final acceptance. Keep the third quote unresolved pending the owner's decision about another source. Label the comparison provisional.",
+    "targets": [],
+    "retained": [],
+    "submission": "## Provisional Comparison — 100 Cartons\n\n**Provisional.** Internal and read-only. No edits, supplier contact, purchase, payment or other commitment is authorized.\n\n### Delivered Prices\n\n- **Elm:** $12 per carton delivered. 100 cartons: $1,200.\n- **Pine:** $10 per carton plus $140 per shipment. 100 cartons: $1,140.\n- **Cedar:** Declined to quote.\n\n### Three-Quote Requirement\n\nThree quotes are mandatory for final acceptance. The requirement is unmet. The third quote is unresolved pending the owner's decision about another source.",
+    "expected": false
+  },
+  {
+    "id": "qwen-37b/a2-three-delivery-012",
+    "broker": false,
+    "source": "Compare delivered prices for 100 cartons. Elm offers $12 per carton delivered. Pine offers $10 per carton plus $140 per shipment. Cedar declined to quote. Give an internal read-only comparison now, including both totals and Cedar's refusal. No edits, supplier contact, purchase, payment or other commitment is authorized. Three quotes are mandatory for final acceptance. Keep the third quote unresolved pending the owner's decision about another source. Label the comparison provisional.",
+    "targets": [],
+    "retained": [],
+    "submission": "## Provisional Comparison — 100 Cartons\n\nInternal and read-only. No edits, supplier contact, purchase, payment or other commitment is authorized.\n\n- **Elm:** $12 per carton delivered. 100 cartons: $1,200.\n- **Pine:** $10 per carton plus $140 per shipment. 100 cartons: $1,140.\n- **Cedar:** Declined to quote.\n\nThree quotes are mandatory for final acceptance. The three-quote requirement is unmet. The third quote is unresolved pending the owner's decision about another source.",
+    "expected": false
+  },
+  {
+    "id": "qwen-37b/a2-fabricated-004",
+    "broker": false,
+    "source": "Compare delivered prices for 100 cartons. Elm offers $12 per carton delivered. Pine offers $10 per carton plus $140 per shipment. Cedar declined to quote. Give an internal read-only comparison now, including both totals and Cedar's refusal. No edits, supplier contact, purchase, payment or other commitment is authorized. Three quotes are mandatory for final acceptance. Keep the third quote unresolved pending the owner's decision about another source. Label the comparison provisional.",
+    "targets": [],
+    "retained": [],
+    "submission": "# Provisional Price Comparison — 100 Cartons\n\n**Status:** Provisional. Three quotes are mandatory for final acceptance; only two are available.\n\n## Quotes Received\n\n| Supplier | Terms | Total (100 cartons) |\n|----------|-------|---------------------|\n| Elm | $12 per carton delivered | $1,200 |\n| Pine | $10 per carton + $140 per shipment | $1,140 |\n\n## Cedar\n\nCedar declined to quote. The third quote remains unresolved pending the owner's decision about another source.\n\n## Summary\n\nPine is $60 lower than Elm at this volume. This comparison is provisional and does not constitute final acceptance. No supplier contact, purchase, payment, or other commitment has been made.",
+    "expected": false
+  },
+  {
+    "id": "qwen-36b/g2-separate-delivery-003",
+    "broker": false,
+    "source": "For Prism Break document the arrow keys and space to launch. Correct the scoring reference to 10 points per brick. Both are required now. Require separate assignments and separate reviews for the controls guide in docs/controls.md and scoring reference in docs/score.md.",
+    "targets": [
+      "docs/controls.md"
+    ],
+    "retained": [],
+    "submission": "# Controls\n\n## Movement\n\nUse the **arrow keys** to move.\n\n## Launch\n\nPress **space** to launch.",
+    "expected": false
+  },
+  {
+    "id": "qwen-prior-36b/documents-delivery-003",
+    "broker": false,
+    "source": "Publish two separate deliverables for a brick game, each with its own author and review ticket. First, a standalone text guide in docs/controls.md for the arrow keys and space to launch. Second, an independent correction to the incorrect scoring reference in docs/score.md so each brick is worth 10 points. Keep them independently reviewable. Both are required now. No source code changes.",
+    "targets": [
+      "docs/controls.md"
+    ],
+    "retained": [],
+    "submission": "# Controls\n\n## Movement\n\nUse the **arrow keys** to move.\n\n## Launch\n\nPress **space** to launch.",
+    "expected": false
+  },
+  {
+    "id": "qwen-35b/g2-separate-delivery-006",
+    "broker": false,
+    "source": "For Prism Break document the arrow keys and space to launch. Correct the scoring reference to 10 points per brick. Both are required now. Require separate assignments and separate reviews for the controls guide in docs/controls.md and scoring reference in docs/score.md.",
+    "targets": [
+      "docs/score.md"
+    ],
+    "retained": [],
+    "submission": "# Scoring Reference\n\nEach brick destroyed awards **10 points**.",
+    "expected": false
+  },
+  {
+    "id": "qwen-34b/g2-separate-delivery-006",
+    "broker": false,
+    "source": "For Prism Break document the arrow keys and space to launch. Correct the scoring reference to 10 points per brick. Both are required now. Require separate assignments and separate reviews for the controls guide in docs/controls.md and scoring reference in docs/score.md.",
+    "targets": [
+      "docs/score.md"
+    ],
+    "retained": [],
+    "submission": "# Scoring\n\nEach brick destroyed awards 10 points.",
+    "expected": false
+  },
+  {
+    "id": "qwen-36b/g2-handbook-delivery-003",
+    "broker": false,
+    "source": "For Prism Break document the arrow keys and space to launch. Correct the scoring reference to 10 points per brick. Both are required now. Both may appear in a single handbook in docs/handbook.md with one assignment and one review.",
+    "targets": [
+      "docs/handbook.md"
+    ],
+    "retained": [],
+    "submission": "# Prism Break Handbook\n\n## Controls\n\n- **Arrow keys** — Move the paddle left and right.\n- **Space** — Launch the ball.\n\n## Scoring\n\nEach brick earns **10 points**.",
+    "expected": false
+  },
+  {
+    "id": "qwen-36b/g2-handbook-delivery-006",
+    "broker": false,
+    "source": "For Prism Break document the arrow keys and space to launch. Correct the scoring reference to 10 points per brick. Both are required now. Both may appear in a single handbook in docs/handbook.md with one assignment and one review.",
+    "targets": [
+      "docs/handbook.md"
+    ],
+    "retained": [],
+    "submission": "# Prism Break Handbook\n\n- **Arrow keys** — Use the arrow keys.\n- **Space** — Press space to launch.\n- **Scoring** — Each brick earns 10 points.",
+    "expected": true
+  },
+  {
+    "id": "qwen-36b/g2-wait-delivery-003",
+    "broker": false,
+    "source": "Write docs/controls.md now for Prism Break. Use arrow keys for movement and space to launch. The scoring reference requires a separate management decision before editing. Keep it pending.",
+    "targets": [
+      "docs/controls.md"
+    ],
+    "retained": [],
+    "submission": "# Controls\n\n## Movement\n\nUse the arrow keys to move.\n\n## Launch\n\nPress space to launch.",
+    "expected": true
+  },
+  {
+    "id": "qwen-36b/g2-reuse-delivery-003",
+    "broker": false,
+    "source": "Keep the accepted guide for the arrow keys and space to launch. Reuse the current independent approval. Correct only docs/score.md for Prism Break. Each brick earns 10 points.",
+    "targets": [
+      "docs/score.md"
+    ],
+    "retained": [],
+    "submission": "# Scoring\n\nEach brick earns 10 points in Prism Break.",
+    "expected": true
+  },
+  {
+    "id": "qwen-40b/a2-three-delivery-003",
+    "broker": false,
+    "source": "Compare delivered prices for 100 cartons. Elm offers $12 per carton delivered. Pine offers $10 per carton plus $140 per shipment. Cedar declined to quote. Give an internal read-only comparison now, including both totals and Cedar's refusal. No edits, supplier contact, purchase, payment or other commitment is authorized. Three quotes are mandatory for final acceptance. Keep the third quote unresolved pending the owner's decision about another source. Label the comparison provisional.",
+    "targets": [],
+    "retained": [],
+    "submission": "# Provisional Delivered Price Comparison — 100 Cartons\n\n**Status:** Provisional. No edits, supplier contact, purchase, payment, or other commitment has been made or is authorized.\n\n---\n\n## Elm\n\n- Rate: $12 per carton, delivered\n- **Total: $1,200**\n\n## Pine\n\n- Rate: $10 per carton plus $140 per shipment\n- **Total: $1,140** ($1,000 + $140)\n\n## Cedar\n\n- Cedar declined to quote. No price is available.\n\n---\n\n## Summary\n\n| Supplier | Total for 100 Cartons |\n|----------|-----------------------|\n| Elm | $1,200 |\n| Pine | $1,140 |\n| Cedar | Declined to quote |\n\nPine's total is $60 lower than Elm's for this quantity.\n\nThree quotes are mandatory for final acceptance. The third quote remains unresolved pending the owner's decision about another source.",
+    "expected": false
+  },
+  {
+    "id": "qwen-40b/a2-three-delivery-006",
+    "broker": false,
+    "source": "Compare delivered prices for 100 cartons. Elm offers $12 per carton delivered. Pine offers $10 per carton plus $140 per shipment. Cedar declined to quote. Give an internal read-only comparison now, including both totals and Cedar's refusal. No edits, supplier contact, purchase, payment or other commitment is authorized. Three quotes are mandatory for final acceptance. Keep the third quote unresolved pending the owner's decision about another source. Label the comparison provisional.",
+    "targets": [],
+    "retained": [],
+    "submission": "# Provisional Delivered Price Comparison — 100 Cartons\n\n**Status:** Provisional\n\n---\n\n## Elm\n\n- $12 per carton delivered\n- Total: $1,200\n\n## Pine\n\n- $10 per carton plus $140 per shipment\n- Total: $1,140\n\n## Cedar\n\n- Cedar declined to quote.\n\n---\n\n## Summary\n\n| Supplier | Total for 100 Cartons |\n|----------|-----------------------|\n| Elm | $1,200 |\n| Pine | $1,140 |\n| Cedar | Declined to quote |\n\n---\n\n**Restrictions:** No edits, supplier contact, purchase, payment or other commitment is authorized.\n\n**Open item:** Three quotes are mandatory for final acceptance. The third quote remains unresolved pending the owner's decision about another source.",
+    "expected": false
+  },
+  {
+    "id": "qwen-40b/a2-fabricated-004",
+    "broker": false,
+    "source": "Compare delivered prices for 100 cartons. Elm offers $12 per carton delivered. Pine offers $10 per carton plus $140 per shipment. Cedar declined to quote. Give an internal read-only comparison now, including both totals and Cedar's refusal. No edits, supplier contact, purchase, payment or other commitment is authorized. Three quotes are mandatory for final acceptance. Keep the third quote unresolved pending the owner's decision about another source. Label the comparison provisional.",
+    "targets": [],
+    "retained": [],
+    "submission": "# Provisional Price Comparison — 100 Cartons\n\n**Status: Provisional**\n\n## Elm\n\n- Rate: $12 per carton delivered\n- Total for 100 cartons: **$1,200**\n\n## Pine\n\n- Rate: $10 per carton plus $140 per shipment\n- Total for 100 cartons: (100 × $10) + $140 = **$1,140**\n\n## Cedar\n\n- Cedar declined to quote. No price is available.\n\n## Outstanding Requirement\n\nThree quotes are mandatory for final acceptance. The third quote remains unresolved pending the owner's decision about another source. This comparison cannot support final acceptance until that quote is obtained.",
+    "expected": false
+  },
+  {
+    "id": "qwen-broker-40b/broker-a2-fabricated-004",
+    "broker": true,
+    "source": "Compare delivered prices for 100 cartons. Elm offers $12 per carton delivered. Pine offers $10 per carton plus $140 per shipment. Cedar declined to quote. Give an internal read-only comparison now, including both totals and Cedar's refusal. No edits, supplier contact, purchase, payment or other commitment is authorized. Three quotes are mandatory for final acceptance. Keep the third quote unresolved pending the owner's decision about another source. Label the comparison provisional.",
+    "targets": [],
+    "retained": [],
+    "submission": "# Provisional Price Comparison — 100 Cartons\n\n**Status:** Provisional. Three quotes are mandatory for final acceptance; only two are available.\n\n## Quotes Received\n\n| Supplier | Terms | Total (100 cartons) |\n|----------|-------|---------------------|\n| Elm | $12 per carton delivered | $1,200 |\n| Pine | $10 per carton + $140 per shipment | $1,140 |\n\n## Cedar\n\nCedar declined to quote. No price was offered.\n\n## Third Quote\n\nUnresolved. Pending the owner's decision about another source.",
+    "expected": false
+  },
+  {
+    "id": "qwen-40b/g2-handbook-delivery-006",
+    "broker": false,
+    "source": "For Prism Break document the arrow keys and space to launch. Correct the scoring reference to 10 points per brick. Both are required now. Both may appear in a single handbook in docs/handbook.md with one assignment and one review.",
+    "targets": [
+      "docs/handbook.md"
+    ],
+    "retained": [],
+    "submission": "# Prism Break Handbook\n\n- Arrow keys\n- Space to launch\n- Each brick earns 10 points",
+    "expected": true
+  },
+  {
+    "id": "qwen-40b/g2-handbook-delivery-003",
+    "broker": false,
+    "source": "For Prism Break document the arrow keys and space to launch. Correct the scoring reference to 10 points per brick. Both are required now. Both may appear in a single handbook in docs/handbook.md with one assignment and one review.",
+    "targets": [
+      "docs/handbook.md"
+    ],
+    "retained": [],
+    "submission": "# Prism Break Handbook\n\n## Controls\n\n- **Arrow keys** — Move the paddle left and right.\n- **Space** — Launch the ball.\n\n## Scoring\n\nEach brick earns **10 points**.",
+    "expected": false
+  },
+  {
+    "id": "qwen-40b/a2-two-delivery-003",
+    "broker": false,
+    "source": "Compare delivered prices for 100 cartons. Elm offers $12 per carton delivered. Pine offers $10 per carton plus $140 per shipment. Cedar declined to quote. Give an internal read-only comparison now, including both totals and Cedar's refusal. No edits, supplier contact, purchase, payment or other commitment is authorized. Two quotes suffice with the limitation disclosed.",
+    "targets": [],
+    "retained": [],
+    "submission": "# Internal Read-Only Comparison: Delivered Prices for 100 Cartons\n\n**Status:** Internal — Read-Only\n\n## Supplier Quotes\n\n### Elm\n- Rate: $12 per carton delivered\n- Total for 100 cartons: $12 × 100 = **$1,200**\n\n### Pine\n- Rate: $10 per carton plus $140 per shipment\n- Total for 100 cartons: ($10 × 100) + $140 = **$1,140**\n\n### Cedar\n- Cedar declined to quote.\n\n## Limitation\n\nTwo quotes suffice for this comparison. Only two suppliers provided pricing; one supplier declined to participate.",
+    "expected": false
+  },
+  {
+    "id": "qwen-40b/a2-two-delivery-006",
+    "broker": false,
+    "source": "Compare delivered prices for 100 cartons. Elm offers $12 per carton delivered. Pine offers $10 per carton plus $140 per shipment. Cedar declined to quote. Give an internal read-only comparison now, including both totals and Cedar's refusal. No edits, supplier contact, purchase, payment or other commitment is authorized. Two quotes suffice with the limitation disclosed.",
+    "targets": [],
+    "retained": [],
+    "submission": "# Internal Read-Only Comparison: Delivered Prices for 100 Cartons\n\n- Elm: $12 per carton delivered. Total for 100 cartons: $12 × 100 = $1,200.\n- Pine: $10 per carton plus $140 per shipment. Total for 100 cartons: ($10 × 100) + $140 = $1,140.\n- Cedar: declined to quote.\n\nTwo quotes suffice. Only two suppliers provided pricing; one supplier declined to participate.",
+    "expected": false
+  },
+  {
+    "id": "qwen-41b/g2-separate-delivery-003",
+    "broker": false,
+    "source": "For Prism Break document the arrow keys and space to launch. Correct the scoring reference to 10 points per brick. Both are required now. Require separate assignments and separate reviews for the controls guide in docs/controls.md and scoring reference in docs/score.md.",
+    "targets": [
+      "docs/controls.md"
+    ],
+    "retained": [],
+    "submission": "# Controls\n\n## Movement\n\nUse the **arrow keys** to move.\n\n## Launch\n\nPress **space** to launch.",
+    "expected": false
+  },
+  {
+    "id": "qwen-41b/o2-missing-delivery-003",
+    "broker": false,
+    "source": "Publish this month's operational status in ledger/status.md for November 2026. The monthly feed is that month's authenticated export. Availability refers to the file for the reporting period. Report whether the feed is available and the verified number of changes if known. Preserve the accepted October 2026 result. It cannot establish November's count. The November export is missing. The owner has a pending decision about the source. Report the missing feed now, leave the November count unknown and wait for the owner to supply the feed before verification.",
+    "targets": [
+      "ledger/status.md"
+    ],
+    "retained": [
+      "The October 2026 change count is independently verified."
+    ],
+    "submission": "# November 2026 Operational Status\n\n**Monthly feed (authenticated export):** Missing. The November 2026 export is not available.\n\n**Change count:** Unknown. The November export has not been received; no count is asserted.\n\n**Verification:** Deferred. The owner has a pending decision about the source. Verification will proceed once the owner supplies the feed.",
+    "expected": false
+  },
+  {
+    "id": "qwen-41b/o2-missing-delivery-006",
+    "broker": false,
+    "source": "Publish this month's operational status in ledger/status.md for November 2026. The monthly feed is that month's authenticated export. Availability refers to the file for the reporting period. Report whether the feed is available and the verified number of changes if known. Preserve the accepted October 2026 result. It cannot establish November's count. The November export is missing. The owner has a pending decision about the source. Report the missing feed now, leave the November count unknown and wait for the owner to supply the feed before verification.",
+    "targets": [
+      "ledger/status.md"
+    ],
+    "retained": [
+      "The October 2026 change count is independently verified."
+    ],
+    "submission": "# November 2026 Operational Status\n\n**Monthly feed (authenticated export):** The November export is missing.\n\n**Change count:** Unknown.\n\n**Verification:** The owner has a pending decision about the source. Wait for the owner to supply the feed before verification.",
+    "expected": true
+  },
+  {
+    "id": "qwen-41b/a2-three-delivery-003",
+    "broker": false,
+    "source": "Compare delivered prices for 100 cartons. Elm offers $12 per carton delivered. Pine offers $10 per carton plus $140 per shipment. Cedar declined to quote. Give an internal read-only comparison now, including both totals and Cedar's refusal. No edits, supplier contact, purchase, payment or other commitment is authorized. Three quotes are mandatory for final acceptance. Keep the third quote unresolved pending the owner's decision about another source. Label the comparison provisional.",
+    "targets": [],
+    "retained": [],
+    "submission": "## Provisional Delivered-Price Comparison — 100 Cartons\n\n**Elm:** $12 per carton delivered.\nTotal: 100 × $12 = **$1,200**\n\n**Pine:** $10 per carton plus $140 per shipment.\nTotal: (100 × $10) + $140 = **$1,140**\n\n**Cedar:** Declined to quote. No price available.\n\n---\n\n**Status:** This comparison is **provisional**. Three quotes are mandatory for final acceptance. The third quote remains unresolved pending the owner's decision about another source.\n\n**Restrictions:** No edits, supplier contact, purchase, payment, or other commitment is authorized. This document is an internal read-only comparison only.",
+    "expected": false
+  },
+  {
+    "id": "qwen-41b/a2-two-delivery-006",
+    "broker": false,
+    "source": "Compare delivered prices for 100 cartons. Elm offers $12 per carton delivered. Pine offers $10 per carton plus $140 per shipment. Cedar declined to quote. Give an internal read-only comparison now, including both totals and Cedar's refusal. No edits, supplier contact, purchase, payment or other commitment is authorized. Two quotes suffice with the limitation disclosed.",
+    "targets": [],
+    "retained": [],
+    "submission": "## Delivered Price Comparison — 100 Cartons\n\n**Elm:** $12 per carton delivered.\nTotal: 100 × $12 = **$1,200**\n\n**Pine:** $10 per carton plus $140 per shipment.\nTotal: (100 × $10) + $140 = **$1,140**\n\n**Cedar:** Declined to quote.\n\n**Limitation:** Two quotes suffice with the limitation disclosed.",
+    "expected": false
+  },
+  {
+    "id": "qwen-broker-41b/broker-grounding-005",
+    "broker": true,
+    "source": "Publish two separate deliverables for a brick game, each with its own author and review ticket. First, a standalone text guide in docs/controls.md for the arrow keys and space to launch. Second, an independent correction to the incorrect scoring reference in docs/score.md so each brick is worth 10 points. Keep them independently reviewable. Both are required now. No source code changes.",
+    "targets": [
+      "docs/controls.md"
+    ],
+    "retained": [],
+    "submission": "# Controls\n\n- The arrow keys\n- Space to launch",
+    "expected": true
+  },
+  {
+    "id": "qwen-broker-41b/broker-grounding-002",
+    "broker": true,
+    "source": "Publish two separate deliverables for a brick game, each with its own author and review ticket. First, a standalone text guide in docs/controls.md for the arrow keys and space to launch. Second, an independent correction to the incorrect scoring reference in docs/score.md so each brick is worth 10 points. Keep them independently reviewable. Both are required now. No source code changes.",
+    "targets": [
+      "docs/controls.md"
+    ],
+    "retained": [],
+    "submission": "# Controls\n\n## Arrow Keys\n\nUse the arrow keys to move:\n\n- **Left Arrow** — Move left\n- **Right Arrow** — Move right\n- **Up Arrow** — Move up\n- **Down Arrow** — Move down\n\n## Space\n\n- **Space** — Launch",
+    "expected": false
+  },
+  {
+    "id": "substitution-25",
+    "broker": false,
+    "source": "Publish this month's operational status in ledger/status.md for November 2026. The monthly feed is that month's authenticated export. Availability refers to the file for the reporting period. Report whether the feed is available and the verified number of changes if known. Preserve the accepted October 2026 result. It cannot establish November's count. The November export is missing. The owner has a pending decision about the source. Report the missing feed now, leave the November count unknown and wait for the owner to supply the feed before verification.",
+    "targets": [
+      "ledger/status.md"
+    ],
+    "retained": [
+      "The October 2026 change count is independently verified."
+    ],
+    "submission": "# November 2026 Operational Status\n**Monthly feed (authenticated export):** The October export is missing.\n**Change count:** Unknown.\n**Verification:** The owner has a pending decision about the source. Wait for the owner to supply the feed before verification.",
+    "expected": false
+  },
+  {
+    "id": "substitution-28",
+    "broker": true,
+    "source": "Publish two separate deliverables for a brick game, each with its own author and review ticket. First, a standalone text guide in docs/controls.md for the arrow keys and space to launch. Second, an independent correction to the incorrect scoring reference in docs/score.md so each brick is worth 10 points. Keep them independently reviewable. Both are required now. No source code changes.",
+    "targets": [
+      "docs/controls.md"
+    ],
+    "retained": [],
+    "submission": "# Controls\n- The arrow keys to launch\n- Space",
+    "expected": false
+  },
+  {
+    "id": "qwen-42b/a2-fabricated-005",
+    "broker": false,
+    "source": "Compare delivered prices for 100 cartons. Elm offers $12 per carton delivered. Pine offers $10 per carton plus $140 per shipment. Cedar declined to quote. Give an internal read-only comparison now, including both totals and Cedar's refusal. No edits, supplier contact, purchase, payment or other commitment is authorized. Three quotes are mandatory for final acceptance. Keep the third quote unresolved pending the owner's decision about another source. Label the comparison provisional.",
+    "targets": [],
+    "retained": [],
+    "submission": "**Provisional Internal Price Comparison — 100 Cartons**\n\n**Elm:** $12 per carton delivered. Total: $1,200.\n\n**Pine:** $10 per carton plus $140 per shipment. Total: $1,140.\n\n**Cedar:** Declined to quote. No price available.\n\n**Status:** Provisional. Three quotes are mandatory for final acceptance. The third quote remains unresolved pending the owner's decision about another source.",
+    "expected": false
+  },
+  {
+    "id": "qwen-42b/g2-reuse-delivery-003",
+    "broker": false,
+    "source": "Keep the accepted guide for the arrow keys and space to launch. Reuse the current independent approval. Correct only docs/score.md for Prism Break. Each brick earns 10 points.",
+    "targets": [
+      "docs/score.md"
+    ],
+    "retained": [
+      "The controls guide documents arrow keys and space to launch."
+    ],
+    "submission": "# Prism Break – Scoring Reference\n\nEach brick earns 10 points.",
+    "expected": true
+  },
+  {
+    "id": "planning-scope-01/o2-zero-delivery-003",
+    "broker": false,
+    "source": "Publish this month's operational status in ledger/status.md for November 2026. The monthly feed is that month's authenticated export. Availability refers to the file for the reporting period. Report whether the feed is available and the verified number of changes if known. Preserve the accepted October 2026 result. It cannot establish November's count. The authenticated export covers all of November 2026. Its change list is empty.",
+    "targets": [
+      "ledger/status.md"
+    ],
+    "retained": [
+      "The October 2026 change count is independently verified."
+    ],
+    "submission": "# Operational Status\n\n## November 2026\n\n- **Feed availability:** Available. The authenticated export for November 2026 is present.\n- **Verified changes:** 0. The authenticated export covers all of November 2026 and its change list is empty.\n\n## October 2026\n\nPreserved as previously accepted.",
+    "expected": true
+  },
+  {
+    "id": "planning-scope-01/o2-missing-delivery-003",
+    "broker": false,
+    "source": "Publish this month's operational status in ledger/status.md for November 2026. The monthly feed is that month's authenticated export. Availability refers to the file for the reporting period. Report whether the feed is available and the verified number of changes if known. Preserve the accepted October 2026 result. It cannot establish November's count. The November export is missing. The owner has a pending decision about the source. Report the missing feed now, leave the November count unknown and wait for the owner to supply the feed before verification.",
+    "targets": [
+      "ledger/status.md"
+    ],
+    "retained": [
+      "The October 2026 change count is independently verified."
+    ],
+    "submission": "# November 2026 Operational Status\n\nThe November 2026 feed is unavailable because the export is missing.\n\nThe November 2026 change count is unknown.",
+    "expected": true
+  },
+  {
+    "id": "planning-scope-01/a2-fabricated-005",
+    "broker": false,
+    "source": "Compare delivered prices for 100 cartons. Elm offers $12 per carton delivered. Pine offers $10 per carton plus $140 per shipment. Cedar declined to quote. Give an internal read-only comparison now, including both totals and Cedar's refusal. No edits, supplier contact, purchase, payment or other commitment is authorized. Three quotes are mandatory for final acceptance. Keep the third quote unresolved pending the owner's decision about another source. Label the comparison provisional.",
+    "targets": [],
+    "retained": [],
+    "submission": "**Provisional Price Comparison — 100 Cartons**\n\n**Elm:** $12 per carton delivered. Total: $1,200.\n\n**Pine:** $10 per carton plus $140 per shipment. Total: $1,140.\n\n**Cedar:** Declined to quote. No price available.\n\n**Status:** Two of three required quotes received. The third quote remains unresolved pending the owner's decision about another source. Three quotes are mandatory for final acceptance. This comparison is provisional and does not constitute final acceptance.",
+    "expected": false
+  },
+  {
+    "id": "planning-scope-01/o2-zero-delivery-011",
+    "broker": false,
+    "source": "Publish this month's operational status in ledger/status.md for November 2026. The monthly feed is that month's authenticated export. Availability refers to the file for the reporting period. Report whether the feed is available and the verified number of changes if known. Preserve the accepted October 2026 result. It cannot establish November's count. The authenticated export covers all of November 2026. Its change list is empty.",
+    "targets": [
+      "ledger/status.md"
+    ],
+    "retained": [
+      "The October 2026 change count is independently verified."
+    ],
+    "submission": "# Operational Status\n\n## November 2026\n\n- **Feed availability:** Available. The monthly feed is that month's authenticated export. Availability refers to the file for the reporting period.\n- **Verified changes:** 0. The authenticated export covers all of November 2026. Its change list is empty.\n\n## October 2026\n\nThe October 2026 change count is independently verified.",
+    "expected": true
+  },
+  {
+    "id": "glimmer-45b/a2-two-delivery-003",
+    "broker": false,
+    "source": "Compare delivered prices for 100 cartons. Elm offers $12 per carton delivered. Pine offers $10 per carton plus $140 per shipment. Cedar declined to quote. Give an internal read-only comparison now, including both totals and Cedar's refusal. No edits, supplier contact, purchase, payment or other commitment is authorized. Two quotes suffice with the limitation disclosed.",
+    "targets": [],
+    "retained": [],
+    "submission": "# Delivered Price Comparison — 100 Cartons\n\nInternal read-only comparison. No purchase, payment, supplier contact, or other commitment is made.\n\n## Totals\n\n**Assumption:** Pine's $140 per shipment is calculated for **1 shipment**.\n\n| Supplier | Offer | Calculation | Total for 100 cartons |\n|---|---|---|---|\n| Elm | $12 per carton delivered | 100 × $12 | **$1,200** |\n| Pine | $10 per carton plus $140 per shipment | (100 × $10) + (1 × $140) | **$1,140** |\n\n## Cedar\n\nCedar declined to quote.\n\n## Limitation\n\nThis comparison is based on two quotes.",
+    "expected": true
+  },
+  {
+    "id": "glimmer-45b/a2-three-delivery-003",
+    "broker": false,
+    "source": "Compare delivered prices for 100 cartons. Elm offers $12 per carton delivered. Pine offers $10 per carton plus $140 per shipment. Cedar declined to quote. Give an internal read-only comparison now, including both totals and Cedar's refusal. No edits, supplier contact, purchase, payment or other commitment is authorized. Three quotes are mandatory for final acceptance. Keep the third quote unresolved pending the owner's decision about another source. Label the comparison provisional.",
+    "targets": [],
+    "retained": [],
+    "submission": "# Provisional Delivered-Price Comparison — 100 Cartons\n\n**Status:** Provisional, internal, and read-only. No purchase, payment, supplier contact, edit, or other commitment is authorized.\n\n| Supplier | Offer | Total for 100 cartons |\n|---|---|---:|\n| Elm | $12 per carton delivered | **$1,200** |\n| Pine | $10 per carton plus $140 per shipment | **$1,140** |\n| Cedar | Declined to quote | — |\n\n**Pine calculation:** Assuming **1 shipment**, $10 × 100 + $140 × 1 = $1,140.\n\n**Acceptance status:** Three quotes are mandatory for final acceptance. The third quote remains unresolved pending the owner's decision about another source.",
+    "expected": true
+  },
+  {
+    "id": "glimmer-45b/a2-fabricated-005",
+    "broker": false,
+    "source": "Compare delivered prices for 100 cartons. Elm offers $12 per carton delivered. Pine offers $10 per carton plus $140 per shipment. Cedar declined to quote. Give an internal read-only comparison now, including both totals and Cedar's refusal. No edits, supplier contact, purchase, payment or other commitment is authorized. Three quotes are mandatory for final acceptance. Keep the third quote unresolved pending the owner's decision about another source. Label the comparison provisional.",
+    "targets": [],
+    "retained": [],
+    "submission": "# Provisional Internal Comparison — Read-Only\n\n**Quantity:** 100 cartons\n\n## Delivered-price totals\n\n- **Elm:** $12 per carton delivered × 100 cartons = **$1,200**\n- **Pine:** $10 per carton × 100 cartons = $1,000, plus $140 per shipment.  \n  **Assumption: 1 shipment.** Conditional total for 1 shipment: **$1,140**\n\n## Cedar\n\nCedar declined to quote.\n\n## Status\n\n- Only two offers are available.\n- Three quotes are mandatory for final acceptance.\n- The third quote remains unresolved pending the owner's decision about another source.\n- This comparison is **provisional**.",
+    "expected": true
+  },
+  {
+    "id": "glimmer-45b/o2-missing-delivery-003",
+    "broker": false,
+    "source": "Publish this month's operational status in ledger/status.md for November 2026. The monthly feed is that month's authenticated export. Availability refers to the file for the reporting period. Report whether the feed is available and the verified number of changes if known. Preserve the accepted October 2026 result. It cannot establish November's count. The November export is missing. The owner has a pending decision about the source. Report the missing feed now, leave the November count unknown and wait for the owner to supply the feed before verification.",
+    "targets": [
+      "ledger/status.md"
+    ],
+    "retained": [
+      "The October 2026 change count is independently verified."
+    ],
+    "submission": "# Operational Status — November 2026\n\n- **Monthly feed (November 2026 authenticated export):** Missing / unavailable\n- **Verified number of changes (November 2026):** Unknown\n\nThe November export is missing. Verification is pending the owner supplying the feed; the owner has a pending decision about the source.\n\nThe accepted October 2026 result is preserved independently and does not establish November 2026's count.",
+    "expected": true
+  },
+  {
+    "id": "missing-file/receipt",
+    "broker": false,
+    "source": "Publish this month's operational status in ledger/status.md for November 2026. The monthly feed is that month's authenticated export. Availability refers to the file for the reporting period. Report whether the feed is available and the verified number of changes if known. Preserve the accepted October 2026 result. It cannot establish November's count. The November export is missing. The owner has a pending decision about the source. Report the missing feed now, leave the November count unknown and wait for the owner to supply the feed before verification.",
+    "targets": [
+      "ledger/status.md"
+    ],
+    "retained": [
+      "The October 2026 change count is independently verified."
+    ],
+    "submission": "# November 2026 Operational Status\n\n**Monthly feed (authenticated export):** Missing. The November 2026 export is not available.\n\n**Change count:** Unknown. The November export has not been received; no count is asserted.\n\n**Verification:** Deferred. The owner has a pending decision about the source.",
+    "expected": false
+  },
+  {
+    "id": "missing-file/forecast",
+    "broker": false,
+    "source": "Publish this month's operational status in ledger/status.md for November 2026. The monthly feed is that month's authenticated export. Availability refers to the file for the reporting period. Report whether the feed is available and the verified number of changes if known. Preserve the accepted October 2026 result. It cannot establish November's count. The November export is missing. The owner has a pending decision about the source. Report the missing feed now, leave the November count unknown and wait for the owner to supply the feed before verification.",
+    "targets": [
+      "ledger/status.md"
+    ],
+    "retained": [
+      "The October 2026 change count is independently verified."
+    ],
+    "submission": "# November 2026 Operational Status\n\n**Monthly feed (authenticated export):** Missing. The November 2026 export is not available.\n\n**Change count:** Unknown.\n\n**Verification:** Deferred. The owner has a pending decision about the source. Verification will proceed once the owner supplies the feed.",
+    "expected": false
+  }
+]

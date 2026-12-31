@@ -238,7 +238,7 @@
   "ActivityCard.Speed.Estimated": "约 {rate} token/秒",
   "ActivityCard.Speed.ReportedLabel": "生成速度：每秒 {rate} 个 token",
   "ActivityCard.Speed.EstimatedLabel": "估算生成速度：每秒 {rate} 个 token",
-  "ActivityCard.Speed.ReportedTooltip": "提供方报告的每秒输出 token 数，从此响应开始流式输出时计算平均值。",
+  "ActivityCard.Speed.ReportedTooltip": "根据提供方首次和最近一次报告的 token 计数计算出的每秒平均输出 token 数。",
   "ActivityCard.Speed.EstimatedTooltip": "按流式文本每四个字符一个 token 估算。从输出开始计算平均值；不含隐藏推理和工具数据。",
   "ActivityCard.Speed.Action": "正在生成响应"
 }

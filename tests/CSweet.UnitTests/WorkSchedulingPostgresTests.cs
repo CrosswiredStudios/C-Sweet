@@ -25,8 +25,9 @@ public sealed class WorkSchedulingPostgresTests
         private readonly NpgsqlConnectionStringBuilder settings =
             new(Environment.GetEnvironmentVariable("CSWEET_P2_DATABASE"));
         private readonly string name = "schedule_test_" + Guid.NewGuid().ToString("N");
-        public CSweetDbContext Open() => new(new DbContextOptionsBuilder<CSweetDbContext>()
-            .UseNpgsql(settings.ConnectionString).Options);
+        public DbContextOptions<CSweetDbContext> Options => new DbContextOptionsBuilder<CSweetDbContext>()
+            .UseNpgsql(settings.ConnectionString).Options;
+        public CSweetDbContext Open() => new(Options);
 
         public async Task CreateAsync()
         {

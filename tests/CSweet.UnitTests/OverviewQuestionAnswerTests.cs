@@ -124,7 +124,7 @@ public sealed class OverviewQuestionAnswerTests
         Assert.Contains("Compare options", html);
         var disclosures = System.Text.RegularExpressions.Regex.Matches(html, @"<details class=""analysis""[^>]*>");
         Assert.Equal(4, disclosures.Count);
-        Assert.All(disclosures, match => Assert.DoesNotContain(" open", match.Value));
+        Assert.All(disclosures, match => Assert.Contains(" open", match.Value));
         Assert.Matches(@"</label>\s*<details class=""analysis""[^>]*>\s*<summary [^>]*aria-label=""What this means[^""]*Recommend candidates""", html);
         Assert.Matches(@"</summary>\s*<p[^>]*>You can write your own answer", html);
         Assert.Contains("Original wording", html);
@@ -214,6 +214,32 @@ public sealed class OverviewQuestionAnswerTests
     }
 
     [Fact]
+    public async Task EvidenceLinksStayVisibleAndAuthoredImpactsNeedNoInference()
+    {
+        await using var fixture = new Fixture();
+        var current = fixture.Api.Question;
+        var file = Guid.NewGuid();
+        var version = Guid.NewGuid();
+        var hash = new string('a', 64);
+        fixture.Api.Question = current with { Decision = current.Decision with
+        {
+            Prompt = $"Has the proposal (pitchDigest {hash}) been approved?",
+            Documents = [new(file, version, "Game proposal", 1, "Accepted")],
+            Options = current.Decision.Options.Select(o => o with { Impact = "Planning can continue without new spending." }).ToArray()
+        }};
+        var output = await fixture.RenderAsync();
+        var html = await fixture.Renderer.Dispatcher.InvokeAsync(output.ToHtmlString);
+        Assert.DoesNotContain(hash, html);
+        Assert.Contains("Has the proposal been approved?", html);
+        Assert.Contains("Game proposal", html);
+        Assert.Contains("Approved", html);
+        Assert.Contains($"documents?artifact={file:D}&amp;revision={version:D}", html);
+        Assert.Contains("Planning can continue without new spending.", html);
+        Assert.Empty(fixture.Api.WordingOptions);
+        Assert.Empty(fixture.Api.Answers);
+    }
+
+    [Fact]
     public async Task SwitchingOptionsNeverFetchesOrReplacesExplanations()
     {
         await using var fixture = new Fixture();
@@ -225,18 +251,18 @@ public sealed class OverviewQuestionAnswerTests
             return output.ToHtmlString();
         });
 
-        Assert.Equal(["a", "b"], fixture.Api.WordingOptions);
+        Assert.Equal(["b"], fixture.Api.WordingOptions);
         foreach (var selected in new[] { await Select("a"), await Select("b"), await Select("a") })
         {
             Assert.Contains("Which direction?", selected);
-            Assert.Contains("I could keep going.", selected);
-            Assert.Contains("I can start today.", selected);
+            Assert.Contains("I would wait.", selected);
+            Assert.Contains("Work can start today.", selected);
             Assert.Contains("It needs separate approval.", selected);
             Assert.Contains("Keep moving", selected);
-            Assert.Contains("Original wording", selected);
+            Assert.DoesNotContain("I could keep going.", selected);
         }
         Assert.Empty(fixture.Api.Questions);
-        Assert.Equal(["a", "b"], fixture.Api.WordingOptions);
+        Assert.Equal(["b"], fixture.Api.WordingOptions);
         Assert.Empty(fixture.Api.Answers);
     }
 
@@ -256,9 +282,9 @@ public sealed class OverviewQuestionAnswerTests
         finally { release.TrySetResult(); }
         var output = await loading;
         var html = await fixture.Renderer.Dispatcher.InvokeAsync(output.ToHtmlString);
-        Assert.Contains("I can start today.", html);
+        Assert.Contains("Work can start today.", html);
         Assert.Contains("It needs separate approval.", html);
-        Assert.Equal(["a", "b"], fixture.Api.WordingOptions);
+        Assert.Equal(["b"], fixture.Api.WordingOptions);
         Assert.Empty(fixture.Api.Answers);
     }
 
@@ -282,7 +308,7 @@ public sealed class OverviewQuestionAnswerTests
         });
         Assert.Same(choices, fixture.Activator.Choices);
         Assert.Equal("b", choices.Selected);
-        Assert.Equal(["a", "b"], fixture.Api.WordingOptions);
+        Assert.Equal(["b"], fixture.Api.WordingOptions);
 
         await Update(nameof(PreparedIssueCard.Item), mounted.Item with
         {
@@ -290,7 +316,7 @@ public sealed class OverviewQuestionAnswerTests
         });
         Assert.NotSame(choices, fixture.Activator.Choices);
         Assert.Null(fixture.Activator.Choices!.Selected);
-        Assert.Equal(["a", "b", "a", "b"], fixture.Api.WordingOptions);
+        Assert.Equal(["b", "b"], fixture.Api.WordingOptions);
         Assert.Empty(fixture.Api.Answers);
     }
 

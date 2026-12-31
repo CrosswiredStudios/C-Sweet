@@ -42,19 +42,21 @@ public sealed partial class WorkOutcomeService
         {
             var rows = await EvaluateAsync(project, scope, page, version, header, false, final, ct, target?.Proofs);
             inventory.AddRange(rows);
-            foreach (var row in rows.Where(x => x.Status == "Unverified"))
-            {
-                missing++;
-                reasons.UnionWith(row.Reasons);
-            }
         }
-        if (!inventory.Any(row => row.Status == "Verified")) reasons.Add("no-verified-result");
-        if (target is { } current && inventory.SelectMany(x => x.Evidence).Any(e => e.CandidateDigest != current.Candidate.Digest))
+        var evaluated = inventory.ToArray();
+        await ApplyResultDependenciesAsync(project, evaluated, ct);
+        foreach (var row in evaluated.Where(x => x.Status == "Unverified"))
+        {
+            missing++;
+            reasons.UnionWith(row.Reasons);
+        }
+        if (!evaluated.Any(row => row.Status == "Verified")) reasons.Add("no-verified-result");
+        if (target is { } current && evaluated.SelectMany(x => x.Evidence).Any(e => e.CandidateDigest != current.Candidate.Digest))
             reasons.Add("different-final-candidate");
         return new(version, scope.Rows.Length, missing, open, reasons.Order(StringComparer.Ordinal).ToArray())
         {
             Acceptance = target is { } product && missing == 0 && reasons.Count == 0
-                ? new(final!, new(scope.Revision, version, scope.Hash), scope.Proposal, inventory.ToArray(), product.Candidate, product.Execution)
+                ? new(final!, new(scope.Revision, version, scope.Hash), scope.Proposal, evaluated, product.Candidate, product.Execution)
                 : null
         };
     }

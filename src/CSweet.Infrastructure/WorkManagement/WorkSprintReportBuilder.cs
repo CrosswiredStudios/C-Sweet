@@ -67,7 +67,7 @@ public static class WorkSprintReportBuilder
             var currentItems = await db.CoreWorkTasks.AsNoTracking()
                     .Where(x => x.OrganizationId == organizationId && x.BoardId == boardId &&
                         x.SprintId == active.Id && x.IsExecutable && x.ArchivedAt == null && x.Status != WorkTaskStatus.Cancelled)
-                    .Select(x => new { x.Id, x.EstimatePoints, x.Status,
+                    .Select(x => new { x.Id, x.EstimatePoints, x.Status, x.BlockReason,
                         Dependencies = x.Dependencies.Select(d => d.DependsOnWorkItemId).ToList() })
                     .ToListAsync(cancellationToken);
             var remaining =
@@ -87,7 +87,8 @@ public static class WorkSprintReportBuilder
                         : null,
                 active.CapacityPoints > 0 && scopePoints > active.CapacityPoints)
             {
-                BlockingItemCount = currentItems.Count(x => x.Status is WorkTaskStatus.Blocked or WorkTaskStatus.Failed or WorkTaskStatus.WaitingForApproval)
+                BlockingItemCount = currentItems.Count(x => x.Status is WorkTaskStatus.Failed or WorkTaskStatus.WaitingForApproval ||
+                    WorkDependencyStatus.Hold(x.Status.ToString(), x.BlockReason, false) == WorkTicketHold.Blocked)
             };
             forecast = DeliveryForecast.WithCompletionRange(forecast, snapshots,
                 currentItems.Count(x => x.Status != WorkTaskStatus.Completed && !(x.EstimatePoints > 0)),

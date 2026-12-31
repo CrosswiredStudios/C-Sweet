@@ -82,6 +82,109 @@ public sealed class WorkOutcomeTests
     }
 
     [Fact]
+    public async Task X2_direct_publication_requires_the_reviewed_item_on_the_current_basis()
+    {
+        await using var db = await Seed();
+        var board=Guid.NewGuid();
+        db.WorkBoards.Add(new() { Id=board, OrganizationId=Org, WorkstreamId=Project,
+            ManagerOrganizationUserId=First, Key="PLAY", Name="Play" });
+        await db.SaveChangesAsync();
+        var page=(await Deliver(First,new {})).Page!;
+        var session=Guid.NewGuid();
+        var keys=new[]{RefinementPublication.ItemKey("test",0),RefinementPublication.ItemKey("test",1)};
+        WorkItemPlanningSpecification plan=new(["guide"],["Read the source"],[RefinementPublication.Group(keys)]);
+        WorkProposedItem Item(int n) => new(keys[n],WorkProposalAdmission.ContentDigest(
+            "Guide "+n,"guide","Task","document",null,[],plan),true);
+        WorkProposalReview review=new(board,session,"draft",[Item(0),Item(1)],
+            [new("result","Guide",page.Outcomes.Select(o=>o.Key).ToArray(),keys,false)]);
+        var command=new ReconcileWorkOutcomesRequest(Project,page.Basis,[],"review"){Proposal=review};
+        async Task Publish(int index,string? title=null,bool omitMapping=false)
+        {
+            await using var writer=new CSweetDbContext(options);
+            writer.CoreWorkTasks.Add(new() { Id=Guid.NewGuid(), OrganizationId=Org, BoardId=board, TypeKey="document",
+                Title=title??"Guide "+index, Description="guide", IsExecutable=true,
+                Kind=WorkItemKind.Task, Status=WorkTaskStatus.Ready,
+                ProposalCoordinationSessionId=session, ProposalArtifactDigest="draft", ProposalItemKey=keys[index],
+                PlanningSpecificationJson=omitMapping?null:JsonSerializer.Serialize(plan,Web) });
+            await writer.SaveChangesAsync();
+        }
+        await Assert.ThrowsAsync<InvalidOperationException>(()=>Publish(0));
+        Assert.True((await Deliver(First,command)).Receipt!.Applied);
+        await Assert.ThrowsAsync<InvalidOperationException>(()=>Publish(0,"Different work"));
+        await Assert.ThrowsAsync<InvalidOperationException>(()=>Publish(0,omitMapping:true));
+        Assert.Empty(db.CoreWorkTasks);
+        await Publish(0);
+        var retained=await db.CoreWorkTasks.AsNoTracking().SingleAsync();
+        await Assert.ThrowsAsync<InvalidOperationException>(()=>WorkEvidenceOwnership.RequireCompleteAsync(db,retained,default));
+        var project=await db.Workstreams.SingleAsync();
+        project.Revision++;
+        await db.SaveChangesAsync();
+        await Assert.ThrowsAsync<InvalidOperationException>(()=>Publish(1));
+        Assert.Equal(retained.Id,(await db.CoreWorkTasks.AsNoTracking().SingleAsync()).Id);
+        Assert.Single(db.WorkOutcomeRecords);
+        var refreshed=(await Deliver(First,new {})).Page!;
+        Assert.NotEqual(page.Basis,refreshed.Basis);
+        Assert.Equal(page.Basis.Digest,refreshed.Basis.Digest);
+        var next=command with { Expected=refreshed.Basis,IdempotencyKey="current-review" };
+        Assert.False((await Invoke(db,First,WorkstreamCapabilityNames.ReconcileOutcomesV1,next with {
+            Proposal=review with {Items=[Item(0) with {ContentDigest="changed"},Item(1)]}
+        })).Succeeded);
+        var receipt=(await Deliver(First,next)).Receipt!;
+        Assert.True(receipt.Applied);
+        Assert.Equal(refreshed.Basis,receipt.Basis);
+        await Publish(1);
+        Assert.Equal(receipt.ReviewedProposalDigest,(await Deliver(First,next)).Receipt!.ReviewedProposalDigest);
+        Assert.Equal(page.Basis,(await Deliver(First,command)).Receipt!.Basis);
+        var members=await db.CoreWorkTasks.AsNoTracking().ToArrayAsync();
+        Assert.Equal(2,members.Length);
+        Assert.Equal(retained.Id,Assert.Single(members,t=>t.ProposalItemKey==keys[0]).Id);
+        foreach (var member in members) await WorkEvidenceOwnership.RequireCompleteAsync(db,member,default);
+        Assert.Equal(new long[]{1,2},await db.WorkOutcomeRecords.OrderBy(r=>r.Revision).Select(r=>r.Revision).ToArrayAsync());
+        Assert.Equal(2,await db.AgentPlatformEventOutbox.CountAsync());
+        Assert.Equal(2,await db.DurableMutationReceipts.CountAsync());
+    }
+
+    [Fact]
+    public async Task G2_manager_review_binds_the_current_result_map_once_and_rejects_a_false_merge()
+    {
+        await using var db = await Seed();
+        var board = Guid.NewGuid();
+        db.WorkBoards.Add(new() { Id=board, OrganizationId=Org, WorkstreamId=Project,
+            ManagerOrganizationUserId=First, Key="PLAY", Name="Play" });
+        await db.SaveChangesAsync();
+        var page=(await Deliver(First,new {})).Page!;
+        var scope=page.Outcomes.Single(x => x.Origin=="outcome");
+        var criteria=page.Outcomes.Where(x=>x.Key!=scope.Key).ToArray();
+        Assert.Equal(2,criteria.Length);
+        WorkProposedResult a=new("a",criteria[0].Statement,[scope.Key,criteria[0].Key],["first"],true);
+        WorkProposedResult b=new("b",criteria[1].Statement,[scope.Key,criteria[1].Key],["second"],true);
+        WorkProposalReview review=new(board,Guid.NewGuid(),"candidate",
+            [new("first","first-body",true),new("second","second-body",true)],[a,b]);
+        var command=new ReconcileWorkOutcomesRequest(Project,page.Basis,[],"review"){Proposal=review};
+        const string action=WorkstreamCapabilityNames.ReconcileOutcomesV1;
+        foreach(var bad in new[] {
+            review with { Results=[a,b with {ProposalItemKeys=["first"]}], Items=[review.Items[0]] },
+            review with { Results=[a] },
+            review with { BoardId=Guid.NewGuid() }
+        })
+            Assert.False((await Invoke(db,First,action,command with { Proposal=bad })).Succeeded);
+        Assert.False((await Invoke(db,Second,action,command)).Succeeded);
+        Assert.Empty(db.WorkOutcomeRecords);
+        var accepted=(await Deliver(First,command)).Receipt!;
+        Assert.True(accepted.Applied);
+        Assert.Equal(WorkProposalAdmission.Digest(review),accepted.ReviewedProposalDigest);
+        var replay=await Deliver(First,command);
+        Assert.Equal(accepted.ReviewedProposalDigest,replay.Receipt!.ReviewedProposalDigest);
+        Assert.All(replay.Page!.Outcomes,row=>Assert.Equal("Unverified",row.Status));
+        Assert.Single(db.DurableMutationReceipts);
+        Assert.Single(db.AgentPlatformEventOutbox);
+        Assert.Single(db.WorkOutcomeRecords);
+        Assert.False((await Invoke(db,First,action,command with { IdempotencyKey="alter",
+            Proposal=review with {ArtifactDigest="other"} })).Succeeded);
+        Assert.Single(db.WorkOutcomeRecords);
+    }
+
+    [Fact]
     public async Task Coverage_survives_restart_replay_and_reassignment_without_conferring_approval()
     {
         await using var db = await Seed();

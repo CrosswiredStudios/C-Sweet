@@ -23,12 +23,12 @@ internal static class WorkPlanningEvidenceReader
     internal static async Task<WorkPlanningEvidence> ReadAsync(CSweetDbContext db, WorkBoard board,
         DateTimeOffset start, DateTimeOffset end, WorkSprint? active, WorkFlowTeamMetrics team,
         IReadOnlyList<WorkTask> items, IReadOnlyList<WorkItemExecution> executions,
-        IReadOnlyList<WorkStageExecution> stages, CancellationToken ct)
+        IReadOnlyList<WorkStageExecution> stages, IReadOnlySet<Guid> blockedTickets, CancellationToken ct)
     {
         var open = items.Where(i => i.IsExecutable && i.ArchivedAt == null &&
             i.Status is not (WorkTaskStatus.Completed or WorkTaskStatus.Cancelled) &&
             (active == null || i.SprintId == active.Id)).ToList();
-        var queued = open.Where(i => i.Status is WorkTaskStatus.Assigned or WorkTaskStatus.Ready)
+        var queued = open.Where(i => i.Status is WorkTaskStatus.Assigned or WorkTaskStatus.Ready && !blockedTickets.Contains(i.Id))
             .Select(i => i.Id).ToArray();
         var completed = items.Where(i => i.Status == WorkTaskStatus.Completed).Select(i => i.Id).ToHashSet();
         // External or unavailable prerequisites are unknown. Never read across board boundaries.
@@ -51,8 +51,8 @@ internal static class WorkPlanningEvidenceReader
         var facts = new WorkPlanningEvidence(team.CompletedSprintCount, team.CompletedSprintCount == 0 ? null : team.AverageVelocity,
             durations.Length, Quantile(durations, .5), open.Count, open.Sum(i => i.EstimatePoints ?? 0),
             open.Count(i => i.EstimatePoints == null), queued.Length - waiting, waiting,
-            open.Count(i => i.Status is WorkTaskStatus.Running or WorkTaskStatus.WaitingForApproval),
-            open.Count(i => i.Status is WorkTaskStatus.Blocked or WorkTaskStatus.Failed), busy, team.ScopeChangeCount,
+            open.Count(i => i.Status is WorkTaskStatus.Running or WorkTaskStatus.WaitingForApproval && !blockedTickets.Contains(i.Id)),
+            open.Count(i => i.Status == WorkTaskStatus.Failed || blockedTickets.Contains(i.Id)), busy, team.ScopeChangeCount,
             executions.Count(e => e.Traversal > 0), executions.Count, changed, pending, drafts, provisional, truncated);
         return facts with { Revision = Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(facts))) };
     }

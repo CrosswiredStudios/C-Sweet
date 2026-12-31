@@ -1,5 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <Import Project="../CSweet.CreatorWorkflow.Tests/CreatorRepositories.props" />
+  <ItemGroup>
+    <EmbeddedResource Include="../../tools/CSweet.Memory.Evaluate/datasets/employee-retrieval-v3.json"
+                      LogicalName="MemoryChallenges.employee-retrieval-v3.json" />
+  </ItemGroup>
   <ItemGroup Condition="'$(CreatorSourcesPresent)' != 'true'">
     <Compile Remove="DocumentToolTests.Creator.cs" />
   </ItemGroup>

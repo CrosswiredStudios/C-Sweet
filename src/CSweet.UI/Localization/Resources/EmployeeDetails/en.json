@@ -244,7 +244,7 @@
   "ActivityCard.Speed.Estimated": "~{rate} tok/s",
   "ActivityCard.Speed.ReportedLabel": "Generation speed: {rate} tokens per second",
   "ActivityCard.Speed.EstimatedLabel": "Estimated generation speed: {rate} tokens per second",
-  "ActivityCard.Speed.ReportedTooltip": "Provider-reported output tokens per second, averaged since this response began streaming.",
+  "ActivityCard.Speed.ReportedTooltip": "Average output tokens per second between the first and latest token counts reported by the provider.",
   "ActivityCard.Speed.EstimatedTooltip": "Estimated from streamed text at four characters per token. Average since output began; excludes hidden reasoning and tool payloads.",
   "ActivityCard.Speed.Action": "Generating a response"
 }

@@ -17,7 +17,8 @@ public sealed partial class WorkOutcomeService
         CancellationToken ct)
     {
         if (command.Expected is null || string.IsNullOrWhiteSpace(command.IdempotencyKey) ||
-            command.IdempotencyKey.Length > 160 || command.Changes is not { Count: > 0 and <= 50 } ||
+            command.IdempotencyKey.Length > 160 || command.Changes is not { Count: <= 50 } ||
+            (command.Changes.Count == 0) != (command.Proposal != null) ||
             command.Changes.Any(x => x is null || string.IsNullOrWhiteSpace(x.Key) || x.Key.Length > 100 ||
                 string.IsNullOrWhiteSpace(x.Rationale) || x.Rationale.Length > 1000 || x.WorkItemIds?.Length > 50 || x.IssueIds?.Length > 50 ||
                 x.ProposalSessionIds?.Length > 50 || x.FindingIds?.Length > 50 || x.Proofs?.Length > 20) ||
@@ -50,6 +51,8 @@ public sealed partial class WorkOutcomeService
         if (scope.Errors.Length != 0 || project.Status is WorkstreamStatus.Completed or WorkstreamStatus.Cancelled)
             throw new InvalidOperationException("A complete, nonterminal approved project is required.");
         var changed = new List<Binding>();
+        var reviewedDigest = command.Proposal == null ? null :
+            await RecordProposalReviewAsync(project, actor, basis, command.Proposal, ct);
         var previous = await LatestAsync(project, command.Changes.Select(x => x.Key).ToArray(), basis.CoverageRevision, ct);
         var facts = await FactsAsync(project, command.Changes, ct);
         foreach (var link in command.Changes)
@@ -98,7 +101,7 @@ public sealed partial class WorkOutcomeService
             });
         }
 
-        var receipt = new WorkOutcomeReceipt(project.Id, basis, true, keys);
+        var receipt = new WorkOutcomeReceipt(project.Id, basis, true, keys) { ReviewedProposalDigest = reviewedDigest };
         db.DurableMutationReceipts.Add(new()
         {
             Id = Guid.NewGuid(), OrganizationId = org, PrincipalId = actor, ResourceKey = resource,

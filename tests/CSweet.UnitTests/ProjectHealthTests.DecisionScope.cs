@@ -12,6 +12,63 @@ namespace CSweet.UnitTests;
 
 public sealed partial class ProjectHealthTests
 {
+    [Fact]
+    public async Task A_resumed_collaboration_drains_old_hints_and_a_new_blocker_wakes_the_manager_once()
+    {
+        await using var f = await Fixture.Create();
+        var session = new Domain.Communications.AgentCoordinationSession
+        {
+            Id = Guid.NewGuid(), OrganizationId = f.Org, WorkstreamId = f.Project.Id,
+            InitiatorOrganizationUserId = f.Producer.Id, TargetOrganizationUserId = f.Director.Id,
+            Status = Domain.Communications.AgentCoordinationStatus.Failed,
+            UpdatedAt = f.Clock.Now, FinalSummary = "The work deadline elapsed."
+        };
+        var board = new WorkBoard { Id = Guid.NewGuid(), OrganizationId = f.Org, Kind = WorkBoardKind.Personal,
+            OwnerOrganizationUserId = f.Producer.Id, Key = "reminders" };
+        var card = f.Ticket(WorkTaskStatus.Blocked);
+        card.BoardId = board.Id;
+        card.AssignedEmployeeId = f.Producer.Id;
+        card.CorrelationId = TrackedCollaboration.Correlation(session.Id);
+        card.BlockReason = session.FinalSummary;
+        card.PersonalWorkContextJson = JsonSerializer.Serialize(new { workstreamId = f.Project.Id, coordinationSessionId = session.Id });
+        f.Db.AddRange(session, board, card);
+        await f.Review();
+        var incident = await f.Db.ProjectIncidents.SingleAsync(i => i.AffectedWorkItemId == card.Id);
+        var current = await f.Service.CurrentIncidentStateAsync(incident, default);
+        Assert.Contains(current.Facts, fact => fact.Kind == "StoppedCollaboration");
+        var report = new IncidentOwnerReport("Planning is waiting", "The assigned specialist hasn't replied.",
+            "The original request is retained.", "Check for a new reply.", [], "", current.Hash) { RequiresOwnerInput = false };
+        await f.Service.ReportAsync(f.Org, f.Producer.Id, new(incident.Id, incident.Revision, "report",
+            "Waiting", "Interrupted turn", "No reply", "Check for a response")
+            { Disposition = IncidentDispositions.Escalate, OwnerReport = report }, default);
+        var revision = incident.Revision;
+        var wakes = f.Db.AgentPlatformEventOutbox.Where(e => e.EventType == ProjectHealthEvents.ReviewDue &&
+            e.IdempotencyKey.StartsWith($"project-health:{incident.Id:N}:"));
+        Assert.Single(wakes);
+        f.Clock.Now += TimeSpan.FromMinutes(20);
+        await f.Review();
+        session.Status = Domain.Communications.AgentCoordinationStatus.Active;
+        session.UpdatedAt = f.Clock.Now;
+        session.FinalSummary = null;
+        await f.Review();
+        Assert.Equal(revision, incident.Revision);
+        Assert.Single(wakes);
+        Assert.NotNull(Assert.Single((await f.Service.ReadIncidentsAsync(f.Org, f.Producer.Id,
+            new(IncidentId: incident.Id), default)).Incidents).ReviewAt);
+
+        card.BlockReason = "A required document is now missing.";
+        card.UpdatedAt = f.Clock.Now;
+        card.Revision++;
+        await f.Review();
+        await f.Review();
+        Assert.Equal(revision + 1, incident.Revision);
+        Assert.Equal(2, wakes.Count());
+        Assert.Null(Assert.Single((await f.Service.ReadIncidentsAsync(f.Org, f.Producer.Id,
+            new(IncidentId: incident.Id), default)).Incidents).ReviewAt);
+        Assert.Equal(WorkTaskStatus.Blocked, card.Status);
+        Assert.Empty(f.Db.ExecutiveDecisions);
+    }
+
     [Theory]
     [InlineData("linked")]
     [InlineData("missing")]

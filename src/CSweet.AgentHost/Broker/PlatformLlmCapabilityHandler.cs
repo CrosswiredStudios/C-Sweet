@@ -33,6 +33,7 @@ public sealed partial class PlatformLlmCapabilityHandler
     private readonly PlatformLlmJobOptions _options;
     private readonly PlatformLlmJobService? _jobs;
     private readonly ModelStreamRegistry? _streams;
+    private readonly TimeProvider _clock;
     private readonly IConfiguration? _configuration;
 
     public PlatformLlmCapabilityHandler(
@@ -44,7 +45,8 @@ public sealed partial class PlatformLlmCapabilityHandler
         IMediaAssetService mediaAssets,
         ILogger<PlatformLlmCapabilityHandler> logger,
         PlatformLlmJobOptions? jobOptions = null,
-        PlatformLlmJobService? jobs = null, IConfiguration? configuration = null, ModelStreamRegistry? streams = null)
+        PlatformLlmJobService? jobs = null, IConfiguration? configuration = null, ModelStreamRegistry? streams = null,
+        TimeProvider? clock = null)
     {
         _dbContext = dbContext;
         _providerFactory = providerFactory;
@@ -60,6 +62,7 @@ public sealed partial class PlatformLlmCapabilityHandler
             : Timeout.InfiniteTimeSpan;
         _jobs = jobs;
         _streams = streams;
+        _clock = clock ?? TimeProvider.System;
         _configuration = configuration;
     }
 
@@ -184,6 +187,7 @@ public sealed partial class PlatformLlmCapabilityHandler
         // Omitting the provider option would instead restore its often smaller default.
         AgentEffortDefaults? reasoningDefaults = null;
         int effectiveMaxOutputTokens = 0;
+        int effectiveContext = 0;
         string? budgetError = null;
         if (!Guid.TryParse(session.InstallationId, out var budgetInstallationId))
             budgetError = "The agent installation identity is invalid.";
@@ -193,6 +197,7 @@ public sealed partial class PlatformLlmCapabilityHandler
             {
                 var configuration = await _configurations.ResolveInstallationAsync(budgetInstallationId, requestToken);
                 effectiveMaxOutputTokens = AgentTokenBudget.ResolveOutput(configuration.Settings);
+                effectiveContext = AgentTokenBudget.ResolveContext(configuration.Settings);
                 reasoningDefaults = configuration.ReasoningDefaults ??
                     new AgentEffortDefaults(Agent: ReasoningCapabilityResolver.Read(configuration.Settings));
             }
@@ -304,22 +309,16 @@ public sealed partial class PlatformLlmCapabilityHandler
             yield return Failure(request.RequestId, attachmentResolutionError, failureCode: preparationFailureCode);
             yield break;
         }
-        var messageInstructions = string.Join("\n\n", messages
+        var systemMessages = messages
             .Where(message => message.Role == ChatRole.System)
             .Select(message => message.Text)
-            .Where(text => !string.IsNullOrWhiteSpace(text)));
+            .ToArray();
         messages = messages.Where(message => message.Role != ChatRole.System).ToList();
-        var outputInstructions = input.ResponseSchema is { } schema
-            ? $"For the final answer, return only JSON that conforms to this schema:\n{schema.GetRawText()}"
-            : null;
-        var callerInstructions = string.Join("\n\n", new[] { input.Instructions, messageInstructions, outputInstructions }
-            .Where(value => !string.IsNullOrWhiteSpace(value)));
         // The workspace language rides on every request so agent packages never need to know about it.
         var languageInstructions = CSweet.Application.Localization.AgentLanguageInstructions.For(
             await CSweet.Infrastructure.Localization.WorkspaceLanguagePolicy.ResolveAsync(_dbContext, session.BusinessId, requestToken));
-        var combinedInstructions = string.Join("\n\n", new[] { callerInstructions, caseInstructions?.Text,
-            CSweet.Application.WorkManagement.ForecastDrivenPlanning.Instructions, McpToolCatalog.DecisionWritingInstructions, languageInstructions }
-            .Where(value => !string.IsNullOrWhiteSpace(value)));
+        var combinedInstructions = AgentRequestInstructions.Compose(input.Instructions, systemMessages,
+            input.ResponseSchema, caseInstructions?.Text, languageInstructions);
         var runLog = CreateRunLog(
             session,
             identity?.EmployeeId,
@@ -361,7 +360,8 @@ public sealed partial class PlatformLlmCapabilityHandler
         runLog.QueueJobId = InferenceExecutionAttribution.Current?.QueueJobId;
         runLog.InferenceSettingsJson = JsonSerializer.Serialize(new
         {
-            input.Temperature, MaxOutputTokens = effectiveMaxOutputTokens, input.ReasoningOutput,
+            input.Temperature, MaxOutputTokens = effectiveMaxOutputTokens, MaxContextWindowTokens = effectiveContext,
+            RequestBytes = request.Payload.Length, input.ReasoningOutput,
             RequestedReasoningEffort = input.ReasoningEffort?.ToString(),
             ConfiguredReasoningEffort = reasoningRoute.Resolve(null).Effort,
             ReasoningEffort = selectedEffort.Effort, ReasoningSource = selectedEffort.Source,
@@ -383,6 +383,7 @@ public sealed partial class PlatformLlmCapabilityHandler
             request = input, effectiveInstructions = options.Instructions, effectiveMaxOutputTokens, model = selectedModel
         }, JsonOptions))!);
         var nextSample = DateTimeOffset.MinValue;
+        DateTimeOffset? savedObservation = null;
         await TryPersistRunLogAsync(runLog, requestToken);
         long? inputTokenCount = null;
         long? outputTokenCount = null;
@@ -449,7 +450,12 @@ public sealed partial class PlatformLlmCapabilityHandler
                     messages,
                     options,
                     () => runLog.ProviderStartedAt ??= DateTimeOffset.UtcNow,
-                    requestToken), requestToken, capture.Observe).GetAsyncEnumerator(requestToken);
+                    requestToken), requestToken, update =>
+                    {
+                        // Sample before batching, while the dispatch still refers to this exact frame.
+                        generation.Observe(update, _clock.GetUtcNow(), dispatch.Generation);
+                        capture.Observe(update);
+                    }).GetAsyncEnumerator(requestToken);
                 await TryPersistRunLogAsync(runLog, CancellationToken.None);
                 capture.Live = _streams?.Start(runLog, capture.Input);
             }
@@ -572,8 +578,6 @@ public sealed partial class PlatformLlmCapabilityHandler
                     finishReason = update.FinishReason ?? finishReason;
                     hasUsableContent |= !string.IsNullOrWhiteSpace(update.Text) ||
                         update.Contents.OfType<FunctionCallContent>().Any();
-                    var observedAt = DateTimeOffset.UtcNow;
-                    generation.Observe(update, observedAt);
                     if (usage is not null)
                     {
                         inputTokenCount = usage.InputTokenCount ?? inputTokenCount;
@@ -592,15 +596,19 @@ public sealed partial class PlatformLlmCapabilityHandler
                     lastResponseId = update.ResponseId ?? lastResponseId;
                     var roleChanged = update.Role is { } role && role != lastRole;
                     lastRole = update.Role ?? lastRole;
+                    // A counter may arrive between writes. Save it at the next opportunity
+                    // even on a usage-only frame, retaining its original observation time.
+                    var now = _clock.GetUtcNow();
+                    if (now >= nextSample && runLog.GenerationObservedAt is { } observedAt && observedAt != savedObservation)
+                    {
+                        savedObservation = observedAt;
+                        nextSample = now.AddSeconds(2);
+                        _dbContext.NotifyGeneration(runLog);
+                        await TryPersistRunLogAsync(runLog, CancellationToken.None);
+                    }
                     if (contents.Count > 0 || usage is not null || roleChanged || update.FinishReason is not null)
                     {
                         capture.FinishReason = finishReason?.ToString();
-                        if (observedAt >= nextSample && runLog.GenerationObservedAt != null)
-                        {
-                            nextSample = observedAt.AddSeconds(2);
-                            _dbContext.NotifyGeneration(runLog);
-                            await TryPersistRunLogAsync(runLog, CancellationToken.None);
-                        }
                         yield return Success(
                             request.RequestId,
                             new PlatformChatChunk(

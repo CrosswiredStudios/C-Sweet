@@ -21,7 +21,18 @@ public sealed partial class FreshTeamSprintJourneyTests
     [NeonCascadeLiveFact, Trait("Category", "AgentHarness"), Trait("Category", "LiveModel")]
     public Task Live_planner_distinguishes_later_approvals_from_current_evidence() => PlanWithDeferredQuestions(true);
 
-    private static async Task PlanWithDeferredQuestions(bool live)
+    [Fact, Trait("Category", "AgentHarness")]
+    public Task Unassigned_planning_check_survives_restart_without_commissioning_unrelated_work() =>
+        PlanWithDeferredQuestions(false, unassigned: true);
+
+    [Theory, Trait("Category", "AgentHarness")]
+    [InlineData("deferred-optional-review.json")]
+    [InlineData("deferred-premature-closure.json")]
+    [InlineData("deferred-partial-answer.json")]
+    public Task Unsupported_answer_cannot_erase_a_deferred_decision_on_restart(string response) =>
+        PlanWithDeferredQuestions(false, invalidReview: response);
+
+    private async Task PlanWithDeferredQuestions(bool live, bool unassigned = false, string? invalidReview = null)
     {
         var fixture = FeasibilityReview();
         var model = new FirstSprintModel(false) {
@@ -32,17 +43,35 @@ public sealed partial class FreshTeamSprintJourneyTests
         };
         await using var platform = new FreshTeamSprintPlatform();
         await platform.OpenAsync(model.Pitch);
-        var team = new PlanningTeam(platform, model);
-        var endpoint = live ? await CheckpointModelEndpoint.OpenAsync(platform.Db, platform.Victor, platform.Organization,
+        var team = new PlanningTeam(platform, model, providerId: Guid.Parse("14500000-0000-0000-0001-000000001010"));
+        var capture = live && (Environment.GetEnvironmentVariable("CSWEET_PHASE1_CAPTURE") != null ||
+            Environment.GetEnvironmentVariable("CSWEET_PHASE1_REPLAY") != null) ? new RefinementInferenceCapture("deferred") : null;
+        var endpoint = live && Environment.GetEnvironmentVariable("CSWEET_PHASE1_REPLAY") == null ?
+            await CheckpointModelEndpoint.OpenAsync(platform.Db, platform.Victor, platform.Organization,
             team.ProviderId, "CSWEET_NEON_CHECKPOINT") : null;
         var calls = 0;
-        team.SetModel(platform.Victor, endpoint?.Model ?? "scripted", async (request, ct) => {
+        var selectedModel = live ? endpoint?.Model ?? Environment.GetEnvironmentVariable("CSWEET_CORRECTION_MODEL")! : "scripted";
+        team.SetModel(platform.Victor, selectedModel, async (request, ct) => {
             var prompt = request.GetRawText();
             if (prompt.Contains("Review each indexed item against the accepted requirements"))
             {
                 calls++;
                 Assert.Contains("evidenceWorkIndex", prompt);
-                if (endpoint != null) return new { text = await endpoint.GenerateTextAsync(request, ct) };
+                if (capture != null)
+                {
+                    return new { text = await capture.ThroughBrokerAsync(platform.Victor.Role, request, endpoint, ct) };
+                }
+                if (endpoint != null)
+                {
+                    var text = await endpoint.GenerateTextAsync(request, ct);
+                    // Keep the actual classification on this synthetic fixture when a later callback fails.
+                    output.WriteLine("Deferred-question review {0}: {1}", calls, text);
+                    return new { text };
+                }
+                if (invalidReview != null && calls == 1)
+                    return new { text = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", invalidReview)) };
+                if (unassigned)
+                    return new { text = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "deferred-planning-checks.json")) };
                 // Rebind the two recorded judgments to the single source and related epic in this fixture.
                 return new { text = JsonSerializer.Serialize(new { questions = fixture.GetProperty("questions").EnumerateArray()
                     .Skip(1).Take(2).Select((q, index) => new { index, disposition = q.GetProperty("Disposition"),
@@ -55,10 +84,17 @@ public sealed partial class FreshTeamSprintJourneyTests
         await team.StartHostsAsync();
         await team.PlanAsync();
         Assert.True(calls > 0);
+        if (invalidReview != null) Assert.Equal(2, calls);
+        var reviewed = calls;
         await team.RestartAndRedeliverAsync();
+        Assert.Equal(reviewed, calls);
+        capture?.CheckReplay();
         var issues = await platform.Db.WorkIssueCases.Where(x => x.Status == "Open").ToListAsync();
         Assert.Equal(2, issues.Count);
         Assert.All(issues, issue => Assert.Equal(platform.Gabriel.OrganizationUserId, issue.AccountableEmployeeId));
+        if (unassigned)
+            Assert.Single(issues, issue => issue.Phase == "Working");
+        Assert.Single(await platform.Db.WorkSprints.Where(s => s.Status == WorkSprintStatus.Active).ToListAsync());
         var lease = Assert.IsType<ClaimedAgentWork>(await platform.ClaimAsync(platform.Engineer));
         var assignment = lease.Payload.Deserialize<WorkExecutionAssignment>(JsonSerializerOptions.Web)!;
         var ticket = await platform.Db.CoreWorkTasks.SingleAsync(t => t.Id == assignment.ItemId);
@@ -80,7 +116,13 @@ public sealed partial class FreshTeamSprintJourneyTests
     public Task Rejected_document_amendment_stops_after_one_correction_across_restarts() =>
         RecoverFeasibilityReview(false, false, reject: true);
 
-    private static async Task RecoverFeasibilityReview(bool startup, bool live, bool reject = false)
+    [Theory, Trait("Category", "AgentHarness")]
+    [InlineData(0)]
+    [InlineData(1)]
+    public Task Partial_document_return_preserves_the_review_until_both_owners_are_reconciled(int misplaced) =>
+        RecoverFeasibilityReview(true, false, partial: misplaced);
+
+    private static async Task RecoverFeasibilityReview(bool startup, bool live, bool reject = false, int? partial = null)
     {
         var fixture = FeasibilityReview();
         var criteria = fixture.GetProperty("criteria").Deserialize<string[]>()!;
@@ -139,7 +181,8 @@ public sealed partial class FreshTeamSprintJourneyTests
                 SourceJson = Wire(source), ScopeKeysJson = Wire(new[] { "roadmap-epic-1" }), Phase = "AwaitingEvidence",
                 ObligationKey = "planning-check:" + index, Statement = criteria[index], Revision = 1,
                 Detail = $"Evidence to collect: {criteria[index]}\n\nReview basis: {model.Pitch}",
-                LinksJson = Wire(new[] { new WorkIssueLink("WorkItem", ticket.Id) }) });
+                LinksJson = Wire(new[] { index == 14 ? new WorkIssueLink("WorkItem", ticket.Id)
+                    : WorkObligation.Link(ticket.Id, criteria[index]) }) });
         }
         var doc = new WorkArtifactDelivery(Guid.NewGuid(), Guid.NewGuid(), FreshTeamSprintPlatform.Digest(brief));
         var writer = platform.Engineer;
@@ -212,9 +255,14 @@ public sealed partial class FreshTeamSprintJourneyTests
         await Assert.ThrowsAsync<InvalidOperationException>(() => AttemptEdit(edit with { Owners = [owners[1] with { IssueRevision = 99 }] }));
         await Assert.ThrowsAsync<InvalidOperationException>(() => AttemptEdit(edit with { Owners = [owners[0] with { IssueId = owners[1].IssueId }] }));
         await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => AttemptEdit(edit with { ItemRevision = 0 }));
+        foreach (var one in owners)
+            await Assert.ThrowsAsync<ArgumentException>(() => AttemptEdit(edit with { Owners = [one] }));
+        Assert.Empty(await db.WorkOrchestrationEvents.Where(e => e.EventType == "stage.criteria.returned").ToListAsync());
         Assert.Equal(WorkTaskStatus.Blocked, ticket.Status);
         var endpoint = live ? await CheckpointModelEndpoint.OpenAsync(db, platform.Gabriel, platform.Organization,
             team.ProviderId, "CSWEET_NEON_CHECKPOINT") : null;
+        team.ProducerRuntime.RegisterCapability<ReadPortfolioRequest, PortfolioResponse>(
+            PlatformCapabilities.PortfolioRead, (_, _) => Task.FromResult(new PortfolioResponse([])));
         var judgments = 0;
         var rejected = 0;
         if (reject) team.RejectScopeCorrections(() => rejected++);
@@ -222,9 +270,20 @@ public sealed partial class FreshTeamSprintJourneyTests
             Assert.Contains("Review ownership of a stopped document", r.GetRawText());
             Assert.Contains("Draft all three power-ups", r.GetRawText());
             judgments++;
-            if (judgments > 1) Assert.Contains("The retained submission changed", r.GetRawText());
+            if (judgments > 1)
+            {
+                Assert.True(judgments == 2);
+                Assert.Contains(reject ? "The retained submission changed" : "Only part of the separately owned obligations", r.GetRawText());
+                Assert.Equal(WorkTaskStatus.Blocked, ticket.Status);
+                Assert.Equal(criteria, JsonSerializer.Deserialize<WorkItemPlanningSpecification>(ticket.PlanningSpecificationJson!, json)!.AcceptanceCriteria);
+                Assert.Empty(await db.WorkOrchestrationEvents.Where(e => e.EventType == "stage.criteria.returned").ToListAsync());
+            }
+            if (partial is int retained && judgments == 1)
+                return new { text = Wire(new { decisions = new[] { 0, 1 }.Select(item => new { item,
+                    choice = item == retained ? "author" : "issue", reason = "Partial ownership proposal from review." }) }) };
             return new { text = endpoint != null ? await endpoint.GenerateTextAsync(r, ct) :
-                Wire(new { returnIndexes = new[] { 0, 1 }, reason = "The two decisions belong to later work." }) };
+                Wire(new { decisions = new[] { 0, 1 }.Select(item => new { item, choice = "issue",
+                    reason = "The decision belongs to later work." }) }) };
         });
         await team.StartHostsAsync();
         await team.DeliverStoppedAsync(startup ? new(Guid.NewGuid(), now, now.AddMinutes(5), AgentAttentionReasons.Startup) : stop);
@@ -240,7 +299,10 @@ public sealed partial class FreshTeamSprintJourneyTests
             Assert.Null(await platform.ClaimAsync(reviewer));
             return;
         }
-        Assert.Equal(1, judgments);
+        if (partial.HasValue) Assert.Equal(2, judgments);
+        else if (live) Assert.InRange(judgments, 1, 2);
+        else Assert.Equal(1, judgments);
+        var beforeReplay = judgments;
         Assert.Equal(criteria[..14], JsonSerializer.Deserialize<WorkItemPlanningSpecification>(ticket.PlanningSpecificationJson!, json)!.AcceptanceCriteria);
         Assert.Equal(criteria[..14], JsonSerializer.Deserialize<WorkItemDeliverySpecification>(ticket.DeliverySpecificationJson!, json)!.AcceptanceCriteria);
         Assert.Single(await db.ScopedActionGrants.Where(g => g.GrantedBySubjectId == stage.Id &&
@@ -257,7 +319,9 @@ public sealed partial class FreshTeamSprintJourneyTests
         Assert.Equal(ticket.PlanningRevision, assigned.Input.Deserialize<WorkExecutionInputV1>(json)!.PlanningRevision);
         Assert.Contains(assigned.PriorOutcomes!, o => o.AttemptId == submitted.AttemptId);
         Assert.Single(await db.WorkOrchestrationEvents.Where(e => e.EventType == "stage.criteria.returned").ToListAsync());
-        Assert.Equal(2, stage.Attempts.Count);
+        var attempts = await db.WorkExecutionAttempts.AsNoTracking().Where(a => a.StageExecutionId == stage.Id).ToListAsync();
+        Assert.Equal(2, attempts.Count);
+        Assert.Contains(attempts, a => a.Id == assigned.AttemptId);
         // Send the actual lease through the independent review callback. The review outcome is
         // scripted here to verify the revised contract, document grant and normal submission path.
         team.SetModel(reviewer, "scripted", (r, _) => {
@@ -274,12 +338,14 @@ public sealed partial class FreshTeamSprintJourneyTests
         Assert.Equal("passed", outcome.OutcomeCode);
         Assert.Equal(criteria[..14], outcome.Output.Deserialize<WorkArtifactQualityResult>(json)!.Criteria.Select(c => c.Criterion));
         await platform.ReportExecutionAsync(lease, pass);
+        stage = await db.WorkStageExecutions.AsNoTracking().SingleAsync(s => s.Id == assigned.StageExecutionId);
+        item = await db.WorkItemExecutions.AsNoTracking().SingleAsync(i => i.Id == stage.ItemExecutionId);
         Assert.Equal(WorkStageExecutionStatus.Completed, stage.Status);
         Assert.Equal("passed", stage.LastOutcomeCode);
         Assert.NotEqual("quality", item.CurrentStageKey);
         await Assert.ThrowsAsync<InvalidOperationException>(() => WorkDeliveryService.RequireDeferredEvidenceAsync(db, platform.Organization, platform.Project, default));
         Assert.Null(await platform.ClaimAsync(reviewer));
-        Assert.Equal(1, judgments);
+        Assert.Equal(beforeReplay, judgments);
         var open = await db.WorkIssueCases.ToListAsync();
         await manager.Platform.Issues.ReconcileAsync(new(platform.Board, source, open.Select(i =>
             new WorkIssueUpdate(i.ObligationKey, i.Statement, i.Detail, ["roadmap-epic-1"]) {

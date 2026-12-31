@@ -5,17 +5,36 @@
 @if (Preview)
 {
     <div class="decision-preview" @ref="_preview">
-        <div class="decision-preview-text"><ChatMarkdown Content="@Content" /></div>
+        <div class="decision-preview-text"><ChatMarkdown Content="@DisplayText" /></div>
         <a class="decision-preview-more" href="@ConversationHref" aria-label="@L["DecisionPrompt.ReadFullQuestion"]">@L["DecisionPrompt.More"]</a>
     </div>
 }
 else
 {
-    <div class="decision-prompt"><ChatMarkdown Content="@Content" /></div>
+    <div class="decision-prompt"><ChatMarkdown Content="@DisplayText" /></div>
+}
+@if (Documents.Count > 0)
+{
+    <ul class="decision-documents">
+        @foreach (var document in Documents)
+        {
+            <li>
+                <a href="@($"/organizations/{OrganizationId:D}/documents?artifact={document.ArtifactId:D}&revision={document.RevisionId:D}")">
+                    @document.Title · @L["Documents.Revision"] @document.Number
+                </a>
+                @if (document.Status == "Accepted") { <span>@L["Tabs.Approved"]</span> }
+                else if (document.Status == "Draft") { <span>@L["Tabs.Draft"]</span> }
+            </li>
+        }
+    </ul>
 }
 
 @code {
     [Parameter, EditorRequired] public string Content { get; set; } = "";
+    [Parameter] public Guid OrganizationId { get; set; }
+    [Parameter] public IReadOnlyList<CSweet.Contracts.Communications.DecisionDocumentResponse> Documents { get; set; } = [];
+    private string DisplayText => System.Text.RegularExpressions.Regex.Replace(Content,
+        @"(?i)\s*\((?:[\w.-]*(?:digest|sha256|hash)\s*[:=]?\s*)?[0-9a-f]{64}\)", "");
     [Parameter] public bool Preview { get; set; }
     [Parameter] public string? ConversationHref { get; set; }
     private ElementReference _preview;

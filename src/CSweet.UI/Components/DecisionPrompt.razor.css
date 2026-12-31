@@ -1,3 +1,7 @@
+.decision-documents { display:grid; gap:.3rem; padding:0; margin:.5rem 0 1rem; list-style:none; font-size:.9rem; font-weight:400; }
+.decision-documents li { display:flex; flex-wrap:wrap; gap:.5rem; align-items:baseline; }
+.decision-documents a { color:var(--mud-palette-primary); text-decoration:underline; overflow-wrap:anywhere; }
+.decision-documents span { font-size:.8rem; font-weight:600; }
 .decision-preview { min-width: 0; width: 100%; margin: 15px 0 14px; }
 .decision-preview-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; max-height: 4.5rem; overflow: hidden; line-height: 1.5rem; overflow-wrap: anywhere; }
 .decision-preview-text ::deep .chat-markdown { font-size: 1rem; line-height: 1.5rem; }

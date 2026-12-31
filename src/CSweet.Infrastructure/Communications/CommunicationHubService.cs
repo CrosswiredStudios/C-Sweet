@@ -216,7 +216,7 @@ public sealed class CommunicationHubService(
             .ToListAsync(cancellationToken);
         var decisionCards = decisions is null
             ? new Dictionary<Guid, ExecutiveDecisionCardResponse>()
-            : await decisions.ListForMessagesAsync(organizationId, chatId, cancellationToken);
+            : await decisions.ListForMessagesAsync(organizationId, chatId, cancellationToken, actor.Id);
         var actions = await db.SuggestedUserActions.AsNoTracking()
             .Where(x => x.OrganizationId == organizationId && x.ConversationId == chatId)
             .OrderBy(x => x.CreatedAt)

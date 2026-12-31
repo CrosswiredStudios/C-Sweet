@@ -11,6 +11,7 @@ using CSweet.Domain.Core;
 using CSweet.Domain.Security;
 using CSweet.Infrastructure.Persistence;
 using CSweet.Infrastructure.Core;
+using CSweet.Infrastructure.WorkManagement;
 using Microsoft.EntityFrameworkCore;
 using W = CSweet.WorkManagement.Contracts;
 
@@ -23,6 +24,7 @@ public sealed partial class ArtifactCapabilityHandler(
     TimeProvider clock) : IPlatformCapabilityHandler
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+    internal Func<Guid> NewDocumentId { get; init; } = Guid.NewGuid;
     private static readonly IReadOnlySet<string> Capabilities = new HashSet<string>(StringComparer.Ordinal)
     {
         ArtifactPlatformCapabilities.Create, ArtifactPlatformCapabilities.Read,
@@ -53,15 +55,19 @@ public sealed partial class ArtifactCapabilityHandler(
         var actor = new ArtifactAgentActor(employee.Id, installationId, session.AgentId, session.AgentVersion);
         try
         {
+            var writesDocument = request.Capability is ArtifactPlatformCapabilities.Create or
+                ArtifactPlatformCapabilities.Revise or ArtifactPlatformCapabilities.Submit;
+            await using var transaction = writesDocument && db.Database.IsNpgsql() && db.Database.CurrentTransaction == null
+                ? await db.Database.BeginTransactionAsync(token) : null;
             object result = request.Capability switch
             {
-                ArtifactPlatformCapabilities.Create => await CreateAsync(organizationId, employee, actor,
+                ArtifactPlatformCapabilities.Create => await CreateAsync(organizationId, employee, actor, session.RuntimeInstanceId,
                     Read<CreateArtifactDocumentRequest>(request), token),
                 ArtifactPlatformCapabilities.Read => await ReadAsync(organizationId, actor, session.RuntimeInstanceId,
                     Read<AgentArtifactReadRequest>(request), token),
-                ArtifactPlatformCapabilities.Revise => await ReviseAsync(organizationId, actor,
+                ArtifactPlatformCapabilities.Revise => await ReviseAsync(organizationId, actor, session.RuntimeInstanceId,
                     Read<AgentArtifactRevisionRequest>(request), token),
-                ArtifactPlatformCapabilities.Submit => await SubmitAsync(organizationId, actor,
+                ArtifactPlatformCapabilities.Submit => await SubmitAsync(organizationId, actor, session.RuntimeInstanceId,
                     Read<AgentArtifactSubmitRequest>(request), token),
                 ArtifactPlatformCapabilities.Decide => await DecideAsync(organizationId, actor,
                     Read<AgentArtifactDecisionRequest>(request), token),
@@ -79,6 +85,7 @@ public sealed partial class ArtifactCapabilityHandler(
                     Read<AgentArtifactPackageMutationRequest>(request), true, token),
                 _ => throw new KeyNotFoundException("The document capability is not implemented.")
             };
+            if (transaction != null) await transaction.CommitAsync(token);
             return Success(request.RequestId, result);
         }
         catch (JsonException exception) { return Failure(request.RequestId, PlatformCapabilityErrorCode.ValidationFailed, exception.Message); }
@@ -89,7 +96,7 @@ public sealed partial class ArtifactCapabilityHandler(
         catch (KeyNotFoundException exception) { return Failure(request.RequestId, PlatformCapabilityErrorCode.NotFound, exception.Message); }
     }
 
-    private async Task<object> CreateAsync(Guid organizationId, OrganizationUser employee, ArtifactAgentActor actor,
+    private async Task<object> CreateAsync(Guid organizationId, OrganizationUser employee, ArtifactAgentActor actor, string runtime,
         CreateArtifactDocumentRequest request, CancellationToken token)
     {
         if (!await HasOrganizationCreateAsync(organizationId, actor.InstallationId, token))
@@ -113,15 +120,21 @@ public sealed partial class ArtifactCapabilityHandler(
             x.OrganizationId == organizationId && x.IdempotencyKey == request.IdempotencyKey, token);
         if (existing is not null)
         {
-            if (existing.CreatedByOrganizationUserId != employee.Id ||
+            if (existing.CreatedByOrganizationUserId != employee.Id || existing.CreatedByAgentInstallationId != actor.InstallationId ||
                 !await HasFileGrantAsync(organizationId, existing.ArtifactId, actor, ArtifactActions.Read, token))
                 throw new UnauthorizedAccessException("This author cannot reuse that document key.");
+            if (existing.Content != request.Content || !await db.CoreArtifacts.AsNoTracking().AnyAsync(a =>
+                a.Id == existing.ArtifactId && a.OriginWorkItemId == request.OriginWorkItemId &&
+                a.DocumentType == request.DocumentType.Trim() && a.Title == request.Title.Trim(),token))
+                throw new InvalidOperationException("The document key belongs to a different submission.");
             return await AgentDetailAsync(organizationId, existing.ArtifactId, token);
         }
+        await WorkDeliveryTaskAuthorization.RequireDocumentWriterAsync(db,organizationId,request.OriginWorkItemId,
+            employee.Id,actor.InstallationId,runtime,clock,token);
         var now = clock.GetUtcNow();
         var artifact = new Artifact
         {
-            Id = Guid.NewGuid(), OrganizationId = organizationId, Type = ArtifactType.Document,
+            Id = NewDocumentId(), OrganizationId = organizationId, Type = ArtifactType.Document,
             WorkstreamId = workstreamId, TeamId = teamId,
             Title = request.Title.Trim(), Content = request.Content, Version = 1,
             ApprovalStatus = ApprovalStatus.Pending, CreatedAt = now, UpdatedAt = now,
@@ -135,7 +148,7 @@ public sealed partial class ArtifactCapabilityHandler(
             artifact.ApprovalStatus = ApprovalStatus.NotRequired;
         var revision = new ArtifactRevision
         {
-            Id = Guid.NewGuid(), OrganizationId = organizationId, ArtifactId = artifact.Id, Number = 1,
+            Id = NewDocumentId(), OrganizationId = organizationId, ArtifactId = artifact.Id, Number = 1,
             Content = request.Content, ContentSha256 = Sha256(request.Content), CreatedByOrganizationUserId = employee.Id,
             CreatedByAgentInstallationId = actor.InstallationId, CreatorDisplayName = employee.DisplayName,
             IdempotencyKey = request.IdempotencyKey, CreatedAt = now
@@ -229,19 +242,28 @@ public sealed partial class ArtifactCapabilityHandler(
         return list;
     }
 
-    private async Task<object> ReviseAsync(Guid organizationId, ArtifactAgentActor actor, AgentArtifactRevisionRequest request, CancellationToken token)
+    private async Task<object> ReviseAsync(Guid organizationId, ArtifactAgentActor actor, string runtime, AgentArtifactRevisionRequest request, CancellationToken token)
     {
         await RequireFileGrantAsync(organizationId, request.ArtifactId, actor, ArtifactActions.Revise, token);
         if (string.IsNullOrWhiteSpace(request.Content) ||
             string.IsNullOrWhiteSpace(request.IdempotencyKey) || request.IdempotencyKey.Length > 200)
             throw new ArgumentException("Markdown content and an idempotency key are required.");
         var artifact = await db.CoreArtifacts.Include(x => x.Revisions).SingleOrDefaultAsync(x => x.Id == request.ArtifactId && x.OrganizationId == organizationId, token) ?? throw new KeyNotFoundException();
-        if (artifact.LatestRevisionId != request.ExpectedBaseRevisionId) throw new DbUpdateConcurrencyException("The document changed; reload before revising.");
         var existing = await db.ArtifactRevisions.AsNoTracking().SingleOrDefaultAsync(x => x.OrganizationId == organizationId && x.IdempotencyKey == request.IdempotencyKey, token);
-        if (existing is not null) return MapRevision(existing);
+        if (existing is not null)
+        {
+            if (existing.CreatedByOrganizationUserId != actor.OrganizationUserId ||
+                existing.ArtifactId != artifact.Id || existing.BaseRevisionId != request.ExpectedBaseRevisionId ||
+                existing.CreatedByAgentInstallationId != actor.InstallationId || existing.Content != request.Content)
+                throw new InvalidOperationException("The revision key belongs to a different submission.");
+            return MapRevision(existing);
+        }
+        await WorkDeliveryTaskAuthorization.RequireDocumentWriterAsync(db,organizationId,artifact.OriginWorkItemId,
+            actor.OrganizationUserId,actor.InstallationId,runtime,clock,token);
+        if (artifact.LatestRevisionId != request.ExpectedBaseRevisionId) throw new DbUpdateConcurrencyException("The document changed; reload before revising.");
         var employeeName = await db.CoreOrganizationUsers.Where(x => x.Id == actor.OrganizationUserId).Select(x => x.DisplayName).SingleAsync(token);
         var now = clock.GetUtcNow();
-        var revision = new ArtifactRevision { Id = Guid.NewGuid(), OrganizationId = organizationId, ArtifactId = artifact.Id,
+        var revision = new ArtifactRevision { Id = NewDocumentId(), OrganizationId = organizationId, ArtifactId = artifact.Id,
             Number = artifact.Revisions.Max(x => x.Number) + 1, BaseRevisionId = request.ExpectedBaseRevisionId,
             Content = request.Content, ContentSha256 = Sha256(request.Content), CreatedByOrganizationUserId = actor.OrganizationUserId,
             CreatedByAgentInstallationId = actor.InstallationId, CreatorDisplayName = employeeName,
@@ -254,22 +276,25 @@ public sealed partial class ArtifactCapabilityHandler(
         return MapRevision(revision);
     }
 
-    private async Task<object> SubmitAsync(Guid organizationId, ArtifactAgentActor actor, AgentArtifactSubmitRequest request, CancellationToken token)
+    private async Task<object> SubmitAsync(Guid organizationId, ArtifactAgentActor actor, string runtime, AgentArtifactSubmitRequest request, CancellationToken token)
     {
         await RequireFileGrantAsync(organizationId, request.ArtifactId, actor, ArtifactActions.Submit, token);
         var artifact = await db.CoreArtifacts.Include(x => x.Revisions).SingleOrDefaultAsync(x => x.Id == request.ArtifactId && x.OrganizationId == organizationId, token) ?? throw new KeyNotFoundException();
         var revision = artifact.Revisions.SingleOrDefault(x => x.Id == request.RevisionId) ?? throw new KeyNotFoundException();
-        if (ArtifactDocumentTypes.IsRetainedEvidence(artifact.DocumentType))
+        var retained = ArtifactDocumentTypes.IsRetainedEvidence(artifact.DocumentType);
+        if (retained ? revision.Status == ArtifactRevisionStatus.Retained && artifact.LatestRevisionId == revision.Id :
+            revision.Status == ArtifactRevisionStatus.Submitted)
+            return await AgentDetailAsync(organizationId, artifact.Id, token);
+        await WorkDeliveryTaskAuthorization.RequireDocumentWriterAsync(db,organizationId,artifact.OriginWorkItemId,
+            actor.OrganizationUserId,actor.InstallationId,runtime,clock,token);
+        if (retained)
         {
-            if (revision.Status == ArtifactRevisionStatus.Retained && artifact.LatestRevisionId == revision.Id)
-                return await AgentDetailAsync(organizationId, artifact.Id, token);
             await ArtifactEvidenceRetention.RetainAsync(db, artifact, revision, clock.GetUtcNow(), token);
             await db.SaveChangesAsync(token);
             await AuditAsync("artifact.evidence.retained", "Completed", organizationId, artifact.Id, actor,
                 new { revisionId = revision.Id, revision.ContentSha256 }, token);
             return await AgentDetailAsync(organizationId, artifact.Id, token);
         }
-        if (revision.Status == ArtifactRevisionStatus.Submitted) return await AgentDetailAsync(organizationId, artifact.Id, token);
         if (artifact.LatestRevisionId != revision.Id || revision.Status != ArtifactRevisionStatus.Draft) throw new InvalidOperationException("Only the latest draft can be submitted.");
         var now = clock.GetUtcNow(); revision.Status = ArtifactRevisionStatus.Submitted; revision.SubmittedAt = now;
         artifact.SubmittedRevisionId = revision.Id; artifact.DocumentStatus = ArtifactDocumentStatus.InReview; artifact.UpdatedAt = now;

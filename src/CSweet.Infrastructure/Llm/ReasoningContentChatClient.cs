@@ -16,7 +16,7 @@ internal sealed class ReasoningContentChatClient(ChatClient sdkClient, Reasoning
         ChatOptions? options = null, CancellationToken cancellationToken = default)
     {
         var history = messages.ToList();
-        using var client = CreateRequestClient(history, ref options);
+        using var client = CreateRequestClient(history, ref options, streaming: false);
         return await client.GetResponseAsync(history, options, cancellationToken);
     }
 
@@ -25,12 +25,12 @@ internal sealed class ReasoningContentChatClient(ChatClient sdkClient, Reasoning
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         var history = messages.ToList();
-        using var client = CreateRequestClient(history, ref options);
+        using var client = CreateRequestClient(history, ref options, streaming: true);
         await foreach (var update in client.GetStreamingResponseAsync(history, options, cancellationToken))
             yield return update;
     }
 
-    private IChatClient CreateRequestClient(IReadOnlyList<ChatMessage> history, ref ChatOptions? options)
+    private IChatClient CreateRequestClient(IReadOnlyList<ChatMessage> history, ref ChatOptions? options, bool streaming)
     {
         // Each call owns its policy and history. Concurrent requests and SDK retries cannot
         // reuse another conversation's reasoning. The underlying SDK transport remains shared.
@@ -48,16 +48,18 @@ internal sealed class ReasoningContentChatClient(ChatClient sdkClient, Reasoning
             options = options.Clone();
             options.Reasoning = output.HasValue ? new ReasoningOptions { Output = output } : null;
         }
-        if (reasoning.Any(text => text is not null) || selection?.Capability != null)
+        var continuousUsage = streaming && route?.Type == Domain.Setup.LlmProviderType.Vllm;
+        if (continuousUsage || reasoning.Any(text => text is not null) || selection?.Capability != null)
         {
 #pragma warning disable MEAI001 // OpenAI request-policy extension hook.
-            client.GetRequiredService<OpenAIRequestPolicies>().AddPolicy(new ReasoningPolicy(reasoning, selection));
+            client.GetRequiredService<OpenAIRequestPolicies>().AddPolicy(new RequestPolicy(reasoning, selection, continuousUsage));
 #pragma warning restore MEAI001
         }
         return client;
     }
 
-    private sealed class ReasoningPolicy(string?[] reasoning, CSweet.Contracts.Llm.ReasoningSelection? selection) : PipelinePolicy
+    private sealed class RequestPolicy(string?[] reasoning, CSweet.Contracts.Llm.ReasoningSelection? selection,
+        bool continuousUsage) : PipelinePolicy
     {
         public override void Process(PipelineMessage message, IReadOnlyList<PipelinePolicy> pipeline, int currentIndex)
         {
@@ -86,6 +88,13 @@ internal sealed class ReasoningContentChatClient(ChatClient sdkClient, Reasoning
             buffer.Position = 0;
             var body = JsonNode.Parse(buffer)!.AsObject();
             ReasoningRoute.Apply(body, selection);
+            // This extension is specific to vLLM. Other compatible APIs can reject it.
+            if (continuousUsage)
+            {
+                var stream = body["stream_options"] ??= new JsonObject();
+                stream["include_usage"] = true;
+                stream["continuous_usage_stats"] = true;
+            }
             var assistants = body["messages"]!.AsArray()
                 .Where(message => message?["role"]?.GetValue<string>() == "assistant").ToArray();
             if (assistants.Length != reasoning.Length)

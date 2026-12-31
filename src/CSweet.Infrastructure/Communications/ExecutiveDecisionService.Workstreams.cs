@@ -8,6 +8,19 @@ namespace CSweet.Infrastructure.Communications;
 
 public sealed partial class ExecutiveDecisionService
 {
+    public static async Task StageWithdrawalAsync(Persistence.CSweetDbContext db, WorkstreamDecisionRecord source,
+        CancellationToken token)
+    {
+        var cards = await db.ExecutiveDecisions.Where(x => x.OrganizationId == source.OrganizationId &&
+            x.RequestingInstallationId == source.RequestedByInstallationId &&
+            x.Status == ExecutiveDecisionStatus.Pending).ToListAsync(token);
+        foreach (var card in cards.Where(x => LinkedProjectDecision(x) == source.Id))
+        {
+            card.Status = ExecutiveDecisionStatus.Cancelled;
+            card.UpdatedAt = source.UpdatedAt;
+        }
+    }
+
     private async Task<WorkstreamDecisionRecord?> ValidateWorkstreamDecisionAsync(
         CreateExecutiveDecisionCommand command, CancellationToken token)
     {

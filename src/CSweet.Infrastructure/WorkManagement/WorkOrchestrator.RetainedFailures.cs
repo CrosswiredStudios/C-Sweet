@@ -47,18 +47,24 @@ public sealed partial class WorkOrchestrator
         if (run.Status != WorkSprintExecutionStatus.Active) return;
         foreach (var stage in run.Items.Where(i => i.Status == WorkItemExecutionStatus.Blocked &&
                      i.WorkItem?.Status == WorkTaskStatus.Blocked).Select(WorkOrchestrationBoardState.CurrentStage))
-        {
-            if (stage is not { Status: WorkStageExecutionStatus.Blocked, StageType: WorkOrchestrationStageType.AgentExecution,
-                    LastError: AgentTicketFeedback.RepeatedIssueError } ||
-                stage.Attempts.MaxBy(a => a.Attempt) is not { } last ||
-                await ReadRetainedFailureAsync(run, stage, last, token) is not
-                    { FailureCode: "workspace.command.timeout", Retryable: true }) continue;
-            // Do not invent a command or checkpoint. Only the authorized manager may
-            // grant a diagnostic attempt through the normal stage retry contract.
-            stage.LastError = TimeoutDiagnosis;
-            stage.UpdatedAt = now;
-            run.UpdatedAt = now;
-            run.Revision++;
-        }
+            await DiagnoseTimeoutAsync(run, stage, now, token);
+    }
+
+    // Classify a new stop before waking its owner. Recovery calls the same check
+    // for stops retained across a restart or an upgrade.
+    private async Task DiagnoseTimeoutAsync(WorkSprintExecution run, WorkStageExecution? stage,
+        DateTimeOffset now, CancellationToken token)
+    {
+        if (stage is not { Status: WorkStageExecutionStatus.Blocked, StageType: WorkOrchestrationStageType.AgentExecution,
+                LastError: AgentTicketFeedback.RepeatedIssueError } ||
+            stage.Attempts.MaxBy(a => a.Attempt) is not { } last ||
+            await ReadRetainedFailureAsync(run, stage, last, token) is not
+                { FailureCode: "workspace.command.timeout", Retryable: true }) return;
+        // Do not invent a command or checkpoint. Only the authorized manager may
+        // grant a diagnostic attempt through the normal stage retry contract.
+        stage.LastError = TimeoutDiagnosis;
+        stage.UpdatedAt = now;
+        run.UpdatedAt = now;
+        run.Revision++;
     }
 }

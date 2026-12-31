@@ -331,6 +331,8 @@ public sealed partial class WorkDispatchRecoveryTests
         await Restart().PulseAsync();
         var first = await Deliver(consumer.Id, true);
         consumer = await db.CoreWorkTasks.SingleAsync(t => t.Id == consumer.Id);
+        Assert.Equal(WorkTaskStatus.Blocked, consumer.Status);
+        Assert.Equal("Missing prerequisite.", consumer.BlockReason);
         sprint = await db.WorkSprints.SingleAsync(s => s.Id == sprint.Id);
         var source = Ticket("STUDIO-23", null);
         db.Add(source);
@@ -379,7 +381,11 @@ public sealed partial class WorkDispatchRecoveryTests
         Assert.Equal(run.Id, replay.Id);
         Assert.Equal(agentManager ? 3 : 2, replay.Items.Count);
         Assert.Equal("Active", replay.Status);
-        Assert.Contains(source.Identifier!, (await db.CoreWorkTasks.SingleAsync(t => t.Id == consumer.Id)).BlockReason);
+        var waiting = await db.CoreWorkTasks.AsNoTracking().SingleAsync(t => t.Id == consumer.Id);
+        Assert.Equal(WorkTaskStatus.Ready, waiting.Status);
+        Assert.Equal(working, waiting.BoardColumnId);
+        Assert.Null(waiting.BlockReason);
+        Assert.Contains(source.Identifier!, waiting.WaitingReason);
         Assert.Equal(agentManager ? 3 : 1, db.WorkItemDependencies.Count());
         Assert.Single(db.WorkOrchestrationEvents, e => e.EventType == "sprint.execution.replanned");
         await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => service.ReplanAsync(org, principal,
@@ -389,10 +395,15 @@ public sealed partial class WorkDispatchRecoveryTests
         await Restart().PulseAsync();
         if (agentManager)
         {
-            Assert.Equal("Waiting for " + second.Identifier, (await db.CoreWorkTasks.AsNoTracking().SingleAsync(t => t.Id == consumer.Id)).BlockReason);
+            waiting = await db.CoreWorkTasks.AsNoTracking().SingleAsync(t => t.Id == consumer.Id);
+            Assert.Null(waiting.BlockReason);
+            Assert.Equal("Waiting for " + second.Identifier, waiting.WaitingReason);
             await Deliver(second.Id, false);
         }
         var resumed = await Deliver(consumer.Id, false);
+        var completed = await db.CoreWorkTasks.AsNoTracking().SingleAsync(t => t.Id == consumer.Id);
+        Assert.Null(completed.WaitingReason);
+        Assert.Null(completed.BlockReason);
         Assert.Equal(first.StageExecutionId, resumed.StageExecutionId);
         Assert.NotEqual(first.AttemptId, resumed.AttemptId);
         Assert.Equal(agentManager ? 4 : 3, db.WorkExecutionAttempts.Count(a => a.AgentWorkItemId != null));

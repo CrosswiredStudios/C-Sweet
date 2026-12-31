@@ -90,13 +90,7 @@ internal static partial class WorkOrchestrationBoardState
                 : "Continuing QA after browser compute"
             : stage is { Status: WorkStageExecutionStatus.Backoff, LastOutcomeCode: "repository-busy" }
                 ? "Waiting to retry QA inspection of the busy repository" : null;
-        // Queue successors stay queued until claimed. Later review stages retain their
-        // own columns, so waiting for QA does not look like new development.
-        var queueColumn = policy.Stages
-            .Where(x => x.Type == WorkOrchestrationStageType.Queue && x.ColumnId.HasValue &&
-                policy.Transitions.Any(t => t.FromStageKey == x.Key && t.ToStageKey == stage.StageKey))
-            .OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => x.ColumnId).FirstOrDefault();
-        var column = (running ? definition.ColumnId : queueColumn ?? definition.ColumnId) ?? item.BoardColumnId;
+        var column = (running ? definition.ColumnId : QueuedColumn(policy, stage) ?? definition.ColumnId) ?? item.BoardColumnId;
         var status = running ? WorkTaskStatus.Running : WorkTaskStatus.Ready;
         if (item.BoardColumnId == column && item.Status == status && item.BlockReason is null && item.WaitingReason == waitingReason) return;
         item.BoardColumnId = column;
@@ -105,6 +99,52 @@ internal static partial class WorkOrchestrationBoardState
         item.WaitingReason = waitingReason;
         item.UpdatedAt = now;
         item.Revision++;
+    }
+
+    // Queue successors stay queued until claimed. Later review stages retain their own columns.
+    private static Guid? QueuedColumn(WorkOrchestrationPolicyRevision policy, WorkStageExecution stage) =>
+        policy.Stages.Where(x => x.Type == WorkOrchestrationStageType.Queue && x.ColumnId.HasValue &&
+                policy.Transitions.Any(t => t.FromStageKey == x.Key && t.ToStageKey == stage.StageKey))
+            .OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => x.ColumnId).FirstOrDefault();
+
+    internal static bool HasBlocker(WorkTask ticket) =>
+        WorkDependencyStatus.Hold(ticket.Status.ToString(), ticket.BlockReason, false) == WorkTicketHold.Blocked;
+
+    // The stage owns the wait. Only a stopped prerequisite needs a board manager.
+    // Callers commit the ticket revision with the readiness, replan or retest operation.
+    internal static async Task<bool> WaitForPrerequisitesAsync(CSweetDbContext db, WorkOrchestrationPolicyRevision policy,
+        WorkStageExecution stage, IReadOnlyCollection<WorkItemExecution> remaining, CancellationToken token,
+        bool replaceBlocker = false)
+    {
+        var ticket = stage.ItemExecution!.WorkItem!;
+        var stopped = remaining.Any(i => i.Status is WorkItemExecutionStatus.Cancelled or WorkItemExecutionStatus.Failed);
+        var identifiers = remaining.Select(i => string.IsNullOrEmpty(i.ItemIdentifier) ? i.WorkItem!.Identifier : i.ItemIdentifier);
+        var reason = "Waiting for " + string.Join(", ", identifiers.Distinct().Order(StringComparer.Ordinal));
+        if (stopped) reason += ". The board manager must replace the prerequisite, change scope or cancel this work.";
+        var blocker = stopped ? reason : null;
+        var wait = stopped ? null : reason;
+        var waiting = stage is { Status: WorkStageExecutionStatus.Backoff, LastOutcomeCode: WorkOrchestrator.ReplanWait };
+        if (waiting && stage.LastSummary == reason && ticket.Status == WorkTaskStatus.Ready &&
+            ticket.BlockReason == blocker && ticket.WaitingReason == wait) return false;
+
+        stage.Status = WorkStageExecutionStatus.Backoff;
+        stage.LastOutcomeCode = WorkOrchestrator.ReplanWait;
+        stage.LastSummary = reason;
+        stage.RetryAt = null;
+        // Initial scheduling can defer dispatch but cannot lift an unrelated hold.
+        if (!waiting && !replaceBlocker && HasBlocker(ticket)) return true;
+
+        // An accepted replan or automatic retest can still be parked in the old Blocked column.
+        if (ticket.Status == WorkTaskStatus.Blocked)
+            ticket.BoardColumnId = QueuedColumn(policy, stage)
+                ?? policy.Stages.Single(s => s.Key == WorkOrchestrator.PolicyKey(stage)).ColumnId
+                ?? await db.WorkBoardColumns.Where(c => c.BoardId == ticket.BoardId && c.Category == WorkBoardColumnCategory.ToDo)
+                    .OrderByDescending(c => c.Position).Select(c => (Guid?)c.Id).FirstOrDefaultAsync(token)
+                ?? ticket.BoardColumnId;
+        ticket.Status = WorkTaskStatus.Ready;
+        ticket.BlockReason = blocker;
+        ticket.WaitingReason = wait;
+        return true;
     }
 
     /// <summary>

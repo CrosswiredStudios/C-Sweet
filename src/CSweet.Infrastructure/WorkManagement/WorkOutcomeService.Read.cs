@@ -1,4 +1,5 @@
 using System.Text.Json;
+using CSweet.Agent.SDK;
 using CSweet.Domain.Core;
 using CSweet.Domain.WorkManagement;
 using CSweet.Infrastructure.Persistence;
@@ -90,6 +91,11 @@ public sealed partial class WorkOutcomeService
         }
         var product = accepted == null ? null : await FinalAsync(project, accepted.Final, ct);
         var results = await EvaluateAsync(project, scope, page, revision, header, historical, accepted?.Final, ct, product?.Proofs);
+        if (findings != null)
+        {
+            await ApplyResultDependenciesAsync(project, results, ct);
+            await IncludeFindingContributionsAsync(project, results, ct);
+        }
         if (!canReadCoverage)
             results = results.Select(x => x with { ChangeProposalId = null, Reasons = ["coverage-restricted"] }).ToArray();
         var next = offset + page.Count;
@@ -100,6 +106,38 @@ public sealed partial class WorkOutcomeService
     private IQueryable<WorkDeliveryFinding> OpenFindings(Workstream project) =>
         db.Set<WorkDeliveryFinding>().AsNoTracking().Where(f => f.OrganizationId == project.OrganizationId &&
             f.Plan!.OrganizationId == project.OrganizationId && f.Plan.WorkstreamId == project.Id && f.Status == "Open");
+
+    // Project the retained links only on authorized current pages. A contribution is a
+    // planning fact. It cannot supply proof, a grant or a finding disposition.
+    private async Task IncludeFindingContributionsAsync(Workstream project, WorkRequiredOutcome[] page, CancellationToken ct)
+    {
+        var requested = page.Where(r => r.FindingId.HasValue).Select(r => r.FindingId!.Value).ToHashSet();
+        if (requested.Count == 0) return;
+        var links = new Dictionary<Guid,List<(Guid Item, Guid? Session)>>();
+        var work = db.CoreWorkTasks.AsNoTracking().Where(t => t.OrganizationId == project.OrganizationId &&
+            t.Board!.OrganizationId == project.OrganizationId && t.Board.WorkstreamId == project.Id && t.Board.ArchivedAt == null &&
+            t.IsExecutable && t.ArchivedAt == null && t.Status != WorkTaskStatus.Cancelled &&
+            t.PlanningSpecificationJson != null && t.PlanningSpecificationJson.Contains(EvidenceWriteScope.Prefix))
+            .Select(t => new { t.Id, t.ProposalCoordinationSessionId, t.PlanningSpecificationJson });
+        await foreach (var item in work.AsAsyncEnumerable().WithCancellation(ct))
+        {
+            var scope = WorkEvidenceOwnership.Parse(item.PlanningSpecificationJson!);
+            if (scope == null) continue;
+            foreach (var id in scope.FindingIds.Intersect(requested))
+            {
+                if (!links.TryGetValue(id,out var members)) links.Add(id,members = []);
+                members.Add((item.Id,item.ProposalCoordinationSessionId));
+            }
+        }
+        for (int i = 0; i < page.Length; i++)
+        {
+            var row = page[i];
+            if (row.FindingId is not Guid id || !links.TryGetValue(id,out var members)) continue;
+            page[i] = row with { Coverage = new(row.Key, "Declared contributions to an open finding",
+                WorkItemIds: members.Select(x => x.Item).Order().ToArray(),
+                ProposalSessionIds: members.Select(x => x.Session).OfType<Guid>().Distinct().Order().ToArray()) };
+        }
+    }
 
     private async Task<WorkRequiredOutcome[]> EvaluateAsync(Workstream project, Scope scope, IReadOnlyList<Requirement> rows,
         long revision, Head? header, bool historical, WorkstreamDeliveryCompletion? final, CancellationToken ct, WorkOutcomeProof[]? defaults = null)
@@ -161,6 +199,8 @@ public sealed partial class WorkOutcomeService
             .OrderBy(t => t.Id).Select(t => new { t.Id, t.Revision, t.Status, t.ArchivedAt }).ToArrayAsync(ct);
         var sources = await db.CoreArtifacts.Where(a => a.OrganizationId == org && a.WorkstreamId == id)
             .OrderBy(a => a.Id).Select(a => new { a.Id, a.AcceptedRevisionId, a.ArchivedAt }).ToArrayAsync(ct);
-        return Digest(new { stamp, plans, decisions, issues, work, sources });
+        var reviews = await Records(project).Where(r => r.Key.StartsWith("$proposal:"))
+            .OrderBy(r => r.Key).Select(r => new { r.Key, r.Revision }).ToArrayAsync(ct);
+        return Digest(new { stamp, plans, decisions, issues, work, sources, reviews });
     }
 }

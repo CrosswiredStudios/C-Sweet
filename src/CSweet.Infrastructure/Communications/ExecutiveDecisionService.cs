@@ -172,7 +172,7 @@ public sealed partial class ExecutiveDecisionService(
     public async Task<IReadOnlyDictionary<Guid, ExecutiveDecisionCardResponse>> ListForMessagesAsync(
         Guid organizationId,
         Guid conversationId,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default, Guid? viewerId = null)
     {
         var decisions = await db.ExecutiveDecisions.AsNoTracking()
             .Where(x => x.OrganizationId == organizationId && x.ConversationId == conversationId &&
@@ -185,12 +185,13 @@ public sealed partial class ExecutiveDecisionService(
         var sources = await db.WorkstreamDecisions.AsNoTracking()
             .Where(x => x.OrganizationId == organizationId && linked.Contains(x.Id))
             .ToDictionaryAsync(x => x.Id, cancellationToken);
+        var documents = await DecisionDocumentsAsync(organizationId, viewerId, sources.Values, cancellationToken);
         var result = decisions.GroupBy(x => x.ConversationMessageId ?? x.ChatTurnId!.Value)
             .ToDictionary(group => group.Key, group =>
             {
                 var decision = group.First();
-                var card = ToCard(decision);
                 var stored = ReadDecisionOptions(decision.OptionsJson);
+                var card = ToCard(decision) with { Documents = documents.GetValueOrDefault(stored.WorkstreamDecisionId ?? Guid.Empty, []) };
                 return decision.Status == ExecutiveDecisionStatus.Pending &&
                     stored.WorkstreamDecisionId is { } id &&
                     (!sources.TryGetValue(id, out var source) ||

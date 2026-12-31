@@ -108,7 +108,10 @@ The details button mounts the related links and diagnostics only while expanded.
 Recognized roadmap keys add captions such as **Epic 1** and
 **Story 3**. `CurrentActivityService.TicketPresentation` removes matching proposal
 prefixes from displayed titles, including legacy roadmap prefixes on project tickets.
-The full readable title appears in the link's accessible text and native tooltip.
+The full readable title remains in the link's accessible text. `TitleTooltip`
+and `enableTitleTooltips` show clipped titles and scopes on hover, and clipped
+ticket titles on keyboard focus. The popover can extend past the scrolling list.
+Escape, scrolling, and removal of the title dismiss it.
 Ticket identifiers remain available in the activity API. Ticket descriptions are omitted from the card;
 the linked board ticket provides the full description. `CurrentActivityItem.Description`
 remains an authorized, redacted plain-text API field, bounded to 500 characters.
@@ -153,13 +156,22 @@ can wake the dashboard without adding model audit entries.
 
 `CurrentActivityItem.Generation` supplies the exactly correlated, authorized running
 response's model-run ID, average tokens per second, estimate flag and observation
-time. The average begins with first output, excluding queue and initial provider
-latency, and requires at least one second of observations. Current cumulative
-provider counts take precedence; otherwise streamed text and readable, unprotected
-reasoning are estimated at four characters per token. Hidden reasoning, tool
-payloads, and metadata do not contribute to the estimate. Repeated usage and empty
-chunks do not refresh output freshness. The estimate can change when a provider
-supplies counts and is deliberately approximate, especially across languages.
+time. `ProviderResponseContractChatClient` copies the current attempt and cumulative
+output count into `ProviderDispatchScope.Generation` before withholding usage for
+the single accounting receipt. AgentHost reads that sample before batching the
+stream. A corrective request starts its own measurement. For vLLM profiles,
+`ReasoningContentChatClient` requests continuous usage on streaming requests.
+Other compatible profiles use counts whenever their streams supply them.
+
+The first positive count sets the baseline. The card divides the increase since
+that count by the time between observations, once at least one second has elapsed.
+For example, a change from 100 to 600 over two seconds shows 250 tok/s.
+This average may differ from an engine's rolling rate. Text-only updates and
+repeated or decreasing counts leave a fresh measurement and its timestamp intact.
+If there is no usable interval or the last measurement is 15 seconds old,
+continuing output can supply a `~` estimate from streamed text and readable,
+unprotected reasoning at four characters per token. Hidden reasoning, tool
+payloads, and metadata do not contribute. Final-only usage cannot supply a live rate.
 `CurrentActivityService.MapAsync` checks sample freshness against the clock after
 reading the run, rather than the list request's initial timestamp. A streaming
 sample committed during the awaited list queries is current output, not future

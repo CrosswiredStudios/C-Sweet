@@ -150,7 +150,8 @@ def inspect_endpoint(provider, approved, token):
             return error.code, json.load(error)
     for _ in range(40):
         try:
-            if read("/ready") == (200, ["ready"]):
+            ready = read("/ready")
+            if ready == (200, ["ready"]):
                 break
         except (OSError, urllib.error.URLError):
             pass
@@ -161,7 +162,14 @@ def inspect_endpoint(provider, approved, token):
     count = read("/count")
     result = read(REQUEST)
     require(denied == (403, []) and count == (200, [5]), "Private data leak or regression")
+    # Keep the independent provider read and the four observations together. Never retain
+    # an authorization header, local endpoint address or credential in the review artifact.
     return {"image": actual, "expected": approved["image"], "ready": True, "denied": denied[0],
+            "inspection": {"provider": provider, "field": "docker inspect .Image", "value": actual},
+            "requests": [{"method": "GET", "path": path, "authenticated": auth,
+                          "status": response[0], "body": response[1]}
+                         for path, auth, response in [("/ready", True, ready), (REQUEST, False, denied),
+                                                      ("/count", True, count), (REQUEST, True, result)]],
             "priorCount": count[1][0], "rows": result[1],
             "passed": actual == approved["image"] and result == (200, EXPECTED)}
 

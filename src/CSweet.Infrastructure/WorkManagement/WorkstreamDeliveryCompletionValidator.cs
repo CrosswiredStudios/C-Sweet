@@ -38,6 +38,12 @@ public static class WorkstreamDeliveryCompletionValidator
             t.Status!=WorkTaskStatus.Completed&&t.Status!=WorkTaskStatus.Cancelled,ct))
             throw new InvalidOperationException("Complete or explicitly dispose the remaining project work before closure.");
         var coverage = await outcomes.ObserveAsync(project, proof, ct);
+        if (coverage.Reasons.Contains("document-approval-required"))
+            throw new InvalidOperationException("An authorized document reviewer must decide the submitted revision before project completion. Preserve the existing delivery review.");
+        if (coverage.Reasons.Contains("pending-result-decision"))
+            throw new InvalidOperationException("An owner decision is pending for a required result. Review that result after the decision.");
+        if (coverage.Reasons.Contains("review-predates-result-decision") || coverage.Reasons.Contains("result-decision-unconfirmed"))
+            throw new InvalidOperationException("Confirm the current owner decision and independently review the affected result again.");
         if (!coverage.Satisfied || coverage.Acceptance == null)
             throw new InvalidOperationException(coverage.OpenFindings > 0
                 ? "An earlier review still has unresolved findings. Resolve them before completing this project."

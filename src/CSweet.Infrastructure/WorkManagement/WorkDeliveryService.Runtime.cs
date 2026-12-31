@@ -49,7 +49,8 @@ public sealed partial class WorkDeliveryService
                     { Stop(execution, error.Message); }
                 }
                 var declared = Scopes(plan);
-                if (declared.Count > 0 && declared.All(s => plan.Executions.Any(e => e.ScopeRevision == plan.ScopeRevision && e.Scope == s.Scope && e.WorkItemId == s.ItemId && e.Status == "Completed")))
+                if (declared.Count > 0 && declared.All(s => s.TicketWorkflow != null &&
+                    plan.Executions.Any(e => e.ScopeRevision == plan.ScopeRevision && e.Scope == s.Scope && e.WorkItemId == s.ItemId && e.Status == "Completed")))
                     plan.Status = "Completed";
             }
             catch (Exception error) when (error is InvalidOperationException or UnauthorizedAccessException)

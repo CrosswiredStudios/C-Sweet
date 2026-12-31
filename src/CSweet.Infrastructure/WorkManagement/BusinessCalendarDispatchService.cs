@@ -27,16 +27,33 @@ public sealed partial class BusinessCalendarService
                 var records = await db.Set<BusinessCalendarDispatch>().Where(x => x.EventId == id).ToListAsync(token);
                 var due = occurrences.Where(x => x.Input.Work != null &&
                     CalendarRecurrenceEngine.ToInstant(x.Input.StartLocal, x.Input.TimeZoneId) <= now).ToArray();
+                var recurring = Input(e).Recurrence != null;
+                var workRecords = records.Where(x => x.Kind == "work").ToArray();
+                var byOccurrence = workRecords.ToLookup(x => x.OccurrenceLocal);
+                var aliases = recurring ? await AliasedOccurrencesAsync(e,workRecords,token) : [];
                 var touched = false;
                 foreach (var occurrence in due)
                 {
-                    if (records.Any(x => x.Kind == "work" && (x.OccurrenceLocal == occurrence.Key ||
-                        (Input(e).Recurrence == null && x.Status == "Delivered")))) continue;
-                    var record = new BusinessCalendarDispatch { Id = Guid.NewGuid(), EventId = id,
-                        OccurrenceLocal = occurrence.Key, DueAt = CalendarRecurrenceEngine.ToInstant(occurrence.Input.StartLocal, occurrence.Input.TimeZoneId),
-                        RecipientId = occurrence.Input.Work!.TargetOrganizationUserId };
-                    db.Add(record); records.Add(record); touched = true;
-                    if (occurrence.Key != due.Last().Key) { record.Status = "Skipped"; continue; }
+                    if (!recurring && workRecords.Any(x => x.Status == "Delivered")) continue;
+                    var record = byOccurrence[occurrence.Key].FirstOrDefault();
+                    var repair = record != null;
+                    if (record == null)
+                    {
+                        record = new BusinessCalendarDispatch { Id = Guid.NewGuid(), EventId = id,
+                            OccurrenceLocal = occurrence.Key, DueAt = CalendarRecurrenceEngine.ToInstant(occurrence.Input.StartLocal, occurrence.Input.TimeZoneId),
+                            RecipientId = occurrence.Input.Work!.TargetOrganizationUserId };
+                        db.Add(record); records.Add(record); touched = true;
+                        if (occurrence.Key != due[^1].Key) { record.Status = "Skipped"; continue; }
+                    }
+                    else
+                    {
+                        if (!aliases.Contains(record.Id)) continue;
+                        Change(e,e.SchedulingOrganizationUserId,"OccurrenceReconciled",
+                            new { record.Id,record.OccurrenceLocal,previousWorkItemId=record.WorkItemId });
+                        record.Revision++;
+                        record.WorkItemId = null;
+                        touched = true;
+                    }
                     var actor = new CalendarActor(InstallationId: occurrence.Exception is null ? e.SchedulingInstallationId : occurrence.Exception.SchedulingInstallationId,
                         OrganizationUserId: occurrence.Exception is null ? e.SchedulingOrganizationUserId : occurrence.Exception.SchedulingOrganizationUserId);
                     try
@@ -44,7 +61,10 @@ public sealed partial class BusinessCalendarService
                         var user = await Authorize(e.OrganizationId, actor, CalendarCapabilities.Schedule, token);
                         await ValidateAsync(e.OrganizationId, user, actor, occurrence.Input, token);
                         var assignment = occurrence.Input.Work!;
-                        var key = $"calendar:{id:N}:{occurrence.Key.Ticks}:work";
+                        if (repair && (e.Revision != 1 || assignment.Kind != "Instructions" ||
+                            assignment.TargetOrganizationUserId != record.RecipientId))
+                            throw new InvalidOperationException("The series changed after a shared dispatch. Confirm the original period and recipient before scheduling it again.");
+                        var key = WorkKey(id,occurrence.Key);
                         var workActor = new PersonalTodoActor(user.Id, actor.InstallationId);
                         PersonalTodoItem item;
                         if (assignment.Kind == "Instructions")
@@ -52,7 +72,7 @@ public sealed partial class BusinessCalendarService
                             item = await work.AddAsync(e.OrganizationId, workActor,
                                 new AddPersonalTodoItemRequest(occurrence.Input.Title, assignment.Instructions, "Medium",
                                     CalendarRecurrenceEngine.ToInstant(occurrence.Input.EndLocal, occurrence.Input.TimeZoneId), key,
-                                    assignment.TargetOrganizationUserId, CorrelationId: id.ToString()), token);
+                                    assignment.TargetOrganizationUserId, CorrelationId: recurring ? key : id.ToString()), token);
                         }
                         else
                         {
@@ -116,6 +136,33 @@ public sealed partial class BusinessCalendarService
             }
             finally { db.ChangeTracker.Clear(); }
         }
+    }
+
+    private static string WorkKey(Guid series, DateTime occurrence) => $"calendar:{series:N}:{occurrence.Ticks}:work";
+
+    // Before occurrence-scoped correlation a later dispatch could point to the first period's
+    // task. Only recover a provable alias. Preserve the original task and every skipped period.
+    private async Task<HashSet<Guid>> AliasedOccurrencesAsync(BusinessCalendarEvent series,
+        BusinessCalendarDispatch[] records, CancellationToken token)
+    {
+        var duplicates = records.Where(r => r.Status == "Delivered" && r.WorkItemId.HasValue)
+            .GroupBy(r => r.WorkItemId!.Value).Where(g => g.Count() > 1).ToArray();
+        if (duplicates.Length == 0) return [];
+        var ids = duplicates.Select(g => g.Key).ToArray();
+        var correlation = series.Id.ToString();
+        var originals = await db.CoreWorkTasks.AsNoTracking().Where(t => t.OrganizationId == series.OrganizationId &&
+            ids.Contains(t.Id) && t.CorrelationId == correlation)
+            .ToDictionaryAsync(t => t.Id,t => t.CreationIdempotencyKey,token);
+        var aliases = new HashSet<Guid>();
+        foreach (var group in duplicates)
+        {
+            if (!originals.TryGetValue(group.Key,out var key)) continue;
+            var original = group.SingleOrDefault(d => WorkKey(series.Id,d.OccurrenceLocal) == key);
+            if (original == null) continue;
+            foreach (var other in group.Where(d => d.Id != original.Id && d.RecipientId == original.RecipientId))
+                aliases.Add(other.Id);
+        }
+        return aliases;
     }
 
     private static bool IsDatabaseFailure(System.Exception error) =>

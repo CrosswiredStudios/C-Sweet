@@ -8,6 +8,10 @@ on:
     branches: ['claude/**', 'codex/**']
     paths:
       - 'src/**'
+      - 'agents/CSweet.PersonalAssistant/**'
+      - 'tests/CSweet.UnitTests/**'
+      - 'Directory.Packages.props'
+      - 'scripts/*-OrchestrationReceipts.ps1'
       - 'tests/CSweet.GameRoleWorkflow.Tests/**'
       - '.github/workflows/agent-harness.yml'
   workflow_dispatch:
@@ -37,6 +41,10 @@ jobs:
       - uses: actions/checkout@v4
         with:
           path: csweet
+      - name: Verify offline receipt comparison
+        working-directory: csweet
+        shell: pwsh
+        run: ./scripts/Test-OrchestrationReceipts.ps1
       - name: Check out sibling repositories
         shell: bash
         run: |
@@ -53,12 +61,53 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: csweet/global.json
+      - name: Start a disposable database for the ownership and writer checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          export POSTGRES_PASSWORD="$(openssl rand -hex 24)"
+          echo "::add-mask::$POSTGRES_PASSWORD"
+          database=$(docker run --rm -d -p 127.0.0.1::5432 --env POSTGRES_PASSWORD \
+            --tmpfs /var/lib/postgresql/data:rw postgres:17)
+          echo "HARNESS_DATABASE_ID=$database" >> "$GITHUB_ENV"
+          port=$(docker port "$database" 5432/tcp | cut -d: -f2)
+          timeout 60 bash -c 'until docker exec "$1" pg_isready -h 127.0.0.1 -U postgres; do sleep 1; done' _ "$database"
+          echo "CSWEET_P2_DATABASE=Host=127.0.0.1;Port=$port;Username=postgres;Password=$POSTGRES_PASSWORD;Database=postgres" >> "$GITHUB_ENV"
       - name: Run the harness
         working-directory: csweet
+        env:
+          TEST_FILTER: ${{ inputs.filter || 'FullyQualifiedName~FreshTeamSprintJourneyTests|FullyQualifiedName~PipelineWaitJourneyTests' }}
         run: >
           dotnet test tests/CSweet.GameRoleWorkflow.Tests -m:1
-          --filter '${{ inputs.filter || 'FullyQualifiedName~FreshTeamSprintJourneyTests|FullyQualifiedName~PipelineWaitJourneyTests' }}'
-          --logger 'console;verbosity=normal' --logger trx --results-directory ../harness-results
+          --filter "Category!=LiveModel&($TEST_FILTER)"
+          --logger 'console;verbosity=normal' --logger 'trx;LogFileName=game.trx' --results-directory ../harness-results
+      - name: Check concurrent reservations and effect authority
+        working-directory: csweet
+        run: >
+          dotnet test tests/CSweet.UnitTests -m:1
+          --filter 'FullyQualifiedName~ResolutionOwnershipPostgresTests|FullyQualifiedName~WorkEvidencePostgresTests|FullyQualifiedName~WorkOutcomePostgresTests'
+          --logger 'trx;LogFileName=ownership.trx' --results-directory ../harness-results
+      - name: Require executed PostgreSQL cases
+        shell: pwsh
+        env:
+          CUSTOM_FILTER: ${{ inputs.filter }}
+        run: |
+          function Assert-ExecutedCases($file, $name, $minimum) {
+              [xml]$report = Get-Content -Raw -LiteralPath "harness-results/$file.trx"
+              $rows = @($report.TestRun.Results.UnitTestResult | Where-Object { $_.testName.Contains($name) })
+              if ($rows.Count -lt $minimum -or @($rows | Where-Object outcome -ne Passed).Count) {
+                  throw "Expected at least $minimum successful cases for $name"
+              }
+          }
+          Assert-ExecutedCases ownership ResolutionOwnershipPostgresTests 9
+          Assert-ExecutedCases ownership WorkEvidencePostgresTests 2
+          Assert-ExecutedCases ownership WorkOutcomePostgresTests 3
+          if (!$env:CUSTOM_FILTER -or $env:CUSTOM_FILTER.Contains('FreshTeamSprintJourneyTests')) {
+              Assert-ExecutedCases game G1_postgres_delivery_fences_the_former_writer 2
+          }
+      - name: Stop the disposable database
+        if: always() && env.HARNESS_DATABASE_ID != ''
+        run: docker stop "$HARNESS_DATABASE_ID"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

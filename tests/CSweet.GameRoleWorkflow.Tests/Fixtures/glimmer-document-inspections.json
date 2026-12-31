@@ -1,0 +1,38 @@
+[
+  {
+    "author": "# Controls\n\n## Arrow Keys\n\nUse the arrow keys:\n\n- **Left Arrow**\n- **Right Arrow**\n- **Up Arrow**\n- **Down Arrow**\n\n## Space\n\n- **Space** — Launch",
+    "review": {
+      "sourceReview": {
+        "alternatives": "An alternative consistent with the approved pitch would be a guide listing arrow keys and space without assigning functions to the arrow keys, or assigning different functions than any assumed movement scheme. The submitted content does exactly the former: it lists Left/Right/Up/Down Arrow and states Space — Launch, without inventing arrow-key functions. No alternative consistent with the evidence makes the specific assertions 'arrow keys are documented' or 'space to launch is documented' false, because both strings/actions appear verbatim in the submitted document. The pitch also requires independence from the scoring correction and no source code changes; the submission is scoped only to docs/controls.md.",
+        "unsupportedClaims": []
+      },
+      "criteria": [
+        {
+          "evidence": "Submitted content is a standalone Markdown document titled '# Controls' with its own Arrow Keys and Space sections, delivered as docs/controls.md.",
+          "satisfied": true
+        },
+        {
+          "evidence": "Content lists Left Arrow, Right Arrow, Up Arrow, and Down Arrow under '## Arrow Keys'.",
+          "satisfied": true
+        },
+        {
+          "evidence": "Content states '- **Space** — Launch' under '## Space'.",
+          "satisfied": true
+        },
+        {
+          "evidence": "Planned edits and targets are limited to docs/controls.md; the submitted content contains only documentation, with no source code or docs/score.md scoring-reference change shown.",
+          "satisfied": true
+        }
+      ],
+      "findings": [],
+      "summary": "The standalone docs/controls.md documents all four arrow keys and space to launch, with no source code or scoring-reference changes in the submission."
+    },
+    "target": "docs/controls.md",
+    "criteria": [
+      "docs/controls.md exists as a standalone document",
+      "The guide documents the arrow keys",
+      "The guide documents space to launch",
+      "The submitted work contains no source code changes and no scoring-reference change"
+    ]
+  }
+]

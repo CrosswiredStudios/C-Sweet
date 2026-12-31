@@ -24,7 +24,8 @@ public sealed partial class WorkOrchestrator(
     IEnumerable<ITrustedWorkActionExecutor> trustedActions,
     TimeProvider timeProvider,
     ILogger<WorkOrchestrator> logger,
-    CSweet.Application.SourceControl.ITrustedSourceControlHostClient? repositoryInputs = null) : IWorkOrchestrator
+    CSweet.Application.SourceControl.ITrustedSourceControlHostClient? repositoryInputs = null,
+    IOutcomeCandidateCheck? candidates = null) : IWorkOrchestrator
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
@@ -303,6 +304,7 @@ public sealed partial class WorkOrchestrator(
             attempt.Status = WorkExecutionAttemptStatus.Failed; attempt.ErrorCategory = "infrastructure";
             attempt.ErrorMessage = state.Error; attempt.CompletedAt = now;
             ScheduleRetryOrFail(execution, policy, stage, state.Error ?? "Agent work was dead-lettered.", now);
+            await DiagnoseTimeoutAsync(execution, stage, now, cancellationToken);
             return;
         }
         if (state.Completion is { Succeeded: false, FailureCode: Shared.WorkResultContract.RejectionCode } rejected)
@@ -320,7 +322,9 @@ public sealed partial class WorkOrchestrator(
             await RevokeAttemptGrantsAsync(execution, stage, now, cancellationToken);
             attempt.Status = WorkExecutionAttemptStatus.Failed; attempt.ErrorCategory = "infrastructure";
             attempt.ErrorMessage = state.Error ?? state.Completion?.Error ?? "Agent returned no result."; attempt.CompletedAt = now;
-            ScheduleRetryOrFail(execution, policy, stage, attempt.ErrorMessage, now); return;
+            ScheduleRetryOrFail(execution, policy, stage, attempt.ErrorMessage, now);
+            await DiagnoseTimeoutAsync(execution, stage, now, cancellationToken);
+            return;
         }
         Shared.WorkExecutionOutcomeV1? outcome;
         try { outcome = value.Deserialize<Shared.WorkExecutionOutcomeV1>(JsonOptions); }
@@ -880,8 +884,12 @@ public sealed partial class WorkOrchestrator(
                 item.Dependencies.Select(d => d.DependsOnWorkItemId).Distinct().Order().ToArray(),
                 stage.StageKey == "specialist-execution" && (deliverySpecification?.DeliveryKind ?? planning?.DeliveryKind) == "Artifact",
                 cancellationToken);
+            if (item.ProposalCoordinationSessionId.HasValue &&
+                (deliverySpecification?.DeliveryKind ?? planning?.DeliveryKind) == "Artifact")
+                evidence = [.. evidence, .. await new WorkOutcomeService(db,timeProvider,candidates)
+                    .ReviewedAssignmentAsync(item,board,cancellationToken)];
         }
-        catch (Exception error) when (error is InvalidOperationException or JsonException or ArgumentException)
+        catch (Exception error) when (error is InvalidOperationException or JsonException or ArgumentException or UnauthorizedAccessException)
         {
             var reason = error is InvalidOperationException ? error.Message : "Check the planning and prerequisite records.";
             execution.Revision--; // No lease. Only advance the run when its hold changes.

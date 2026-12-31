@@ -285,6 +285,7 @@ public sealed partial class FreshTeamSprintJourneyTests
             var stopped = AgentWorkResult.Success(new WorkExecutionOutcomeV1(stage.Id, original.AttemptId,
                 WorkExecutionDispositions.Blocked, "blocked", reason, JsonSerializer.SerializeToElement(new { reviewProcessingError = reason }), [], [reason]));
             await platform.ReportExecutionAsync(initial, stopped);
+            stage = await db.WorkStageExecutions.SingleAsync(s => s.Id == original.StageExecutionId);
             var install = await db.AgentInstallations.Include(i => i.PackageVersion).SingleAsync(i => i.Id == platform.Victor.AgentInstallationId);
             db.AgentRunLogs.Add(new() { Id = Guid.NewGuid(), AgentInstallationId = install.Id, AgentWorkItemId = initial.WorkId,
                 AgentPackageVersion = "6.27.1", StartedAt = DateTimeOffset.UtcNow });
@@ -293,10 +294,12 @@ public sealed partial class FreshTeamSprintJourneyTests
             install.PackageVersion!.Version = "6.27.1";
             await db.SaveChangesAsync();
             Assert.Null(await platform.ClaimAsync(platform.Victor));
+            stage = await db.WorkStageExecutions.SingleAsync(s => s.Id == original.StageExecutionId);
             Assert.Equal(WorkStageExecutionStatus.Blocked, stage.Status);
+            install = await db.AgentInstallations.Include(i => i.PackageVersion).SingleAsync(i => i.Id == install.Id);
             if (responseCase == "changed-assignment")
                 (await db.CoreWorkTasks.SingleAsync(t => t.Id == original.TaskItemId)).AssignmentRevision++;
-            install.PackageVersion.Version = "6.27.2";
+            install.PackageVersion!.Version = "6.27.2";
             await db.SaveChangesAsync();
         }
         else
@@ -304,6 +307,7 @@ public sealed partial class FreshTeamSprintJourneyTests
             var failed = await team.ReviewReplacementAsync(original, publication, target, invalid: true);
             await platform.ReportExecutionAsync(initial, failed);
             await platform.ReportExecutionAsync(initial, failed);
+            stage = await db.WorkStageExecutions.SingleAsync(s => s.Id == original.StageExecutionId);
             Assert.Equal(WorkStageExecutionStatus.Backoff, stage.Status);
             Assert.Null(await platform.ClaimAsync(platform.Victor));
             platform.AdvanceToReviewRetry(stage.RetryAt!.Value);

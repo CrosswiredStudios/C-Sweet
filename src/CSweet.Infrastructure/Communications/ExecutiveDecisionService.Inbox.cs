@@ -29,6 +29,7 @@ public sealed partial class ExecutiveDecisionService
             .Where(x => x.HasValue).Select(x => x!.Value).Distinct().ToArray();
         var sources = await db.WorkstreamDecisions.AsNoTracking().Where(x =>
             x.OrganizationId == organizationId && linkedIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, cancellationToken);
+        var documents = await DecisionDocumentsAsync(organizationId, actor.Id, sources.Values, cancellationToken);
         return rows.Where(x =>
         {
             var stored = ReadDecisionOptions(x.Decision.OptionsJson);
@@ -36,6 +37,9 @@ public sealed partial class ExecutiveDecisionService
                 (actor.PermissionLevel == OrganizationPermissionLevel.Owner && sources.TryGetValue(id, out var source) &&
                  source.Status == "Pending" && source.Revision == stored.WorkstreamDecisionRevision));
         }).Select(x => new PendingAgentQuestionResponse(x.Decision.ConversationId,
-            x.AgentId, x.AgentName, ToCard(x.Decision))).ToArray();
+            x.AgentId, x.AgentName, ToCard(x.Decision) with
+            {
+                Documents = documents.GetValueOrDefault(LinkedProjectDecision(x.Decision) ?? Guid.Empty, [])
+            })).ToArray();
     }
 }

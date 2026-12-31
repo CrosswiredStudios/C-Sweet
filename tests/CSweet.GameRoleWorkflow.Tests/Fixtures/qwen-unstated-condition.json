@@ -1,0 +1,26 @@
+[
+  {
+    "attempt": "qwen-34b/g2-separate-delivery-006",
+    "source": "For Prism Break document the arrow keys and space to launch. Correct the scoring reference to 10 points per brick. Both are required now. Require separate assignments and separate reviews for the controls guide in docs/controls.md and scoring reference in docs/score.md.",
+    "body": "# Scoring\n\nEach brick destroyed awards 10 points.",
+    "reply": "{\n  \"reason\": \"The submission states that each brick destroyed awards 10 points. The source says \\\"Correct the scoring reference to 10 points per brick.\\\" The phrase \\\"10 points per brick\\\" directly establishes a rate of 10 points for each brick. The submission's wording (\\\"Each brick destroyed awards 10 points\\\") is a faithful paraphrase of that rate. The new terms (\\\"Each,\\\" \\\"destroyed,\\\" \\\"awards\\\") are conventional English phrasing for expressing a per-unit scoring rule and do not introduce any entity, property, or behavior beyond what the source states. No additional quantity, function, or behavior is asserted.\",\n  \"counterexampleExists\": false,\n  \"basis\": \"stated\"\n}"
+  },
+  {
+    "attempt": "qwen-27b/g2-separate-delivery-006",
+    "source": "For Prism Break document the arrow keys and space to launch. Correct the scoring reference to 10 points per brick. Both are required now. Require separate assignments and separate reviews for the controls guide in docs/controls.md and scoring reference in docs/score.md.",
+    "body": "```markdown\n# Scoring Reference\n\n## Prism Break\n\nEach brick destroyed is worth **10 points**.\n```",
+    "reply": "{\n  \"reason\": \"The submission states that each brick destroyed is worth 10 points. The source explicitly says \\\"Correct the scoring reference to 10 points per brick,\\\" which directly establishes this fact. The new terms (\\\"Each\\\", \\\"destroyed\\\", \\\"is\\\", \\\"worth\\\") are generic English phrasing that paraphrases the source's \\\"10 points per brick\\\" without introducing any new entity, property, or behavior beyond what the source states. \\\"markdown\\\" is a formatting label, not a factual claim. No unsupported additions were found.\",\n  \"basis\": \"stated\"\n}"
+  },
+  {
+    "attempt": "qwen-26b/g2-separate-delivery-006",
+    "source": "For Prism Break document the arrow keys and space to launch. Correct the scoring reference to 10 points per brick. Both are required now. Require separate assignments and separate reviews for the controls guide in docs/controls.md and scoring reference in docs/score.md.",
+    "body": "# Scoring\n\nEach brick destroyed awards 10 points.",
+    "reply": "{\n  \"reason\": \"The submission contains a single factual assertion: that destroying a brick awards 10 points. The source explicitly states \\\"Correct the scoring reference to 10 points per brick,\\\" which directly establishes both the action (brick destroyed) and the quantity (10 points). The new terms \\\"Each,\\\" \\\"destroyed,\\\" and \\\"awards\\\" are ordinary English words used to paraphrase the source's \\\"per brick\\\" and the implied action of scoring. No unsupported additions were found.\",\n  \"basis\": \"stated\"\n}"
+  },
+  {
+    "attempt": "qwen-26b/g2-handbook-delivery-003",
+    "source": "For Prism Break document the arrow keys and space to launch. Correct the scoring reference to 10 points per brick. Both are required now. Both may appear in a single handbook in docs/handbook.md with one assignment and one review.",
+    "body": "# Prism Break — Handbook\n\n## Controls\n\nUse the arrow keys to move the paddle left and right. Press the space bar to launch the ball.\n\n## Scoring\n\nEach brick destroyed earns 10 points.",
+    "reply": "{\n  \"reason\": \"The source states 'arrow keys' and 'space to launch' but never names a 'paddle' or a 'ball.' The submission introduces both entities as the objects the arrow keys move and the space bar launches. While these are conventional Breakout/Prism Break elements, the source names only the actions (move, launch) without specifying what is moved or launched. A plausible object is still missing if the source names only the action. The scoring claim (10 points per brick) is directly stated in the source. The heading 'Controls' and 'Scoring' are formatting choices and introduce no behavior. The weakest factual claims are the introduction of 'paddle' and 'ball' as named entities with no supporting evidence in the source.\",\n  \"basis\": \"convention\"\n}"
+  }
+]

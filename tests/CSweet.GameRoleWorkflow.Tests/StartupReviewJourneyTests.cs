@@ -166,7 +166,20 @@ public sealed partial class FreshTeamSprintJourneyTests
             }
             return;
         }
-        var result = await team.ReviewStartupAsync(execution, item, incident, scenario);
+        // Keep the production result contract, assignment and attempt together. An author
+        // lease cannot be converted to a review by substituting a different stage name.
+        var commit = new string('a', 40);
+        var publishedStartup = new WorkExecutionOutcomeV1(execution.StageExecutionId, execution.AttemptId,
+            WorkExecutionDispositions.Completed, "code-published", "Published startup candidate",
+            JsonSerializer.SerializeToElement(new { commitSha = commit }), [new("commit", "Task publication", commit)], []);
+        await platform.ReportExecutionAsync(lease, AgentWorkResult.Success(publishedStartup));
+        var reviewWork = Assert.IsType<CSweet.Infrastructure.Setup.ClaimedAgentWork>(await platform.ClaimAsync(platform.Victor));
+        var reviewAssignment = reviewWork.Payload.Deserialize<WorkExecutionAssignment>(JsonSerializerOptions.Web)!;
+        Assert.Contains(reviewAssignment.PriorOutcomes!, o => o.AttemptId == execution.AttemptId);
+        var result = await team.ReviewStartupAsync(reviewAssignment, item, incident, scenario);
+        await platform.ReportExecutionAsync(reviewWork, AgentWorkResult.Success(result));
+        var saved = await platform.Db.WorkStageExecutions.AsNoTracking().SingleAsync(s => s.Id == result.StageExecutionId);
+        Assert.Equal(result.OutcomeCode, saved.LastOutcomeCode);
         if (scenario == "missing-receipt")
         {
             Assert.Equal("rejected", result.OutcomeCode);
@@ -216,12 +229,11 @@ public sealed partial class FreshTeamSprintJourneyTests
             var runtime = platforms[victor.OrganizationUserId];
             var web = JsonSerializerOptions.Web;
             var broken = scenario == "broken";
-            var input = execution.Input.Deserialize<WorkExecutionInputV1>(web)!;
             var stage = item.StageAssignments.Single(a => a.StageKey == "technical-review");
             Assert.Equal(victor.AgentInstallationId, stage.AgentInstallationId);
-            var assignment = execution.StageKey == stage.StageKey ? execution : execution with { StageKey = stage.StageKey, StageExecutionId = Guid.NewGuid(), AttemptId = Guid.NewGuid(),
-                Input = JsonSerializer.SerializeToElement(input with { Planning = item.Planning, AssignmentRequirements = stage.Requirements,
-                    AssignmentSelection = stage.SelectionEvidence }, web) };
+            Assert.Equal(stage.StageKey, execution.StageKey);
+            Assert.Equal(stage.AgentInstallationId, execution.AgentInstallationId);
+            var assignment = execution;
             runtime.RegisterCapability<WorkItemReference, WorkItem>(WorkManagementCapabilityNames.ItemRead, (_, _) => Task.FromResult(item));
             var patch = "diff --git a/src/main.ts b/src/main.ts\nnew file mode 100644\n--- /dev/null\n+++ b/src/main.ts\n@@ -0,0 +1,3 @@\n" +
                 "+import { Application } from 'pixi.js';\n+const app = new Application<HTMLCanvasElement>();\n+" +

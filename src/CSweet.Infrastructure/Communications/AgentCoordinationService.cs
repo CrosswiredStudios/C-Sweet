@@ -20,7 +20,7 @@ using DomainTurn = CSweet.Domain.Communications.AgentCoordinationTurn;
 
 namespace CSweet.Infrastructure.Communications;
 
-public sealed class AgentCoordinationService(
+public sealed partial class AgentCoordinationService(
     CSweetDbContext db,
     ICommunicationHubService hub,
     AgentWorkInbox inbox,
@@ -624,6 +624,7 @@ public sealed class AgentCoordinationService(
                     x.SourceKind == "Board" && x.WorkstreamId == null && x.FinalSummary.Contains(InferenceAttributionRecovery.Denial) ||
                     x.FinalSummary.Contains("code=platform.capability.unavailable") ||
                     x.FinalSummary.Contains(AgentWorkInbox.DeadlineElapsedBeforeClaimReason) ||
+                    x.FinalSummary.Contains(AgentWorkInbox.InterruptedTurnDeadline) ||
                     x.FinalSummary.Contains(Core.MemoryRuntimeResetRequiredException.SafeMessage) ||
                     x.SourceKind == "Board" && (x.FinalSummary.Contains("exceptionType=AgentModelJsonException") ||
                         x.FinalSummary.Contains("code=llm.response_invalid")) &&
@@ -642,12 +643,18 @@ public sealed class AgentCoordinationService(
             if (failed is null || failed.Status != AgentWorkStatus.DeadLetter) continue;
             var attempts = deliveries.Where(x => x.CausationId == failed.CausationId).Sum(x => x.AttemptCount);
             if (attempts >= 12) continue;
-            if (failed.LastError == AgentWorkInbox.DeadlineElapsedBeforeClaimReason)
+            var remaining = 3;
+            if (failed.LastError is AgentWorkInbox.DeadlineElapsedBeforeClaimReason or AgentWorkInbox.InterruptedTurnDeadline)
             {
-                // No lease means no agent action occurred. Preserve the expired receipt,
-                // and issue a fresh delivery only once its intended speaker is connected.
-                // An elapsed execution deadline after a claim is deliberately excluded.
-                if (failed.AttemptCount != 0 || failed.DeadlineAt > now ||
+                remaining = Math.Min(remaining, failed.MaximumAttempts) - failed.AttemptCount;
+                if (remaining <= 0 || failed.DeadlineAt > now) continue;
+                if (failed.AttemptCount > 0)
+                {
+                    // Older inboxes also used the pre-claim diagnostic after an expired lease.
+                    if (attempts != 1 || deliveries.Count != 1 ||
+                        !await InterruptedReadOnlyTurnAsync(session, failed, cancellationToken)) continue;
+                }
+                else if (failed.LastError != AgentWorkInbox.DeadlineElapsedBeforeClaimReason ||
                     await db.AgentWorkAttempts.AnyAsync(x => x.AgentWorkItemId == failed.Id, cancellationToken) ||
                     !await db.AgentRuntimeInstances.AnyAsync(x => x.AgentInstallationId == failed.AgentInstallationId &&
                         x.Status == AgentRuntimeStatus.Running && x.McpSessionEstablishedAt != null &&
@@ -755,10 +762,10 @@ public sealed class AgentCoordinationService(
                     (x.Id == session.InitiatorOrganizationUserId && x.AgentInstallationId == session.InitiatorInstallationId ||
                      x.Id == session.TargetOrganizationUserId && x.AgentInstallationId == session.TargetInstallationId), cancellationToken) != 2)
                 continue;
-            await ResumeAsync(session.OrganizationId, session.InitiatorOrganizationUserId, session.InitiatorInstallationId,
+            await ResumeCoreAsync(session.OrganizationId, session.InitiatorOrganizationUserId, session.InitiatorInstallationId,
                 new ResumeAgentCoordinationRequest(session.Id, session.Revision,
                     "Reassess recoverable execution failure after cooldown, preserving the pending speaker and transcript.",
-                    $"delivery-recovery:{failed.Id:N}"), cancellationToken);
+                    $"delivery-recovery:{failed.Id:N}"), remaining, cancellationToken);
             recovered++;
         }
         return recovered;
@@ -787,12 +794,16 @@ public sealed class AgentCoordinationService(
         return parts.Contains("retryable=true", StringComparer.Ordinal) && parts.Any(x =>
             x is "code=runtime.transport" or "code=runtime.rate_limited" or "code=runtime.timeout");
     }
-    public async Task<AgentCoordinationSession> ResumeAsync(
+    public Task<AgentCoordinationSession> ResumeAsync(
         Guid organizationId,
         Guid actorOrganizationUserId,
         Guid actorInstallationId,
         ResumeAgentCoordinationRequest request,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        ResumeCoreAsync(organizationId, actorOrganizationUserId, actorInstallationId, request, 3, cancellationToken);
+
+    private async Task<AgentCoordinationSession> ResumeCoreAsync(Guid organizationId, Guid actorOrganizationUserId,
+        Guid actorInstallationId, ResumeAgentCoordinationRequest request, int maximumAttempts, CancellationToken cancellationToken)
     {
         if (request.SessionId == Guid.Empty || string.IsNullOrWhiteSpace(request.Reason) ||
             string.IsNullOrWhiteSpace(request.IdempotencyKey))
@@ -843,11 +854,12 @@ public sealed class AgentCoordinationService(
         var speakerId = retryTarget ? session.TargetOrganizationUserId : session.InitiatorOrganizationUserId;
         var wasFailed = session.Status == DomainStatus.Failed;
         var now = DateTimeOffset.UtcNow;
-        if (wasFailed && session.SourceKind == "Board" &&
+        if (wasFailed && (failedDelivery?.LastError is AgentWorkInbox.InterruptedTurnDeadline or AgentWorkInbox.DeadlineElapsedBeforeClaimReason ||
+            session.SourceKind == "Board" &&
             (failedDelivery?.LastError?.StartsWith(InferenceAttributionRecovery.Denial, StringComparison.Ordinal) == true ||
              AgentWorkFailure.IsModelReplyFailure(session.FinalSummary) &&
              session.Turns.Any(t => t.Ordinal == 0 && t.SpeakerOrganizationUserId == session.InitiatorOrganizationUserId &&
-                (t.ArtifactType == WorkContributions.RequestType || t.ArtifactType == ScopedWorkRefinement.RequestType))))
+                (t.ArtifactType == WorkContributions.RequestType || t.ArtifactType == ScopedWorkRefinement.RequestType)))))
         {
             var prefix = $"coordination-failed:{session.Id:N}:";
             foreach (var notice in await db.UserNotifications.Where(n => n.OrganizationId == organizationId &&
@@ -866,7 +878,7 @@ public sealed class AgentCoordinationService(
         session.UpdatedAt = now;
         await db.SaveChangesAsync(cancellationToken);
         session.CurrentAgentWorkItemId = await EnqueueTurnAsync(
-            session, installationId, speakerId, cancellationToken, request.Reason.Trim());
+            session, installationId, speakerId, cancellationToken, request.Reason.Trim(), maximumAttempts);
         await db.SaveChangesAsync(cancellationToken);
         if (transaction is not null) await transaction.CommitAsync(cancellationToken);
         return await MapAsync(session, cancellationToken);
@@ -929,7 +941,7 @@ public sealed class AgentCoordinationService(
 
     private async Task<Guid> EnqueueTurnAsync(
         DomainSession session, Guid installationId, Guid currentUserId,
-        CancellationToken cancellationToken, string? recoveryReason = null)
+        CancellationToken cancellationToken, string? recoveryReason = null, int maximumAttempts = 3)
     {
         var request = await BuildTurnRequestAsync(session, currentUserId, cancellationToken);
         if (recoveryReason is not null)
@@ -958,7 +970,7 @@ public sealed class AgentCoordinationService(
             causationId: session.Turns.OrderByDescending(x => x.Ordinal).First().Id.ToString("D"),
             sourceType: "agent-coordination",
             sourceId: eventId.ToString("D"),
-            maximumAttempts: 3,
+            maximumAttempts: maximumAttempts,
             cancellationToken: cancellationToken);
         return work.Id;
     }

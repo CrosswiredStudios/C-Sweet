@@ -1,4 +1,4 @@
-﻿using System.Security.Cryptography;
+using System.Security.Cryptography;
 using System.Text.Json;
 using CSweet.Application.Setup;
 using CSweet.Application.Core;
@@ -71,7 +71,7 @@ public sealed class PluginOperationsCapabilityHandler(
                 : request.Capability == AgentOperatingStateRead
                 ? await ReadOperatingStateAsync(request, organizationId, installationId, cancellationToken)
                 : request.Capability == AgentOperatingStateWrite
-                    ? await WriteOperatingStateAsync(request, organizationId, installationId, cancellationToken)
+                    ? await WriteOperatingStateAsync(request, organizationId, installationId, session.RuntimeInstanceId, cancellationToken)
                 : request.Capability == ManagedAction
                     ? Failure(request.RequestId, PlatformCapabilityErrorCode.Denied,
                         "Caller-defined action authorization is unavailable. Use a declared connector operation and an exact approved action.")
@@ -118,11 +118,21 @@ public sealed class PluginOperationsCapabilityHandler(
         RequestCapability request,
         Guid organizationId,
         Guid installationId,
+        string runtimeId,
         CancellationToken cancellationToken)
     {
         var input = JsonSerializer.Deserialize<AgentOperatingStateWriteRequest>(request.Payload.Span, JsonOptions)
             ?? throw new JsonException("The operating-state write payload is empty.");
         AgentOperatingStateValidation.Validate(input);
+        if (input.StateKey == RuntimeChecks.StateKey &&
+            (!Guid.TryParse(runtimeId, out var instance) || input.SchemaId != RuntimeChecks.Schema ||
+             input.SchemaVersion != 1 || input.Status != "Active" ||
+             input.Payload.Deserialize<RuntimeChecks>(JsonOptions)?.Matches(instance) != true ||
+             !await db.AgentRuntimeInstances.AsNoTracking().AnyAsync(x => x.Id == instance &&
+                 x.AgentInstallationId == installationId && x.DeliveryBuildId == null &&
+                 x.Status == AgentRuntimeStatus.Running, cancellationToken)))
+            return Failure(request.RequestId, PlatformCapabilityErrorCode.Denied,
+                "Worker checks must describe the connected installation's running instance.");
         var content = MutationContent.Digest(new { input.SchemaId, input.SchemaVersion, input.Status,
             input.SourceRevisions, input.ConditionCodes, input.DecisionFingerprint, input.OpenCommitmentCorrelations, input.Payload });
         var resource = "agent-state:" + MutationContent.Digest(input.StateKey);
@@ -200,7 +210,7 @@ public sealed class PluginOperationsCapabilityHandler(
         return Success(request.RequestId, ToOperatingStateResponse(state));
     }
 
-    private static AgentOperatingStateResponse ToOperatingStateResponse(PluginOperationalState state)
+    internal static AgentOperatingStateResponse ToOperatingStateResponse(PluginOperationalState state)
     {
         var stored = JsonSerializer.Deserialize<StoredAgentOperatingState>(state.PayloadJson, JsonOptions)
             ?? throw new InvalidOperationException("The persisted operating state is invalid.");

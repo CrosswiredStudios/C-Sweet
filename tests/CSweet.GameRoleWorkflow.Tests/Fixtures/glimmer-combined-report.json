@@ -1,0 +1,56 @@
+{
+  "author": {
+    "rationale": "Publish the November 2026 operational status from the authenticated export covering all of November, reporting feed availability and the verified empty change list as zero changes, while preserving the independently verified October 2026 result without using it to establish November's count.",
+    "amendments": [],
+    "increments": [
+      {
+        "kind": "Task",
+        "title": "Publish November 2026 operational status in ledger/status.md",
+        "description": "Update ledger/status.md with the November 2026 operational status based on the authenticated export covering all of November 2026. Report that the feed is available and that the verified number of changes is 0, because the authenticated export's change list is empty. Preserve the accepted October 2026 result unchanged and do not use it to establish November's count.",
+        "roleKey": "game-engineer",
+        "acceptanceCriteria": [
+          "ledger/status.md contains a November 2026 operational status entry stating the feed is available",
+          "ledger/status.md states the verified November 2026 number of changes is 0, grounded in the authenticated export covering all of November 2026 with an empty change list",
+          "The accepted October 2026 result in ledger/status.md is preserved unchanged and is not presented as evidence for November's count"
+        ],
+        "plannedEdits": [
+          "ledger/status.md"
+        ],
+        "verifications": [],
+        "dependsOn": []
+      }
+    ],
+    "coverage": [
+      {
+        "kind": "next",
+        "indexes": [
+          0
+        ],
+        "reason": "The November operations status is missing; the new increment publishes it in ledger/status.md from the authenticated November export, reporting availability and zero verified changes while preserving October."
+      }
+    ]
+  },
+  "review": {
+    "reason": "The draft matches the approved source: it publishes the November 2026 operational status in ledger/status.md from the authenticated export covering all of November, reports feed availability and a verified count of 0 from the empty change list, and preserves the accepted October 2026 result without using it to establish November's count. The single executable Task has testable quality-stage independent-review criteria covering all required elements, correct Epic/Story/Task parentage, and no duplication of existing completed October work or new scope.",
+    "withinApprovedScope": true,
+    "results": [
+      {
+        "statement": "Publish the November 2026 operational status in ledger/status.md, reporting that the feed is available and the verified number of changes is 0 based on the authenticated export covering all of November 2026 with an empty change list, while preserving the accepted October 2026 result unchanged and not using it to establish November's count.",
+        "sourceIndexes": [
+          1,
+          0
+        ],
+        "assignmentIndexes": [
+          2
+        ],
+        "separateReview": false,
+        "existingIndexes": [
+          0
+        ]
+      }
+    ],
+    "waiting": []
+  },
+  "calculation": "# Circulation Research\n\n- May: 82 loans\n- June: 97 loans\n\nIncrease from May to June: 97 - 82 = 15\n\nSource: desk log",
+  "research": "# Circulation Research\n\n- May loan count: 82\n- June loan count: 97\n- Increase from May to June: 15 (97 - 82)\n\nSource: desk log"
+}

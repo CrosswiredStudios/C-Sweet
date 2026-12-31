@@ -29,7 +29,11 @@ public sealed record CurrentActivityRelatedWork(string Key, string Title, string
     Guid? BoardId, Guid? WorkItemId, Guid? PersonalBoardOwnerId = null, Guid? ProjectId = null);
 
 public sealed record CurrentActivityGeneration(Guid ModelRunId, double TokensPerSecond,
-    bool IsEstimated, DateTimeOffset ObservedAt);
+    bool IsEstimated, DateTimeOffset ObservedAt)
+{
+    public static readonly TimeSpan MinimumInterval = TimeSpan.FromSeconds(1);
+    public static readonly TimeSpan MaximumAge = TimeSpan.FromSeconds(15);
+}
 
 public sealed record CurrentActivityCompute(string Phase, string Status, int RecentCompletedOperations,
     DateTimeOffset ObservedAt, DateTimeOffset? ResumeAt, string SourceCommitSha);

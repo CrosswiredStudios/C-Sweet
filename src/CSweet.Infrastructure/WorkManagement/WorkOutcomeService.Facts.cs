@@ -59,10 +59,18 @@ public sealed partial class WorkOutcomeService
         {
             var docs = await db.ArtifactRevisions.AsNoTracking().Where(r => r.OrganizationId == org && revisions.Contains(r.Id) &&
                 r.Artifact!.OrganizationId == org && r.Artifact.WorkstreamId == project.Id && r.Artifact.ArchivedAt == null &&
-                r.Artifact.AcceptedRevisionId == r.Id && r.Status == ArtifactRevisionStatus.Accepted)
-                .Select(r => new { r.Id, r.ArtifactId, r.ContentSha256, r.CreatedByOrganizationUserId }).ToArrayAsync(ct);
+                (r.Artifact.AcceptedRevisionId == r.Id && r.Status == ArtifactRevisionStatus.Accepted ||
+                 r.Artifact.SubmittedRevisionId == r.Id && r.Artifact.LatestRevisionId == r.Id &&
+                 r.Artifact.DocumentStatus == ArtifactDocumentStatus.InReview && r.Status == ArtifactRevisionStatus.Submitted))
+                .Select(r => new { r.Id, r.ArtifactId, r.ContentSha256, r.CreatedByOrganizationUserId, r.Status }).ToArrayAsync(ct);
             foreach (var doc in docs)
-                result.Documents[new(doc.ArtifactId, doc.Id, doc.ContentSha256)] = doc.CreatedByOrganizationUserId;
+            {
+                var reference = new WorkApprovedSource(doc.ArtifactId, doc.Id, doc.ContentSha256);
+                if (doc.Status == ArtifactRevisionStatus.Accepted)
+                    result.Documents[reference] = doc.CreatedByOrganizationUserId;
+                else
+                    result.PendingDocuments.Add(reference);
+            }
         }
         return result;
     }
@@ -82,6 +90,7 @@ public sealed partial class WorkOutcomeService
         public readonly Dictionary<Guid, (WorkTaskStatus Status, Guid? Worker)> Items = [];
         public readonly HashSet<Guid> Proposals = [];
         public readonly Dictionary<WorkApprovedSource, Guid?> Documents = [];
+        public readonly HashSet<WorkApprovedSource> PendingDocuments = [];
 
         public Binding Bind(Scope scope, Requirement row, WorkOutcomeCoverage link, HashSet<string> errors)
         {

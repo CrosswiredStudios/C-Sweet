@@ -185,8 +185,7 @@ internal sealed class FirstSprintModel(bool dependencies)
         {
             if (PlanningCheck is not { } check)
             {
-                const string boundary = " Project data: ";
-                using var inputs = JsonDocument.Parse(questionReview[(questionReview.IndexOf(boundary, StringComparison.Ordinal) + boundary.Length)..]);
+                using var inputs = JsonDocument.Parse(messages.Single(m => m.StartsWith("{\"reviewingOpenDecisions\"", StringComparison.Ordinal)));
                 return new { questions = inputs.RootElement.GetProperty("questions").EnumerateArray().Select(q => new {
                     index = q.GetProperty("index").GetInt32(), disposition = "resolved",
                     reason = "The recorded direction stays within the accepted scope.",

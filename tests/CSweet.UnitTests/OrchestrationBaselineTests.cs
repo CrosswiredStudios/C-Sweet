@@ -257,7 +257,8 @@ public sealed class OrchestrationBaselineTests
             Assert.Equal(scoreRevision.Value, score.WorkItem!.Revision);
             var child = items.Single(x => x.Id == waiting.Id);
             Assert.Equal(WorkItemExecutionStatus.Pending, child.Status);
-            Assert.Contains("PADDLE-2", child.WorkItem!.BlockReason);
+            Assert.Null(child.WorkItem!.BlockReason);
+            Assert.Contains("PADDLE-2", child.WorkItem.WaitingReason);
             var faults = await db.WorkOrchestrationEvents.Where(e => e.EventType == "stage.faulted").ToArrayAsync();
             if (exit == "ready")
             {
@@ -364,6 +365,7 @@ public sealed class OrchestrationBaselineTests
             {
                 Assert.Contains("BRICK-0", i.WorkItem!.BlockReason);
                 Assert.Contains("board manager", i.WorkItem.BlockReason);
+                Assert.Null(i.WorkItem.WaitingReason);
             });
             Assert.Empty(log.Failures);
             Assert.Empty(await db.WorkOrchestrationEvents.ToArrayAsync());

@@ -263,7 +263,7 @@ public sealed partial class WorkOrchestrator
                 break;
             case Step.Readiness:
                 await ReconcileInputsAsync(run, policy, now, ct, item.Id);
-                RefreshPrerequisites(run, item, stage, now);
+                await RefreshPrerequisitesAsync(run, policy, item, stage, now, ct);
                 break;
             case Step.Dispatch:
                 if (!IsDispatchable(stage) || item.Status != WorkItemExecutionStatus.Pending || !DependenciesComplete(item, run.Items)) break;

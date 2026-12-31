@@ -1,11 +1,94 @@
+using System.ClientModel;
+using System.ClientModel.Primitives;
+using System.Net;
+using System.Text;
+using System.Text.Json;
+using CSweet.AgentHost.Broker;
 using CSweet.Contracts.Realtime;
 using CSweet.Domain.Setup;
+using CSweet.Infrastructure.Llm;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.AI;
+using OpenAI;
 
 namespace CSweet.UnitTests;
 
 public sealed partial class CurrentActivityTests
 {
+    [Theory]
+    [InlineData(LlmProviderType.Vllm, true)]
+    [InlineData(LlmProviderType.Custom, true)]
+    [InlineData(LlmProviderType.OpenAiCompatible, false)]
+    public async Task ActivityUsesStreamedEngineDeltasBeforeTheSingleAccountingReceipt(
+        LlmProviderType provider, bool liveCounts)
+    {
+        var clock = new GenerationTime(DateTimeOffset.UtcNow);
+        await using var f = new Fixture(clock);
+        await f.SeedAsync();
+        var id = await f.RunAsync(f.Attempt.Id, f.Ticket.Id);
+        var run = await f.Db.AgentRunLogs.SingleAsync(x => x.Id == id);
+        run.AgentWorkItemId = f.Attempt.AgentWorkItemId;
+        var tracker = new ModelGenerationTracker(run);
+        var transport = new GenerationStream(liveCounts);
+        using var http = new HttpClient(transport);
+        var sdk = new OpenAI.Chat.ChatClient("model", new ApiKeyCredential("test"),
+            new OpenAIClientOptions { Endpoint = new("https://provider.invalid/v1/"), Transport = new HttpClientPipelineTransport(http) });
+        using var client = OpenAiCompatibleLlmProviderFactory.AdaptChatClient(sdk,
+            route: new ReasoningRoute(provider, "model", new(), null));
+        using var dispatch = new ProviderDispatchScope(null);
+        var receipts = new List<UsageContent>();
+        var inspected = false;
+        await foreach (var update in client.GetStreamingResponseAsync([new(ChatRole.User, "task")]))
+        {
+            if (update.Text.StartsWith('b')) clock.Now = clock.Now.AddSeconds(2);
+            tracker.Observe(update, clock.Now, dispatch.Generation);
+            receipts.AddRange(update.Contents.OfType<UsageContent>());
+            if (!update.Text.StartsWith('b')) continue;
+            Assert.Empty(receipts);
+            await f.Db.SaveChangesAsync();
+            var activity = Assert.Single((await f.Service.ReadAsync(f.Org, f.User)).Items);
+            Assert.NotNull(activity.Generation);
+            Assert.Equal(!liveCounts, activity.Generation.IsEstimated);
+            Assert.Equal(liveCounts ? 250d : 320d, activity.Generation.TokensPerSecond);
+            inspected = true;
+        }
+        Assert.True(inspected);
+        Assert.Equal(600, Assert.Single(receipts).Details.OutputTokenCount);
+        Assert.Null(run.GenerationObservedAt);
+        Assert.Equal(provider == LlmProviderType.Vllm, transport.ContinuousUsage);
+    }
+
+    private sealed class GenerationStream(bool liveCounts) : HttpMessageHandler
+    {
+        public bool ContinuousUsage { get; private set; }
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            var body = JsonSerializer.Deserialize<JsonElement>(await request.Content!.ReadAsStringAsync(token));
+            var options = body.GetProperty("stream_options");
+            Assert.True(options.GetProperty("include_usage").GetBoolean());
+            ContinuousUsage = options.TryGetProperty("continuous_usage_stats", out var value) && value.GetBoolean();
+            string Frame(char content, int count) => JsonSerializer.Serialize(new
+            {
+                id = "run", @object = "chat.completion.chunk", created = 1, model = "model",
+                choices = new[] { new { index = 0, delta = new { role = "assistant", content = new string(content, 1280) } } },
+                usage = liveCounts ? new { prompt_tokens = 10, completion_tokens = count, total_tokens = count + 10 } : null
+            });
+            var events = $$$"""
+                data: {{{Frame('a', 100)}}}
+
+                data: {{{Frame('b', 600)}}}
+
+                data: {"id":"run","object":"chat.completion.chunk","created":1,"model":"model","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}
+
+                data: {"id":"run","object":"chat.completion.chunk","created":1,"model":"model","choices":[],"usage":{"prompt_tokens":10,"completion_tokens":600,"total_tokens":610}}
+
+                data: [DONE]
+
+                """;
+            return new(HttpStatusCode.OK) { Content = new StringContent(events, Encoding.UTF8, "text/event-stream") };
+        }
+    }
+
     private static async Task<AgentRunLog> GeneratingRunAsync(Fixture f)
     {
         var id = await f.RunAsync(f.Attempt.Id, f.Ticket.Id);

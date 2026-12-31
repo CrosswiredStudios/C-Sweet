@@ -37,25 +37,72 @@ public sealed class ModelGenerationTrackerTests
         tracker.Observe(Usage(20), Start.AddSeconds(3));
         tracker.Observe(Usage(-1), Start.AddSeconds(4));
         tracker.Observe(Usage(10), Start.AddSeconds(5));
-        Assert.Equal(Start.AddSeconds(2), run.GenerationObservedAt);
-        Assert.Equal(20d, run.GenerationOutputTokens);
+        Assert.Null(run.GenerationObservedAt); // Only a baseline, no measured interval.
+        Assert.Null(run.GenerationOutputTokens);
+        Assert.Null(run.GenerationIsEstimated);
+    }
+
+    [Fact]
+    public void ACounterWithoutAMeasurableIntervalDoesNotSuppressTheTextFallback()
+    {
+        var run = new AgentRunLog();
+        var tracker = new ModelGenerationTracker(run);
+        tracker.Observe(Usage(0), Start.AddSeconds(-5));
+        tracker.Observe(Text("abcd"), Start);
+        tracker.Observe(Usage(80), Start.AddSeconds(1));
+        tracker.Observe(Usage(80), Start.AddSeconds(2));
+        tracker.Observe(Text("efgh"), Start.AddSeconds(3));
+        Assert.Equal(Start, run.GenerationStartedAt);
+        Assert.Equal(2d, run.GenerationOutputTokens);
+        Assert.True(run.GenerationIsEstimated);
+        tracker.Observe(Usage(830), Start.AddSeconds(4));
+        Assert.Equal(750d, run.GenerationOutputTokens);
+        Assert.Equal(Start.AddSeconds(1), run.GenerationStartedAt);
         Assert.False(run.GenerationIsEstimated);
     }
 
     [Fact]
-    public void ProviderCountsAreCumulativeAndOnlyApplyToTheCurrentObservation()
+    public void ProviderRateUsesDeltasAndSurvivesTextBetweenSamplesUntilStale()
     {
         var run = new AgentRunLog(); var tracker = new ModelGenerationTracker(run);
         tracker.Observe(Text("abcdefgh"), Start);
         tracker.Observe(Usage(100), Start.AddSeconds(2));
         tracker.Observe(Usage(150), Start.AddSeconds(3));
-        Assert.Equal(150d, run.GenerationOutputTokens); // Not 100 + 150.
+        Assert.Equal(Start.AddSeconds(2), run.GenerationStartedAt);
+        Assert.Equal(50d, run.GenerationOutputTokens);
         Assert.False(run.GenerationIsEstimated);
         tracker.Observe(Text("ijkl"), Start.AddSeconds(4));
-        Assert.Equal(3d, run.GenerationOutputTokens);
-        Assert.True(run.GenerationIsEstimated);
+        Assert.Equal(50d, run.GenerationOutputTokens);
+        Assert.Equal(Start.AddSeconds(3), run.GenerationObservedAt);
+        Assert.False(run.GenerationIsEstimated);
         tracker.Observe(Usage(200), Start.AddSeconds(5));
+        Assert.Equal(100d, run.GenerationOutputTokens);
+        tracker.Observe(Usage(200), Start.AddSeconds(12));
+        tracker.Observe(Usage(150), Start.AddSeconds(13));
+        Assert.Equal(Start.AddSeconds(5), run.GenerationObservedAt);
+        tracker.Observe(Text("mnop"), Start.AddSeconds(20));
+        Assert.Equal(Start, run.GenerationStartedAt);
+        Assert.Equal(4d, run.GenerationOutputTokens);
+        Assert.True(run.GenerationIsEstimated);
+        tracker.Observe(Usage(300), Start.AddSeconds(21));
         Assert.Equal(200d, run.GenerationOutputTokens);
+        Assert.Equal(Start.AddSeconds(2), run.GenerationStartedAt);
+        Assert.False(run.GenerationIsEstimated);
+    }
+
+    [Fact]
+    public void CorrectiveResponseResetsClockAndIgnoresCombinedUsage()
+    {
+        var run = new AgentRunLog();
+        var tracker = new ModelGenerationTracker(run);
+        tracker.Observe(Text("first"), Start, (0, 600));
+        tracker.Observe(new() { FinishReason = ChatFinishReason.Stop }, Start.AddSeconds(1), (0, 700));
+        tracker.Observe(Text("new"), Start.AddSeconds(4), (1, 5));
+        tracker.Observe(Text("answer"), Start.AddSeconds(6), (1, 505));
+        tracker.Observe(Usage(1205), Start.AddSeconds(7), (1, null));
+        Assert.Equal(Start.AddSeconds(4), run.GenerationStartedAt);
+        Assert.Equal(Start.AddSeconds(6), run.GenerationObservedAt);
+        Assert.Equal(500d, run.GenerationOutputTokens);
         Assert.False(run.GenerationIsEstimated);
     }
 
@@ -91,6 +138,6 @@ public sealed class ModelGenerationTrackerTests
         a.Observe(Usage(2000), Start.AddSeconds(21));
         Assert.Equal(Start.AddSeconds(20), second.GenerationStartedAt);
         Assert.Equal(1d, second.GenerationOutputTokens);
-        Assert.Equal(2000d, first.GenerationOutputTokens);
+        Assert.Equal(1000d, first.GenerationOutputTokens);
     }
 }

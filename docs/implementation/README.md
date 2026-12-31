@@ -27,6 +27,11 @@ and Projects. Owners assign or hire a manager to lead planning and import existi
 
 [Project pipelines and QA deployments](./project-pipelines.md) covers setup, merge triggers, reservations, demo access, and recovery.
 
+[Developing C-Sweet on existing GitHub repositories](github-development/README.md)
+proposes a first agent-authored pull request on the public platform repository,
+selective workspaces, verified .NET builds and coordinated changes across repositories.
+It includes the delivery design, recovery tests and rollout criteria.
+
 [Agent-managed environments and build pipelines](agent-managed-builds/README.md) plans removal
 of the toolchain plugin requirement. It covers project-owned setup, generic compute jobs,
 exact-candidate review, staged migration and retirement of certified recipe dispatch.
@@ -64,6 +69,10 @@ execution costs, context compaction and bounded concurrent reads. This is a prop
 
 [Agent interoperability](agent-interoperability.md) covers explicit handoffs, independent
 participants, draft correction, and checks for assumptions about another agent's wording.
+
+[Memory implementation plan and test suite](memory/README.md) starts with a runnable baseline
+across the store, Headquarters and AgentTestHost. It maps the challenge catalogue, production
+changes, agent packages and recovery checks to the existing memory register.
 
 [Automatic agent memory and work recovery](features/automatic-agent-continuity-and-recovery.md)
 proposes SDK-owned continuity, automatic journals, connected work history, shared memory prompt
@@ -261,7 +270,8 @@ Current onboarding: [Personal Assistant and repository business onboarding](feat
 
 - [Project approval review](features/project-approval-review.md) - human-readable project proposals, inline Communications approval tools, exact decision binding and history.
 
-- [Memory System Implementation](./features/memory-system-implementation.md) - **current remaining-work plan**. Starts from the implemented runtime recovery, correction integrity and shared-correction writers; identifies repository/package alignment, then defines 21 remaining work packages across correctness/lifecycle/release acceptance, unified context/reconciliation/operator controls, and evaluated delivery/semantic/summary features. Use its register, dependencies and completion criteria for new work.
+- [Memory implementation plan](memory/README.md) starts with the [baseline runner](memory/harness.md) and [challenge catalogue](memory/challenges.md). Follow the [phases](memory/phases.md) and [agent rollout](memory/rollout.md) for delivery and recovery.
+- [Memory System Implementation](./features/memory-system-implementation.md) retains the 21 work packages, dependencies, status and acceptance evidence. Use the phased plan above for the proposed delivery sequence.
 - [Employee Memory workspace](./features/employee-memory-workspace.md) - embedded Learning Journal, browsing and graph views, preserved review/privacy/recovery tools, and bounded activity aggregation.
 - [Agent memory hardening](./features/agent-memory-hardening.md) - historical assessment and implementation evidence. Superseded as the active backlog by **Memory System Implementation**; older checkpoints and handoff instructions may describe behavior or versions since changed.
 - [Uniform provider responses](./features/provider-response-compatibility.md) - shared
@@ -326,6 +336,10 @@ Cross-cutting features are documented as a phased series in their own folder:
 - [Orchestration and work management refactoring plan](./features/work-management/orchestration-refactoring-plan.md)
   proposes how to track the original request through verified delivery, recover existing work
   and qualify workflow changes before release.
+- [Outcome-driven orchestration](./features/work-management/orchestration-extensibility-plan.md)
+  maps the original ten recommendations to seven phases of remaining P9 work. The
+  [Agent Test Harness plan](./features/work-management/orchestration-extensibility-tests.md)
+  defines cross-domain controls, live trials and the evidence required to advance each phase.
 - [Hiring suggestion lifecycle](./features/hiring-suggestion-lifecycle.md) - one actionable hiring
   suggestion per conversation, with created/completed/cancelled/superseded states, withdraw cascade,
   and owner-directed replacement semantics.

@@ -14,6 +14,87 @@ public sealed partial class ExecutiveDecisionServiceTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task OwnerLinksAndRequesterWithdrawalRespectExactVersionsAndHumanAnswers(bool answered)
+    {
+        await using var db = CreateDb();
+        var setup = await SeedAsync(db);
+        var org = setup.OrganizationId;
+        var agent = await db.CoreOrganizationUsers.SingleAsync(x => x.AgentInstallationId == setup.InstallationId);
+        var project = Guid.NewGuid();
+        db.Workstreams.Add(new() { Id = project, OrganizationId = org, Name = "Proposal", AccountableManagerOrganizationUserId = agent.Id });
+        var hash = new string('a', 64);
+        ArtifactRevision AddVersion(Guid scope, string name, string digest, bool approved)
+        {
+            var revision = new ArtifactRevision { Id = Guid.NewGuid(), ArtifactId = Guid.NewGuid(), OrganizationId = org,
+                Number = 1, ContentSha256 = digest, Status = approved ? ArtifactRevisionStatus.Accepted : ArtifactRevisionStatus.Draft };
+            db.CoreArtifacts.Add(new() { Id = revision.ArtifactId, OrganizationId = org, WorkstreamId = scope,
+                Title = name, LatestRevisionId = revision.Id, AcceptedRevisionId = approved ? revision.Id : null });
+            db.ArtifactRevisions.Add(revision);
+            return revision;
+        }
+        var pitch = AddVersion(project, "Proposal", hash, true);
+        if (answered)
+        {
+            db.CoreArtifacts.Local.Single(x => x.Id == pitch.ArtifactId).WorkstreamId = null;
+            db.WorkstreamGates.Add(new() { Id = Guid.NewGuid(), WorkstreamId = project, OrganizationId = org,
+                Status = W.WorkstreamGateStatuses.Approved, EvidenceJson = JsonSerializer.Serialize(new[] {
+                    new W.EvidenceReference("artifact", pitch.ArtifactId, pitch.Id, hash, "proposal", "Accepted") }) });
+        }
+        var draft = AddVersion(project, "Brief", new string('b', 64), false);
+        AddVersion(Guid.NewGuid(), "Different project", hash, true);
+        var source = new WorkstreamDecisionRecord {
+            Id = Guid.NewGuid(), OrganizationId = org, WorkstreamId = project, Revision = 1,
+            RequestedByInstallationId = setup.InstallationId, RequestedByOrganizationUserId = agent.Id,
+            Summary = $"Is this proposal approved (digest {hash})?", Status = "Pending",
+            EvidenceJson = JsonSerializer.Serialize(new[] { new W.EvidenceReference("artifact", draft.ArtifactId, draft.Id, draft.ContentSha256, "plan", "Draft") }),
+            OptionsJson = JsonSerializer.Serialize(new[] { new W.DecisionOption("wait", "Wait", "Pause planning"),
+                new W.DecisionOption("plan", "Plan", "Start planning") }), RecommendedOptionId = "plan"
+        };
+        db.Add(source);
+        await db.SaveChangesAsync();
+        var turns = new ChatTurnService(db);
+        var decisions = new ExecutiveDecisionService(db, turns);
+        var hub = new CommunicationHubService(db, new TestAuditEventWriter(), turns, decisions);
+        await CSweet.AgentHost.Broker.WorkstreamDecisionChatReview.PresentAsync(db, hub, decisions, source, default);
+        var pending = Assert.Single(await decisions.ListPendingForUserAsync(org, setup.OwnerId));
+        Assert.Equal(new[] { pitch.Id, draft.Id }, pending.Decision.Documents.Select(d => d.RevisionId));
+        Assert.Empty(Assert.Single(await decisions.ListForMessagesAsync(org, setup.ConversationId)).Value.Documents);
+        AddVersion(project, "Ambiguous", hash, true);
+        await db.SaveChangesAsync();
+        Assert.Equal(draft.Id, Assert.Single(Assert.Single(await decisions.ListPendingForUserAsync(org, setup.OwnerId)).Decision.Documents).RevisionId);
+
+        var handler = new CSweet.AgentHost.Broker.WorkstreamGovernanceCapabilityHandler(db, new TestAuditEventWriter(), new(db), TimeProvider.System);
+        const string capability = W.DecisionCapabilityNames.RequestV1;
+        async Task<bool> Withdraw(long revision, Guid id)
+        {
+            var session = new CSweet.AgentHost.Broker.AgentSession("session", "planner", setup.InstallationId.ToString(), org.ToString(), "runtime", "tick",
+                new CSweet.AgentHost.Broker.AuthorizedAgentGrant(new HashSet<string>(), new HashSet<string>(), new HashSet<string> { capability }, 1));
+            var wire = JsonSerializer.SerializeToElement(new W.WithdrawDecisionRequest(id, revision, "Approval already recorded."), JsonSerializerOptions.Web);
+            CSweet.AgentHost.Broker.JsonSchemaValidator.Validate(wire, Assert.Single(new CSweet.AgentHost.Broker.McpToolCatalog([]).List(new HashSet<string> { capability })).InputSchema);
+            await foreach (var result in handler.HandleAsync(session, new() { RequestId = Guid.NewGuid().ToString(), Capability = capability,
+                Payload = CSweet.AgentHost.Broker.JsonPayload.From(JsonSerializer.SerializeToUtf8Bytes(wire)) }, default)) return result.Succeeded;
+            throw new InvalidOperationException();
+        }
+        Assert.False(await Withdraw(2, source.Id));
+        Assert.False(await Withdraw(1, Guid.NewGuid()));
+        if (answered)
+            Assert.True((await decisions.AnswerAsync(org, setup.ConversationId, pending.Decision.Id, setup.OwnerId, new("wait", null, "human"))).Succeeded);
+        Assert.Equal(!answered, await Withdraw(1, source.Id));
+        db.ChangeTracker.Clear();
+        Assert.Equal(!answered, await Withdraw(1, source.Id));
+        var actual = await db.WorkstreamDecisions.SingleAsync();
+        Assert.Equal(answered ? "Decided" : "Cancelled", actual.Status);
+        Assert.Equal(answered ? "wait" : null, actual.SelectedOptionId);
+        Assert.Equal(2, actual.Revision);
+        Assert.Equal(answered ? 0 : 1, await db.AgentPlatformEventOutbox.CountAsync(x => x.EventType == W.WorkstreamEventNames.DecisionWithdrawnV1));
+        Assert.Equal(answered ? 1 : 0, await db.AgentPlatformEventOutbox.CountAsync(x => x.EventType == W.WorkstreamEventNames.DecisionDecidedV1));
+        Assert.Empty(await decisions.ListPendingForUserAsync(org, setup.OwnerId));
+        if (!answered) Assert.Equal(ExecutiveDecisionStatus.Cancelled, (await db.ExecutiveDecisions.SingleAsync()).Status);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task DecisionCardsAndOwnerRepliesPreserveFullAuthoredText(bool linked)
     {
         await using var db = CreateDb(); var setup = await SeedAsync(db);

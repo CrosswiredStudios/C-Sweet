@@ -533,3 +533,13 @@ The complete isolated `-IncludePostgres` run `b9905406967544ba8056770d22547f4d` 
 The five new deterministic agent harness cases are `P8_final_review_binds_the_full_request_after_restart` (four cases across two reviewers and both verdicts) and `P8_managed_acceptance_uses_the_same_proof_as_direct_completion` (one case). They verify the worker lease, actual returned review, blocked versus accepted outcomes, restart, replay and retained work. The platform suites include five hierarchical PostgreSQL tests, three fresh planning PostgreSQL tests, one correction rollback test, four planning lifecycle cases, seven deferred evidence cases and fifteen work outcome cases. The lifecycle regression distinguishes late findings, expired and replaced decisions, unavailable inspections and revoked proof. The concurrent completion regression requires one receipt and notification.
 
 Supplementary runs passed all 40 deterministic `ProjectLifecycleJourneyTests`, 275 QA tests and 1,130 SDK tests. The SDK's four opt-in checks ran in the live suite. These runs overlap the phase gate and are reported separately. This evidence covers isolated fixtures and one model. The running company was not changed.
+
+## P9 regression and adoption boundary
+
+See [P9 adoption and recovery](orchestration-adoption.md) for the verified releases, read-only upgrade preview, PostgreSQL restore rehearsal, sequential model comparison and T11–T15 evidence ledger.
+
+The game workflow runner compares test discovery and execution by full name and checks the loaded assemblies across shards. The frozen P9 game sample had 309 rows. All 255 standard rows passed. The other 54 were declared opt-in. The additional package-consumer test covers twelve methods with 37 cases, including the 20 previously failing rows. The two reported sets overlap.
+
+The expanded Glimmer sample passed 31 live checks three times on one candidate. Each run covered five QA, four SDK and 22 workflow cases. Both saved planning scenarios reached Sprint 3 with the prior 24 work records and 19 findings preserved. This measures planning, handoff, review and recovery on an isolated harness. It does not constitute a completed business delivery or permission to update an installed agent.
+
+Preserve the preceding failures in the run review. They included a deferred approval treated as resolved, early commissioning of unrelated work, a QA adapter that rejected a valid multi-tool reply, a synthetic setup that omitted discussion and planning, and PostgreSQL checkpoint timeouts under load. Do not count the earlier 30-case runs as repetitions of the expanded candidate. Keep failures, skipped cases and untested combinations visible when reviewing the pilot.

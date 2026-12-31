@@ -302,8 +302,12 @@ public sealed partial class ProjectHealthService
         }
         db.ProjectIncidentReceipts.Add(new() { IncidentId = incident.Id, ActorId = actor, IdempotencyKey = request.IdempotencyKey,
             RequestHash = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(request, Json))) });
-        incident.Revision++;
-        await NotifyAsync(incident, token);
+        // RetainManagerRecoveryAsync owns the revision and any required handoff.
+        if (incident.Revision == request.ExpectedRevision)
+        {
+            incident.Revision++;
+            await NotifyAsync(incident, token);
+        }
         await db.SaveChangesAsync(token);
         return Map(incident);
     }

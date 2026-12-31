@@ -65,6 +65,9 @@ internal sealed class ProviderResponseContractChatClient(IChatClient inner, bool
             foreach (var update in response!.ToChatResponseUpdates()) yield return update;
             yield break;
         }
+        // A consumer can resume the iterator in a different execution context.
+        // Keep the original stream's telemetry destination across yields.
+        var dispatch = ProviderDispatchScope.Active;
         var history = messages.ToList();
         UsageDetails? priorUsage = null;
         for (var attempt = 0; ; attempt++)
@@ -86,6 +89,9 @@ internal sealed class ProviderResponseContractChatClient(IChatClient inner, bool
                 // Hold the last cumulative usage snapshot until the response is classified.
                 // Emit one total for the logical request, avoiding double counting by consumers.
                 var usages = update.Contents.OfType<UsageContent>().ToArray();
+                // Observe the physical response before stripping usage. The aggregate
+                // below can cover two generations and is only for accounting.
+                if (dispatch is not null) dispatch.Generation = (attempt, usages.LastOrDefault()?.Details.OutputTokenCount);
                 if (usages.Length > 0)
                 {
                     attemptUsage = usages[^1].Details;

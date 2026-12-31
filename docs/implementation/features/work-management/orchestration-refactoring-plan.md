@@ -438,6 +438,8 @@ Build on the [interoperability guidance](../../agent-interoperability.md). The f
 
 Start each candidate with the [P0 baseline and regression gate](orchestration-baseline.md). It records the known defects, their controls and the distinction between a reproduced failure and a verified repair.
 
+For the remaining P9 work, follow the proposed [seven-phase outcome-driven implementation plan](orchestration-extensibility-plan.md#implementation-sequence). Start with the relationships among obligations, findings, assignments and resource claims. Verify each phase in the [Agent Test Harness](orchestration-extensibility-tests.md#how-each-phase-is-tested) before advancing. Compare execution architectures against the same business outcomes before choosing what to retain or replace. The release criteria in section 12 still apply.
+
 Each unit includes implementation, migration where needed, tests, diagnostics and a documented way to disable new behavior safely. The lead column identifies engineering responsibility. The autonomous business still chooses its own team and work sequence. Estimate effort after P0 identifies affected consumers and retained versions.
 
 | Unit | Lead and work | Depends on | Demonstration required before enabling |

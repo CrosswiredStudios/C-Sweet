@@ -65,6 +65,7 @@ public sealed partial class AgentWorkInbox(
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     public static readonly TimeSpan LeaseDuration = TimeSpan.FromMinutes(3);
     internal const string DeadlineElapsedBeforeClaimReason = "The work deadline elapsed before the item could be claimed.";
+    internal const string InterruptedTurnDeadline = "The collaboration lease expired and the deadline passed before another attempt.";
     internal const string PriorRuntimeLeaseExpired = "The prior runtime lease expired.";
     internal const string LeaseExpiredError = "lease_expired";
     private const int MaximumPayloadBytes = 256 * 1024;
@@ -315,7 +316,8 @@ public sealed partial class AgentWorkInbox(
         foreach (var expiredItem in expiredPending)
         {
             expiredItem.Status = AgentWorkStatus.DeadLetter;
-            expiredItem.LastError = DeadlineElapsedBeforeClaimReason;
+            expiredItem.LastError = expiredItem.SourceType == "agent-coordination" && expiredItem.AttemptCount > 0 &&
+                expiredItem.LastError == PriorRuntimeLeaseExpired ? InterruptedTurnDeadline : DeadlineElapsedBeforeClaimReason;
             await CSweet.Infrastructure.WorkManagement.ChiefWorkCards.SettleAsync(db, expiredItem, now, cancellationToken);
             await RecordTicketFailureAsync(expiredItem, expiredItem.AttemptCount, expiredItem.LastError, now, cancellationToken);
             await FailCoordinationForWorkAsync(expiredItem, expiredItem.LastError, now, cancellationToken);
@@ -342,11 +344,14 @@ public sealed partial class AgentWorkInbox(
             expiredAttempt.FinishedAt = now;
             expiredAttempt.Error = LeaseExpiredError;
             var work = expiredAttempt.AgentWorkItem!;
-            work.Status = work.AttemptCount - work.ResourceReplacementCount - work.MaintenanceInterruptionCount - work.BudgetInterruptionCount >= work.MaximumAttempts
+            // Settle an already expired collaboration with the lease. It cannot
+            // be claimed again, even if the installation never polls a second time.
+            var interrupted = work.SourceType == "agent-coordination" && work.DeadlineAt <= now;
+            work.Status = interrupted || work.AttemptCount - work.ResourceReplacementCount - work.MaintenanceInterruptionCount - work.BudgetInterruptionCount >= work.MaximumAttempts
                 ? AgentWorkStatus.DeadLetter
                 : AgentWorkStatus.Pending;
             work.AvailableAt = now;
-            work.LastError = PriorRuntimeLeaseExpired;
+            work.LastError = interrupted ? InterruptedTurnDeadline : PriorRuntimeLeaseExpired;
             await CSweet.Infrastructure.WorkManagement.ChiefWorkCards.SettleAsync(db, work, now, cancellationToken);
             await RecordTicketFailureAsync(work, expiredAttempt.Attempt, work.LastError, now, cancellationToken);
             if (work.Status == AgentWorkStatus.DeadLetter)

@@ -483,7 +483,14 @@ public sealed partial class WorkBoardService(
         ValidateStageAssignments(
             executable, policyRevision?.InitialStageKey, policyStages, request.StageAssignments);
         if (executable && CSweet.Agent.SDK.EvidenceWriteScope.Read(request.Planning?.Constraints) is { } scope)
-            await WorkEvidenceOwnership.CheckAsync(db, organizationId, boardId, Guid.Empty, scope, cancellationToken);
+        {
+            if (scope.ResolutionOwnerId is Guid owner && (owner != member.Id || owner != board.ManagerOrganizationUserId))
+                throw new UnauthorizedAccessException("Only the current resolution owner can publish shared contributions.");
+            await WorkEvidenceOwnership.CheckAsync(db, organizationId, boardId, Guid.Empty, scope, cancellationToken,
+                resolution: WorkEvidenceOwnership.Resolution.Read(request.ProposalProvenance?.CoordinationSessionId,
+                    request.ProposalProvenance?.ArtifactDigest,request.ProposalProvenance?.ProposalItemKey,
+                    scope.ResolutionOwnerId,JsonSerializer.Serialize(request.Planning,JsonOptions)));
+        }
 
         if (request.Planning?.Workflow?.ProjectCompletionSource != null && board.WorkstreamId is Guid finalProject)
             request = request with { Planning = await WorkOutcomeService.WithApprovedCriteriaAsync(

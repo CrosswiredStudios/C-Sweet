@@ -378,6 +378,9 @@ public sealed partial class WorkOrchestrationService(
                 "The ticket's assignment changed since this blocker was shown. Refresh the board and retry.");
         if (stage.Status is not (WorkStageExecutionStatus.Blocked or WorkStageExecutionStatus.Failed))
             throw new InvalidOperationException("Only blocked or failed stages may be retried.");
+        if (isManager && member.EmployeeType != EmployeeType.Human)
+            await CheckRetryRecommendationAsync(organizationId, boardId, member.Id, stage, workItem.AssignmentRevision,
+                workItem.PlanningRevision, request.IdempotencyKey, cancellationToken);
         // The attempt budget bounds automatic retries. A person asking for a retry has made the decision the
         // budget was waiting for, so every manual retry grants one further attempt; if that attempt fails the
         // stage stops again and waits for the next decision.

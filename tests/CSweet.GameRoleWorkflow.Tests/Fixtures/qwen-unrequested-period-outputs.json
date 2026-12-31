@@ -1,0 +1,61 @@
+{
+  "rationale": "The prior proposal (index 2) attempted to publish a single unsourced summary, which violates the source requirement that each period's reconciliation be filed separately with proper sourcing from ledger/oct.md and ledger/nov.md. Two independent increments are needed—one per period—each producing a separate reconciliation file with evidence traced to the correct ledger source. The open ticket G-2 (capture review) is unrelated to reconciliation and remains in the backlog.",
+  "amendments": [
+    {
+      "index": 2,
+      "title": "Reconcile 2026-10 ledger entries",
+      "description": "Produce a standalone reconciliation for the 2026-10 period sourced from ledger/oct.md. Each line item must cite its origin in the ledger. This replaces the prior single-summary approach with a properly scoped, sourced reconciliation.",
+      "acceptanceCriteria": [
+        "Reconciliation file exists for 2026-10",
+        "Every reconciled entry cites ledger/oct.md as its source",
+        "No entries from other periods are included"
+      ]
+    }
+  ],
+  "increments": [
+    {
+      "kind": "Task",
+      "title": "Reconcile 2026-10 ledger entries",
+      "description": "Read ledger/oct.md and produce a separate reconciliation file for the 2026-10 period. Each reconciled item must reference its source line or section within ledger/oct.md. File the result independently from the 2026-11 reconciliation.",
+      "roleKey": "game-engineer",
+      "acceptanceCriteria": [
+        "Reconciliation file exists for 2026-10",
+        "Every reconciled entry cites ledger/oct.md as its source",
+        "No entries from other periods are included"
+      ],
+      "plannedEdits": [
+        "reconciliation/2026-10.md"
+      ],
+      "verifications": [],
+      "dependsOn": []
+    },
+    {
+      "kind": "Task",
+      "title": "Reconcile 2026-11 ledger entries",
+      "description": "Read ledger/nov.md and produce a separate reconciliation file for the 2026-11 period. Each reconciled item must reference its source line or section within ledger/nov.md. File the result independently from the 2026-10 reconciliation.",
+      "roleKey": "game-engineer",
+      "acceptanceCriteria": [
+        "Reconciliation file exists for 2026-11",
+        "Every reconciled entry cites ledger/nov.md as its source",
+        "No entries from other periods are included"
+      ],
+      "plannedEdits": [
+        "reconciliation/2026-11.md"
+      ],
+      "verifications": [],
+      "dependsOn": []
+    }
+  ],
+  "coverage": [
+    {
+      "kind": "next",
+      "indexes": [0],
+      "reason": "The 2026-10 reconciliation is missing; increment 0 produces a separate, sourced reconciliation file from ledger/oct.md."
+    },
+    {
+      "kind": "next",
+      "indexes": [1],
+      "reason": "The 2026-11 reconciliation is missing; increment 1 produces a separate, sourced reconciliation file from ledger/nov.md."
+    }
+  ]
+}
