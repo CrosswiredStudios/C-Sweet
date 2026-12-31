@@ -852,8 +852,9 @@ public sealed partial class FreshTeamSprintJourneyTests
                     {
                         Assert.Equal(ConditionIncidents()[0].GetProperty("body").GetString(),body);
                         return new {text=JsonSerializer.Serialize(new {checks=new[] {
-                            new {basis="stated",reason="The rate is given."},
-                            new {basis="condition",reason="Another event could earn the same value. The condition 'brick destroyed' is unstated."}}})};
+                            new {basis="stated",addsTrigger=false,infersFunction=false,assumesScope=false,reason="The rate is given."},
+                            new {basis="stated",addsTrigger=true,infersFunction=false,assumesScope=false,
+                                reason="The extra event is conventional but the source never requires it."}}})};
                     }
                     // A first-pass coverage veto can still be followed by independent
                     // attribution of new quantities. Verify the injected fault here.
@@ -915,13 +916,13 @@ public sealed partial class FreshTeamSprintJourneyTests
                     {
                         Assert.Contains("alternative source",body);
                         return new {text=JsonSerializer.Serialize(new {
-                            inputs=new[]{new {basis="conditional",reason="The shipment count is explicitly assumed."}},
+                            inputs=new[]{new {premise="Shipment count",establishedBySource=false,presentation="hypothesis",reason="The shipment count is explicitly assumed."}},
                             checks=new[] {
-                            new {basis="derived",infersFunction=false,assumesScope=false,reason="Two offers leave the third outstanding."},
-                            new {basis="derived",infersFunction=false,assumesScope=false,reason="Assuming one shipment the difference is 1200 minus 1140."}}})};
+                            new {basis="derived",addsTrigger=false,infersFunction=false,assumesScope=false,reason="Two offers leave the third outstanding."},
+                            new {basis="derived",addsTrigger=false,infersFunction=false,assumesScope=false,reason="Assuming one shipment the difference is 1200 minus 1140."}}})};
                     }
                     return new { text=JsonSerializer.Serialize(new { inputs=Array.Empty<object>(), checks=new[] {
-                        new {basis="stated",infersFunction=false,assumesScope=false,reason="Checked the exact submission against the fixture."}} }) };
+                        new {basis="stated",addsTrigger=false,infersFunction=false,assumesScope=false,reason="Checked the exact submission against the fixture."}} }) };
                 }
                 if (!review)
                 {

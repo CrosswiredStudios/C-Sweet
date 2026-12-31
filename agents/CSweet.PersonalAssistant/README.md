@@ -1,8 +1,8 @@
 # C-Sweet Personal Assistant
 
-[Version 0.3.1](releases/0.3.1.md) respects the requested scope of personal reference answers.
+[Version 0.3.2](releases/0.3.2.md) respects the requested scope of personal reference answers.
 
-Standalone protocol-v2 SDK agent, bundled with C-Sweet and installed once per user outside business employment. Version **0.3.1**, package ID com.csweet.personal-assistant, SDK package **5.84.0**.
+Standalone protocol-v2 SDK agent, bundled with C-Sweet and installed once per user outside business employment. Version **0.3.2**, package ID com.csweet.personal-assistant, SDK package **5.84.1**.
 
 PersonalAssistantAgent handles typed conversation and repository-analysis callbacks. IPersonalAssistantReasoner separates reasoning from callback validation and transport. PersonalAssistantReasoner uses AgentRuntimeContext.CreateChatClient; provider credentials, repositories, staging storage, business provisioning, and documents remain in the control plane.
 
