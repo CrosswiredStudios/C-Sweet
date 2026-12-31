@@ -144,6 +144,8 @@ The first end-to-end implementation follows a returned planning proposal through
 
 ### Phase 2. Plan and verify the outcome
 
+Include the [Neon Breakout #8 regression](orchestration-extensibility-tests.md#neon-breakout-8) in the phase gate. Verify a directly served application with the production review and QA callbacks. Separate the candidate from the reviewer's instruments and distinguish approved requirements from optional methods. Keep the original project intact for Phase 4. Carry the same incident into Phases 3, 4, 5 and 7 under the linked acceptance criteria.
+
 **Goal.** Detect omissions before dispatch and verify the delivered business result. Planning agents, authorized managers, independent reviewers and Headquarters share distinct responsibilities.
 
 1. Assemble the current authorized basis with `ReadAllWorkOutcomesAsync` and scoped source references. A changed revision, missing page, inaccessible source or incomplete brief needs an explicit next action. Have a qualified reviewer compare the interpretation with the original material, including obligations entirely absent from the draft. Do not use the draft's own list as the answer key.

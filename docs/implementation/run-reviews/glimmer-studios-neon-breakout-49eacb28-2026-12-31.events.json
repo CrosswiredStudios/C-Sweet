@@ -1,0 +1,77 @@
+{
+  "organizationId": "49eacb28-8c53-46ab-8d22-31e96ca30adb",
+  "workstreamId": "b3c614f3-cf9e-4ae2-aa81-776469e963c9",
+  "workItemId": "ec94768f-9474-43fd-8fec-64082dba9efb",
+  "events": [
+    {
+      "id": "publish",
+      "utc": "2026-12-31T19:16:36.595Z",
+      "sender": "Engineering",
+      "recipient": "Technical review",
+      "purpose": "Deliver the first runnable slice",
+      "result": "Commit bb6a8ee9bc0b published",
+      "nextOwner": "Technical review",
+      "source": "WorkStageExecutions d0ad7cb2-f854-4c62-9782-c545189da4e1"
+    },
+    {
+      "id": "review",
+      "utc": "2026-12-31T19:20:27.038Z",
+      "sender": "Technical review",
+      "recipient": "QA",
+      "purpose": "Independently verify clean launch",
+      "result": "Technical review in Backoff pending measurement",
+      "nextOwner": "QA",
+      "source": "WorkStageExecutions acf23441-89a0-4bd2-81dd-e342c7801685"
+    },
+    {
+      "id": "verify",
+      "utc": "2026-12-31T19:25:39.214Z",
+      "sender": "QA",
+      "recipient": "Producer",
+      "purpose": "Return missing independent observations",
+      "result": "Blocked with one of four criteria established",
+      "nextOwner": "Producer",
+      "source": "WorkStageExecutions bd33a242-3ee1-461a-8b10-1d92fc501285"
+    },
+    {
+      "id": "route",
+      "utc": "2026-12-31T19:29:23.597Z",
+      "sender": "Producer",
+      "recipient": "Technical Director",
+      "purpose": "Route tooling investigation",
+      "result": "Comment recorded under decided direction, no verified retry",
+      "nextOwner": "Technical Director",
+      "source": "WorkItemComments 12b0ea73-ff3a-4ea3-bb1c-ae495ecd8366"
+    },
+    {
+      "id": "follow-up",
+      "utc": "2026-12-31T19:29:55.180Z",
+      "sender": "Producer",
+      "recipient": "Personal board",
+      "purpose": "Track investigation before retry",
+      "result": "Blocked on unsupported correlation",
+      "nextOwner": "Producer",
+      "source": "CoreWorkTasks 871c5f66-8f0a-41d7-88e4-ceb647a4e993"
+    },
+    {
+      "id": "requeue",
+      "utc": "2026-12-31T19:35:35.580Z",
+      "sender": "Management review",
+      "recipient": "Producer",
+      "purpose": "Reconsider blocked commitment",
+      "result": "Ready on personal board, ticket still blocked",
+      "nextOwner": "Producer",
+      "source": "CoreWorkTasks 871c5f66-8f0a-41d7-88e4-ceb647a4e993"
+    },
+    {
+      "id": "repeat",
+      "utc": "2026-12-31T19:36:30.707Z",
+      "sender": "Producer",
+      "recipient": "Personal board",
+      "purpose": "Reassess commitment",
+      "result": "Blocked again on unsupported correlation",
+      "nextOwner": "Producer",
+      "source": "CoreWorkTasks 871c5f66-8f0a-41d7-88e4-ceb647a4e993"
+    }
+  ]
+}

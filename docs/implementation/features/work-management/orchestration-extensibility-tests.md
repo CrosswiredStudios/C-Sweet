@@ -51,6 +51,18 @@ For each phase retain a review sheet with the frozen build and case IDs, actor a
 
 **Additional contract controls.** Repeat the twelve SDK observations as lower-level checks and drive their consequential cases through callbacks. Group them as three merge or split choices, two encodings of a single finding needing multiple contributions, one overlapping write, three resource comparisons and three field errors. Preserve the old rejection of malformed legacy inputs. Demonstrate the valid one-to-many case through the new representation. Phase 1 proves representability. Phase 2 enforces the approved interpretation. Phase 3 verifies correction quality.
 
+## Neon Breakout #8
+
+These are required variations within the existing 56 groups. Use synthetic input for development. Preserve the live business, original assignment, engineering submission, QA attempt, decision and remaining allowance for a later authorized recovery trial. Keep interventions separate from autonomous results.
+
+| Phase and group | Exercise | Pass condition |
+| --- | --- | --- |
+| 2 · G2 and S2 | Serve a framework-free Canvas application from the repository root. Give the reviewer a suggestion about an absent build step. Run smoke, save a probe, measure behavior and reopen QA. Repeat with a separate output directory, an explicitly required build step and a real candidate edit. | A qualified reviewer requests only approved outcomes. Verify canvas rendering, console and request origins on the exact candidate. No inferred build, helper or gameplay requirement. Saving or restoring a probe leaves all candidate bytes unchanged. Reject real changes and missing required proof. Record one independent verdict on redelivery. |
+| 3 · G3 and X3 | Inject an instrument error and a changed candidate separately. Repeat the failure and restart during correction. | Identify the failing operation, affected input and eligible remedy. Retain valid proof and the retry count. Repair only the instrument when justified. Escalate an exhausted allowance to an authorized owner. |
+| 4 · G4 and P4 | Interrupt verification after publication, route the tooling gap, restore capability while offline, then deliver duplicate and stale signals. Rehearse in isolation before observing recovery on the original ticket. | Resolve the follow-up from authoritative work and decision references across stage names. Resume once on the current candidate, preserve the original submission, retire stale attention and reconcile board and personal work. No manual state edits or duplicate execution. |
+| 5 · G5 | Substitute another qualified reviewer or tooling specialist under equivalent grants. Revoke the earlier lease. | The replacement can obtain the same evidence and complete the handoff through public contracts. No identity or stage-name dependency. Reject stale authority. |
+| 7 · G7 | Start a separate fresh business trial with an unfamiliar runnable brief and compare with the retained recovery trial. | Trace planning, worker lease, publication, actual browser observations and independent acceptance through reconciliation. Record version provenance, interventions, elapsed time, handoffs and repeated effects for each trial. |
+
 ## Phase 2 tests
 
 [Plan and verify the outcome](orchestration-extensibility-plan.md#phase-2-plan-and-verify-the-outcome) · Start from the approved brief or returned review. Compare extracted obligations, accepted proposal, publication, pickup and independent verdict against the same source.

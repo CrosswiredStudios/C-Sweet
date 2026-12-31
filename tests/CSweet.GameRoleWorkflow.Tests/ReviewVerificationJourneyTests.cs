@@ -23,6 +23,18 @@ public sealed partial class ReviewVerificationJourneyTests(ITestOutputHelper out
     private readonly Dictionary<string, AgentOperatingStateResponse> states = [];
     private bool live;
     private bool contradictoryAdvisory;
+    private bool directSite;
+    private readonly Dictionary<string, string> smokeHashes = [];
+
+    [Fact]
+    public async Task Direct_site_preserves_each_candidate_through_review_verification_and_final_QA()
+    {
+        directSite = true;
+        await ExerciseVerification("fresh", Respond);
+        Assert.Equal(4, launches);
+        Assert.Equal(2, comments);
+        Assert.Equal(2, smokeHashes.Count);
+    }
 
     [Fact]
     public async Task Contradictory_advisory_requests_one_measurement_before_integration_and_final_QA()
@@ -150,13 +162,14 @@ public sealed partial class ReviewVerificationJourneyTests(ITestOutputHelper out
             {
                 CSweet.UnitTests.GitReviewSdkSchemaTests.ValidateReviewCall(r, legacyGateway && assignment.Attempt == 2);
                 const string patch = "diff --git a/report.md b/report.md\n--- a/report.md\n+++ b/report.md\n@@ -1 +1 @@\n-Old run\n+Chromium recorded one life-lost event. Lives 3 to 2. Coordinates after reset x400 y528.\n";
+                var site = directSite ? "." : "dist";
                 var reference = new GitMergeReview(publication, item.Delivery!.RepositoryId, item.Id, "Lose a life on a miss",
                     VerificationSource, null, "", [], [], "AwaitingValidation")
                 {
                     ChangedFiles = ["report.md"], SourceBranch = "task", TargetBranch = "story",
                     TargetCommitSha = resumed ? new string('d', 40) : VerificationTarget, PatchDigest = Hash(patch),
-                    ImplementationEvidence = [new("node .csweet/browser-scenarios.cjs dist", true, 0, "7/7 checks. One life-lost event, lives 3 to 2."),
-                        new(WorkItemVerificationKinds.BrowserSmokeReceiptCommand + " dist --canvas", true, 0, "Visible canvas")],
+                    ImplementationEvidence = [new(WorkItemVerificationKinds.BrowserScenariosReceiptCommand + " " + site, true, 0, "7/7 checks. One life-lost event, lives 3 to 2."),
+                        new(WorkItemVerificationKinds.BrowserSmokeReceiptCommand + " " + site + " --canvas", true, 0, "Visible canvas")],
                     SourceContext = r.IncludeSourceContext && resumed ? JsonSerializer.Serialize(new { path = "index.html", text = Source }) : null
                 };
                 return Task.FromResult(r.DiffRead is { } read ? reference with
@@ -204,6 +217,8 @@ public sealed partial class ReviewVerificationJourneyTests(ITestOutputHelper out
             {
                 if (calls == 1)
                 {
+                    if (directSite)
+                        return Tool("test_web_build", new { buildDirectory = "./", viewportWidths = new[] { 1280 }, requireWebGl = false });
                     var folder = Directory.CreateDirectory(Path.Combine(PlatformGitWorkspaceClient.LocalWorkspacePath(workspace), "dist"));
                     File.WriteAllText(Path.Combine(folder.FullName, "index.html"), Source);
                     return Tool("test_web_build", new { buildDirectory = "dist", viewportWidths = new[] { 1280 }, requireWebGl = false });
@@ -349,6 +364,13 @@ public sealed partial class ReviewVerificationJourneyTests(ITestOutputHelper out
         if (restart) return RestartBrowser(run, ct);
         Assert.Equal(launches <= 2 ? VerificationSource : IntegratedSha, run.Commit);
         if (run.Script != null) Assert.Equal(Probe, run.Script);
+        if (directSite)
+        {
+            using var site = new ZipArchive(new MemoryStream(run.Build));
+            Assert.Equal("index.html", Assert.Single(site.Entries).FullName);
+            if (run.Script is null) smokeHashes.Add(run.Commit, run.BuildHash);
+            else Assert.Equal(smokeHashes[run.Commit], run.BuildHash);
+        }
         if (live || contradictoryAdvisory && Environment.GetEnvironmentVariable("CSWEET_REVIEW_BROWSER") == "1")
             return Chromium(run, ct);
         object report = run.Script is null
