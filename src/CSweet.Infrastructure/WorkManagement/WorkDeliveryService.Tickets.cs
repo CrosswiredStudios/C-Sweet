@@ -130,9 +130,18 @@ public sealed partial class WorkDeliveryService
         foreach (var id in graph.Keys) Visit(id);
     }
 
-    private static IReadOnlyList<WorkDeliveryExecution> OrderedTicketExecutions(WorkDeliveryPlan plan)
+    private IReadOnlyList<WorkDeliveryExecution> OrderedTicketExecutions(WorkDeliveryPlan plan)
     {
-        var executions=plan.Executions.Where(e=>e.ScopeRevision==plan.ScopeRevision).ToDictionary(e=>ScopeFor(plan,e).TicketWorkflow!.TicketId);
+        // A retained rejection can predate workflow tickets. It still owns
+        // its findings, but cannot supply a runnable ticket or a predecessor.
+        var executions=new Dictionary<Guid,WorkDeliveryExecution>();
+        foreach(var execution in plan.Executions.Where(e=>e.ScopeRevision==plan.ScopeRevision))
+        {
+            if (ScopeFor(plan,execution).TicketWorkflow is { } ticket)
+                executions.Add(ticket.TicketId,execution);
+            else if (execution.Status is not ("Blocked" or "Completed" or "Superseded" or "Cancelled" or "PartiallyPromoted"))
+                Stop(execution,"The delivery manager must reconcile the missing workflow ticket before execution.");
+        }
         var ordered=new List<WorkDeliveryExecution>();var visited=new HashSet<Guid>();
         void Visit(Guid ticket)
         {

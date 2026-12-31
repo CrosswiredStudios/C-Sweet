@@ -1,0 +1,7 @@
+<Project>
+  <PropertyGroup>
+    <!-- Web SDK targets normalize obj later. Establish the same directory before package imports. -->
+    <BaseIntermediateOutputPath Condition="'$(UsingMicrosoftNETSdkWeb)' == 'true' and '$(BaseIntermediateOutputPath)' == ''">$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', 'obj'))</BaseIntermediateOutputPath>
+    <MSBuildProjectExtensionsPath>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', 'obj', 'MemoryBaselineRestore'))</MSBuildProjectExtensionsPath>
+  </PropertyGroup>
+</Project>

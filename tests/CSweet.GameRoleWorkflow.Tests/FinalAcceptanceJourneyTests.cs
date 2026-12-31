@@ -14,7 +14,7 @@ internal sealed partial class FreshTeamSprintPlatform
 {
     // Retained, independently authored work is the fixture boundary. All review and closure effects
     // after this point go through the normal delivery, inbox and completion contracts.
-    public async Task<Guid> RetainDeliveryAsync(string content)
+    public async Task<Guid> RetainDeliveryAsync(string content,bool submitted=false)
     {
         var ticket = Guid.NewGuid();
         var doc = Guid.NewGuid();
@@ -23,12 +23,13 @@ internal sealed partial class FreshTeamSprintPlatform
         var done = await Db.WorkBoardColumns.FirstAsync(x => x.BoardId == Board && x.Category == WorkBoardColumnCategory.Done);
         Db.CoreWorkTasks.Add(new() { Id = ticket, BoardColumnId = done.Id, BoardId = Board, OrganizationId = Organization,
             Title = "Delivered reference", Status = WorkTaskStatus.Completed, PlanningRevision = 1,
-            IsExecutable = false, TypeKey = WorkItemTypeKeys.WorkflowTicketV1, Identifier = "ARC-1", AssignedEmployeeId = Engineer.OrganizationUserId });
+            IsExecutable = false, TypeKey = WorkItemTypeKeys.WorkflowTicketV1, Identifier = "ARC-" + (1+await Db.CoreWorkTasks.CountAsync()), AssignedEmployeeId = Engineer.OrganizationUserId });
         Db.CoreArtifacts.Add(new() { Id = doc, OrganizationId = Organization, WorkstreamId = Project,
             Title = "Review evidence", OriginWorkItemId = ticket, CreatedByOrganizationUserId = Engineer.OrganizationUserId,
-            TeamId = Team, AcceptedRevisionId = revision, LatestRevisionId = revision, DocumentStatus = ArtifactDocumentStatus.Approved });
+            TeamId = Team, AcceptedRevisionId = submitted ? null : revision, SubmittedRevisionId = submitted ? revision : null,
+            LatestRevisionId = revision, DocumentStatus = submitted ? ArtifactDocumentStatus.InReview : ArtifactDocumentStatus.Approved });
         Db.ArtifactRevisions.Add(new() { Id = revision, OrganizationId = Organization, ArtifactId = doc,
-            Content = content, Number = 1, ContentSha256 = sha, Status = ArtifactRevisionStatus.Accepted,
+            Content = content, Number = 1, ContentSha256 = sha, Status = submitted ? ArtifactRevisionStatus.Submitted : ArtifactRevisionStatus.Accepted,
             CreatedByOrganizationUserId = Engineer.OrganizationUserId });
         var stage = new WorkStageExecution { Id = Guid.NewGuid(), StageKey = "development",
             Status = WorkStageExecutionStatus.Completed, OrganizationUserId = Engineer.OrganizationUserId };
@@ -87,12 +88,27 @@ public sealed partial class FreshTeamSprintJourneyTests
             privateExportStatusWithoutCredentials = seen.GetProperty("denied"), unfilteredCount = seen.GetProperty("priorCount"),
             inclusiveExportRows = seen.GetProperty("rows") };
         Assert.Equal(receipt.GetProperty("image").GetString(), observed.servingImage);
+        Assert.True(observed.ready.GetBoolean());
+        Assert.Equal(403, observed.privateExportStatusWithoutCredentials.GetInt32());
+        Assert.Equal(5, observed.unfilteredCount.GetInt32());
+        Assert.Equal(new[] { "start", "inside", "end" }, observed.inclusiveExportRows.EnumerateArray().Select(row => row.GetString()));
+        var inspection = seen.GetProperty("inspection");
+        var requests = seen.GetProperty("requests").EnumerateArray().ToArray();
+        Assert.Equal(receipt.GetProperty("provider").GetString(), inspection.GetProperty("provider").GetString());
+        Assert.Equal(observed.servingImage, inspection.GetProperty("value").GetString());
+        Assert.Equal(new[] { 200,403,200,200 }, requests.Select(r => r.GetProperty("status").GetInt32()));
+        Assert.Equal(new[] { true,false,true,true }, requests.Select(r => r.GetProperty("authenticated").GetBoolean()));
+        Assert.Equal(requests[1].GetProperty("path").GetString(), requests[3].GetProperty("path").GetString());
+        Assert.True(JsonElement.DeepEquals(observed.inclusiveExportRows, requests[3].GetProperty("body")),
+            "The ordered export rows must equal the independent HTTP response.");
         await VerifyFinalAsync(true, true, false, "The running export service must serve the exact approved recovery image.",
             "The inclusive export must return only start, inside and end in that order, deny anonymous access with HTTP 403 and retain the original count of five.",
-            JsonSerializer.Serialize(new { approvedImage = receipt.GetProperty("image"), independentEndpointReadback = observed }));
+            JsonSerializer.Serialize(new { target = bundle.GetProperty("target"), recoveryReceipt = receipt,
+                approvedImage = receipt.GetProperty("image"), independentProviderInspection = inspection, requests }),
+            evidenceBasis: "The supplied document contains a provider operation receipt and a separate read-only observer's image inspection and HTTP transcript for that provider. Compare their identities and the results against the required behavior. The deliverable under review is the operational verification record for this deployment.");
     }
 
-    private async Task VerifyFinalAsync(bool live, bool correct, bool substitute, string goal = ScoreRule, string criterion = LifeRule, string? document = null, bool managed = false)
+    private async Task VerifyFinalAsync(bool live, bool correct, bool substitute, string goal = ScoreRule, string criterion = LifeRule, string? document = null, bool managed = false, string? evidenceBasis = null)
     {
         await using var platform = new FreshTeamSprintPlatform();
         await platform.OpenAsync(goal);
@@ -106,7 +122,7 @@ public sealed partial class FreshTeamSprintJourneyTests
         var source = new WorkApprovedSource(platform.PitchId, platform.RevisionId, FreshTeamSprintPlatform.Digest(goal));
         var step = substitute ? "technical-review" : "quality";
         var spec = new FinalProductSpecification(project.Id, platform.Board, platform.Gabriel.OrganizationUserId,
-            source.Digest, new([goal], [goal]), [ticket], [],
+            source.Digest, new([goal], [goal], evidenceBasis == null ? null : [evidenceBasis]) { DeliveryKind = "Artifact" }, [ticket], [],
             [new(step, substitute ? "review" : "quality", new(step, "AgentInstallation", worker.OrganizationUserId, worker.AgentInstallationId))])
             { CompletionSource = source };
         var board = await team.ManagerContext().Platform.Work.ReadBoardAsync(platform.Board,default);

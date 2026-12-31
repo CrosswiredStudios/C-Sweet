@@ -85,7 +85,8 @@ internal sealed partial class FreshTeamSprintPlatform
         Assert.Equal(WorkItemExecutionStatus.Completed, run.Items.Single(i => i.ItemIdentifier == "LEGACY-9002").Status);
         var child = run.Items.Single(i => i.ItemIdentifier == "LEGACY-9003");
         Assert.Equal(WorkItemExecutionStatus.Pending, child.Status);
-        Assert.Contains(broken.ItemIdentifier, child.WorkItem!.BlockReason);
+        Assert.Null(child.WorkItem!.BlockReason);
+        Assert.Contains(broken.ItemIdentifier, child.WorkItem.WaitingReason);
         Assert.Empty(run.Items.Where(i => i.ItemIdentifier.StartsWith("LEGACY-")).SelectMany(i => i.Stages).SelectMany(s => s.Attempts));
         var attempt = Assert.Single(run.Items.Single(i => i.WorkItemId == taskId).Stages.SelectMany(s => s.Attempts));
         Assert.Equal(workId, attempt.AgentWorkItemId);

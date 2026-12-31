@@ -5,18 +5,21 @@ param(
     [Parameter(Mandatory, ParameterSetName = 'Run')][uri]$ModelUrl,
     [Parameter(Mandatory, ParameterSetName = 'Run')][string]$Model,
     [Parameter(Mandatory, ParameterSetName = 'Run')][string]$PlanningInput,
+    [Parameter(ParameterSetName = 'Run')][string]$RepeatSnapshot,
+    [Parameter(ParameterSetName = 'Run')][string]$WorkflowBuild,
     [Parameter(Mandatory, ParameterSetName = 'Reports')][string]$VerifyReports,
     [Parameter(ParameterSetName = 'Reports')][switch]$P1Archive,
     [Parameter(ParameterSetName = 'Reports')][switch]$P2Archive,
     [Parameter(ParameterSetName = 'Reports')][switch]$P3Archive,
     [Parameter(ParameterSetName = 'Reports')][switch]$P6Archive,
     [Parameter(ParameterSetName = 'Reports')][switch]$P7Archive,
+    [Parameter(ParameterSetName = 'Reports')][switch]$P8Archive,
     [string]$GameDirectorRepositoryRoot = '',
     [string]$SourceRepositoriesRoot = (Split-Path (Split-Path $PSScriptRoot -Parent) -Parent)
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
-$qa = Join-Path $SourceRepositoriesRoot 'CSweet.Agent.QA.VideoGame'
+$qa = if ($env:CSweetGameQARepositoryRoot) { $env:CSweetGameQARepositoryRoot } else { Join-Path $SourceRepositoriesRoot 'CSweet.Agent.QA.VideoGame' }
 $sdk = Join-Path $SourceRepositoriesRoot 'CSweet.Agent.Sdk'
 $checks = [ordered]@{
     'qa' = @{
@@ -57,6 +60,18 @@ $checks = [ordered]@{
     }
 }
 
+if ($P8Archive -and ($P7Archive -or $P6Archive -or $P1Archive -or $P2Archive -or $P3Archive)) {
+    throw 'Select only one historical phase.'
+}
+if (!($P8Archive -or $P7Archive -or $P6Archive -or $P1Archive -or $P2Archive -or $P3Archive)) {
+    $checks.qa.cases += 'BrowserRecoveryTests.Synthetic_missing_image_recovery_uses_the_configured_model'
+    $checks.workflow.cases += @(
+        'FreshTeamSprintJourneyTests.Live_planner_distinguishes_later_approvals_from_current_evidence',
+        'FreshTeamSprintJourneyTests.Live_manager_repairs_misplaced_document_checks',
+        'FreshTeamSprintJourneyTests.Live_retained_failed_review_resumes_without_a_manual_retry'
+    )
+}
+
 function Assert-OrchestrationSnapshot([string]$directory) {
     $manifest = Join-Path $directory 'assemblies.sha256'
     if (!(Test-Path -LiteralPath $manifest -PathType Leaf)) {
@@ -82,6 +97,29 @@ function Assert-OrchestrationSnapshot([string]$directory) {
         throw 'Live assembly snapshot differs from the recorded inputs.'
     }
     Write-Host "Verified $($actual.Count) C-Sweet assembly hashes."
+}
+
+function Get-FrozenInputs([string]$directory) {
+    $files = foreach ($key in $checks.Keys) {
+        $bin = (Resolve-Path -LiteralPath (Join-Path $directory "bin-$key")).Path
+        foreach ($file in Get-ChildItem -LiteralPath $bin -File -Recurse) {
+            $relative = $file.FullName.Substring($bin.Length + 1).Replace('\','/')
+            "$((Get-FileHash -LiteralPath $file.FullName).Hash)  $key/$relative"
+        }
+    }
+    $files | Sort-Object -CaseSensitive
+}
+
+function Assert-FrozenInputs([string]$directory) {
+    $expected = @(Get-Content -LiteralPath (Join-Path $directory 'inputs.sha256'))
+    $actual = @(Get-FrozenInputs $directory)
+    if (!$expected.Count -or (Compare-Object $expected $actual -CaseSensitive)) {
+        throw 'The test binaries, dependencies or fixtures changed.'
+    }
+    $candidate = Get-Content -LiteralPath (Join-Path $directory 'candidate.json') -Raw | ConvertFrom-Json
+    if (!$candidate.model -or $candidate.inputs -ne (Get-FileHash (Join-Path $directory 'inputs.sha256')).Hash) {
+        throw 'Candidate metadata does not match the frozen inputs.'
+    }
 }
 
 function Assert-OrchestrationLiveReport([string]$directory, [string]$key) {
@@ -179,6 +217,9 @@ if ($PSCmdlet.ParameterSetName -eq 'Reports') {
             $_ -ne 'FreshTeamSprintJourneyTests.Live_returned_plan_isolates_a_retained_queue_during_pickup'
         })
     }
+    if (!($P8Archive -or $P7Archive -or $P6Archive -or $P1Archive -or $P2Archive -or $P3Archive)) {
+        Assert-FrozenInputs $VerifyReports
+    }
     Assert-OrchestrationSnapshot $VerifyReports
     foreach ($key in $checks.Keys) { Assert-OrchestrationLiveReport $VerifyReports $key }
     Write-Host 'Saved report coverage verified. No agents or models were run.'
@@ -201,12 +242,19 @@ $agents = [ordered]@{
     'CSweet.Agent.Engineer.VideoGame' = 'CSweet.Agent.Engineer.VideoGame'
     'CSweet.Agents.SoftwareDeveloper' = 'CSweet.Agent.SoftwareDeveloper'
 }
+if ($RepeatSnapshot) {
+    if ($WorkflowBuild) { throw 'Choose the frozen run or a new workflow build.' }
+    Assert-OrchestrationSnapshot $RepeatSnapshot
+    Assert-FrozenInputs $RepeatSnapshot
+}
 New-Item -ItemType Directory -Path $run | Out-Null
 foreach ($key in $checks.Keys) {
     $suite = $checks[$key]
     # Test hosts keep DLLs open on Windows. Freeze the test inputs once, before
     # any inference, so rebuilding a producer or another suite cannot replace them.
-    $source = Join-Path $suite.project 'bin/Release/net10.0'
+    $source = if ($RepeatSnapshot) { Join-Path $RepeatSnapshot "bin-$key" }
+              elseif ($WorkflowBuild -and $key -eq 'workflow') { (Resolve-Path -LiteralPath $WorkflowBuild).Path }
+              else { Join-Path $suite.project 'bin/Release/net10.0' }
     $bin = Join-Path $run "bin-$key"
     Copy-Item -LiteralPath $source -Destination $bin -Recurse
     foreach ($file in Get-ChildItem -LiteralPath $bin -Filter 'CSweet*.dll') {
@@ -224,6 +272,10 @@ foreach ($key in $checks.Keys) {
         $expected = if ($agents.Contains($package)) {
             $manifest = if ($package -eq 'CSweet.Agent.Director.VideoGame' -and $GameDirectorRepositoryRoot) {
                 Join-Path $GameDirectorRepositoryRoot 'csweet-plugin.json'
+            } elseif ($package -eq 'CSweet.Agent.QA.VideoGame') {
+                Join-Path $qa 'csweet-plugin.json'
+            } elseif ($package -eq 'CSweet.Agent.Producer.VideoGame' -and $env:CSweetGameProducerRepositoryRoot) {
+                Join-Path $env:CSweetGameProducerRepositoryRoot 'csweet-plugin.json'
             } elseif ($package -eq 'CSweet.Agent.TechnicalDirector.VideoGame' -and $env:CSweetGameTechnicalDirectorRepositoryRoot) {
                 Join-Path $env:CSweetGameTechnicalDirectorRepositoryRoot 'csweet-plugin.json'
             } else {
@@ -237,6 +289,25 @@ foreach ($key in $checks.Keys) {
         $actual = [Reflection.AssemblyName]::GetAssemblyName($file).Version.ToString(3)
         if (!$expected -or $expected -ne $actual) { throw "$file loaded $actual. Rebuild for $expected." }
     }
+}
+Get-FrozenInputs $run | Set-Content -LiteralPath (Join-Path $run 'inputs.sha256') -Encoding utf8
+# Retain hashes only. The approved input directory stays outside the report.
+$planningHashes = [ordered]@{}
+foreach ($name in 'sources','history','findings','feedback','proposal','request') {
+    $planningHashes[$name] = (Get-FileHash -LiteralPath (Join-Path $planning "$name.json")).Hash
+}
+$candidate = [ordered]@{
+    model = $Model
+    inputs = (Get-FileHash -LiteralPath (Join-Path $run 'inputs.sha256')).Hash
+    planning = $planningHashes
+    runner = (Get-FileHash -LiteralPath $PSCommandPath).Hash
+    target = (Get-FileHash -LiteralPath (Join-Path $PSScriptRoot 'test-delivery-target.py')).Hash
+    outputTokens = 8192
+}
+$candidate | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $run 'candidate.json') -Encoding utf8
+if ($RepeatSnapshot -and (Get-FileHash (Join-Path $RepeatSnapshot 'candidate.json')).Hash -ne
+    (Get-FileHash (Join-Path $run 'candidate.json')).Hash) {
+    throw 'The candidate changed. Register a new comparison before starting inference.'
 }
 $available = Invoke-RestMethod "$endpoint/models" -MaximumRedirection 0 -TimeoutSec 15
 if ($available.data.id -cnotcontains $Model) { throw 'The requested model is unavailable.' }
@@ -272,5 +343,11 @@ foreach ($key in $checks.Keys) {
 }
 if ($failures.Count) { throw "Live verification incomplete in $run. Check $($failures -join ', ')." }
 Assert-OrchestrationSnapshot $run
+Assert-FrozenInputs $run
+foreach ($name in $planningHashes.Keys) {
+    if ($planningHashes[$name] -ne (Get-FileHash -LiteralPath (Join-Path $planning "$name.json")).Hash) {
+        throw 'Planning evidence changed during the test.'
+    }
+}
 $total = ($checks.Values | ForEach-Object { $_.cases.Count } | Measure-Object -Sum).Sum
 Write-Host "All $total live checks passed."

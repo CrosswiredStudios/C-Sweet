@@ -71,7 +71,14 @@ public static class WorkFlowMetricsBuilder
                                                  x.CompletedAt >= start && x.CompletedAt <= end).ToList();
         var stageDurations = completedStages.Select(DurationHours).ToList();
         var retryCount = stages.Sum(x => Math.Max(0, x.Attempts.Count - 1));
-        var blocked = stages.Where(x => x.Status is WorkStageExecutionStatus.Blocked or WorkStageExecutionStatus.Backoff).ToList();
+        // A prerequisite wait uses Backoff to prevent dispatch. Count blocked time only
+        // when that wait also carries an actionable hold on its ticket.
+        var blockedTickets = items.Where(WorkOrchestrationBoardState.HasBlocker).Select(t => t.Id).ToHashSet();
+        bool DependencyWait(WorkStageExecution stage) =>
+            stage is { Status: WorkStageExecutionStatus.Backoff, LastOutcomeCode: WorkOrchestrator.ReplanWait } &&
+            !blockedTickets.Contains(stage.ItemExecution!.WorkItemId);
+        var blocked = stages.Where(x => x.Status == WorkStageExecutionStatus.Blocked ||
+            x.Status == WorkStageExecutionStatus.Backoff && !DependencyWait(x)).ToHashSet();
         var capacitySnapshots = snapshots.Where(x => x.CapacityPoints > 0).ToList();
         var averageVelocity = snapshots.Count == 0 ? 0 : Math.Round(snapshots.Average(x => x.CompletedPoints), 2);
         var utilization = capacitySnapshots.Count == 0 ? 0 : Math.Round(capacitySnapshots.Average(x =>
@@ -94,7 +101,7 @@ public static class WorkFlowMetricsBuilder
                 var completed = group.Where(x => x.Status == WorkStageExecutionStatus.Completed &&
                                                   x.CompletedAt >= start && x.CompletedAt <= end).ToList();
                 var durations = completed.Select(DurationHours).ToList();
-                var currentBlocked = group.Where(x => x.Status is WorkStageExecutionStatus.Blocked or WorkStageExecutionStatus.Backoff).ToList();
+                var currentBlocked = group.Where(blocked.Contains).ToList();
                 var retries = group.Sum(x => Math.Max(0, x.Attempts.Count - 1));
                 var conditions = new List<string>();
                 if (completed.Count < 10) conditions.Add(Wire.WorkFlowMetricConditionCodes.InsufficientAttributedStages);
@@ -106,7 +113,7 @@ public static class WorkFlowMetricsBuilder
                     group.Count(), completed.Count, Math.Round(completed.Count / days * 7, 2),
                     Percentile(durations, 0.5), Percentile(durations, 0.85),
                     group.Count(x => x.Status is WorkStageExecutionStatus.Running or WorkStageExecutionStatus.Dispatching),
-                    group.Count(x => x.Status == WorkStageExecutionStatus.Pending), currentBlocked.Count,
+                    group.Count(x => x.Status == WorkStageExecutionStatus.Pending || DependencyWait(x)), currentBlocked.Count,
                     Math.Round(currentBlocked.Sum(x => (decimal)(end - x.UpdatedAt).TotalHours), 2), retries,
                     group.Any() ? Math.Round((decimal)retries / group.Count() * 100, 2) : 0,
                     conditions);
@@ -120,7 +127,8 @@ public static class WorkFlowMetricsBuilder
             completedStages.Count, Math.Round(completedStages.Count / days * 7, 2),
             Percentile(stageDurations, 0.5), Percentile(stageDurations, 0.85),
             items.Count(x => x.Status is WorkTaskStatus.Running or WorkTaskStatus.WaitingForApproval),
-            items.Count(x => x.Status is WorkTaskStatus.Backlog or WorkTaskStatus.Ready or WorkTaskStatus.Assigned),
+            items.Count(x => x.Status is WorkTaskStatus.Backlog or WorkTaskStatus.Ready or WorkTaskStatus.Assigned &&
+                !blockedTickets.Contains(x.Id)),
             blocked.Count, Math.Round(blocked.Sum(x => (decimal)(end - x.UpdatedAt).TotalHours), 2),
             metricPoints.Count(x => x.Reason.Contains("carried-over", StringComparison.OrdinalIgnoreCase)),
             metricPoints.Count(x => x.Reason.Contains("scope", StringComparison.OrdinalIgnoreCase)), retryCount,
@@ -135,7 +143,7 @@ public static class WorkFlowMetricsBuilder
         {
             Planning = request.IncludePlanning
                 ? await WorkPlanningEvidenceReader.ReadAsync(db, board, start, end, activeSprint, team,
-                    items, itemExecutions, stages, token)
+                    items, itemExecutions, stages, blockedTickets, token)
                 : null
         };
     }

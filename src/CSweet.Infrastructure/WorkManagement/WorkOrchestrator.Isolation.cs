@@ -18,7 +18,8 @@ public sealed partial class WorkOrchestrator
     {
         var query = db.WorkItemExecutions.AsNoTracking().Where(i => i.SprintExecutionId == executionId &&
             i.Status != WorkItemExecutionStatus.Completed && i.Status != WorkItemExecutionStatus.Cancelled &&
-            !i.Stages.Any(s => s.StageKey == i.CurrentStageKey && s.Traversal == i.Traversal && s.LastOutcomeCode == Faulted));
+            (step == Step.Accept && i.CurrentStageKey == Shared.ReviewVerification.Stage ||
+             !i.Stages.Any(s => s.StageKey == i.CurrentStageKey && s.Traversal == i.Traversal && s.LastOutcomeCode == Faulted)));
         query = step switch
         {
             Step.Recover => query.Where(i => i.Status == WorkItemExecutionStatus.Blocked ||
@@ -143,7 +144,10 @@ public sealed partial class WorkOrchestrator
             if (step is Step.Advance or Step.Readiness)
             {
                 var sources = item.WorkItem!.Dependencies.Select(d => d.DependsOnWorkItemId).ToHashSet();
-                if (CurrentInputSource(item) is { } input) sources.Add(input);
+                // Both a question and a completion wait need the source for an access check.
+                // Only a completion wait is a scheduling dependency (CurrentInputSource).
+                if (stage?.LastOutcomeCode == CSweet.Agent.SDK.WorkInputRequest.OutcomeCode &&
+                    ReadInput(item.WorkItem!)?.Request.SourceItemId is { } input) sources.Add(input);
                 if (sources.Count != 0)
                     await db.WorkItemExecutions.Where(i => i.SprintExecutionId == id && sources.Contains(i.WorkItemId))
                         .Include(i => i.WorkItem).LoadAsync(ct);
@@ -151,8 +155,10 @@ public sealed partial class WorkOrchestrator
             if (stage == null && item.Status == WorkItemExecutionStatus.Blocked &&
                 await db.WorkOrchestrationEvents.AnyAsync(e => e.SprintExecutionId == id && e.ItemExecutionId == itemId &&
                     e.StageExecutionId == null && e.EventType == "stage.faulted", ct)) return false;
-            if (stage?.LastOutcomeCode == Faulted || expectedStage.HasValue && expectedStage != stage?.Id) return false;
+            if (expectedStage.HasValue && expectedStage != stage?.Id) return false;
             if (stage is null) throw new InvalidOperationException("No stage matches the current work cursor.");
+            if (stage.LastOutcomeCode == Faulted && (step != Step.Accept ||
+                !await RestoreExpiredVerificationAsync(run, policy, item, stage, now, ct))) return false;
             await ApplyStepAsync(step, run, policy, item, stage, now, ct);
             var current = WorkOrchestrationBoardState.CurrentStage(item);
             if (step == Step.Readiness)
@@ -257,7 +263,7 @@ public sealed partial class WorkOrchestrator
                 break;
             case Step.Readiness:
                 await ReconcileInputsAsync(run, policy, now, ct, item.Id);
-                RefreshPrerequisites(run, item, stage, now);
+                await RefreshPrerequisitesAsync(run, policy, item, stage, now, ct);
                 break;
             case Step.Dispatch:
                 if (!IsDispatchable(stage) || item.Status != WorkItemExecutionStatus.Pending || !DependenciesComplete(item, run.Items)) break;

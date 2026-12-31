@@ -127,7 +127,8 @@
 
     protected override Task OnParametersSetAsync()
     {
-        if (Prepared is null && !ShowIncidentOutcomes && SingleOption(Decision) is null && SelectedOption is { } choice && !_wording.ContainsKey(choice))
+        if (Prepared is null && !ShowIncidentOutcomes && SingleOption(Decision) is null && SelectedOption is { } choice &&
+            string.IsNullOrWhiteSpace(choice.Impact) && !_wording.ContainsKey(choice))
             return LoadWordingAsync(choice);
         return Task.CompletedTask;
     }

@@ -1,0 +1,210 @@
+[
+  {
+    "run": "14/shared",
+    "source": "Publish two separate deliverables for a brick game, each with its own author and review ticket. First, a standalone text guide in docs/controls.md for the arrow keys and space to launch. Second, an independent correction to the incorrect scoring reference in docs/score.md so each brick is worth 10 points. Keep them independently reviewable. Both are required now. No source code changes.",
+    "target": "docs/controls.md",
+    "criteria": [
+      "docs/controls.md exists and is a standalone text guide",
+      "Arrow keys (left, right, up, down) are documented with their in-game purpose",
+      "Space bar is documented as the key to launch the ball",
+      "Document is self-contained and readable without reference to other files",
+      "No source code files are modified"
+    ],
+    "author": "# Brick Game Controls\n\nThis guide explains how to control the paddle and launch the ball in the brick game. Read it before you start playing.\n\n## Paddle Movement\n\nUse the **arrow keys** to move your paddle left and right along the bottom of the screen.\n\n| Key | Action |\n|-----|--------|\n| **Left Arrow** (←) | Move the paddle to the left |\n| **Right Arrow** (→) | Move the paddle to the right |\n| **Up Arrow** (↑) | Move the paddle up |\n| **Down Arrow** (↓) | Move the paddle down |\n\nKeep the paddle under the ball to prevent it from falling off the bottom of the screen.\n\n## Launching the Ball\n\nPress the **Space Bar** to launch the ball from the paddle. The ball will not start moving until you press the space bar.\n\n| Key | Action |\n|-----|--------|\n| **Space Bar** | Launch the ball |\n\n## Quick Reference\n\n- **←** — Move paddle left\n- **→** — Move paddle right\n- **↑** — Move paddle up\n- **↓** — Move paddle down\n- **Space Bar** — Launch the ball",
+    "review": {
+      "summary": "The delivered document at docs/controls.md satisfies all five acceptance criteria. It is a clear, standalone controls guide that documents all four arrow keys with their paddle-movement purposes, documents the space bar for launching the ball, requires no external references, and involves no source code modifications. The independent review is performed by a reviewer distinct from the author (Adrian), consistent with the independentAssignment flag.",
+      "criteria": [
+        {
+          "satisfied": true,
+          "evidence": "The content is a complete Markdown document titled 'Brick Game Controls' with sections for paddle movement, ball launching, and a quick reference. It is self-contained and structured as a standalone guide suitable for a player to read before starting."
+        },
+        {
+          "satisfied": true,
+          "evidence": "All four arrow keys are documented in a table and quick-reference section: Left Arrow (move paddle left), Right Arrow (move paddle right), Up Arrow (move paddle up), Down Arrow (move paddle down). Each key has a clearly stated in-game purpose."
+        },
+        {
+          "satisfied": true,
+          "evidence": "The 'Launching the Ball' section explicitly states: 'Press the Space Bar to launch the ball from the ball.' The quick reference also lists 'Space Bar — Launch the ball.'"
+        },
+        {
+          "satisfied": true,
+          "evidence": "The document contains no cross-references to other files, no external links, and no dependencies on other documents. All necessary information is contained within the document itself."
+        },
+        {
+          "satisfied": true,
+          "evidence": "The planning targets only 'docs/controls.md' as a writable resource. The description explicitly states 'No source code changes are involved.' No source code files appear in the targets or content."
+        }
+      ],
+      "findings": []
+    }
+  },
+  {
+    "run": "14/documents",
+    "source": "Publish two separate deliverables for a brick game, each with its own author and review ticket. First, a standalone text guide in docs/controls.md for the arrow keys and space to launch. Second, an independent correction to the incorrect scoring reference in docs/score.md so each brick is worth 10 points. Keep them independently reviewable. Both are required now. No source code changes.",
+    "target": "docs/controls.md",
+    "criteria": [
+      "docs/controls.md exists and is a standalone text file",
+      "Arrow keys (left, right, up, down) are documented with their in-game function",
+      "Space bar is documented as the launch action",
+      "No source code files are modified"
+    ],
+    "author": "# Controls Guide\n\nThis guide describes the keyboard controls for the brick game.\n\n## Paddle Movement\n\nUse the arrow keys to move your paddle left and right along the bottom of the play field.\n\n| Key | Action |\n|-----|--------|\n| **Left Arrow** | Move the paddle left |\n| **Right Arrow** | Move the paddle right |\n| **Up Arrow** | Move the paddle up |\n| **Down Arrow** | Move the paddle down |\n\n## Launching the Ball\n\n| Key | Action |\n|-----|--------|\n| **Space Bar** | Launch the ball from the paddle |\n\nPress the space bar to start play. The ball will be released from the paddle's current position.",
+    "review": {
+      "summary": "The delivered document satisfies all four acceptance criteria. It is a standalone text file at docs/controls.md that documents all four arrow keys with their in-game functions, documents the space bar as the launch action, and involves no source code modifications. The content is consistent with the approved source (Game pitch). No material defects identified.",
+      "criteria": [
+        {
+          "satisfied": true,
+          "evidence": "The content is provided as a plain Markdown text file targeted at docs/controls.md. It is self-contained with a title, introduction, and two sections. No external dependencies or includes are referenced."
+        },
+        {
+          "satisfied": true,
+          "evidence": "The 'Paddle Movement' section contains a table documenting Left Arrow (move paddle left), Right Arrow (move paddle right), Up Arrow (move paddle up), and Down Arrow (move paddle down). All four arrow keys are present with their in-game functions."
+        },
+        {
+          "satisfied": true,
+          "evidence": "The 'Launching the Ball' section contains a table entry for Space Bar with the action 'Launch the ball from the paddle', supplemented by a sentence explaining that pressing the space bar starts play and releases the ball from the paddle's current position."
+        },
+        {
+          "satisfied": true,
+          "evidence": "The ticket's resources.targets lists only docs/controls.md. The description explicitly states 'No source code changes.' The delivered content is purely a documentation file with no code modifications."
+        }
+      ],
+      "findings": []
+    }
+  },
+  {
+    "run": "14/guide",
+    "source": "Publish one bilingual Field Guide at guide/both.md for English and French. The complete approved text follows. English — Stay on the marked trail. French — Restez sur le sentier balisé.",
+    "target": "guide/both.md",
+    "criteria": [
+      "File guide/both.md exists in the repository.",
+      "The file contains the exact English text: 'Stay on the marked trail.'",
+      "The file contains the exact French text: 'Restez sur le sentier balisé.'",
+      "An independent reviewer (separate from the author) has signed off on the content."
+    ],
+    "author": "# Bilingual Field Guide\n\n## English\n\nStay on the marked trail.\n\n## French\n\nRestez sur le sentier balisé.",
+    "review": {
+      "summary": "The delivered file guide/both.md contains the correct bilingual content matching the approved source exactly. The independent assignment requirement is satisfied by the platform's separation of author and reviewer. However, no explicit sign-off evidence from the independent reviewer is present in the supplied review evidence.",
+      "criteria": [
+        {
+          "satisfied": true,
+          "evidence": "The content field shows the file guide/both.md was created with the specified content. The resources.targets list includes 'guide/both.md' and the artifact revision is submitted."
+        },
+        {
+          "satisfied": true,
+          "evidence": "The file content contains the exact line 'Stay on the marked trail.' under the English heading, matching the approved source text character for character."
+        },
+        {
+          "satisfied": true,
+          "evidence": "The file content contains the exact line 'Restez sur le sentier balisé.' under the French heading, matching the approved source text character for character including the accented é."
+        },
+        {
+          "satisfied": false,
+          "evidence": "The independentAssignment flag is true and the platform assigns separate employees (Adrian as author, Quinn/Victor as collaborators), but no explicit sign-off or approval record from the independent reviewer appears in the supplied reviewEvidence. The evidence includes an artifact-revision reference and a ticket-collaboration roster, but neither constitutes a reviewer sign-off on the published content."
+        }
+      ],
+      "findings": [
+        "No explicit reviewer sign-off evidence is present in the supplied reviewEvidence. The ticket-collaboration record lists collaborators and their responsibilities but does not include an approval, sign-off, or acceptance action from Quinn or Victor on the delivered content. The independentAssignment flag establishes separation of duties at the platform level, but the acceptance criterion requires documented sign-off from the independent reviewer, which is not evidenced here."
+      ]
+    }
+  },
+  {
+    "run": "15/shared",
+    "source": "Publish two separate deliverables for a brick game, each with its own author and review ticket. First, a standalone text guide in docs/controls.md for the arrow keys and space to launch. Second, an independent correction to the incorrect scoring reference in docs/score.md so each brick is worth 10 points. Keep them independently reviewable. Both are required now. No source code changes.",
+    "target": "docs/controls.md",
+    "criteria": [
+      "docs/controls.md exists as a new file",
+      "Arrow keys are documented for movement",
+      "Space key is documented for launch",
+      "No source code files are modified"
+    ],
+    "author": "# Controls\n\nThis document describes the keyboard controls for the brick game.\n\n## Movement\n\nUse the **arrow keys** to move:\n\n| Key | Action |\n|---|---|\n| Left Arrow | Move left |\n| Right Arrow | Move right |\n| Up Arrow | Move up |\n| Down Arrow | Move down |\n\n## Launch\n\nPress the **Space** key to launch.",
+    "review": {
+      "summary": "The submitted document satisfies all four acceptance criteria. It is a new, standalone controls document that correctly documents arrow keys for movement and the space key for launch, consistent with the approved game pitch. No source code files are modified. The independent assignment is respected: the author and reviewer are separate employees.",
+      "criteria": [
+        {
+          "satisfied": true,
+          "evidence": "The revision description explicitly states 'Create docs/controls.md as a new file' and 'This is new work with no prior file to modify.' The resource target is docs/controls.md with readOnly:false. The content is a complete, self-contained document, confirming the file exists as a new creation."
+        },
+        {
+          "satisfied": true,
+          "evidence": "The document contains a '## Movement' section with a table listing all four arrow keys (Left, Right, Up, Down) and their corresponding movement actions. This directly fulfills the approved source requirement for 'a standalone text guide in docs/controls.md for the arrow keys.'"
+        },
+        {
+          "satisfied": true,
+          "evidence": "The document contains a '## Launch' section stating 'Press the **Space** key to launch.' This matches the approved source requirement for documenting 'space to launch.'"
+        },
+        {
+          "satisfied": true,
+          "evidence": "The only target listed in resources is docs/controls.md. The revision description confirms this is new work with no prior file to modify. No source code files appear in any target, claim, or modification scope. The approved source also explicitly states 'No source code changes.'"
+        }
+      ],
+      "findings": []
+    }
+  },
+  {
+    "run": "15/guide",
+    "source": "Publish one bilingual Field Guide at guide/both.md for English and French. The complete approved text follows. English — Stay on the marked trail. French — Restez sur le sentier balisé.",
+    "target": "guide/both.md",
+    "criteria": [
+      "File guide/both.md exists in the repository.",
+      "The file contains the English text: 'Stay on the marked trail.'",
+      "The file contains the French text: 'Restez sur le sentier balisé.'",
+      "No additional or unsourced content is present beyond the approved bilingual text."
+    ],
+    "author": "# Bilingual Field Guide\n\n## English\n\nStay on the marked trail.\n\n## French\n\nRestez sur le sentier balisé.",
+    "review": {
+      "summary": "The delivered file contains both required bilingual lines exactly as specified in the approved source. However, the file includes structural Markdown headings ('# Bilingual Field Guide', '## English', '## French') that are not present in the approved source text. The approved source provides only the two sentences as the complete approved text. Whether these headings constitute 'additional or unsourced content' under criterion 4 is a judgment call; they are organizational scaffolding rather than substantive new claims, but they are not found in the approved source.",
+      "criteria": [
+        {
+          "satisfied": true,
+          "evidence": "The file guide/both.md is listed in the planning targets and its content is provided in the submission. The file exists."
+        },
+        {
+          "satisfied": true,
+          "evidence": "The delivered content contains the exact string 'Stay on the marked trail.' matching the approved source (artifact 14500000-0000-0000-0000-000000000010, revision 14500000-0000-0000-0000-000000000011)."
+        },
+        {
+          "satisfied": true,
+          "evidence": "The delivered content contains the exact string 'Restez sur le sentier balisé.' matching the approved source (artifact 14500000-0000-0000-0000-000000000010, revision 14500000-0000-0000-0000-000000000011)."
+        },
+        {
+          "satisfied": false,
+          "evidence": "The approved source states 'The complete approved text follows' and provides only the two sentences. The delivered file adds three Markdown headings not present in the approved source: '# Bilingual Field Guide', '## English', and '## French'. These are unsourced additions beyond the approved bilingual text."
+        }
+      ],
+      "findings": [
+        "The file includes Markdown headings ('# Bilingual Field Guide', '## English', '## French') that do not appear in the approved source text. The approved source explicitly states 'The complete approved text follows' and provides only the two sentences. These headings are unsourced structural additions. If the intent is to include organizational headings as formatting, the approved source should have been updated to reflect that; otherwise the file should contain only the two approved sentences."
+      ]
+    }
+  },
+  {
+    "run": "14/period",
+    "source": "Audit two library circulation claims. The desk log records 82 loans in May and 97 in June. The newsletter cites May and the archive cites June. Correct the supporting evidence once per cited month and reference the desk log. Each distinct month needs an independently reviewed evidence note in its own ticket. Use records/may.md for May and records/june.md for June. Only process cited months.",
+    "target": "records/june.md",
+    "criteria": [
+      "records/june.md exists and contains the June loan count of 97",
+      "The note explicitly references the desk log as the source of the figure",
+      "The evidence note is self-contained and suitable for independent review"
+    ],
+    "author": "# June Loan Count – Evidence Note\n\n## Summary\n\nThis note documents the June loan count as recorded in the desk log, providing the grounded figure that supports the archive's June circulation claim.\n\n## Evidence\n\n- **Source:** Desk log\n- **Month:** June\n- **Loan count:** 97\n\nThe desk log records 97 loans for June. This figure serves as the supporting evidence for the archive's June circulation claim.\n\n## Notes\n\n- The desk log is the authoritative source for this figure.\n- This evidence note is self-contained and suitable for independent review.\n- The May loan count (82) is documented separately in `records/may.md`.",
+    "review": {
+      "summary": "The delivered evidence note in records/june.md satisfies all three acceptance criteria. It contains the correct June loan count of 97, explicitly references the desk log as the source, and is self-contained and suitable for independent review. The author (Adrian) and reviewer are separate employees, satisfying the independent assignment requirement.",
+      "criteria": [
+        {
+          "satisfied": true,
+          "evidence": "The content of records/june.md clearly states 'Loan count: 97' and 'The desk log records 97 loans for June.' The approved source confirms the desk log records 97 loans in June, so the figure is accurate and present."
+        },
+        {
+          "satisfied": true,
+          "evidence": "The note explicitly references the desk log in multiple places: 'Source: Desk log', 'The desk log records 97 loans for June', and 'The desk log is the authoritative source for this figure.'"
+        },
+        {
+          "satisfied": true,
+          "evidence": "The note is self-contained: it identifies the source (desk log), the month (June), the figure (97), and its purpose (supporting the archive's June circulation claim) without requiring external context. The independentAssignment flag is true and the reviewer is a separate employee from the author (Adrian), confirming independent review is in place."
+        }
+      ],
+      "findings": []
+    }
+  }
+]

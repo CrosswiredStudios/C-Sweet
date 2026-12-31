@@ -76,17 +76,30 @@ public sealed partial class ProjectHealthService
 
     public async Task<ManagementIncidentPage> ReadIncidentsAsync(Guid organization, Guid actor, ReadManagementIncidents request, CancellationToken token)
     {
-        if (request.IncidentId.HasValue) return new([Map(await RequireIncidentAsync(organization, actor, request.IncidentId.Value, token))], null);
+        if (request.IncidentId.HasValue)
+            return new([await ReadReviewAsync(await RequireIncidentAsync(organization, actor, request.IncidentId.Value, token), token)], null);
         var limit = Math.Clamp(request.Limit, 1, 100); var offset = Math.Max(0, request.Offset);
+        var monitored = db.ProjectIncidents.Where(MonitoringReminder).Select(x => x.Id);
         var batch = await db.ProjectIncidents.Where(x => x.OrganizationId == organization && x.Status == "Open" &&
-            (request.WorkstreamId.HasValue || x.ReviewAt == null) &&
+            (request.WorkstreamId.HasValue || x.ReviewAt == null && !monitored.Contains(x.Id)) &&
             (x.CurrentRecipientId == actor || request.WorkstreamId.HasValue && x.ProducerEmployeeId == actor) &&
             (!request.WorkstreamId.HasValue || x.WorkstreamId == request.WorkstreamId))
             .OrderBy(x => x.DetectedAt).ThenBy(x => x.Id).Skip(offset).Take(limit + 1).ToListAsync(token);
         var allowed = new List<ManagementIncident>();
         foreach (var incident in batch.Take(limit))
-            if (await CanReadAsync(organization, actor, incident.WorkstreamId, incident, token)) allowed.Add(Map(incident));
+            if (await CanReadAsync(organization, actor, incident.WorkstreamId, incident, token)) allowed.Add(await ReadReviewAsync(incident, token));
         return new(allowed, batch.Count > limit ? offset + limit : null);
+    }
+
+    private async Task<ManagementIncident> ReadReviewAsync(ProjectIncident incident, CancellationToken token)
+    {
+        var current = Map(incident);
+        if (!IsMonitoringReminder(incident)) return current;
+        // The SDK checks this before diagnosis or inference, including on old hints.
+        // The project monitor owns this check. A missing state is due for immediate discovery.
+        var next = await db.ProjectHealthStates.Where(x => x.OrganizationId == incident.OrganizationId &&
+            x.WorkstreamId == incident.WorkstreamId).Select(x => (DateTimeOffset?)x.NextReviewAt).SingleOrDefaultAsync(token);
+        return current with { ReviewAt = next ?? clock.GetUtcNow() };
     }
 
     public async Task<ManagementIncident> ReportAsync(Guid organization, Guid actor, ReportManagementIncident request, CancellationToken token)

@@ -1,0 +1,28 @@
+{
+  "questions": [
+    {
+      "index": 0,
+      "disposition": "follow-up",
+      "reason": "Staffing scope is still an open Director decision after CEO approval; no recorded answer exists yet. It does not block the next approved step, since the single-tile playable interaction can be built and verified independently, so this is a tracked commitment rather than a conflict.",
+      "evidenceIndexes": [
+        0
+      ],
+      "workIndexes": [
+        0
+      ],
+      "check": "A recorded Director staffing decision (roles and scope) entered in the project record after CEO approval; it closes the question and any scope or capacity changes it implies.",
+      "evidenceWorkIndex": null
+    },
+    {
+      "index": 1,
+      "disposition": "optional",
+      "reason": "Power-ups are deferred content outside the accepted requirement of a browser puzzle whose tile moves one square, and the Producer's current revision request defers additional content and power-ups until the core loop works. Nothing in the planned increment depends on them, so there is no commitment to track now; the design owner may lock them later before any power-up implementation.",
+      "evidenceIndexes": [
+        0
+      ],
+      "workIndexes": [],
+      "check": null,
+      "evidenceWorkIndex": null
+    }
+  ]
+}

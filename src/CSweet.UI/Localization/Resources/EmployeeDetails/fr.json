@@ -238,7 +238,7 @@
   "ActivityCard.Speed.Estimated": "~{rate} tokens/s",
   "ActivityCard.Speed.ReportedLabel": "Vitesse de génération : {rate} tokens par seconde",
   "ActivityCard.Speed.EstimatedLabel": "Vitesse de génération estimée : {rate} tokens par seconde",
-  "ActivityCard.Speed.ReportedTooltip": "Tokens de sortie par seconde signalés par le fournisseur, en moyenne depuis le début de cette réponse.",
+  "ActivityCard.Speed.ReportedTooltip": "Nombre moyen de tokens de sortie par seconde entre le premier et le dernier décompte transmis par le fournisseur.",
   "ActivityCard.Speed.EstimatedTooltip": "Estimation du texte diffusé à quatre caractères par token. Moyenne depuis le début de la sortie ; exclut le raisonnement masqué et les données des outils.",
   "ActivityCard.Speed.Action": "Génération d’une réponse"
 }

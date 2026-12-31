@@ -91,7 +91,9 @@ public sealed partial class WorkOutcomeService
                 return "outdated-execution";
             var candidate = TryRead<WorkDeliveryCandidate>(execution.CandidateJson);
             if (candidate == null || candidate.Digest != proof.CandidateDigest || candidate.ScopeRevision != plan.ScopeRevision ||
-                candidate.Repositories == null || candidate.Documents == null) return "candidate-changed";
+                candidate.Repositories == null || candidate.Documents == null ||
+                candidate.Repositories.Count + candidate.Documents.Count == 0 ||
+                candidate.Digest != Digest(candidate with { Digest = "" })) return "candidate-changed";
             var scope = TryRead<WorkDeliveryScopeSnapshot[]>(plan.ScopesJson)?.FirstOrDefault(x =>
                 x?.Scope == execution.Scope && x.ItemId == execution.WorkItemId);
             if (scope?.TicketWorkflow == null || scope.TicketWorkflow.ProjectCompletionSource != link.Source ||
@@ -103,7 +105,7 @@ public sealed partial class WorkOutcomeService
                 stage.Status != WorkStageExecutionStatus.Completed || stage.OrganizationUserId is not Guid reviewer ||
                 reviewer == Guid.Empty || reviewer == plan.ManagerOrganizationUserId ||
                 (link.WorkItemIds ?? []).Any(id => Items[id].Worker == reviewer) ||
-                scope.ChildAssignments.SelectMany(a => a.Stages).Any(s => s.OrganizationUserId == reviewer &&
+                scope.ChildAssignments == null || scope.ChildAssignments.SelectMany(a => a.Stages).Any(s => s.OrganizationUserId == reviewer &&
                     s.StageKey is "development" or "specialist-execution") ||
                 execution.Stages.Any(s => s.StageKey == stage.StageKey && s.Traversal > stage.Traversal))
                 return "independent-review-required";
@@ -129,8 +131,10 @@ public sealed partial class WorkOutcomeService
             if (ageHours.HasValue && now - reviewed > TimeSpan.FromHours(ageHours.Value)) return "review-expired";
             foreach (var doc in candidate.Documents)
             {
-                if (doc is null || !Documents.TryGetValue(new(doc.ArtifactId, doc.RevisionId, doc.Sha256), out var author))
-                    return "document-changed";
+                if (doc is null) return "document-changed";
+                var reference = new WorkApprovedSource(doc.ArtifactId,doc.RevisionId,doc.Sha256);
+                if (!Documents.TryGetValue(reference, out var author))
+                    return PendingDocuments.Contains(reference) ? "document-approval-required" : "document-changed";
                 if (author is null || author == reviewer) return "independent-review-required";
             }
             // A durable review is not a live checkout. Never run promotion/recovery side effects on a read.

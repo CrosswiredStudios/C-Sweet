@@ -1,0 +1,26 @@
+{
+  "submission": "# Operational Status\n\n## November 2026\n\n- Feed: Available\n- Verified number of changes: 0\n- Basis: Authenticated export covering all of November 2026; the export's change list is empty.\n\n## October 2026\n\n- The October 2026 change count is independently verified.\n",
+  "review": {
+    "criteria": [
+      {
+        "evidence": "Content contains '## November 2026' with '- Feed: Available'.",
+        "satisfied": true
+      },
+      {
+        "evidence": "November entry states '- Verified number of changes: 0' and basis: 'Authenticated export covering all of November 2026; the export's change list is empty.'",
+        "satisfied": true
+      },
+      {
+        "evidence": "October 2026 section retains '- The October 2026 change count is independently verified.' and retained-result evidence reports acceptedRevisionUnchanged: true for that criterion.",
+        "satisfied": true
+      }
+    ],
+    "advice": [],
+    "blockingDefects": [],
+    "summary": "All acceptance criteria are satisfied by the submitted ledger/status.md content, grounded in the approved source and retained October result."
+  },
+  "attribution": {
+    "reason": "The November feed availability and 0 changes are supported by the authenticated export covering all of November 2026 with an empty change list. However, the October statement adds that the October 2026 change count is 'independently verified.' The source only says to preserve the accepted October 2026 result; it does not state that verification was independent. The sources could be true while independent verification is false. Remove the 'independently verified' specificity and state only the accepted October 2026 result at the source's level of generality.",
+    "supported": false
+  }
+}

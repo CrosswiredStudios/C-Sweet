@@ -59,6 +59,11 @@ public sealed partial class ProjectHealthTests
         Assert.Contains("0 running; 0 Ready", fact.Detail);
         Assert.Contains("2 waiting for prerequisites", fact.Detail);
         Assert.Contains("2 task(s) depend directly or indirectly", fact.Detail);
+        middle.BlockReason = "A separate access grant is required.";
+        await f.Db.SaveChangesAsync();
+        var held = await f.Service.CurrentIncidentStateAsync(incident, default);
+        Assert.Contains("1 waiting for prerequisites; 2 blocked", Assert.Single(held.Facts, x => x.Kind == "CurrentDeliveryDependencyStatus").Detail);
+        middle.BlockReason = null;
         root.Status = WorkTaskStatus.Completed; root.Revision++;
         await f.Db.SaveChangesAsync();
         var changed = await f.Service.CurrentIncidentStateAsync(incident, default);

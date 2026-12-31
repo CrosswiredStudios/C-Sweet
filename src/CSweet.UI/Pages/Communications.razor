@@ -576,7 +576,7 @@
                                     <section id="@($"decision-{decision.Id:D}")" tabindex="-1" class="executive-decision-card" aria-label="@L["Communications.Decision.AriaLabel"]">
                                         <header>
                                             <span>@L["Communications.Decision.Overline"]</span>
-                                            <DecisionPrompt Content="@decision.Prompt" />
+                                            <DecisionPrompt Content="@decision.Prompt" OrganizationId="OrganizationId" Documents="decision.Documents" />
                                         </header>
                                         @if (decision.Status == "Pending" && !_hub.IsReadOnlyPerspective)
                                         {

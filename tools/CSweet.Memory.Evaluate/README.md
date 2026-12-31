@@ -1,5 +1,9 @@
 # Memory retrieval evaluation
 
+For the cross-system baseline, run [Test-MemoryBaseline.ps1](../../scripts/Test-MemoryBaseline.ps1)
+using the [setup and scoring guide](../../docs/implementation/memory/harness.md).
+It combines this evaluator with optional PostgreSQL platform and AgentTestHost checks.
+
 `Corpus.SeedAsync` defines `employee-business-retrieval-v2`: six employee/business decisions,
 source-linked claims and aliases, procedure/core context, valid-time supersession, forbidden
 states and audiences, vector eligibility, identifiers, Unicode, abstentions, and near-neighbor

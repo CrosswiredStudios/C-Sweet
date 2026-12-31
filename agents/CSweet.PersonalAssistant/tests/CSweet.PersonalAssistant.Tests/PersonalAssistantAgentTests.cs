@@ -1,9 +1,37 @@
 using CSweet.Agent.SDK;
+using CSweet.Agent.Testing;
+using System.Text.Json;
 
 namespace CSweet.PersonalAssistant.Tests;
 
 public sealed class PersonalAssistantAgentTests
 {
+    [Fact, Trait("Category","AgentHarness")]
+    public async Task Reference_answer_preserves_user_scope_without_business_capabilities()
+    {
+        var reported = File.ReadAllText(Path.Combine(AppContext.BaseDirectory,"qwen-reference-answer.txt"));
+        Assert.Contains("3072",reported);
+        var runtime = new AgentTestRuntime();
+        runtime.RegisterCapability<JsonElement,object>(PlatformCapabilities.LlmChatStream,(request,_) => {
+            var messages = request.GetProperty("messages").EnumerateArray().Select(m => m.GetProperty("text").GetString()).ToArray();
+            Assert.Contains("response format",messages[0]);
+            Assert.Contains("3072",messages[1]);
+            Assert.Contains("4187",messages[1]);
+            Assert.Contains("current extension",messages.Last());
+            return Task.FromResult<object>(new { text="4187" });
+        });
+        var host = new AgentTestHost(new PersonalAssistantAgent(new PersonalAssistantReasoner()),runtime);
+        var configured = await host.ExecuteCapabilityAsync(AgentConfigurationCapabilities.Update,
+            new {settings=new {llmProviderId=Guid.NewGuid().ToString(),llmModel="fixture"}});
+        Assert.True(configured.Succeeded,configured.Error);
+        var reply = await host.ExecuteCapabilityAsync(PersonalAssistantAgent.ConverseCapability,
+            new ConversationRequest([new("user","Give only the current extension from my note.")],
+                "Current collection desk extension 4187. Former extension 3072 is retired."));
+        Assert.True(reply.Succeeded,reply.Error);
+        Assert.Equal("4187",reply.Value!.Value.GetProperty("message").GetString());
+        Assert.Equal(PlatformCapabilities.LlmChatStream,Assert.Single(runtime.Calls).Capability);
+    }
+
     [Fact]
     public async Task StandardSdkConfigurationSelectsProviderModelAndBudget()
     {

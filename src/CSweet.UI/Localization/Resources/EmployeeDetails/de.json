@@ -238,7 +238,7 @@
   "ActivityCard.Speed.Estimated": "~{rate} Token/s",
   "ActivityCard.Speed.ReportedLabel": "Generierungsgeschwindigkeit: {rate} Token pro Sekunde",
   "ActivityCard.Speed.EstimatedLabel": "Geschätzte Generierungsgeschwindigkeit: {rate} Token pro Sekunde",
-  "ActivityCard.Speed.ReportedTooltip": "Vom Anbieter gemeldete Ausgabetoken pro Sekunde, gemittelt seit Beginn dieser Antwort.",
+  "ActivityCard.Speed.ReportedTooltip": "Durchschnittliche Ausgabetoken pro Sekunde zwischen dem ersten und dem letzten vom Anbieter gemeldeten Tokenstand.",
   "ActivityCard.Speed.EstimatedTooltip": "Aus dem gestreamten Text mit vier Zeichen pro Token geschätzt. Durchschnitt seit Ausgabebeginn; ohne verborgenes Reasoning und Tool-Daten.",
   "ActivityCard.Speed.Action": "Antwort wird generiert"
 }

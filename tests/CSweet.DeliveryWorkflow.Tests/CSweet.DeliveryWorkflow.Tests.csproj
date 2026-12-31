@@ -2,6 +2,8 @@
   <PropertyGroup>
     <IsPackable>false</IsPackable>
     <CSweetSourceRepositoriesRoot Condition="'$(CSweetSourceRepositoriesRoot)' == ''">$(MSBuildThisFileDirectory)..\..\..</CSweetSourceRepositoriesRoot>
+    <CSweetGameTechnicalDirectorRepositoryRoot Condition="'$(CSweetGameTechnicalDirectorRepositoryRoot)' == ''">$(CSweetSourceRepositoriesRoot)/CSweet.Agent.TechnicalDirector.VideoGame</CSweetGameTechnicalDirectorRepositoryRoot>
+    <CSweetGameQARepositoryRoot Condition="'$(CSweetGameQARepositoryRoot)' == ''">$(CSweetSourceRepositoriesRoot)/CSweet.Agent.QA.VideoGame</CSweetGameQARepositoryRoot>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
@@ -14,8 +16,8 @@
     <ProjectReference Include="$(CSweetSourceRepositoriesRoot)/CSweet.Agent.SoftwareDeveloper/tests/CSweet.Agents.SoftwareDeveloper.Tests/CSweet.Agents.SoftwareDeveloper.Tests.csproj" Aliases="DeveloperTests" />
     <ProjectReference Include="$(CSweetSourceRepositoriesRoot)/CSweet.Agent.ChiefOfStaff/src/CSweet.Agents.ChiefOfStaff/CSweet.Agents.ChiefOfStaff.csproj" />
     <ProjectReference Include="$(CSweetSourceRepositoriesRoot)/CSweet.Agent.SoftwareProductManager/src/CSweet.Agent.SoftwareProductManager/CSweet.Agent.SoftwareProductManager.csproj" />
-    <ProjectReference Include="$(CSweetSourceRepositoriesRoot)/CSweet.Agent.TechnicalDirector.VideoGame/src/CSweet.Agent.TechnicalDirector.VideoGame/CSweet.Agent.TechnicalDirector.VideoGame.csproj" />
-    <ProjectReference Include="$(CSweetSourceRepositoriesRoot)/CSweet.Agent.QA.VideoGame/src/CSweet.Agent.QA.VideoGame/CSweet.Agent.QA.VideoGame.csproj" />
+    <ProjectReference Include="$(CSweetGameTechnicalDirectorRepositoryRoot)/src/CSweet.Agent.TechnicalDirector.VideoGame/CSweet.Agent.TechnicalDirector.VideoGame.csproj" />
+    <ProjectReference Include="$(CSweetGameQARepositoryRoot)/src/CSweet.Agent.QA.VideoGame/CSweet.Agent.QA.VideoGame.csproj" />
   </ItemGroup>
   <ItemGroup>
     <Content Include="Fixtures/StarCollector/**" CopyToOutputDirectory="PreserveNewest" />

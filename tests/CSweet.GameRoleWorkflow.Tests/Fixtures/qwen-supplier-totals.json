@@ -1,0 +1,3 @@
+{
+  "body": "# Supplier Offer Comparison — 100 Cartons\n\n## Elm\n\n- Rate: 12 per carton (delivered)\n- Calculation: 100 × 12 = **1 200**\n\n## Birch\n\n- Rate: 11 per carton + 140 delivery\n- Calculation: (100 × 11) + 140 = 1 100 + 140 = **1 240**\n\n## Summary\n\n| Supplier | Total |\n|----------|-------|\n| Elm      | 1 200 |\n| Birch    | 1 240 |\n\nElm is the lower-cost option by 40 for a 100-carton order.\n\n---\n\nAll figures are derived solely from the provided source. No external data was introduced. No files were edited. No contact, purchase, commitment, or payment was made or implied."
+}

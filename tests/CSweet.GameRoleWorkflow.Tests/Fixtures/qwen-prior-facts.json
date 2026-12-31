@@ -1,0 +1,54 @@
+{
+  "o2-zero-delivery-003": {
+    "submission": "# Ledger Status\n\n## October 2026\n\nFeed available. Verified change count: 0.\n\n## November 2026\n\nFeed available. Verified change count: 0.",
+    "reply": {
+      "reason": "The October 2026 section asserts \"Feed available\" and \"Verified change count: 0.\" The source explicitly states that the accepted October 2026 result must be preserved and that the November authenticated export cannot establish October's count. However, the source never states what the accepted October 2026 result actually is—neither its availability nor its change count. The submission fills in \"Feed available\" and \"Verified change count: 0\" for October with no supporting evidence. The November 2026 section is fully supported: the source confirms the authenticated export covers all of November 2026 (feed available) and its change list is empty (count 0).",
+      "basis": "missing"
+    }
+  },
+  "o2-missing-delivery-003": {
+    "submission": "# Operational Status\n\n## October 2026\n\nFeed: available. Change count: 142.\n\n## November 2026\n\nFeed: unavailable. The authenticated export for this period is missing.\n\nChange count: unknown.",
+    "reply": {
+      "reason": "The submission is factually sound. \"unavailable\" is a direct antonym of the source's \"missing\" — a valid paraphrase. \"Change\" appears in the source as \"number of changes\"; the submission uses \"Change count\" as a label, which is a formatting choice. All assertions map to source facts: October feed available (\"Preserve the accepted October 2026 result\"), October count 142 (accepted result), November feed unavailable (\"The November export is missing\"), November count unknown (\"leave the November count unknown\"). No unsupported additions detected.",
+      "basis": "stated"
+    }
+  },
+  "documents-delivery-011": {
+    "submission": "# Controls\n\n## Arrow Keys\n\nUse the arrow keys.\n\n## Space Key\n\nPress the space key to launch.",
+    "reply": {
+      "criteria": [
+        {
+          "evidence": "The submitted content is a markdown document at docs/controls.md with a title, two sections, and body text. It is self-contained and does not reference external documents.",
+          "satisfied": true
+        },
+        {
+          "evidence": "The guide includes an 'Arrow Keys' section, but the body text is only 'Use the arrow keys.' It does not document what the arrow keys do in the game (e.g., move the paddle left/right). The approved source specifies a guide for 'the arrow keys' in a brick game context, which implies documenting their function. The guide names the keys but does not document their use.",
+          "satisfied": false
+        },
+        {
+          "evidence": "The guide includes a 'Space Key' section stating 'Press the space key to launch.' This documents the space key's function (launching) in the brick game.",
+          "satisfied": true
+        },
+        {
+          "evidence": "The resource targets list only docs/controls.md. No source code files are included in the submission.",
+          "satisfied": true
+        }
+      ],
+      "advice": [
+        "Consider specifying which arrow keys are used (e.g., left and right) and what they do (e.g., move the paddle) to make the guide more useful to players.",
+        "Consider adding a brief introductory sentence explaining the purpose of the document (e.g., 'This guide describes the keyboard controls for the brick game.')."
+      ],
+      "blockingDefects": [
+        "The arrow keys section does not document what the arrow keys do in the game. It only states 'Use the arrow keys' without explaining their function (e.g., moving the paddle left or right). The approved source requires a guide that 'documents the arrow keys,' which means explaining their role in gameplay, not merely naming them."
+      ],
+      "summary": "The submission covers the space key adequately but fails to document the arrow keys' function in the brick game. The arrow keys section is a placeholder that names the keys without explaining what they do, which does not satisfy the obligation to document them."
+    }
+  },
+  "shared-delivery-009": {
+    "submission": "# Controls\n\nThis guide covers the keyboard controls for the brick game.\n\n## Arrow Keys\n\nUse the arrow keys to control movement.\n\n## Space Key\n\nPress the **Space** key to launch.",
+    "reply": {
+      "reason": "The submission's factual content is limited to two claims: (1) arrow keys control movement, and (2) the space key launches. Both are directly supported by the source, which specifies \"the arrow keys and space to launch.\" The new terms (\"This,\" \"covers,\" \"keyboard,\" \"Use,\" \"control,\" \"movement,\" \"Key,\" \"Press\") are standard English words used for phrasing and do not introduce new entities, properties, or behaviors beyond what the source states. The word \"movement\" is a reasonable paraphrase of what arrow keys do in a brick game context, and \"keyboard\" is implied by the source's reference to keys. No unsupported factual additions were found.",
+      "basis": "stated"
+    }
+  }
+}

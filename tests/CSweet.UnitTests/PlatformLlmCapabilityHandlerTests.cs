@@ -225,6 +225,8 @@ public sealed partial class PlatformLlmCapabilityHandlerTests
         var run = Assert.Single(await db.AgentRunLogs.ToListAsync());
         using var inference = JsonDocument.Parse(run.InferenceSettingsJson!);
         Assert.Equal(effective, inference.RootElement.GetProperty("MaxOutputTokens").GetInt32());
+        Assert.Equal(256000, inference.RootElement.GetProperty("MaxContextWindowTokens").GetInt32());
+        Assert.Equal(request.Payload.Length, inference.RootElement.GetProperty("RequestBytes").GetInt32());
     }
 
     [Fact]

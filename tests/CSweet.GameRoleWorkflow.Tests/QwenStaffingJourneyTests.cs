@@ -23,7 +23,9 @@ public sealed partial class FreshTeamSprintJourneyTests
     [InlineData(true, false, false)]
     [InlineData(true, true, false)]
     [InlineData(false, false, true)]
-    public async Task Qwen_estimate_resumes_on_QA_hire_and_preserves_the_owner_offer(bool lateQa, bool hireBeforeDefer, bool confirmedBlock)
+    [InlineData(false, false, true, true)]
+    public async Task Qwen_estimate_resumes_on_QA_hire_and_preserves_the_owner_offer(bool lateQa, bool hireBeforeDefer, bool confirmedBlock,
+        bool missingManager = false)
     {
         var model = new FirstSprintModel(true) {
             Pitch = "Build Prism Break, a browser Breakout clone. Verify the first playable increment from a clean checkout.",
@@ -36,7 +38,7 @@ public sealed partial class FreshTeamSprintJourneyTests
         var digest = FreshTeamSprintPlatform.Digest(model.Pitch);
         var handoff = new Production.ProducerAcceptedHandoff(platform.Project, brief.Document, brief.Revision,
             digest, digest, Guid.NewGuid(), platform.PackageId, 1, DateTimeOffset.UtcNow);
-        var team = new PlanningTeam(platform, model, handoff, manager: manager.OrganizationUserId);
+        var team = new PlanningTeam(platform, model, handoff, manager: missingManager ? null : manager.OrganizationUserId);
         await team.StartHostsAsync();
         await team.ReplayQwenEstimateAsync(model, manager, lateQa, hireBeforeDefer, confirmedBlock);
         if (confirmedBlock)
@@ -144,6 +146,10 @@ public sealed partial class FreshTeamSprintJourneyTests
                 else if (instructions.Contains("blockingImpact,choices"))
                 {
                     Assert.True(confirmedBlock, "A 13-point owner offer with conditional risks was treated as zero capacity.");
+                    var facts = messages[1].GetProperty("text").GetString()!;
+                    Assert.DoesNotContain("sourceSession", facts);
+                    Assert.DoesNotContain("OrganizationUserId", facts);
+                    Assert.All(notes, note => Assert.Contains(note, facts));
                     answer = new RequirementDecisionDraft("Which commitment should move until the environment is available?", "The setup spike waits.",
                         [new("Investigate the outage", "Delay the spike", "Verify the next available environment") { Impact = "The team investigates before scheduling the spike." },
                          new("Reorder the backlog", "Bring other work forward", "Estimate the next eligible task") { Impact = "The team schedules independent work first." }], 0);

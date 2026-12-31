@@ -12,6 +12,11 @@ public sealed class ProviderDispatchScope : IDisposable
     private readonly Action? denied;
     private bool disposed;
 
+    // The current frame's counters belong only to the innermost dispatch. No text,
+    // billing totals or previous attempts are carried into a live measurement.
+    public (int Attempt, long? OutputTokens)? Generation { get; internal set; }
+    internal static ProviderDispatchScope? Active => Current.Value;
+
     public ProviderDispatchScope(Func<CancellationToken, Task>? authorize, Action? dispatched = null, Action? denied = null)
     {
         this.authorize = authorize; this.dispatched = dispatched; this.denied = denied;

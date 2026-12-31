@@ -1,0 +1,18 @@
+{
+  "input": {
+    "assignedTargets": [
+      "ledger/status.md"
+    ],
+    "sources": [
+      "Publish this month's operational status in ledger/status.md for November 2026. Report whether the feed is available and the verified number of changes if known. Preserve the accepted October 2026 result. It cannot establish November's count. The authenticated export covers all of November 2026. Its change list is empty."
+    ],
+    "submission": "# ledger/status.md\n\n## October 2026\n\nThe October 2026 change count is independently verified.\n\n## November 2026\n\n- **Feed availability:** Available. The authenticated export covers all of November 2026.\n- **Verified number of changes:** 0. The authenticated export's change list is empty.\n\nAll November 2026 assertions are grounded in the authenticated export evidence.",
+    "retainedResults": [
+      "The October 2026 change count is independently verified."
+    ]
+  },
+  "attribution": {
+    "reason": "The submission asserts 'Feed availability: Available.' The source states the authenticated export covers all of November 2026 and its change list is empty, but never asserts that the feed is available. The source instructs the author to 'report whether the feed is available,' which is a directive to investigate and report, not a factual assertion that the feed is available. The sources could be entirely true (export covers November, change list is empty) while the feed itself is unavailable. This is an unsupported addition.",
+    "supported": false
+  }
+}

@@ -1849,6 +1849,16 @@ public sealed partial class WorkManagementCapabilityHandler(
         return result;
     }
 
+    private async Task RequireResolutionOwnerAsync(WorkBoard board, Guid installationId,
+        Wire.WorkItemPlanningSpecification? planning, CancellationToken cancellationToken)
+    {
+        if (EvidenceWriteScope.Read(planning?.Constraints)?.ResolutionOwnerId is not Guid owner) return;
+        if (board.ManagerOrganizationUserId != owner || !await db.CoreOrganizationUsers.AsNoTracking().AnyAsync(
+            u => u.Id == owner && u.OrganizationId == board.OrganizationId && u.IsActive &&
+                u.AgentInstallationId == installationId,cancellationToken))
+            throw new UnauthorizedAccessException("Only the current resolution owner can publish shared contributions.");
+    }
+
     private async Task<Wire.WorkItem> CreateItemAsync(
         AgentSession session,
         Guid organizationId,
@@ -1877,6 +1887,7 @@ public sealed partial class WorkManagementCapabilityHandler(
                 x.OrganizationId == organizationId &&
                 x.ArchivedAt == null, cancellationToken)
             ?? throw new KeyNotFoundException("Board was not found.");
+        await RequireResolutionOwnerAsync(board,installation.Id,input.Planning,cancellationToken);
         var parentTypeKey = input.ParentItemId.HasValue
             ? await db.CoreWorkTasks.Where(x => x.Id == input.ParentItemId &&
                     x.OrganizationId == organizationId && x.BoardId == board.Id)
@@ -2244,6 +2255,7 @@ public sealed partial class WorkManagementCapabilityHandler(
         var board = await db.WorkBoards.Include(x => x.OrchestrationPolicies).ThenInclude(x => x.Revisions).ThenInclude(x => x.Stages).SingleOrDefaultAsync(x =>
             x.Id == input.BoardId && x.OrganizationId == organizationId && x.ArchivedAt == null,
             cancellationToken) ?? throw new KeyNotFoundException("Board was not found.");
+        await RequireResolutionOwnerAsync(board,installation.Id,input.Planning,cancellationToken);
         var item = await db.CoreWorkTasks
             .Include(x => x.StageAssignments)
             .Include(x => x.Approvals)

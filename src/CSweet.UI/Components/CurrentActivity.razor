@@ -47,5 +47,5 @@
         <span>@if (summary is not null) { <text>@L.Format("CurrentActivity.Checked", new { age = ActivityPresentation.FormatAge(Clock.GetUtcNow() - summary.CheckedAt, L), count = summary.Items.Count, total = summary.Total })</text> }</span>
         <button type="button" class="activity-motion-toggle" aria-pressed="@(!_animate ? "true" : "false")" @onclick="() => _animate = !_animate">@(L[_animate ? "CurrentActivity.Pause" : "CurrentActivity.Resume"])</button>
     </footer>
-
+    <TitleTooltip />
 </div>

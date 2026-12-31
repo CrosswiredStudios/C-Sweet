@@ -238,7 +238,7 @@
   "ActivityCard.Speed.Estimated": "~{rate} токенов/с",
   "ActivityCard.Speed.ReportedLabel": "Скорость генерации: {rate} токенов в секунду",
   "ActivityCard.Speed.EstimatedLabel": "Оценочная скорость генерации: {rate} токенов в секунду",
-  "ActivityCard.Speed.ReportedTooltip": "Выходные токены в секунду по данным провайдера, в среднем с начала потоковой передачи этого ответа.",
+  "ActivityCard.Speed.ReportedTooltip": "Среднее число выходных токенов в секунду между первым и последним показаниями счётчика провайдера.",
   "ActivityCard.Speed.EstimatedTooltip": "Оценка по потоковому тексту: четыре символа на токен. Среднее с начала вывода; скрытые рассуждения и данные инструментов исключены.",
   "ActivityCard.Speed.Action": "Генерация ответа"
 }

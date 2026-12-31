@@ -238,7 +238,7 @@
   "ActivityCard.Speed.Estimated": "~{rate} رمز/ث",
   "ActivityCard.Speed.ReportedLabel": "سرعة التوليد: {rate} رمز في الثانية",
   "ActivityCard.Speed.EstimatedLabel": "سرعة التوليد التقديرية: {rate} رمز في الثانية",
-  "ActivityCard.Speed.ReportedTooltip": "رموز الإخراج في الثانية وفقًا لمزوّد الخدمة، بمتوسط منذ بدء بث هذا الرد.",
+  "ActivityCard.Speed.ReportedTooltip": "متوسط عدد رموز الإخراج في الثانية بين أول وآخر تعداد للرموز أبلغ عنهما مزوّد الخدمة.",
   "ActivityCard.Speed.EstimatedTooltip": "تقدير من النص المتدفق بمعدل أربعة أحرف لكل رمز. المتوسط منذ بدء الإخراج؛ يستثني الاستدلال المخفي وبيانات الأدوات.",
   "ActivityCard.Speed.Action": "جارٍ توليد رد"
 }

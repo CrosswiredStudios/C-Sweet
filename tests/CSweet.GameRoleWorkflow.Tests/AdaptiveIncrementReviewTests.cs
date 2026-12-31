@@ -66,7 +66,13 @@ public sealed partial class FreshTeamSprintJourneyTests
 
     internal sealed partial class PlanningTeam
     {
-        private static readonly HttpClient RevisionInference = new() { Timeout = TimeSpan.FromMinutes(6) };
+        // Local inference servers can close idle HTTP connections between decisions.
+        // Open a new connection for each POST without replaying uncertain completions.
+        internal static readonly HttpClient RevisionInference = new(new SocketsHttpHandler
+        {
+            PooledConnectionLifetime = TimeSpan.Zero,
+            AllowAutoRedirect = false
+        }) { Timeout = TimeSpan.FromMinutes(6) };
 
         public async Task<AgentWorkResult> CheckIncompleteAsync(WorkExecutionAssignment request, WorkItem item,
             SourceControlPublication publication, string path, string head, bool live)

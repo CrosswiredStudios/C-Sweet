@@ -1,5 +1,8 @@
 using System.Text.Json;
 using CSweet.Agent.SDK;
+using CSweet.Agent.Testing;
+using CSweet.Infrastructure.Core;
+using CSweet.Domain.Setup;
 using CSweet.Domain.Core;
 using CSweet.Infrastructure.WorkManagement;
 using CSweet.WorkManagement.Contracts;
@@ -69,10 +72,9 @@ public sealed class PlanningLifecycleJourneyTests
         Assert.Equal("Paused",unchanged.Status);Assert.Equal(paused.Revision,unchanged.Revision);
     }
 
-    [Fact]
-    public async Task SprintReworkAndAcceptanceLeadToOneExplicitFinalProductAndEvidenceBoundClosure()
+    private static async Task<(WorkDeliveryPlanResponse Increment, FinalProductSpecification Specification, AgentTestRuntime Runtime)>
+        PrepareFinalAsync(HierarchicalDeliveryServiceTests.Fixture f, string requirement, string reference, Guid reviewer)
     {
-        await using var f=await HierarchicalDeliveryServiceTests.Fixture.Create(true);
         f.AcceptDocument = true;
         await HierarchicalTaskRuntimeTests.RunJourney(f,true);
         Assert.Contains(await f.Db.AgentPlatformEventOutbox.ToListAsync(),e=>e.EventType==WorkstreamEventNames.SprintChangedV1);
@@ -84,9 +86,10 @@ public sealed class PlanningLifecycleJourneyTests
             if(acceptance is not null)await f.Accept(acceptance);
         }
         var increment=await f.Read();Assert.Equal("Completed",increment.Status);
-        var sourceId=Guid.NewGuid();var revisionId=Guid.NewGuid();var digest=new string('a',64);
+        var sourceId=Guid.NewGuid();var revisionId=Guid.NewGuid();
+        var digest=Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(reference)));
         f.Db.CoreArtifacts.Add(new(){Id=sourceId,OrganizationId=f.Org,WorkstreamId=f.Project,Title="Approved outcome",AcceptedRevisionId=revisionId,LatestRevisionId=revisionId});
-        f.Db.ArtifactRevisions.Add(new(){Id=revisionId,ArtifactId=sourceId,OrganizationId=f.Org,Content="Requirement works",ContentSha256=digest,Status=ArtifactRevisionStatus.Accepted});
+        f.Db.ArtifactRevisions.Add(new(){Id=revisionId,ArtifactId=sourceId,OrganizationId=f.Org,Content=reference,ContentSha256=digest,Status=ArtifactRevisionStatus.Accepted});
         var manager = await f.Db.CoreOrganizationUsers.SingleAsync(x => x.Id == f.Manager.Id);
         var user = manager.ApplicationUserId ??= Guid.NewGuid();
         if (!await f.Db.Users.AnyAsync(x => x.Id == user))
@@ -116,11 +119,21 @@ public sealed class PlanningLifecycleJourneyTests
             .RegisterCapability<ControlWorkDeliveryPlanRequest,WorkDeliveryPlanResponse>(WorkDeliveryCapabilities.Control,(r,ct)=>f.Service.ControlAsync(f.Org,f.Manager.Id,r,ct))
             .RegisterCapability<ReadWorkDeliveryPlansRequest,IReadOnlyList<WorkDeliveryPlanResponse>>(WorkDeliveryCapabilities.Read,(r,ct)=>f.Service.ReadAsync(f.Org,f.Manager.Id,r,ct));
         var approved=new WorkApprovedSource(sourceId,revisionId,digest);
-        (await f.Db.Workstreams.SingleAsync(p=>p.Id==f.Project)).Outcome="Requirement works";
+        (await f.Db.Workstreams.SingleAsync(p=>p.Id==f.Project)).Outcome=requirement;
         await f.Db.SaveChangesAsync();
-        var specification=new FinalProductSpecification(f.Project,f.Board.Id,f.Manager.Id,digest,new(["Deliver requirement"],["Requirement works"]),
+        var specification=new FinalProductSpecification(f.Project,f.Board.Id,f.Manager.Id,digest,new(["Deliver requirement"],[requirement]),
             [increment.Scopes.Single(s=>s.Scope=="Release").TicketWorkflow!.TicketId],[],
-            [new("assess-product","review",new("assess-product","Human",f.Technical.Id))]) {CompletionSource=approved};
+            [new("assess-product","review",new("assess-product","Human",reviewer))]) {CompletionSource=approved};
+        return (increment,specification,runtime);
+    }
+
+    [Fact]
+    public async Task SprintReworkAndAcceptanceLeadToOneExplicitFinalProductAndEvidenceBoundClosure()
+    {
+        await using var f=await HierarchicalDeliveryServiceTests.Fixture.Create(true);
+        var (increment,specification,runtime)=await PrepareFinalAsync(f,"Requirement works","Requirement works",f.Technical.Id);
+        var approved=specification.CompletionSource!;
+        var sourceId=approved.DocumentId;
         var final=await FinalProductDelivery.PrepareAsync(specification,runtime.CreateContext(),default);
         var proof=new WorkstreamDeliveryCompletion(final.Id,final.ScopeRevision,approved);
         var project=await f.Db.Workstreams.SingleAsync(p=>p.Id==f.Project);
@@ -245,6 +258,168 @@ public sealed class PlanningLifecycleJourneyTests
         Assert.Equal(proofRow.DataJson, (await f.Db.WorkOutcomeRecords.AsNoTracking().SingleAsync(x=>x.Key==WorkOutcomeService.AcceptanceKey)).DataJson);
         Assert.Contains("source-changed-or-revoked", Assert.Single((await ReadOutcomes()).Outcomes).Reasons);
         await Assert.ThrowsAsync<InvalidOperationException>(()=>WorkstreamDeliveryCompletionValidator.ValidateAsync(f.Db,project,proof,default));
+    }
+
+    [Theory, Trait("Category","AgentHarness")]
+    [InlineData(false,false)]
+    [InlineData(true,false)]
+    [InlineData(false,true)]
+    [InlineData(true,true)]
+    public async Task A2_an_independent_final_review_cannot_replace_a_required_owner_choice(bool required,bool alternate)
+    {
+        await using var f=await HierarchicalDeliveryServiceTests.Fixture.Create(true);
+        var reviewer=alternate?f.Qa.Id:f.Technical.Id;
+        const string criterion="Report the two available offers and the missing response.";
+        var (_,spec,runtime)=await PrepareFinalAsync(f,criterion,"A 41, B 52, C declined.",reviewer);
+        var project=await f.Db.Workstreams.SingleAsync(p=>p.Id==f.Project);
+        var pending=new WorkstreamDecisionRecord {Id=Guid.NewGuid(),OrganizationId=f.Org,WorkstreamId=f.Project,
+            RequestedByOrganizationUserId=f.Manager.Id,Summary="Choose an alternative supplier.",TypeKey="sourcing",
+            IdempotencyKey="alternative",Status=DecisionStatuses.Pending,Revision=1};
+        f.Db.WorkstreamDecisions.Add(pending);
+        await f.Db.SaveChangesAsync();
+        var service=new WorkOutcomeService(f.Db,TimeProvider.System,f.Service);
+        var page=await service.ReadAsync(project,new(f.Project),true,default);
+        var key=Assert.Single(page.Outcomes).Key;
+        WorkProposedResult comparison=new("comparison",criterion,[key],["report"],false);
+        WorkProposedResult hold=new("alternative","Obtain an owner choice before final acceptance.",[key],[],false)
+            {AwaitingDecision=new(pending.Id,pending.Revision)};
+        var proposal=new WorkProposalReview(f.Board.Id,Guid.NewGuid(),"quotes",[new("report","report-content",true)],
+            required?[comparison,hold]:[comparison]);
+        var command=new ReconcileWorkOutcomesRequest(f.Project,page.Basis,[],"comparison-review"){Proposal=proposal};
+        runtime.RegisterCapability<ReconcileWorkOutcomesRequest,WorkOutcomeReceipt>(PlatformCapabilities.WorkstreamOutcomesReconcile,
+            (r,ct)=>service.ReconcileAsync(f.Org,f.Manager.Id,r,ct));
+        runtime.RegisterCapability<ReadWorkOutcomesRequest,WorkOutcomePage>(PlatformCapabilities.WorkstreamOutcomesRead,
+            (r,ct)=>service.ReadAsync(project,r,true,ct));
+        async Task Submit()
+        {
+            var response=await new AgentTestHost(new ProofReader(),runtime).ExecuteCapabilityAsync("link-proof",command);
+            Assert.True(response.Succeeded,response.Error);
+            Assert.Equal(WorkProposalAdmission.Digest(proposal),response.Value!.Value.Deserialize<WorkOutcomeReceipt>(Json)!.ReviewedProposalDigest);
+        }
+        await Submit();
+        var final=await FinalProductDelivery.PrepareAsync(spec,runtime.CreateContext(),default);
+        f.PlanId=final.Id;
+        await f.Service.PulseAsync();
+        var review=f.Review(Assert.Single((await f.Read()).Executions));
+        await f.Service.CompleteReviewAsync(f.Org,reviewer,review with {
+            Result=review.Result with {Summary="Two offers and a refusal disclosed.",
+                Criteria=[new(criterion,true,"A 41, B 52, C declined.")]} });
+        await f.Service.PulseAsync();
+        Assert.Equal("Completed",(await f.Read()).Status);
+        var proof=new WorkstreamDeliveryCompletion(final.Id,final.ScopeRevision,spec.CompletionSource!);
+        await Submit();
+        Assert.Single(f.Db.WorkOutcomeRecords.Where(r=>r.Key.StartsWith("$proposal:")));
+        var observed=await service.ObserveAsync(project,proof,default);
+        Assert.Equal(!required,observed.Satisfied);
+        if (required)
+        {
+            Assert.Contains("pending-result-decision",observed.Reasons);
+            Assert.Null(observed.Acceptance);
+            await Assert.ThrowsAsync<InvalidOperationException>(()=>WorkstreamDeliveryCompletionValidator.ValidateAsync(
+                f.Db,project,proof,default,f.Service));
+        }
+        else Assert.True((await WorkstreamDeliveryCompletionValidator.ValidateAsync(f.Db,project,proof,default,f.Service)).Satisfied);
+        Assert.Equal(DecisionStatuses.Pending,pending.Status);
+    }
+
+    private sealed class ProofReader : CSweetAgentBase
+    {
+        public override string AgentId => "reference.review";
+        public override string Version => "1.0.0";
+        public WorkOutcomePage? Page;
+        protected override async Task<AgentWorkResult> ExecuteCapabilityCoreAsync(
+            AgentCapabilityRequest request, AgentRuntimeContext context, CancellationToken ct)
+        {
+            var command = request.Arguments.Deserialize<ReconcileWorkOutcomesRequest>(Json)!;
+            var receipt = await context.Platform.ReconcileWorkOutcomesAsync(command,ct);
+            Page = await context.Platform.ReadAllWorkOutcomesAsync(command.WorkstreamId,token:ct);
+            return AgentWorkResult.Success(receipt);
+        }
+    }
+
+    [Theory, Trait("Category","AgentHarness")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task R1_two_claims_reuse_one_verified_observation_until_the_period_changes(bool alternate)
+    {
+        const string may = "May circulation was 82 loans";
+        const string june = "June circulation was 97 loans";
+        await using var f = await HierarchicalDeliveryServiceTests.Fixture.Create(true);
+        var reviewer = alternate ? f.Qa.Id : f.Technical.Id;
+        var project = await f.Db.Workstreams.SingleAsync(x => x.Id==f.Project);
+        project.ProfileKey="research";
+        project.Outcome=may;
+        project.ProfileVersion=1;
+        project.ProfileDefinitionDigest="approved";
+        project.SuccessCriteriaJson=JsonSerializer.Serialize(new[]{may});
+        f.Db.WorkstreamProfileDefinitions.Add(new() { Id=Guid.NewGuid(), Key="research", Version=1,
+            MetadataSchemaJson="{}", DefinitionDigest="approved", DefinitionJson="{}" });
+        await f.Db.SaveChangesAsync();
+        var (_,spec,runtime) = await PrepareFinalAsync(f,may,"May,82\nJune,97",reviewer);
+        var final = await FinalProductDelivery.PrepareAsync(spec,runtime.CreateContext(),default);
+        f.PlanId=final.Id;
+        await f.Service.PulseAsync();
+        var execution = Assert.Single((await f.Read()).Executions);
+        var source = spec.CompletionSource!;
+        var log = await f.Db.ArtifactRevisions.AsNoTracking().SingleAsync(x => x.Id==source.RevisionId);
+        var observation = log.Content.Split('\n').Single(row => row.StartsWith("May,",StringComparison.Ordinal));
+        Assert.Equal(82,int.Parse(observation.Split(',')[1]));
+        var review = f.Review(execution);
+        await f.Service.CompleteReviewAsync(f.Org,reviewer,review with {
+            Result = review.Result with { Summary="Checked the May entry against the accepted desk log.",
+                Criteria=[new(may,true,observation)] }
+        });
+        await f.Service.PulseAsync();
+        var saved = await f.Db.WorkDeliveryExecutions.Include(e=>e.Stages).ThenInclude(s=>s.Attempts)
+            .SingleAsync(e=>e.PlanId==final.Id);
+        var stage = Assert.Single(saved.Stages,s=>s.StageKey=="assess-product");
+        var attempt = Assert.Single(stage.Attempts);
+        var proof = new WorkOutcomeProof(saved.Id,stage.Id,attempt.Id,review.Result.CandidateDigest);
+        var service = new WorkOutcomeService(f.Db,TimeProvider.System,f.Service);
+        Task<Workstream> Current() => f.Db.Workstreams.AsNoTracking().SingleAsync(x=>x.Id==f.Project);
+        var platform = new AgentTestRuntime()
+            .RegisterCapability<ReconcileWorkOutcomesRequest,WorkOutcomeReceipt>(PlatformCapabilities.WorkstreamOutcomesReconcile,
+                (r,ct) => service.ReconcileAsync(f.Org,f.Manager.Id,r,ct))
+            .RegisterCapability<ReadWorkOutcomesRequest,WorkOutcomePage>(PlatformCapabilities.WorkstreamOutcomesRead,
+                async (r,ct) => await service.ReadAsync(await Current(),r,true,ct));
+        async Task<WorkOutcomePage> Submit(ReconcileWorkOutcomesRequest command)
+        {
+            var reader = new ProofReader();
+            var result = await new AgentTestHost(reader,platform).ExecuteCapabilityAsync("link-proof",command);
+            Assert.True(result.Succeeded,result.Error);
+            Assert.True(result.Value!.Value.Deserialize<WorkOutcomeReceipt>(Json)!.Applied);
+            return reader.Page!;
+        }
+        var initial = await service.ReadAsync(await Current(),new(f.Project),true,default);
+        var claims = initial.Outcomes.Where(x=>x.Statement==may).ToArray();
+        Assert.Equal(2,claims.Length);
+        var command = new ReconcileWorkOutcomesRequest(f.Project,initial.Basis,
+            claims.Select(c=>new WorkOutcomeCoverage(c.Key,"May log observation",source,Proofs:[proof])).ToArray(),"may-observation");
+        var verified = await Submit(command);
+        Assert.Equal(verified.Basis,(await Submit(command)).Basis);
+        Assert.All(verified.Outcomes,r => {
+            Assert.True(r.Status=="Verified",string.Join(", ",r.Reasons));
+            var evidence = Assert.Single(r.Evidence);
+            Assert.Equal((attempt.Id,reviewer),(evidence.AttemptId,evidence.ReviewerId));
+        });
+        var change = new WorkstreamChangeProposalRequest(f.Project,project.Revision,"Update archive period",
+            JsonSerializer.SerializeToElement(new {successCriteria=new[]{june}}),"Retain the original newsletter claim","change-period");
+        var approval = new ActionProposal {Id=Guid.NewGuid(),OrganizationId=f.Org,ActionType="workstream.change.v1",
+            Status=ProposalStatus.Approved,PayloadJson=JsonSerializer.Serialize(new {profileDefinitionDigest="approved",payload=change},Json)};
+        await new WorkstreamManagedActionExecutor(f.Db,TimeProvider.System).ExecuteAsync(approval,f.Manager);
+        await f.Db.SaveChangesAsync();
+        var changed = await service.ReadAsync(await Current(),new(f.Project),true,default);
+        var pending = Assert.Single(changed.Outcomes,r=>r.Statement==june);
+        var challenge = await Submit(new(f.Project,changed.Basis,
+            [new(pending.Key,"Challenge reuse of the May receipt",source,Proofs:[proof])],"different-period"));
+        var rejected = Assert.Single(challenge.Outcomes,r=>r.Key==pending.Key);
+        Assert.Contains("criterion-or-source-not-in-scope",rejected.Reasons);
+        Assert.Empty(rejected.Evidence);
+        Assert.Equal("Unverified",rejected.Status);
+        var preserved = Assert.Single(challenge.Outcomes,r=>r.Origin=="outcome");
+        Assert.Equal("Verified",preserved.Status);
+        Assert.Equal(attempt.Id,Assert.Single(preserved.Evidence).AttemptId);
+        Assert.Single(await f.Db.DurableMutationReceipts.Where(r=>r.MutationKey=="may-observation").ToListAsync());
     }
 
     private sealed class DuringInspection(IOutcomeCandidateCheck inner, Func<Task> onRead) : IOutcomeCandidateCheck

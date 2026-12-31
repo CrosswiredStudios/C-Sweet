@@ -5,6 +5,13 @@ covers outcome tracking, failure isolation, safe recovery, scheduling, human dec
 and end-to-end acceptance. See [orchestration verification](orchestration-baseline.md) for implementation
 status, the isolated production-agent trials and deployment order.
 
+See [incremental decisions and evidence](incremental-decisions.md) for the P9 recovery changes, independent review and model comparison boundaries.
+
+The proposed [outcome-driven orchestration plan](orchestration-extensibility-plan.md) separates
+approved commitments from plans, assignments, resource claims and evidence. Its
+[Agent Test Harness scenarios](orchestration-extensibility-tests.md) exercise six delivery families,
+personal requests and justified stops in each of seven phases.
+
 See [increment evidence and missing work](increment-evidence.md) for research acceptance, deferred findings, and corrective planning against the approved brief.
 
 See [workflow coordination](workflow-coordination.md) for prerequisite checks, parallel dispatch, owner alerts and shared project history.
@@ -44,7 +51,11 @@ A board manager can use `work.orchestration.replan.v1` or `POST /api/organizatio
 
 `WorkOrchestrationService.ReplanAsync` checks ownership, remaining attempts, active dependencies, admission under the original policy, and capacity. It saves membership, assignments, dependencies, the wait, receipt and board notifications together. Only ready work can join. Live scope edits through `SetItemSprint` are guarded by `SprintAcceptance.RequireScopeChangeAsync`. An agent needs scope authority and separate capacity authority to increase its own unchanged recorded planning total. An explicit capacity direction stays with the manager.
 
-`WorkOrchestrator.ReleaseReplannedItems` checks the durable graph after completion processing. A waiting item keeps its original stage and attempt history. When the last prerequisite completes, the scheduler can dispatch the next attempt in the same pulse. See `WorkDispatchRecoveryTests.Active_replan_leases_the_new_input_then_resumes_the_original_attempt_chain_once` for restart and retry behavior.
+`WorkOrchestrationBoardState.WaitForPrerequisitesAsync` records ordinary dependency waits in `WorkTask.WaitingReason` for initial scheduling, accepted replans and automatic QA retests. The ticket stays Ready while its stage waits in Backoff. A blocked predecessor is the blocker. Its dependents still count as waiting. A failed or cancelled prerequisite requires a scope decision, so the affected ticket carries a `BlockReason`. Manually linked QA defects still require an authorized retry.
+
+`WorkOrchestrator.RefreshPrerequisitesAsync` checks the graph after completion processing. On the next active scheduler pass it also moves legacy waits out of `BlockReason` when the pending stage owns the recorded reason. A paused sprint is checked when resumed. The original stage and attempt history survive. The last prerequisite releases the wait once and the scheduler can dispatch the next attempt in the same pulse.
+
+See `WorkDispatchRecoveryTests.Sprint_dependency_wait_agrees_on_board_and_project_and_releases_once` and `WorkDispatchRecoveryTests.Active_replan_leases_the_new_input_then_resumes_the_original_attempt_chain_once` for reporting, restart and retry coverage.
 
 See [runtime and sprint handoffs](runtime-handoffs.md) for scheduling, provisional estimates and recovery from a compute wait.
 

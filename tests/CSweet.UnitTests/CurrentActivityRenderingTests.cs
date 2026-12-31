@@ -289,7 +289,8 @@ public sealed class CurrentActivityRenderingTests
         var title = html.IndexOf("activity-title-link", StringComparison.Ordinal);
         var step = html.IndexOf("activity-card-summary", StringComparison.Ordinal);
         Assert.True(agent >= 0 && agent < status && status < title && title < step);
-        Assert.Contains("title=\"Review staffing &lt;plan&gt;\"", html);
+        Assert.DoesNotContain("title=\"Review staffing &lt;plan&gt;\"", html);
+        Assert.Contains("class=\"title-tooltip\" popover=\"manual\" role=\"tooltip\"", html);
         Assert.Contains("activity-title-text", html);
         Assert.Contains($"/projects/boards/{f.Handler.Item.BoardId}?item={f.Handler.Item.WorkItemId}", html);
         Assert.Equal(1, html.Split(">Customer portal<").Length - 1);
@@ -541,6 +542,21 @@ public sealed class CurrentActivityRenderingTests
         Assert.Contains("What&#x27;s needed", html);
         Assert.DoesNotContain("activity-task-link", html);
         Assert.DoesNotContain("Working now", html);
+    }
+
+    [Fact]
+    public async Task LongLinkedAndStandaloneHeadingsKeepTheirFullEncodedTextForOneTooltip()
+    {
+        await using var f = new Fixture();
+        var title = new string('A', 185) + " <finish>";
+        var label = new string('B', 185) + " <review>";
+        f.Handler.Items = [f.Handler.Item with { Title = title },
+            f.Handler.Item with { Key = "background", WorkItemId = null, BoardId = null, ActivityLabel = label }];
+        var html = await f.RenderAsync();
+        Assert.Contains(new string('A', 185) + " &lt;finish&gt;</span>", html);
+        Assert.Contains(new string('B', 185) + " &lt;review&gt;</span>", html);
+        Assert.Equal(1, html.Split("class=\"title-tooltip\"").Length - 1);
+        Assert.Equal(0, f.Handler.StreamRequests);
     }
 
     [Fact]

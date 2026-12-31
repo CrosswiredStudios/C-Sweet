@@ -88,8 +88,14 @@ public sealed partial class ProjectHealthService
         return capabilities.Contains(ProjectHealthCapabilities.Presentation) && capabilities.Contains(ProjectHealthCapabilities.Resolution);
     }
 
+    // A reminder already assessed by its monitoring manager waits on the project's
+    // evidence checks. This also recognizes the state persisted by older releases.
+    private static readonly System.Linq.Expressions.Expression<Func<ProjectIncident, bool>> MonitoringReminder =
+        x => x.Status == "Open" && x.AffectedWorkItemId != null && x.CurrentRecipientId == x.ProducerEmployeeId &&
+             x.Disposition == IncidentDispositions.Investigating && x.EscalateAt == null && x.ReviewAt == null;
+    private static readonly Func<ProjectIncident, bool> IsMonitoringReminder = MonitoringReminder.Compile();
+
     // A personal reminder is never evidence that the owner has a decision to make.
-    // Return missing linkage to the manager once per episode, including retained reports.
     private async Task<bool> ReviewReminderAsync(ProjectIncident incident, CancellationToken token)
     {
         if (incident.Status != "Open" || incident.AffectedWorkItemId is not Guid id ||
@@ -100,15 +106,17 @@ public sealed partial class ProjectHealthService
         if (!await db.CoreOrganizationUsers.AsNoTracking().AnyAsync(u => u.Id == manager && u.IsActive &&
                 u.OrganizationId == incident.OrganizationId && u.AgentInstallationId != null, token)) return false;
         await WithdrawIncidentAttentionAsync(incident, token);
-        if (incident.CurrentRecipientId == manager && incident.Disposition == IncidentDispositions.Investigating &&
-            incident.EscalateAt == null && incident.ReviewAt == null) return true;
+        var handoff = incident.CurrentRecipientId != manager;
         incident.CurrentRecipientId = manager;
         incident.Disposition = IncidentDispositions.Investigating;
-        incident.EscalateAt = incident.ReviewAt = null;
+        incident.ReviewAt = null;
+        incident.EscalateAt = handoff ? clock.GetUtcNow().Add(Threshold) : null;
         incident.MissingEvidence = "Check whether the reminder tracks an accepted result or needs a separate follow-up. Verify the original work link.";
         incident.RecommendedAction = "Check the linked work and keep any independent review assigned. Do not repeat completed work.";
         incident.Revision++;
-        await NotifyAsync(incident, token);
+        // The incoming assessment can itself say Escalate. Only a change of
+        // responsibility warrants another delivery, regardless of that wording.
+        await NotifyAsync(incident, token, wakeAgent: handoff);
         return true;
     }
 

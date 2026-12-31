@@ -267,6 +267,8 @@ public sealed record ExecutiveDecisionOptionResponse(
     public string? Impact { get; init; }
 }
 
+public sealed record DecisionDocumentResponse(Guid ArtifactId, Guid RevisionId, string Title, int Number, string Status);
+
 public sealed record ExecutiveDecisionCardResponse(
     Guid Id,
     string Prompt,
@@ -279,6 +281,7 @@ public sealed record ExecutiveDecisionCardResponse(
     DateTimeOffset? AnsweredAt)
 {
     public bool AllowFreeText { get; init; } = true;
+    public IReadOnlyList<DecisionDocumentResponse> Documents { get; init; } = [];
     public Guid? IncidentId { get; init; }
     public long? IncidentReportRevision { get; init; }
 }

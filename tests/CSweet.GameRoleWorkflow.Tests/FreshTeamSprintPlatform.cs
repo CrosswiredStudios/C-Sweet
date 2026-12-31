@@ -39,14 +39,14 @@ internal sealed partial class FreshTeamSprintPlatform(bool useSoftwareDeveloper 
     private WorkRecoveryCapabilityHandler recovery = null!;
     private ArtifactCapabilityHandler artifacts = null!;
     private WorkstreamGovernanceCapabilityHandler governance = null!;
-    public Guid PitchId { get; } = Guid.NewGuid();
-    public Guid RevisionId { get; } = Guid.NewGuid();
-    public Guid PackageId { get; } = Guid.NewGuid();
+    public Guid PitchId { get; init; } = Guid.NewGuid();
+    public Guid RevisionId { get; init; } = Guid.NewGuid();
+    public Guid PackageId { get; init; } = Guid.NewGuid();
     public bool IntegrateTasks { get; set; }
     public HierarchicalDeliveryServiceTests.HostProxy Git => studio.Host;
     private WorkOrchestrator Dispatcher(AgentWorkInbox inbox) => new(studio.Db, inbox, new AgentAttentionInvalidationService(Db, clock),
         replayRuntime ?? new WorkDispatchRecoveryTests.Runtime(studio.Db), IntegrateTasks ? [new TaskIntegrationWorkActionExecutor(Db, studio.Client, clock)] : [],
-        clock, dispatchLogger, studio.Client);
+        clock, dispatchLogger, studio.Client, studio.Service);
 
     private readonly DispatchLogger dispatchLogger = new();
     private sealed class DispatchLogger : ILogger<WorkOrchestrator>
@@ -112,9 +112,11 @@ internal sealed partial class FreshTeamSprintPlatform(bool useSoftwareDeveloper 
         await Db.SaveChangesAsync();
     }
 
-    public async Task OpenAsync(string pitch, Guid? repositoryId = null)
+    public async Task OpenAsync(string pitch, Guid? repositoryId = null, Guid? managerId = null, string[]? successCriteria = null)
     {
-        await studio.Seed(includeWorkItems: false, firstRepositoryId: repositoryId);
+        var employeeNumber = 0;
+        await studio.Seed(includeWorkItems: false, firstRepositoryId: repositoryId,managerId:managerId,
+            employeeId: AllocateDocumentId == null ? null : () => Guid.Parse($"14500000-0000-0000-0002-{++employeeNumber:D12}"));
         using var stream = typeof(FreshTeamSprintPlatform).Assembly.GetManifestResourceStream("first-sprint-profile.json")!;
         using var reader = new StreamReader(stream);
         var definition = await reader.ReadToEndAsync();
@@ -134,6 +136,7 @@ internal sealed partial class FreshTeamSprintPlatform(bool useSoftwareDeveloper 
         project.ProfileVersion = profile.GetProperty("version").GetInt32();
         project.ProfileDefinitionDigest = ProfileDigest;
         project.Name = "First playable"; project.Outcome = pitch;
+        if (successCriteria != null) project.SuccessCriteriaJson = JsonSerializer.Serialize(successCriteria);
         studio.Board.ProfileKey = profile.GetProperty("defaultBoardProfileKey").GetString()!;
         Db.WorkstreamProfileDefinitions.Add(new() { Id = Guid.NewGuid(), Key = project.ProfileKey!, Version = project.ProfileVersion.Value,
             DefinitionJson = definition, DefinitionDigest = ProfileDigest, DefaultBoardProfileKey = studio.Board.ProfileKey, MetadataSchemaJson = "{}", Status = "Active" });
@@ -190,6 +193,8 @@ internal sealed partial class FreshTeamSprintPlatform(bool useSoftwareDeveloper 
         Db.AgentInstallations.Add(new() { Id = installation, InstallationKey = Guid.NewGuid(), BusinessId = Organization.ToString(),
             PackageVersion = package, Schedule = new() { Id = Guid.NewGuid(), IsEnabled = true },
             Grant = new() { Id = Guid.NewGuid(), ProvidedCapabilitiesJson = JsonSerializer.Serialize(capabilities),
+                EventSubscriptionsJson = manifest.TryGetProperty("events", out var events) &&
+                    events.TryGetProperty("subscribes", out var subscriptions) ? subscriptions.GetRawText() : "[]",
                 RequiredCapabilitiesJson = JsonSerializer.Serialize(manifest.GetProperty("requires").EnumerateArray().Select(r => r.GetProperty("name").GetString())) } });
         people[person.Id] = new(person.Id, installation, name, role);
         members.Add(new(person.Id.ToString(), name, "Agent", null, null, "Peer", "Online") { AgentInstallationId = installation,
@@ -206,8 +211,11 @@ internal sealed partial class FreshTeamSprintPlatform(bool useSoftwareDeveloper 
         var turns = new ChatTurnService(Db);
         var decisions = new CSweet.Infrastructure.Communications.ExecutiveDecisionService(Db, turns);
         governance = new(Db, new TestAuditEventWriter(), new AgentEmployeeIdentityResolver(Db), clock,
-            new CSweet.Infrastructure.Communications.CommunicationHubService(Db, new TestAuditEventWriter(), turns, decisions), decisions);
-        artifacts = new(Db, new ArtifactDocumentService(Db, new TestAuditEventWriter(), TimeProvider.System), new TestAuditEventWriter(), clock);
+            new CSweet.Infrastructure.Communications.CommunicationHubService(Db, new TestAuditEventWriter(), turns, decisions), decisions, studio.Service);
+        artifacts = new(Db, new ArtifactDocumentService(Db, new TestAuditEventWriter(), TimeProvider.System), new TestAuditEventWriter(), clock)
+        {
+            NewDocumentId = AllocateDocumentId ?? Guid.NewGuid
+        };
         recovery = new(Db, new WorkRecoveryService(Db, new PersonalTodoService(Db, clock), authorization,
             new WorkIssueService(Db, authorization, clock)));
         work = new(Db, authorization, new TestAuditEventWriter(), new WorkOrchestrationService(Db, TimeProvider.System, authorization, studio.Client));
@@ -279,7 +287,9 @@ internal sealed partial class FreshTeamSprintPlatform(bool useSoftwareDeveloper 
                 ManifestJson = root.GetRawText(), PackageSource = new() { Id = Guid.NewGuid(), RepositoryUrl = "https://example.test/director" } },
             Schedule = new() { Id = Guid.NewGuid(), IsEnabled = true },
             Grant = new() { Id = Guid.NewGuid(), RequiredCapabilitiesJson = JsonSerializer.Serialize(approved) } });
-        studio.Manager.ReportsToOrganizationUserId = director.Id;
+        // A previous scheduling pulse may have detached the original studio seed.
+        var manager = await Db.CoreOrganizationUsers.SingleAsync(u => u.Id == studio.Manager.Id && u.OrganizationId == Organization);
+        manager.ReportsToOrganizationUserId = director.Id;
         Db.WorkstreamSupervisionAssignments.Add(new() { Id = Guid.NewGuid(), OrganizationId = Organization, WorkstreamId = Project,
             SupervisorOrganizationUserId = director.Id, RoleKey = "video-game-director", StartsAt = DateTimeOffset.UtcNow });
         Db.WorkstreamAuthorityEnvelopes.Add(new() { Id = Guid.NewGuid(), OrganizationId = Organization, WorkstreamId = Project,
@@ -301,14 +311,18 @@ internal sealed partial class FreshTeamSprintPlatform(bool useSoftwareDeveloper 
         var owner = Guid.NewGuid();
         var provider = Guid.NewGuid();
         var definition = Guid.NewGuid();
+        var account = Guid.NewGuid();
+        Db.Users.Add(new() { Id = account, DisplayName = "Pipeline approver" });
         Db.AddRange(
             new OrganizationUser { Id = owner, OrganizationId = Organization, EmployeeType = EmployeeType.Human,
-                PermissionLevel = OrganizationPermissionLevel.Owner, ApplicationUserId = Guid.NewGuid(), IsActive = true },
+                PermissionLevel = OrganizationPermissionLevel.Owner, ApplicationUserId = account, IsActive = true },
             new AgentInstallation { Id = provider, BusinessId = Organization.ToString(), InstallationKey = Guid.NewGuid(),
                 PackageVersion = new AgentPackageVersion { Id = Guid.NewGuid(), AgentId = "test.web", Version = "1.0.0",
+                    PackageSource = new() { Id = Guid.NewGuid(), RepositoryUrl = "https://example.test/web" },
                     ArtifactSignature = "test", PackageDigest = new string('a', 64), ProjectPath = "Web.csproj" } },
             new ExecutionNodeProvider { Id = Guid.NewGuid(), IsAvailable = true, SupportsToolchainBuildWorkloads = true,
-                ExecutionNode = new ExecutionNode { Id = Guid.NewGuid(), LastHeartbeatAt = DateTimeOffset.UtcNow, Status = ExecutionNodeStatus.Ready } },
+                ExecutionNode = new ExecutionNode { Id = Guid.NewGuid(), ExecutionPool = new() { Id = Guid.NewGuid() },
+                    LastHeartbeatAt = DateTimeOffset.UtcNow, Status = ExecutionNodeStatus.Ready } },
             new ToolchainAdapterDefinitionRecord { Id = definition, ProviderPackageId = "test.web", ProviderPackageVersion = "1.0.0",
                 DefinitionJson = """{"recipes":[{"key":"vite.static.v1","operations":["build"],"targetKeys":["web"]}],"previewModes":["live-web"]}""" },
             new ToolchainInstallationEligibilityRecord { Id = Guid.NewGuid(), OrganizationId = Organization,
@@ -379,6 +393,8 @@ internal sealed partial class FreshTeamSprintPlatform(bool useSoftwareDeveloper 
             (r, ct) => studio.Service.ReadAsync(Organization, actor.OrganizationUserId, r, ct));
         if (actor == Gabriel)
         {
+            foreach (var action in new[] { PlatformCapabilities.WorkstreamOutcomesRead, PlatformCapabilities.WorkstreamOutcomesReconcile })
+                runtime.RegisterCapability<JsonElement, JsonElement>(action, (input, _) => InvokeAsync(actor, action, input));
             runtime.RegisterCapability<JsonElement, JsonElement>(PlatformCapabilities.ArtifactCreate, (input, _) => InvokeAsync(actor, PlatformCapabilities.ArtifactCreate, input));
             var issues = new WorkIssueService(Db, new ScopedActionAuthorizationService(Db), clock);
             runtime.RegisterCapability<W.ReadWorkIssuesRequest, W.WorkIssueDirectory>(W.WorkIssueCapabilities.Read,
@@ -434,11 +450,16 @@ internal sealed partial class FreshTeamSprintPlatform(bool useSoftwareDeveloper 
             new(new HashSet<string>(), new HashSet<string>(), new HashSet<string> { action }, 1));
         var request = new RequestCapability { RequestId = Guid.NewGuid().ToString(), Capability = action, Payload = JsonPayload.From(JsonSerializer.SerializeToUtf8Bytes(input)) };
         // Exercise the same wire validation as the gateway before dispatching approval requests and reads.
-        if (action is W.WorkstreamCapabilityNames.ReadOutcomesV1 or W.WorkRecoveryCapabilities.Read or PlatformCapabilities.ArtifactRead or W.DecisionCapabilityNames.ReadV1 or W.DecisionCapabilityNames.RequestV1)
+        if (action is W.WorkstreamCapabilityNames.ReadOutcomesV1 or W.WorkstreamCapabilityNames.ReconcileOutcomesV1 or W.WorkRecoveryCapabilities.Read or PlatformCapabilities.ArtifactRead or W.DecisionCapabilityNames.ReadV1 or W.DecisionCapabilityNames.RequestV1)
             JsonSchemaValidator.Validate(input, McpToolCatalog.Registered.Single(t => t.Capability == action).InputSchema);
         IPlatformCapabilityHandler handler = recovery.CanHandle(action) ? recovery : artifacts.CanHandle(action) ? artifacts : governance.CanHandle(action) ? governance : work;
         await foreach (var response in handler.HandleAsync(session, request, default))
         {
+            if (!response.Succeeded && handler == artifacts)
+            {
+                var failure = JsonSerializer.Deserialize<CSweet.Agent.SDK.PlatformCapabilityError>(response.Payload.Span, JsonSerializerOptions.Web)!;
+                throw new CSweet.Agent.SDK.PlatformCapabilityException(action,failure.Code,response.Error?.ToString() ?? "Document action rejected.");
+            }
             if (action is C.WorkItemActions.Cancel or C.WorkItemActions.ApplyChangeSet && !response.Succeeded)
                 throw new CSweet.Agent.SDK.PlatformCapabilityException(action, CSweet.Agent.SDK.PlatformCapabilityErrorCode.Conflict,
                     response.Error?.ToString() ?? "The platform rejected ticket retirement.");
@@ -455,7 +476,8 @@ internal sealed partial class FreshTeamSprintPlatform(bool useSoftwareDeveloper 
         throw new InvalidOperationException("Missing broker response to " + action);
     }
 
-    public async Task<ClaimedAgentWork?> ClaimAsync(AgentCoordinationParticipant? worker = null, bool useModelRuntime = false)
+    public async Task<ClaimedAgentWork?> ClaimAsync(AgentCoordinationParticipant? worker = null, bool useModelRuntime = false,
+        bool reuseProcess = false)
     {
         // A new process represents reconnect. The inbox and orchestrator keep their state in the database.
         worker ??= Engineer;
@@ -465,9 +487,11 @@ internal sealed partial class FreshTeamSprintPlatform(bool useSoftwareDeveloper 
         var process = useModelRuntime
             ? await Db.AgentRuntimeInstances.SingleAsync(r => r.AgentInstallationId == worker.AgentInstallationId &&
                 r.Status == AgentRuntimeStatus.Running)
+            : reuseProcess ? await Db.AgentRuntimeInstances.SingleAsync(r => r.AgentInstallationId == worker.AgentInstallationId &&
+                r.Status == AgentRuntimeStatus.Queued && r.CompletedAt == null)
             : new AgentRuntimeInstance { Id = Guid.NewGuid(), TickId = Guid.NewGuid(), AgentInstallationId = worker.AgentInstallationId,
                 QueuedAt = DateTimeOffset.UtcNow, RuntimeDeadlineAt = DateTimeOffset.UtcNow.AddMinutes(10) };
-        if (!useModelRuntime) Db.AgentRuntimeInstances.Add(process);
+        if (!useModelRuntime && !reuseProcess) Db.AgentRuntimeInstances.Add(process);
         await Db.SaveChangesAsync();
         var inbox = new AgentWorkInbox(Db, protection, clock);
         await Dispatcher(inbox).PulseAsync();

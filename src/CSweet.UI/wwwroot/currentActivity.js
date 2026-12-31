@@ -1,11 +1,14 @@
+import { enableTitleTooltips } from './js/titleTooltip.js';
+
 const bindings = new WeakMap();
 
 export function sync(root, reference, key) {
     let state = bindings.get(root);
     if (!state) {
         state = { reference, key: null, feed: null };
+        state.disposeTitles = enableTitleTooltips(root, '.activity-title-text, .activity-card-scope', '.activity-title-link');
         state.keyboard = event => {
-            if (event.key === 'Escape' && state.key && root.contains(event.target)) {
+            if (!event.defaultPrevented && event.key === 'Escape' && state.key && root.contains(event.target)) {
                 event.preventDefault();
                 state.reference.invokeMethodAsync('CloseDetails').catch(() => {});
             }
@@ -50,6 +53,7 @@ export function dispose(root) {
     const state = bindings.get(root);
     if (!state) return;
     document.removeEventListener('keydown', state.keyboard);
+    state.disposeTitles();
     state.feed?.removeEventListener('scroll', state.scroll);
     state.observer?.disconnect();
     bindings.delete(root);

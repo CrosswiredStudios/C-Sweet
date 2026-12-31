@@ -1,24 +1,5 @@
 .work-board { --board-muted: var(--mud-palette-text-secondary); --board-line: var(--mud-palette-lines-default); --board-soft: color-mix(in srgb, var(--mud-palette-surface) 65%, var(--mud-palette-background-gray)); --board-green: var(--mud-palette-success); min-width: 0; background: var(--mud-palette-background); color: var(--mud-palette-text-primary); }
 .work-board ::deep * { box-sizing: border-box; }
-.ticket-title-tooltip:empty { display: none; }
-.ticket-title-tooltip {
-    position: fixed;
-    inset: auto;
-    margin: 0;
-    width: max-content;
-    max-width: min(360px, 100vw - 16px);
-    pointer-events: none;
-    background: var(--mud-palette-text-primary);
-    color: var(--mud-palette-surface);
-    border: 0;
-    border-radius: 8px;
-    padding: 7px 10px;
-    font-size: 12px;
-    line-height: 1.45;
-    overflow-wrap: anywhere;
-    text-align: start;
-    box-shadow: 0 4px 12px #0002;
-}
 button, input, select, summary { font: inherit; }
 button { cursor: pointer; color: inherit; }
 button:disabled { cursor: default; opacity: .55; }

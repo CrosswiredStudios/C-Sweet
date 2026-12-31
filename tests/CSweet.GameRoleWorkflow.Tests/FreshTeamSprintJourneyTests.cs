@@ -50,6 +50,8 @@ public sealed partial class FreshTeamSprintJourneyTests(Xunit.Abstractions.ITest
             AgentWorkItemId = lease.WorkId, AgentPackageVersion = "4.7.14", StartedAt = last.StartedAt!.Value });
         await platform.Db.SaveChangesAsync();
         Assert.Null(await platform.ClaimAsync());
+        // A scheduler pass ends its unit of work. Apply the upgrade to the retained installation.
+        installation = await platform.Db.AgentInstallations.SingleAsync(i => i.Id == installation.Id);
         installation.UpdatedAt = last.CompletedAt!.Value.AddTicks(1);
         installation.ConfigurationSyncStatus = CSweet.Domain.Setup.AgentConfigurationSyncStatus.Current;
         await platform.Db.SaveChangesAsync();
@@ -96,6 +98,7 @@ public sealed partial class FreshTeamSprintJourneyTests(Xunit.Abstractions.ITest
         Assert.Empty(await platform.Db.AgentPlatformEventOutbox.Where(e => e.IdempotencyKey.StartsWith("sprint-completed:")).ToListAsync());
         // Model a retained successful delivery receipt. This scenario tests the
         // sprint boundary, independent of the reviewers' judgments.
+        plan = await platform.Db.WorkDeliveryPlans.Include(p => p.Executions).SingleAsync(p => p.Id == plan.Id);
         foreach (var execution in plan.Executions) execution.Status = "Completed";
         plan.Status = "Completed";
         await platform.Db.SaveChangesAsync();
@@ -171,8 +174,9 @@ public sealed partial class FreshTeamSprintJourneyTests(Xunit.Abstractions.ITest
             install.ConfigurationSyncStatus = CSweet.Domain.Setup.AgentConfigurationSyncStatus.Current;
             await platform.Db.SaveChangesAsync();
             Assert.Null(await platform.ClaimAsync(platform.Victor));
-            Assert.Equal(WorkStageExecutionStatus.Blocked, stage.Status);
-            install.PackageVersion.Version = "6.15.43";
+            Assert.Equal(WorkStageExecutionStatus.Blocked, (await platform.Db.WorkStageExecutions.AsNoTracking().SingleAsync(s => s.Id == stage.Id)).Status);
+            install = await platform.Db.AgentInstallations.Include(i => i.PackageVersion).SingleAsync(i => i.Id == install.Id);
+            install.PackageVersion!.Version = "6.15.43";
             await platform.Db.SaveChangesAsync();
             await team.StartHostsAsync();
             var claimed = Assert.IsType<CSweet.Infrastructure.Setup.ClaimedAgentWork>(await platform.ClaimAsync(platform.Victor));
@@ -424,6 +428,8 @@ public sealed partial class FreshTeamSprintJourneyTests(Xunit.Abstractions.ITest
         var stage = await platform.Db.WorkStageExecutions.SingleAsync(s => s.Id == assignment.StageExecutionId);
         Assert.Equal(WorkStageExecutionStatus.Blocked, stage.Status);
         Assert.Contains("cause=workspace.command.timeout", stage.LastError);
+        var work = platform.Db.WorkExecutionAttempts.Where(a => a.StageExecutionId == stage.Id).Select(a => a.AgentWorkItemId);
+        Assert.Equal(3, await platform.Db.AgentWorkAttempts.CountAsync(a => work.Contains(a.AgentWorkItemId)));
         var schedule = await platform.Db.AgentSchedules.AsNoTracking().SingleAsync(s => s.AgentInstallationId == platform.Gabriel.AgentInstallationId);
         Assert.Equal("work.stage-stopped", schedule.PendingAttentionTriggerCategory);
         Assert.Equal(stage.Id, schedule.PendingAttentionCorrelationId);
@@ -718,8 +724,10 @@ public sealed partial class FreshTeamSprintJourneyTests(Xunit.Abstractions.ITest
         public AgentCoordinationArtifact AcceptedStoryRequest => deliveries[StoryAnswer.SessionId].Request.Transcript[0].Artifact!;
 
         public PlanningTeam(FreshTeamSprintPlatform platform, FirstSprintModel model, GameProducer.ProducerAcceptedHandoff? planningSource = null,
-            PersonalTodoItem? planningCard = null, Guid? manager = null, bool includeQuality = false, bool restoreTeam = false)
+            PersonalTodoItem? planningCard = null, Guid? manager = null, bool includeQuality = false, bool restoreTeam = false,
+            Guid? providerId = null)
         {
+            if (providerId.HasValue) provider = providerId.Value;
             this.platform = platform;
             this.manager = manager;
             allowPlanningBlock = model.ObservedPlanningConflict;

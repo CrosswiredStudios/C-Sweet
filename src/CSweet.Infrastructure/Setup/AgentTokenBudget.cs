@@ -76,9 +76,12 @@ public static class AgentTokenBudget
         return effective with { Settings = settings, Digest = AgentConfigurationRules.Digest(settings) };
     }
 
+    public static int ResolveContext(IReadOnlyDictionary<string, JsonElement> settings) =>
+        Read(settings, ContextKey, DefaultContextTokens);
+
     public static int ResolveOutput(IReadOnlyDictionary<string, JsonElement> settings)
     {
-        var context = Read(settings, ContextKey, DefaultContextTokens);
+        var context = ResolveContext(settings);
         var output = Read(settings, OutputKey, DefaultOutputTokens);
         if (output >= context)
             throw new AgentInstallationException("Maximum output tokens must be less than maximum context-window tokens. Update the agent configuration.");

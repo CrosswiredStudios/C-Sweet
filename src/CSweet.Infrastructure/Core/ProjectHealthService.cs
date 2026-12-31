@@ -162,6 +162,7 @@ public sealed partial class ProjectHealthService(CSweetDbContext db, ProjectHeal
         state.LastProgressAt = observation.LastProgress > state.LastProgressAt ? observation.LastProgress : state.LastProgressAt;
         state.HasActiveWork = observation.Active; state.WaitingReason = observation.Waiting;
         var currentFailures = observation.Failures.Select(x => x.Key).ToHashSet(StringComparer.Ordinal);
+        var changedReminders = new HashSet<Guid>();
         foreach (var incident in open.Where(x => x.Status == "Open"))
         {
             // Current blockers take precedence over completion of related inbox work.
@@ -185,8 +186,16 @@ public sealed partial class ProjectHealthService(CSweetDbContext db, ProjectHeal
                 var observations = new Dictionary<Guid, HealthObservation> { [project.Id] = observation };
                 if (!await IncidentRequiresOwnerInputAsync(incident, token, observations))
                     await WithdrawIncidentAttentionAsync(incident, token);
-                if (OwnerReport(incident) is { } report && report.SourceHash != (await CurrentIncidentStateAsync(incident, token)).Hash)
+                if (OwnerReport(incident) is { } report)
+                {
+                    var current = await CurrentIncidentStateAsync(incident, token);
+                    if (report.SourceHash == current.Hash) continue;
                     incident.OwnerReportRequestedAt = null;
+                    // A resumed session removes its stop evidence and changes the hash.
+                    // Leave that progress to the participants. A fresh stop is actionable.
+                    if (IsMonitoringReminder(incident) && current.Facts.Any(f => f.Kind == "StoppedCollaboration"))
+                        changedReminders.Add(incident.Id);
+                }
             }
         }
         var failures = observation.Failures.ToList();
@@ -205,8 +214,9 @@ public sealed partial class ProjectHealthService(CSweetDbContext db, ProjectHeal
                 var combined = Deserialize<ProjectDiagnosticEvidence>(existing.EvidenceJson).Concat(evidence)
                     .DistinctBy(x => new { x.Kind, x.SourceId, x.Detail }).OrderBy(x => x.OccurredAt).TakeLast(100).ToArray();
                 var serialized = JsonSerializer.Serialize(combined, Json);
-                if (serialized != existing.EvidenceJson || correctOwnerReport)
+                if (serialized != existing.EvidenceJson || correctOwnerReport || changedReminders.Contains(existing.Id))
                 {
+                    if (IsMonitoringReminder(existing)) existing.EscalateAt = now.Add(Threshold);
                     existing.EvidenceJson = serialized; existing.ReviewAt = null; existing.Revision++;
                     await NotifyAsync(existing, token); // Does not extend the hop deadline.
                 }
@@ -277,12 +287,12 @@ public sealed partial class ProjectHealthService(CSweetDbContext db, ProjectHeal
         await NotifyAsync(incident, token);
     }
 
-    private async Task NotifyAsync(ProjectIncident incident, CancellationToken token)
+    private async Task NotifyAsync(ProjectIncident incident, CancellationToken token, bool wakeAgent = true)
     {
         var recipient = await db.CoreOrganizationUsers.SingleOrDefaultAsync(x => x.OrganizationId == incident.OrganizationId && x.Id == incident.CurrentRecipientId && x.IsActive, token);
         if (recipient?.EmployeeType == EmployeeType.Human)
             QueueHumanDelivery(incident, recipient.Id, Deserialize<ManagementIncidentHop>(incident.HistoryJson).LastOrDefault()?.FromEmployeeId ?? incident.ProducerEmployeeId);
-        else if (recipient?.AgentInstallationId is { } installation)
+        else if (wakeAgent && recipient?.AgentInstallationId is { } installation)
             db.AgentPlatformEventOutbox.Add(new() { Id = Guid.NewGuid(), OrganizationId = incident.OrganizationId,
                 TargetInstallationId = installation, EventType = incident.CurrentRecipientId == incident.ProducerEmployeeId ? ProjectHealthEvents.ReviewDue : ProjectHealthEvents.IncidentChanged,
                 IdempotencyKey = $"project-health:{incident.Id:N}:{incident.Revision}:{recipient.Id:N}",

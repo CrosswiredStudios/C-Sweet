@@ -1,0 +1,526 @@
+{
+  "organization": "d532c870-0ff8-41da-ae88-ce6698b8bfac",
+  "project": "1de4c198-e894-48b7-b0a8-af7699f59afa",
+  "events": [
+    {
+      "id": "pitch-approved",
+      "observedAt": "2026-12-29T22:38:46.411804Z",
+      "from": "Owner",
+      "to": "Director",
+      "purpose": "Approve the exact original game pitch",
+      "result": "Accepted version 1. The Director acknowledged approval three seconds later. The vision gate also recorded approval at 22:41:21 UTC.",
+      "nextOwner": "Director",
+      "source": "Artifact cf995826-d1b5-49b5-b506-c1e33f1be390 revision 55c2d145-5efe-4476-8a1b-a6c0c824ccb6, gate dd4525d0-629b-4097-b389-0205dd41e50d"
+    },
+    {
+      "id": "design",
+      "observedAt": "2026-12-29T22:41:57.050219Z",
+      "from": "Glimmer Studios",
+      "to": "Marcus Vale",
+      "purpose": "Confirm planning inputs",
+      "result": "Official Game Pitch and Game Design Document approved.",
+      "nextOwner": "Marcus Vale",
+      "source": "Project inspection documents for 1de4c198-e894-48b7-b0a8-af7699f59afa"
+    },
+    {
+      "id": "brief-request",
+      "observedAt": "2026-12-29T22:41:59.304423Z",
+      "from": "Marcus Vale",
+      "to": "Gabriel Reyes",
+      "purpose": "Prepare the production brief from the approved pitch and GDD",
+      "result": "Collaboration opened with the Director's initial turn.",
+      "nextOwner": "Gabriel Reyes",
+      "source": "AgentCoordinationSession adebc9b9-14a2-413b-b0aa-c53bca5ecb42"
+    },
+    {
+      "id": "brief-claim",
+      "observedAt": "2026-12-29T22:42:03.360489Z",
+      "from": "Headquarters",
+      "to": "Gabriel Reyes",
+      "purpose": "Deliver the first Producer turn",
+      "result": "Gabriel claimed work 2b6b567d-631e-48a2-9682-c20cf91d46ec. Three completed read-only broker calls and no accepted reply were observed. Last recorded lease expiry was 22:45:04 UTC.",
+      "nextOwner": "Gabriel Reyes",
+      "source": "agent.work.claimed 4f82914e-675a-49a0-89ae-7200b89d0fb2"
+    },
+    {
+      "id": "brief-expired",
+      "observedAt": "2026-12-30T00:48:10.192437Z",
+      "from": "Headquarters",
+      "to": "Marcus Vale",
+      "purpose": "Settle the interrupted turn",
+      "result": "Attempt one stopped with lease_expired. The requeued item was past its deadline and the collaboration failed.",
+      "nextOwner": "Marcus Vale",
+      "source": "AgentWorkAttempt 1b38a0a5-f443-482a-9bee-1c13baaede32 and agent.work.deadletter for 2b6b567d-631e-48a2-9682-c20cf91d46ec"
+    },
+    {
+      "id": "tracking-card",
+      "observedAt": "2026-12-30T00:48:29.248471Z",
+      "from": "Marcus Vale",
+      "to": "Headquarters",
+      "purpose": "Track the original collaboration",
+      "result": "Agree the production brief with the Producer is blocked.",
+      "nextOwner": "Marcus Vale",
+      "source": "Personal task df9e11b2-4b51-42e8-9d5f-69f37cc3b078"
+    },
+    {
+      "id": "incident",
+      "observedAt": "2026-12-30T00:48:43.353163Z",
+      "from": "Headquarters",
+      "to": "Marcus Vale",
+      "purpose": "Review the failed tracking task",
+      "result": "One open incident assigned to its monitoring manager.",
+      "nextOwner": "Marcus Vale",
+      "source": "ProjectIncident f9e71cab-d816-4b4a-8331-e1272d7db6a0"
+    },
+    {
+      "id": "first-return",
+      "observedAt": "2026-12-30T00:48:52.707577Z",
+      "from": "Headquarters",
+      "to": "Marcus Vale",
+      "purpose": "Process the first report with no requested owner input",
+      "result": "Revision 2 returned to Marcus immediately with neither a review time nor an escalation deadline.",
+      "nextOwner": "Marcus Vale",
+      "source": "project-health.incident.changed 29ff66b0-31a2-4f3b-a84a-878d8ca2853f"
+    },
+    {
+      "id": "unchanged-reports",
+      "observedAt": "2026-12-30T02:08:09.551226Z",
+      "from": "Headquarters",
+      "to": "Marcus Vale",
+      "purpose": "Observe repeat reviews on the same incident",
+      "result": "Revisions 411 through 436 shared the same evidence hash prefix. An attention check reported revision 435 and generated revision 436.",
+      "nextOwner": "Marcus Vale",
+      "source": "project-health.incident.changed 71ffca34-a097-4204-afab-b7e6875d20ad and report_project_incident 7b108200-aad9-4e6c-b109-2d529cff9c45"
+    },
+    {
+      "id": "queue-observation",
+      "observedAt": "2026-12-30T02:12:07.7875007Z",
+      "from": "Headquarters",
+      "to": "Observer",
+      "purpose": "Check backlog and delivery progress",
+      "result": "One health review executing and 26 waiting. The brief remained blocked. No operator retry.",
+      "nextOwner": "Platform maintainer",
+      "source": "Dashboard activity for employee 24ea08e0-d9f4-46c3-a9fd-8af5c594aa5a"
+    },
+    {
+      "id": "pre-restart",
+      "observedAt": "2026-12-30T02:46:00Z",
+      "from": "Headquarters",
+      "to": "Observer",
+      "purpose": "Check live state before the new Debug build",
+      "result": "One health review working, 32 queued and the original production brief card still blocked. Observation rounded to the minute.",
+      "nextOwner": "Developer for the Debug restart, then Headquarters for automatic recovery",
+      "source": "Glimmer Studios company overview, 38 of 38 activities"
+    },
+    {
+      "id": "resumed-brief",
+      "observedAt": "2026-12-30T03:02:54.919041Z",
+      "from": "Headquarters",
+      "to": "Gabriel",
+      "purpose": "Recover original collaboration adebc9b9-14a2-413b-b0aa-c53bca5ecb42",
+      "result": "Producer claimed the retained invitation with first turn 20059c48-e88b-4d62-bd9d-0d4be0e57387.",
+      "nextOwner": "Gabriel",
+      "source": "Lease 75647eb1-838f-424b-a3d4-c4535499cd5c"
+    },
+    {
+      "id": "drained",
+      "observedAt": "2026-12-30T03:03:29.886624Z",
+      "from": "Marcus",
+      "to": "Headquarters",
+      "purpose": "Drain retained incident f9e71cab-d816-4b4a-8331-e1272d7db6a0 reviews",
+      "result": "34 unique completed work IDs for revisions 690 through 723 in 12.807 seconds. No model starts in the drain window. No repeat reports for that incident.",
+      "nextOwner": "Project health monitor",
+      "source": "First claim 50d45095-ac24-4882-a0cc-88d309a832c6 at 03:03:17.079458 UTC through completion eb26c548-2eed-4641-8cb1-2cba0b75affd"
+    },
+    {
+      "id": "brief-first",
+      "observedAt": "2026-12-30T03:03:41Z",
+      "from": "Gabriel",
+      "to": "Marcus",
+      "purpose": "Review the first shared draft",
+      "result": "The original session received the draft with six questions.",
+      "nextOwner": "Marcus",
+      "source": "Turn c8d8dfd5-9172-45b5-82a0-abec39a7246d, revision 494135bc-b88b-40d9-84ee-482ef9e95b15"
+    },
+    {
+      "id": "missing-receipt",
+      "observedAt": "2026-12-30T03:05:07Z",
+      "from": "Marcus",
+      "to": "Gabriel",
+      "purpose": "Give planning direction",
+      "result": "Five answers. The Director incorrectly said that the owner’s pitch approval was missing from the material.",
+      "nextOwner": "Gabriel",
+      "source": "Turn 2f81d838-02c7-418c-b340-6a99e7f43e60"
+    },
+    {
+      "id": "brief-second",
+      "observedAt": "2026-12-30T03:05:26Z",
+      "from": "Gabriel",
+      "to": "Marcus",
+      "purpose": "Review the second draft",
+      "result": "One question remained, whether approval was recorded for the exact pitch.",
+      "nextOwner": "Marcus",
+      "source": "Turn 4464371c-726d-4838-955b-42774724faec, document bc7eee23-973a-430a-b765-194b1c584ae7 revision c45a5b06-8143-4a0f-8b7b-78293072ef6b"
+    },
+    {
+      "id": "redundant-question",
+      "observedAt": "2026-12-30T03:06:06.199833Z",
+      "from": "Marcus",
+      "to": "Owner",
+      "purpose": "Verify an existing approval",
+      "result": "A decision was opened after successful creative review. The original collaboration paused on turn 6. No human answer was submitted by the observer.",
+      "nextOwner": "Director after update",
+      "source": "Turn 6fc829e7-d5b5-4fec-ad82-5f25431fccad, decision 8b0b888a-f289-4d34-9853-4ff7382949c5, card c96d5bad-dfae-413d-bf6e-6c9b10bd3505"
+    },
+    {
+      "id": "incident-resolved",
+      "observedAt": "2026-12-30T03:16:42.812143Z",
+      "from": "Headquarters",
+      "to": "Marcus",
+      "purpose": "Resolve old interruption",
+      "result": "The original health incident resolved. The resolution notification finished without inference. No health reviews appeared in the three activities at 03:22 UTC.",
+      "nextOwner": "Director",
+      "source": "Incident change 88f383dc-693f-4b2b-8559-1b415cc948ca, activity at 03:22:05.8066568 UTC"
+    },
+    {
+      "id": "publish-approval-recovery",
+      "observedAt": "2026-12-30T03:51:07.6352116Z",
+      "from": "Developer",
+      "to": "Release pipeline",
+      "purpose": "Intervention to publish approval recovery",
+      "result": "Published Work Management Contracts 5.35.0 and Director 0.22.0. Installation and recovery on the live session are still unverified.",
+      "nextOwner": "Developer for Debug restart and Installed Agents update",
+      "source": "GitHub Actions publish-nuget 52673935679 and agent-release 52674104375"
+    },
+    {
+      "id": "headquarters-debug-rebuild",
+      "observedAt": "2026-12-30T03:58:38.7586989Z",
+      "from": "Developer",
+      "to": "Headquarters",
+      "purpose": "Rebuild Debug against the published contracts",
+      "result": "AppHost and eight services built with zero errors and two warnings. All eight services carried Contracts 5.35.0 from the tagged commit. Debug remained stopped.",
+      "nextOwner": "Developer for Debug restart and Installed Agents update",
+      "source": "Debug build log hq-debug-published.log and output assembly version checks against 73617a417cf5acaae4c76c76c7c28ce4699fbfc1"
+    },
+    {
+      "id": "debug-restart-director-update",
+      "observedAt": "2026-12-30T04:02:51.938857Z",
+      "from": "Developer",
+      "to": "Headquarters",
+      "purpose": "Restart Debug and update Marcus without answering the question",
+      "result": "The last brief check before the update used Director 0.21.1. The installed Director changed to 0.22.0. The Producer installation also showed 6.49.0.",
+      "nextOwner": "Marcus",
+      "source": "AgentInstallations for 26128646-f501-4eca-8e90-f9eb9dd252f7 and 32bcc554-113b-4034-a722-8211258e45cd, package commits 004e68f and ee698fd"
+    },
+    {
+      "id": "withdraw-unanswered-question",
+      "observedAt": "2026-12-30T04:08:24.508247Z",
+      "from": "Marcus",
+      "to": "Headquarters",
+      "purpose": "Check the original approval and withdraw the unnecessary question",
+      "result": "After one live pitch assessment the decision and linked card changed to Cancelled together. Neither had an answer. One withdrawal event was published.",
+      "nextOwner": "Marcus",
+      "source": "Director 0.22.0 work c537416b-6cc0-49ab-97da-6a47218c3ae5, decision 8b0b888a-f289-4d34-9853-4ff7382949c5 revision 2, card c96d5bad-dfae-413d-bf6e-6c9b10bd3505"
+    },
+    {
+      "id": "relay-original-approval",
+      "observedAt": "2026-12-30T04:08:26.586625Z",
+      "from": "Marcus",
+      "to": "Gabriel",
+      "purpose": "Resume the original discussion on the existing draft",
+      "result": "Turn 7 linked the approved pitch revision and returned the saved second draft for refinement within the approved planning scope.",
+      "nextOwner": "Gabriel",
+      "source": "Session adebc9b9-14a2-413b-b0aa-c53bca5ecb42, turn 015c60d1-f5d4-441d-b9b1-39590e406c46"
+    },
+    {
+      "id": "submit-revised-brief",
+      "observedAt": "2026-12-30T04:08:41.919964Z",
+      "from": "Gabriel",
+      "to": "Marcus",
+      "purpose": "Return the independently revised brief",
+      "result": "Gabriel created revision 3 from revision 2 on the same document, submitted it once and returned it on turn 8 with no open planning questions.",
+      "nextOwner": "Marcus",
+      "source": "Artifact bc7eee23-973a-430a-b765-194b1c584ae7, revision 408e414d-f661-4c81-ad3e-2433ac96300c, turn f51ad9db-83eb-4dde-957a-bd5d7cdc2ae5"
+    },
+    {
+      "id": "request-creative-review-of-third-revision",
+      "observedAt": "2026-12-30T04:08:45.757268Z",
+      "from": "Marcus",
+      "to": "Naomi",
+      "purpose": "Review revision 3 independently",
+      "result": "Marcus requested creative review of the exact submitted revision. The original session waited on that review at turn 9.",
+      "nextOwner": "Naomi",
+      "source": "Creative review session 8e1a9b97-9ab4-4fb7-a1ec-c3b9260fa6aa, work 96233660-f16e-4dc7-9346-85a3aaf8b7be"
+    },
+    {
+      "id": "planning-incident-report",
+      "observedAt": "2026-12-30T04:09:04.568989Z",
+      "from": "Marcus",
+      "to": "Headquarters",
+      "purpose": "Report the separate planning incident",
+      "result": "One owner report used one model call and completed on its first attempt. No project health review was queued for the original failed task.",
+      "nextOwner": "Naomi",
+      "source": "Incident e2245d66-e262-4bf8-8cbc-15911c2facb3, work b3b9240f-6f60-476a-b9b3-ed148288a714"
+    },
+    {
+      "id": "creative-review-returned",
+      "observedAt": "2026-12-30T04:09:47.467636Z",
+      "from": "Naomi",
+      "to": "Marcus",
+      "purpose": "Return creative findings on brief revision 3",
+      "result": "Naomi supported the revision for planning. Marcus recorded the findings and resumed the original collaboration.",
+      "nextOwner": "Marcus",
+      "source": "Creative review 8e1a9b97-9ab4-4fb7-a1ec-c3b9260fa6aa, turn 585b50cf-d123-4c8e-a990-168e02fc95e7"
+    },
+    {
+      "id": "accept-production-brief",
+      "observedAt": "2026-12-30T04:09:59.137957Z",
+      "from": "Marcus",
+      "to": "Gabriel",
+      "purpose": "Accept the unchanged third revision for planning",
+      "result": "The original production brief recorded revision 3 as approved. Turn 10 preserved separate authorization for production commitments.",
+      "nextOwner": "Gabriel",
+      "source": "Accepted revision 408e414d-f661-4c81-ad3e-2433ac96300c, turn 95578c47-591b-425b-bc0b-559645844e81"
+    },
+    {
+      "id": "complete-original-brief",
+      "observedAt": "2026-12-30T04:10:02.690550Z",
+      "from": "Marcus and Gabriel",
+      "to": "Headquarters",
+      "purpose": "Complete the original collaboration and continue planning",
+      "result": "Gabriel acknowledged acceptance on turn 11 and began staffing work. Marcus completed the original session on turn 12.",
+      "nextOwner": "Gabriel",
+      "source": "Turn 24f7fae4-f28a-491e-918a-dae727fa18ef on adebc9b9-14a2-413b-b0aa-c53bca5ecb42, staffing task dcfa05c1-5fab-4145-a7b5-5b6c82124e95"
+    },
+    {
+      "id": "verify-queue-after-acceptance",
+      "observedAt": "2026-12-30T04:10:26.617273Z",
+      "from": "Headquarters",
+      "to": "Marcus",
+      "purpose": "Verify both tracking tasks and incident closure",
+      "result": "Both tasks completed and both incidents resolved. No active work remained for Marcus. No new project health review had been created since 03:16:42 UTC.",
+      "nextOwner": "Gabriel",
+      "source": "Tasks df9e11b2-4b51-42e8-9d5f-69f37cc3b078 and 3c75e3e0-457a-41c1-8034-0ba01fd07116, incidents f9e71cab and e2245d66, AgentWorkItems and AgentRunLogs"
+    },
+    {
+      "id": "16-first-claim",
+      "observedAt": "2026-12-30T04:48:42.016336Z",
+      "from": "Headquarters",
+      "to": "Adrian",
+      "purpose": "Implement the three-file static site for Sprint 2",
+      "result": "Adrian claimed #16 after seven capacity requeues. The ticket requires Chromium against the root of a clean checkout.",
+      "nextOwner": "Adrian",
+      "source": "CoreWorkTasks 00145ce8-f898-409f-bd74-59ff1e8c2401, AgentWorkItems 791151e9-7a8a-43e8-9b90-cad7ffbc1530"
+    },
+    {
+      "id": "16-first-publication",
+      "observedAt": "2026-12-30T04:57:25.861373Z",
+      "from": "Adrian",
+      "to": "Victor",
+      "purpose": "Submit the initial board and piece for technical review",
+      "result": "Both browser checks passed on build/. The published change included three root files, three copies and four generated test results.",
+      "nextOwner": "Victor",
+      "source": "SourceControlPublications 8145903d-f27c-43d1-a754-8e56f2383336, commit 8adafaab7ce8752e56ed61434e414a62dd70481a"
+    },
+    {
+      "id": "16-return-inventory",
+      "observedAt": "2026-12-30T05:04:56.280095Z",
+      "from": "Victor",
+      "to": "Adrian",
+      "purpose": "Review rendering and the clean checkout",
+      "result": "Victor accepted the rendering evidence and returned the submission for extra files. The root entry point was present.",
+      "nextOwner": "Adrian",
+      "source": "WorkStageExecutions a93c0000-8028-4a1b-a4cc-1c52ca8c25e4, WorkExecutionAttempts.ResultJson"
+    },
+    {
+      "id": "16-rework-claim",
+      "observedAt": "2026-12-30T05:07:10.078642Z",
+      "from": "Headquarters",
+      "to": "Adrian",
+      "purpose": "Resume implementation on assignment revision 2",
+      "result": "Fifteen capacity requeues preceded one work claim. One intervening runtime handled two attention checks only.",
+      "nextOwner": "Adrian",
+      "source": "AgentWorkItems 4af35c00-fbf5-4cab-93ee-85f95f655918, AgentRuntimeInstances 4f74c028-3540-46a4-869d-777e98c21680"
+    },
+    {
+      "id": "16-root-validation",
+      "observedAt": "2026-12-30T05:15:08.515788Z",
+      "from": "Adrian",
+      "to": "Gabriel",
+      "purpose": "Verify the root site before resubmission",
+      "result": "The SDK rejected the root path before running Chromium. The outcome recorded development.validation_failed and retained checkpoint 1a0af0fb8b9f.",
+      "nextOwner": "Gabriel",
+      "source": "WorkExecutionAttempts 89ece6f8-cfbf-4040-98a7-9484a83f1e7d"
+    },
+    {
+      "id": "16-directed-repair",
+      "observedAt": "2026-12-30T05:15:13.146175Z",
+      "from": "Gabriel",
+      "to": "Adrian",
+      "purpose": "Retry the failed check from the retained checkpoint",
+      "result": "One retry request. Adrian claimed attempt 2 at 05:15:13.634 UTC in the same runtime.",
+      "nextOwner": "Adrian",
+      "source": "WorkStageExecutions 68f0bf94-0956-4b8b-ba00-66568b89f41b, AgentWorkItems 3b6dca9d-35e3-4ae0-b8c1-05c51a6e5096"
+    },
+    {
+      "id": "16-staging-check",
+      "observedAt": "2026-12-30T05:19:42.170835Z",
+      "from": "Adrian",
+      "to": "Headquarters",
+      "purpose": "Check the candidate in a separate directory",
+      "result": "The inventory check and both browser checks on .verify-staging passed. Only the first publication existed at 05:20:16 UTC.",
+      "nextOwner": "Adrian",
+      "source": "SourceControlWorkspaces assignment 2, CheckpointSummaryJson source 39c8c76f0a22, SourceControlPublications"
+    },
+    {
+      "id": "16-resubmitted",
+      "observedAt": "2026-12-30T05:20:27.614501Z",
+      "from": "Adrian",
+      "to": "Headquarters",
+      "purpose": "Publish the saved correction for review",
+      "result": "The patch adds three game files, .gitignore and .csweet/pipeline.json. No build copies or browser results remain. The active RepositoryV1 pipeline requires the declaration.",
+      "nextOwner": "Headquarters",
+      "source": "SourceControlPublications da19629b-8dd1-4a6b-8a81-edf85801ada0, ReviewPatch, ProjectPipeline.Specification"
+    },
+    {
+      "id": "16-review-dispatched",
+      "observedAt": "2026-12-30T05:20:30.385167Z",
+      "from": "Headquarters",
+      "to": "Victor",
+      "purpose": "Review the new publication",
+      "result": "One dispatch after integration preflight. Still pending at 05:22:24 UTC after Debug restarted.",
+      "nextOwner": "Victor",
+      "source": "WorkStageExecutions 1a3ded49-64c6-4379-89e7-9467e162c07d, AgentWorkItems c56857c6-5c4b-4b83-b16f-be07922583bd"
+    },
+    {
+      "id": "16-review-excludes-helpers",
+      "observedAt": "2026-12-30T05:28:15.615296Z",
+      "from": "Victor",
+      "to": "Headquarters",
+      "purpose": "Review corrected inventory",
+      "result": "Victor excluded .gitignore and .csweet/pipeline.json from the count. The platform integrated the candidate and dispatched independent QA.",
+      "nextOwner": "Rohan",
+      "source": "WorkExecutionAttempts for c56857c6-5c4b-4b83-b16f-be07922583bd, criterion 4, WorkStageExecutions c6fa2047-6163-4ca2-b50f-25e61dfdcd5b"
+    },
+    {
+      "id": "16-qa-counts-helpers",
+      "observedAt": "2026-12-30T05:35:01.856188Z",
+      "from": "Rohan",
+      "to": "Adrian",
+      "purpose": "Check the integrated revision against the clean-checkout criterion",
+      "result": "QA passed rendering and returned the task with 3/5 criteria met. The integrated patch showed both extra files. Adrian claimed rework at 05:35:36 UTC.",
+      "nextOwner": "Adrian",
+      "source": "WorkStageExecutions 57894571-ecb3-4bb0-b7cf-86521f84f4b9, integrated commit 6ed0baa4e3edcbba65c7fe6551b8674ffb79fe38"
+    },
+    {
+      "id": "16-five-file-resubmission",
+      "observedAt": "2026-12-30T05:38:52.424185Z",
+      "from": "Adrian",
+      "to": "Victor",
+      "purpose": "Respond to QA's file count finding",
+      "result": "The saved plan and submission allow both helpers. Only .gitignore changed, adding two rules. The five tracked files remain. A new technical review was dispatched.",
+      "nextOwner": "Victor",
+      "source": "AgentWorkItems 486bbe18-2ffb-4495-b5ed-4f55ae785d70, SourceControlPublications 423c03ba-f724-4a23-b328-69a37e06aa62, review f2fb76fc-5537-4f63-9485-d26d4fd6a00b"
+    },
+    {
+      "id": "16-independent-check-request",
+      "observedAt": "2026-12-30T05:42:57.671820Z",
+      "from": "Victor",
+      "to": "Rohan",
+      "purpose": "Verify criterion 5 from a clean root checkout",
+      "result": "The review accepted both helpers for criterion 4 and requested independent evidence for criterion 5. Rohan claimed the request at 05:42:58 UTC. No result by 05:47:10 UTC.",
+      "nextOwner": "Rohan",
+      "source": "WorkExecutionAttempts for f2fb76fc-5537-4f63-9485-d26d4fd6a00b, review.verification.requested, AgentWorkItems 87ea2b43-bdbf-42d5-b664-4a49871d60e3"
+    },
+    {
+      "id": "16-discussion-audit",
+      "observedAt": "2026-12-30T05:46:52.146339Z",
+      "from": "Headquarters",
+      "to": "Observer",
+      "purpose": "Distinguish delivered updates from requests for a decision",
+      "result": "Nine comments, 21 completed notifications, zero requested replies. The developer read both verdicts. No directed clarification of the count appeared on the ticket or in the observed team chats.",
+      "nextOwner": "Ticket participants and board manager",
+      "source": "WorkItemComments, AgentPlatformEventOutbox, AgentWorkItems, AgentRunLogs, AuditEvents for read_work_item_comments, CoreConversationMessages, AgentInstallationGrants and ScopedActionGrants"
+    },
+    {
+      "id": "16-abandoned-verification",
+      "observedAt": "2026-12-30T06:54:31.082213Z",
+      "from": "Headquarters",
+      "to": "Observer",
+      "purpose": "Check whether the original verification progressed after its deadline",
+      "result": "The verification was still Running with the original work ID. Its last confirmation was 05:43:42 UTC and the work deadline passed at 06:43:25 UTC. No new result or replacement claim was visible.",
+      "nextOwner": "Headquarters orchestration and assigned verifier",
+      "source": "WorkStageExecutions and AgentWorkAttempts for 87ea2b43-bdbf-42d5-b664-4a49871d60e3"
+    },
+    {
+      "id": "16-acceptance-fault",
+      "observedAt": "2026-12-30T07:53:02.002166Z",
+      "from": "Headquarters",
+      "to": "Board manager",
+      "purpose": "Settle the expired independent measurement",
+      "result": "The first startup discovered the expired work but failed while looking for review-verification in the pinned policy. The temporary stage uses quality. The lease and first attempt remained unsettled and the board manager received a workflow alert.",
+      "nextOwner": "Headquarters orchestration",
+      "source": "stage.faulted b4bc8988-b49e-4570-9f2d-e51dd8273d2f and the API console stack in AgentWorkInbox.RecordTicketFailureAsync"
+    },
+    {
+      "id": "16-sdk-and-agent-publication",
+      "observedAt": "2026-12-30T07:54:37.0820553Z",
+      "from": "Operator",
+      "to": "Release channels",
+      "purpose": "Publish the collaboration change while preserving the original assignment",
+      "result": "Both 5.80.0 NuGet packages downloaded. All 49 GitHub release tags matched their commits. The 47 bundles matched the SDK package and their checksums. Two repositories publish source. This intervention changed no ticket, decision or installed agent.",
+      "nextOwner": "Headquarters operator",
+      "source": "glimmer-studios-stackfall-d532c870-2026-12-29.releases.md"
+    },
+    {
+      "id": "16-installed-agents",
+      "observedAt": "2026-12-30T08:07:12Z",
+      "from": "Operator",
+      "to": "Installed Agents",
+      "purpose": "Apply the verified releases through Headquarters",
+      "result": "Nine active employee installations and the Personal Assistant were Built, Active and enabled. The producer, technical director, director and chief of staff manifests changed only in version. No ticket retry, answer or scope change was submitted.",
+      "nextOwner": "Headquarters orchestration",
+      "source": "Installed Agents and read-only AgentInstallations joined to AgentPackageVersions"
+    },
+    {
+      "id": "16-expiry-rebuild",
+      "observedAt": "2026-12-30T08:24:35Z",
+      "from": "Operator",
+      "to": "Headquarters",
+      "purpose": "Restart Debug with the synthetic stage policy fix",
+      "result": "The user rebuilt and restarted AppHost in Visual Studio. The operator did not change the ticket or request a retry.",
+      "nextOwner": "Headquarters orchestration",
+      "source": "API process and Debug assembly timestamps"
+    },
+    {
+      "id": "16-expiry-reconciled",
+      "observedAt": "2026-12-30T08:24:40.23205Z",
+      "from": "Headquarters",
+      "to": "Independent verification",
+      "purpose": "Settle the original expired QA lease",
+      "result": "One recovery event linked the original fault and work 87ea2b43-bdbf-42d5-b664-4a49871d60e3. The first attempt failed as infrastructure. The three-attempt quality policy scheduled backoff until 08:25:10.941674Z.",
+      "nextOwner": "Headquarters dispatch",
+      "source": "review.verification.expiry-reconciled and WorkExecutionAttempts"
+    },
+    {
+      "id": "16-configuration-stop",
+      "observedAt": "2026-12-30T08:25:12.164901Z",
+      "from": "Headquarters",
+      "to": "Gabriel",
+      "purpose": "Check readiness before issuing another measurement",
+      "result": "Dispatch reported an authority change. The retained revisions, publication and assigned installations matched. QA had revision 1 applied and revision 2 desired. The old refresh had expired before claim. No second attempt was created.",
+      "nextOwner": "Headquarters dispatch",
+      "source": "work.owner.alerted, WorkStageExecutions, AgentInstallations and configuration work 981377f9-01c4-4fa4-8487-ad9a024801c2"
+    },
+    {
+      "id": "16-qa-refresh",
+      "observedAt": "2026-12-30T08:34:36.855995Z",
+      "from": "Rohan",
+      "to": "Headquarters",
+      "purpose": "Acknowledge the pending installation configuration",
+      "result": "The replacement runtime applied revision 2. Current and desired revisions matched. The retained dispatch stop remained in place on the previous API build.",
+      "nextOwner": "Headquarters orchestration",
+      "source": "ConfigurationUpdate for revision 2 and AgentInstallations"
+    }
+  ]
+}

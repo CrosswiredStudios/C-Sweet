@@ -454,12 +454,14 @@ public sealed class HierarchicalDeliveryServiceTests
         { Artifact = artifact; Db = new(options ?? new DbContextOptionsBuilder<CSweetDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options); }
         public static async Task<Fixture> Create(bool artifact, bool twoRepositories = false)
         { var f = new Fixture(artifact); await f.Seed(twoRepositories); return f; }
-        public async Task Seed(bool twoRepositories = false, Guid? existingBusiness = null, bool includeWorkItems = true, Guid? firstRepositoryId = null)
+        public async Task Seed(bool twoRepositories = false, Guid? existingBusiness = null, bool includeWorkItems = true, Guid? firstRepositoryId = null,
+            Guid? managerId = null, Func<Guid>? employeeId = null)
         {
             if (existingBusiness is Guid businessId) Org = businessId;
             else Db.CoreOrganizations.Add(new() { Id = Org, Name = "Fresh hierarchical project", Status = OrganizationStatus.Active });
-            OrganizationUser Person(string name) => new() { Id = Guid.NewGuid(), OrganizationId = Org, DisplayName = name, IsActive = true, EmployeeType = EmployeeType.Human };
+            OrganizationUser Person(string name) => new() { Id = employeeId?.Invoke() ?? Guid.NewGuid(), OrganizationId = Org, DisplayName = name, IsActive = true, EmployeeType = EmployeeType.Human };
             Manager = Person("Manager"); Author = Person("Author"); Qa = Person("Independent QA"); Technical = Person("Technical reviewer");
+            if (managerId.HasValue) Manager.Id = managerId.Value;
             Db.CoreOrganizationUsers.AddRange(Manager, Author, Qa, Technical);
             Db.Workstreams.Add(new() { Id = Project, OrganizationId = Org, Name = "Release", Status = WorkstreamStatus.Active, AccountableManagerOrganizationUserId = Manager.Id });
             var team = new OrganizationTeam { Id = Guid.NewGuid(), OrganizationId = Org, Name = "Delivery", NormalizedName = "DELIVERY", TeamKey = "delivery", LeadOrganizationUserId = Manager.Id };

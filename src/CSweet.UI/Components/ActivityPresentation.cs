@@ -103,7 +103,7 @@ public sealed record ActivityPresentation(CurrentActivityItem Item, ActivityStat
         }
         var speed = connected && item.CanInspect && state == ActivityState.Executing && item.Compute is null &&
             item.Generation is { TokensPerSecond: > 0 } sample && double.IsFinite(sample.TokensPerSecond) &&
-            sample.ObservedAt <= now && now - sample.ObservedAt < TimeSpan.FromSeconds(15) ? sample : null;
+            sample.ObservedAt <= now && now - sample.ObservedAt < CurrentActivityGeneration.MaximumAge ? sample : null;
         return new(item, state, action, FormatAge(now - item.StartedAt, l), speed);
     }
 

@@ -1,0 +1,20 @@
+.title-tooltip:empty { display: none; }
+.title-tooltip {
+    position: fixed;
+    inset: auto;
+    margin: 0;
+    box-sizing: border-box;
+    width: max-content;
+    max-width: min(360px, 100vw - 16px);
+    pointer-events: none;
+    background: var(--activity-text, var(--mud-palette-text-primary));
+    color: var(--activity-raised, var(--mud-palette-surface));
+    border: 0;
+    border-radius: 8px;
+    padding: 7px 10px;
+    font-size: 12px;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+    text-align: start;
+    box-shadow: 0 4px 12px #0002;
+}

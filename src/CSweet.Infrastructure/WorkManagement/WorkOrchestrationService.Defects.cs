@@ -105,7 +105,8 @@ public sealed partial class WorkOrchestrationService
         if (await db.CoreWorkTasks.AnyAsync(x => affected.Contains(x.Id) && x.Id != itemId && x.Status == WorkTaskStatus.Completed, cancellationToken))
             throw new InvalidOperationException("Accepted downstream work must be reconciled before reopening its dependency.");
         var execution = item.SprintExecution!;
-        var policy = await db.WorkOrchestrationPolicyRevisions.Include(x => x.Stages).SingleAsync(x => x.Id == execution.PolicyRevisionId, cancellationToken);
+        var policy = await db.WorkOrchestrationPolicyRevisions.Include(x => x.Stages).Include(x => x.Transitions)
+            .SingleAsync(x => x.Id == execution.PolicyRevisionId, cancellationToken);
         var author = policy.Stages.Single(x => x.Key == "specialist-execution" || x.Key == "development");
         var assignments = DeserializeAssignments(execution.AssignmentSnapshotJson).Where(x => x.WorkItemId == itemId)
             .Select(x => new WorkItemStageAssignment { StageKey = x.StageKey, PrincipalKind = x.PrincipalKind,
@@ -179,6 +180,9 @@ public sealed partial class WorkOrchestrationService
         WorkOrchestrationBoardState.CurrentStage(qaExecution).Status = WorkStageExecutionStatus.Cancelled;
         qaExecution.Traversal++;
         var qaStage = CreateStageExecution(qaExecution, author, qa.StageAssignments, board.ManagerOrganizationUserId!.Value, now);
+        var bugExecution = new WorkItemExecution { Id = Guid.NewGuid(), WorkItemId = bug.Id, WorkItem = bug,
+            SprintExecutionId = execution.Id, SprintExecution = execution, ItemIdentifier = bug.Identifier!, CreatedAt = now, UpdatedAt = now };
+        qa.WaitingReason = null; qa.WaitingDependencyJson = null;
         if (report is null)
         {
             qaStage.Status = WorkStageExecutionStatus.Blocked; qaStage.LastError = $"Waiting for {bug.Identifier}: {bug.Title}. Retry QA after its trusted integration and independent QA.";
@@ -187,15 +191,11 @@ public sealed partial class WorkOrchestrationService
         }
         else
         {
-            qaStage.Status = WorkStageExecutionStatus.Backoff;
-            qaStage.LastOutcomeCode = WorkOrchestrator.ReplanWait;
-            qa.BlockReason = qaStage.LastSummary = $"Waiting for {bug.Identifier}";
+            await WorkOrchestrationBoardState.WaitForPrerequisitesAsync(db, policy, qaStage, [bugExecution],
+                cancellationToken, replaceBlocker: true);
             qaExecution.UpdatedAt = now;
         }
-        qa.WaitingReason = null; qa.WaitingDependencyJson = null;
         db.WorkStageExecutions.Add(qaStage);
-        var bugExecution = new WorkItemExecution { Id = Guid.NewGuid(), WorkItemId = bug.Id, WorkItem = bug,
-            SprintExecutionId = execution.Id, SprintExecution = execution, ItemIdentifier = bug.Identifier!, CreatedAt = now, UpdatedAt = now };
         db.WorkItemExecutions.Add(bugExecution);
         var stage = CreateStageExecution(bugExecution, author, bug.StageAssignments, board.ManagerOrganizationUserId!.Value, now);
         db.WorkStageExecutions.Add(stage);

@@ -24,7 +24,7 @@ using DomainCoordinationTurn = CSweet.Domain.Communications.AgentCoordinationTur
 
 namespace CSweet.UnitTests;
 
-public sealed class AgentCoordinationServiceTests
+public sealed partial class AgentCoordinationServiceTests
 {
     private sealed class ProposalAgent : CSweetAgentBase
     {
@@ -1129,7 +1129,7 @@ public sealed class AgentCoordinationServiceTests
         else Assert.Null(queuedWork.NativeWorkInputReceiptJson);
     }
 
-    private sealed class Fixture : IAsyncDisposable
+    internal sealed class Fixture : IAsyncDisposable
     {
         // A real inbox claim always belongs to a persisted runtime. Resource evidence
         // now reads that identity even when this fixture does not configure memory policy.

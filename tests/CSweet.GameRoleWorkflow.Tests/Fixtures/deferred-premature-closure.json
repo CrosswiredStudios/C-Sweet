@@ -1,0 +1,26 @@
+{
+  "questions": [
+    {
+      "index": 0,
+      "disposition": "resolved",
+      "reason": "The approved requirement already answers this: a staffing proposal is a Director decision that follows CEO approval, and it is recorded as a pending gate rather than a blocker. The current plan does not depend on it because the first playable increment assigns its work to the game-engineer role, and pending hires do not prevent planning or execution assignment. No authority request or follow-up evidence is needed under this plan.",
+      "evidenceIndexes": [
+        0
+      ],
+      "workIndexes": [],
+      "check": null,
+      "evidenceWorkIndex": null
+    },
+    {
+      "index": 1,
+      "disposition": "resolved",
+      "reason": "The accepted sources defer this: the design owner locks power-ups later, before implementation, and the Producer direction postpones power-ups and additional content until the first loop works. Under the current plan the first increment is only the selected tile moving one square, which requires no power-up values, so no action or management decision is needed now. The design owner's later lock is delegated design work tracked at that future point, not an open question affecting the approved tile-movement requirement.",
+      "evidenceIndexes": [
+        0
+      ],
+      "workIndexes": [],
+      "check": null,
+      "evidenceWorkIndex": null
+    }
+  ]
+}

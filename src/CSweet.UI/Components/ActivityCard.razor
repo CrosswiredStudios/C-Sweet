@@ -41,15 +41,15 @@
     <div class="activity-card-title">
         @if (Card.HasTicket)
         {
-            <a class="activity-title-link" href="@CurrentActivityNavigation.WorkItemHref(OrganizationId, Item)" title="@Item.Title">
+            <a class="activity-title-link" href="@CurrentActivityNavigation.WorkItemHref(OrganizationId, Item)">
                 <span class="activity-title-text">@Item.Title</span><MudIcon Icon="@Icons.Material.Outlined.NorthEast" Size="Size.Small" />
             </a>
         }
-        else { <span class="activity-title-text" title="@heading">@heading</span> }
+        else { <span class="activity-title-text">@heading</span> }
     </div>
     @if (!string.IsNullOrWhiteSpace(scope))
     {
-        <div class="activity-card-scope" title="@scope">@(Card.HasTicket ? L.Format("ActivityCard.Collaboration", new { name = scope }) : scope)</div>
+        <div class="activity-card-scope">@(Card.HasTicket ? L.Format("ActivityCard.Collaboration", new { name = scope }) : scope)</div>
     }
     @if (generation == null && !string.IsNullOrWhiteSpace(Card.Action) && Card.Action != heading)
     {

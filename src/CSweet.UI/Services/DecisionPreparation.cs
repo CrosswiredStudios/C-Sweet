@@ -38,7 +38,7 @@ public sealed class DecisionPreparation(HttpClient http)
         if (decision.IncidentId.HasValue || !decision.AllowFreeText && choices.Length == 1)
             return choices.Where(o => string.IsNullOrWhiteSpace(o.Impact) &&
                 (choices.Length > 1 || string.IsNullOrWhiteSpace(o.Description)));
-        return choices;
+        return choices.Where(o => string.IsNullOrWhiteSpace(o.Impact));
     }
 
     public async Task<PreparedChoices> PrepareAsync(Guid organization, Request[] requests, CancellationToken token)

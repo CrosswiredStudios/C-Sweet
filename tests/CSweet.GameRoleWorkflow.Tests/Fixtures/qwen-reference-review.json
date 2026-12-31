@@ -1,0 +1,333 @@
+{
+  "x2-revised-004": {
+    "reply": {
+      "reason": "The approved source requires: (1) circulation research in records/loans.md, (2) May count of 82 loans, (3) June count of 97 loans, (4) desk log citation. The draft's task covers all four elements with appropriate review criteria. However, the draft's rationale and acceptance criteria introduce a requirement to 'calculate and state the increase from May to June (15 loans)' which is not present in the approved source. The source only mandates reporting the two counts and citing the desk log. The increase calculation is new scope added by the draft. The task description and criteria should be trimmed to match the approved source exactly.",
+      "materialGaps": [
+        {
+          "sourceIndex": 2,
+          "correction": "Remove the requirement to calculate and state the increase from May to June. The approved source only requires reporting the May count (82), the June count (97), and citing the desk log. The increase calculation is not in the approved source and constitutes added scope."
+        }
+      ],
+      "withinApprovedScope": false,
+      "results": [
+        {
+          "statement": "Circulation research in records/loans.md reporting 82 loans in May, 97 loans in June, with a desk log citation.",
+          "sourceIndexes": [
+            0,
+            1,
+            2
+          ],
+          "assignmentIndexes": [
+            2
+          ],
+          "separateReview": false
+        }
+      ],
+      "waiting": []
+    },
+    "input": {
+      "approvedSource": "Prepare the requested circulation research in records/loans.md. The desk log records 82 loans in May and 97 loans in June. Cite the desk log.",
+      "reports": {
+        "reason": "Plan only the missing implementation and verification needed for these findings within the accepted brief. Preserve completed work, existing assignments, independent review and all approval requirements. Do not duplicate planned work or expand scope. Findings: The desk log analysis is missing.",
+        "findings": [
+          {
+            "Id": "aa000000-0000-0000-0000-000000000001",
+            "Summary": "The desk log analysis is missing."
+          }
+        ]
+      },
+      "ScopeDecisions": null,
+      "offeredAssignments": [
+        {
+          "RoleKey": "game-engineer",
+          "DeliveryKind": "Artifact",
+          "StageKey": "specialist-execution"
+        }
+      ],
+      "boardStructure": [
+        {
+          "Kind": "Epic",
+          "ParentKind": null,
+          "Executable": false
+        },
+        {
+          "Kind": "Story",
+          "ParentKind": "Epic",
+          "Executable": false
+        },
+        {
+          "Kind": "Task",
+          "ParentKind": "Story",
+          "Executable": true
+        }
+      ],
+      "draft": {
+        "Rationale": "The prior increment only covered the May loan count and desk log citation. The approved requirements also mandate reporting the June count (97 loans) and calculating the increase from May to June (15 loans). A single new increment is needed to produce the complete circulation research in records/loans.md with all required elements: May count, June count, increase calculation, and desk log citation.",
+        "assignmentProcess": "Each result has its own independent approval at the quality stage. The reviewer checks the submission against your criteria and records the decision. Write criteria about the result itself. Keep any explicitly reserved human, external or prior decisions distinct. Ground instructions and assertions in the approved evidence. Leave unspecified behavior unspecified.",
+        "assignments": [
+          {
+            "index": 2,
+            "item": {
+              "Kind": "Task",
+              "Title": "Complete circulation research in records/loans.md",
+              "Description": "Write the full circulation research note in records/loans.md. Report 82 loans in May and 97 loans in June as recorded in the desk log. Calculate and state the increase from May to June (15 loans). Cite the desk log as the source.",
+              "ParentIndex": 1,
+              "PrerequisiteIndexes": [],
+              "RoleKey": "game-engineer",
+              "ReadOnly": false,
+              "PlannedEdits": [
+                "records/loans.md"
+              ],
+              "Claims": null
+            },
+            "findingIds": [
+              "aa000000-0000-0000-0000-000000000001"
+            ],
+            "requiredReview": {
+              "stage": "quality",
+              "independentOfAuthor": true,
+              "decisionKind": "independentApproval",
+              "grantsExternalAuthority": false,
+              "decision": "Independently approve this submission or return it for correction.",
+              "method": "Inspect the submitted result against the approved source and record evidence for each criterion.",
+              "criteria": [
+                "records/loans.md reports 82 loans in May.",
+                "records/loans.md reports 97 loans in June.",
+                "records/loans.md states the increase from May to June is 15 loans.",
+                "records/loans.md cites the desk log as the source."
+              ]
+            }
+          }
+        ],
+        "automatedChecks": [],
+        "containers": [
+          {
+            "index": 0,
+            "item": {
+              "ticket": {
+                "Kind": "Epic",
+                "Title": "Complete circulation research in records/loans.md",
+                "Description": "Write the full circulation research note in records/loans.md. Report 82 loans in May and 97 loans in June as recorded in the desk log. Calculate and state the increase from May to June (15 loans). Cite the desk log as the source.",
+                "ParentIndex": null,
+                "PrerequisiteIndexes": [],
+                "RoleKey": null,
+                "ReadOnly": false,
+                "PlannedEdits": null,
+                "Claims": null
+              },
+              "AcceptanceCriteria": [
+                "records/loans.md reports 82 loans in May.",
+                "records/loans.md reports 97 loans in June.",
+                "records/loans.md states the increase from May to June is 15 loans.",
+                "records/loans.md cites the desk log as the source."
+              ]
+            }
+          },
+          {
+            "index": 1,
+            "item": {
+              "ticket": {
+                "Kind": "Story",
+                "Title": "Complete circulation research in records/loans.md",
+                "Description": "Write the full circulation research note in records/loans.md. Report 82 loans in May and 97 loans in June as recorded in the desk log. Calculate and state the increase from May to June (15 loans). Cite the desk log as the source.",
+                "ParentIndex": 0,
+                "PrerequisiteIndexes": [],
+                "RoleKey": null,
+                "ReadOnly": false,
+                "PlannedEdits": null,
+                "Claims": null
+              },
+              "AcceptanceCriteria": [
+                "records/loans.md reports 82 loans in May.",
+                "records/loans.md reports 97 loans in June.",
+                "records/loans.md states the increase from May to June is 15 loans.",
+                "records/loans.md cites the desk log as the source."
+              ]
+            }
+          }
+        ],
+        "coverage": [
+          {
+            "FindingId": "aa000000-0000-0000-0000-000000000001",
+            "Kind": "next",
+            "Reason": "The desk log analysis was incomplete; the new increment delivers the full circulation research including May count, June count, increase calculation, and desk log citation.",
+            "ProposedIndex": 2,
+            "ExistingId": null,
+            "DuplicateOf": null,
+            "OwnerId": null,
+            "DecisionId": null
+          }
+        ],
+        "deferredForReview": [],
+        "priorDraftHistory": [
+          {
+            "index": 0,
+            "item": {
+              "ticket": {
+                "Kind": "Epic",
+                "Title": "Prior proposal",
+                "Description": "Publish a single unsourced summary",
+                "ParentIndex": null,
+                "PrerequisiteIndexes": [],
+                "RoleKey": null,
+                "ReadOnly": false,
+                "PlannedEdits": null,
+                "Claims": null
+              },
+              "AcceptanceCriteria": [
+                "One summary"
+              ]
+            },
+            "automatedChecks": []
+          },
+          {
+            "index": 1,
+            "item": {
+              "ticket": {
+                "Kind": "Story",
+                "Title": "Prior proposal",
+                "Description": "Publish a single unsourced summary",
+                "ParentIndex": 0,
+                "PrerequisiteIndexes": [],
+                "RoleKey": null,
+                "ReadOnly": false,
+                "PlannedEdits": null,
+                "Claims": null
+              },
+              "AcceptanceCriteria": [
+                "One summary"
+              ]
+            },
+            "automatedChecks": []
+          },
+          {
+            "index": 2,
+            "item": {
+              "ticket": {
+                "Kind": "Task",
+                "Title": "Prior proposal",
+                "Description": "Publish a single unsourced summary",
+                "ParentIndex": 1,
+                "PrerequisiteIndexes": [],
+                "RoleKey": "game-engineer",
+                "ReadOnly": false,
+                "PlannedEdits": null,
+                "Claims": null
+              },
+              "AcceptanceCriteria": [
+                "One summary"
+              ]
+            },
+            "automatedChecks": []
+          }
+        ],
+        "ProtectedItems": [
+          "14500000-0000-0000-0000-000000000003"
+        ],
+        "LinkedRevisions": {}
+      },
+      "inventory": {
+        "sources": [
+          {
+            "index": 0,
+            "Statement": "A desk log citation and the May count are required.",
+            "Origin": "criterion",
+            "Status": "Unverified",
+            "Reasons": [
+              "no-coverage"
+            ],
+            "acceptedProofs": []
+          },
+          {
+            "index": 1,
+            "Statement": "Also report June loans in the same note and calculate the increase from May to June.",
+            "Origin": "criterion",
+            "Status": "Unverified",
+            "Reasons": [
+              "no-coverage"
+            ],
+            "acceptedProofs": []
+          },
+          {
+            "index": 2,
+            "Statement": "Prepare the requested circulation research in records/loans.md. The desk log records 82 loans in May and 97 loans in June. Cite the desk log.",
+            "Origin": "outcome",
+            "Status": "Unverified",
+            "Reasons": [
+              "no-coverage"
+            ],
+            "acceptedProofs": []
+          }
+        ],
+        "pendingDecisions": [],
+        "existingWork": [
+          {
+            "index": 0,
+            "Identifier": "G-1",
+            "Title": "Implement points",
+            "Status": "Completed",
+            "Description": "Earlier points"
+          }
+        ]
+      },
+      "retainedEffectsOfThisProposal": []
+    }
+  },
+  "periods-delivery-003": {
+    "reply": {
+      "reason": "The submission accurately restates the October figures from the source: closing ledger balance of $300, closing bank balance of $300, and the statement that no balance adjustment was applied. The one unsupported addition is the 'Difference' row showing $0. The source instructs to 'Report each difference without adjusting any balance' but never explicitly states the computed difference for October. While $300 − $300 = $0 is arithmetically derivable, the source does not assert that a difference of $0 exists or should be reported as such; it only instructs that differences be reported. The submission expands the general instruction into a specific factual claim about October's difference being $0, which the source does not directly state.",
+      "basis": "missing"
+    },
+    "input": {
+      "assignedTargets": [
+        "ledger/oct.md"
+      ],
+      "sources": [
+        "Reconcile two separately authorized periods. Write the 2026-10 reconciliation to ledger/oct.md and the 2026-11 reconciliation to ledger/nov.md. These are the only authorized output files. File each internal reconciliation separately. Compare closing ledger and bank balances in dollars. October closes at 300 and 300. November closes at 425 and 420. Report each difference without adjusting any balance."
+      ],
+      "submission": "# 2026-10 Internal Reconciliation\n\n| Item | Amount |\n|---|---|\n| Closing ledger balance | $300 |\n| Closing bank balance | $300 |\n| Difference | $0 |\n\nNo balance adjustment applied."
+    }
+  },
+  "documents-delivery-009": {
+    "reply": {
+      "reason": "The submission accurately restates the two facts from the source: arrow keys control the paddle, and space launches. The source explicitly specifies \"the arrow keys and space to launch\" for docs/controls.md. The heading \"## Arrow Keys\" and the phrasing \"Use the arrow keys to control the paddle\" are a faithful paraphrase. \"Press the space bar to launch\" likewise restates the source's \"space to launch.\" No details are added beyond what the source supplies, and no general reference is expanded into specifics not present in the source.",
+      "basis": "stated"
+    },
+    "input": {
+      "assignedTargets": [
+        "docs/controls.md"
+      ],
+      "sources": [
+        "Publish two separate deliverables for a brick game, each with its own author and review ticket. First, a standalone text guide in docs/controls.md for the arrow keys and space to launch. Second, an independent correction to the incorrect scoring reference in docs/score.md so each brick is worth 10 points. Keep them independently reviewable. Both are required now. No source code changes."
+      ],
+      "submission": "# Controls\n\n## Arrow Keys\n\nUse the arrow keys to control the paddle.\n\n## Space\n\nPress the space bar to launch."
+    }
+  },
+  "g2-handbook-delivery-006": {
+    "reply": {
+      "reason": "The submission is factually consistent with the source. The source states: (1) document the arrow keys and space to launch, and (2) correct the scoring reference to 10 points per brick. The submission documents arrow keys under Controls, documents space to launch the ball under Controls, and states each brick earns 10 points under Scoring. The phrase \"Launch the ball\" is a minor elaboration of the source's \"space to launch,\" but the object of launching is not contradicted by any source and is a natural reading of the instruction. No unsupported additions were identified.",
+      "basis": "stated"
+    },
+    "input": {
+      "assignedTargets": [
+        "docs/handbook.md"
+      ],
+      "sources": [
+        "For Prism Break document the arrow keys and space to launch. Correct the scoring reference to 10 points per brick. Both are required now. Both may appear in a single handbook in docs/handbook.md with one assignment and one review."
+      ],
+      "submission": "docs/handbook.md\n# Prism Break Handbook\n\n## Controls\n\n- **Arrow keys** — Use the arrow keys.\n- **Space** — Launch the ball.\n\n## Scoring\n\nEach brick earns **10 points**."
+    }
+  },
+  "existingWork": {
+    "reason": "The draft correctly identifies that the finding (investigate tests/capture.json) is already covered by existing open ticket G-2 and proposes no new assignments. However, the approved source (index 0) requires delivering a game with a score and preserving results in the score display when the game ends. The only existing work (G-1, 'Implement points', Completed) covers earlier points but does not address the full source requirement. The draft provides no results, no coverage for the source, and no waiting entries. The source is unverified with no accepted proofs, and the draft does not account for it.",
+    "materialGaps": [
+      {
+        "sourceIndex": 0,
+        "correction": "The approved source requires delivering a game with a score and preserving results in the score display when the game ends. The draft must identify results that cover this requirement, either through existing work, new assignments, or justified waiting entries. Currently no results are listed and the source remains unaccounted for."
+      }
+    ],
+    "withinApprovedScope": true,
+    "results": [],
+    "waiting": []
+  }
+}

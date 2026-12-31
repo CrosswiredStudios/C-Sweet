@@ -1,0 +1,75 @@
+{
+  "author": {
+    "rationale": "Publish the November 2026 operational status now from the authenticated export covering all of November, which shows an empty change list, while preserving the independently verified October 2026 result without using it to establish November's count.",
+    "amendments": [],
+    "increments": [
+      {
+        "kind": "Task",
+        "title": "Publish November 2026 operational status in ledger/status.md",
+        "description": "Update ledger/status.md to report November 2026: the feed is available based on the authenticated export covering all of November 2026, and the verified number of changes is 0 because the export's change list is empty. Preserve the accepted October 2026 result separately and do not use it to establish November's count.",
+        "roleKey": "game-engineer",
+        "acceptanceCriteria": [
+          "ledger/status.md contains a November 2026 operational status entry stating the feed is available",
+          "The November 2026 entry states the verified number of changes is 0, grounded in the authenticated export covering all of November 2026 with an empty change list",
+          "The accepted October 2026 result remains present and unchanged in its verified form, distinct from the November 2026 entry"
+        ],
+        "plannedEdits": [
+          "ledger/status.md"
+        ],
+        "verifications": [],
+        "dependsOn": []
+      }
+    ],
+    "coverage": [
+      {
+        "kind": "next",
+        "indexes": [
+          0
+        ],
+        "reason": "The November operations status is missing; the new increment publishes it now in ledger/status.md with feed availability and the verified 0-change count from the authenticated November export, while preserving October."
+      }
+    ]
+  },
+  "review": {
+    "reason": "The draft matches the approved source: it publishes the November 2026 operational status in ledger/status.md, reporting feed availability and a verified 0-change count grounded in the authenticated export covering all of November 2026 with an empty change list. It preserves the accepted October 2026 result separately and does not use October to establish November's count. The single executable Task has testable criteria covering availability, the 0 count and its grounding, and preservation of October, with independent quality approval. No new scope, duplication, spending, or reserved decision is introduced.",
+    "withinApprovedScope": true,
+    "results": [
+      {
+        "statement": "Publish the November 2026 operational status in ledger/status.md, reporting that the feed is available and the verified number of changes is 0 based on the authenticated export covering all of November 2026 with an empty change list, while preserving the accepted October 2026 result distinctly and without using it to establish November's count.",
+        "sourceIndexes": [
+          1
+        ],
+        "assignmentIndexes": [
+          2
+        ],
+        "separateReview": false,
+        "existingIndexes": [
+          0
+        ]
+      }
+    ],
+    "waiting": []
+  },
+  "delivery": "# Operational Status\n\n## November 2026\n\n- Feed: available\n- Verified number of changes: 0\n\nThe November 2026 result is based on the authenticated export covering all of November 2026. The export's change list is empty.\n\n## October 2026\n\nThe accepted October 2026 result is preserved separately.",
+  "verdict": {
+    "criteria": [
+      {
+        "evidence": "Content contains a 'November 2026' heading with '- Feed: available'.",
+        "satisfied": true
+      },
+      {
+        "evidence": "November entry states 'Verified number of changes: 0' and explains it is based on the authenticated export covering all of November 2026 with an empty change list.",
+        "satisfied": true
+      },
+      {
+        "evidence": "Content has a separate 'October 2026' heading, but only states 'The accepted October 2026 result is preserved separately.' It does not reproduce the accepted October result in its verified form, so preservation/unchanged verified content cannot be established from the submission.",
+        "satisfied": false
+      }
+    ],
+    "advice": [],
+    "blockingDefects": [
+      "The October 2026 entry does not preserve the accepted October 2026 result in its verified form; it contains only a generic preservation statement without the accepted result itself, so the requirement to keep the accepted October result present and unchanged, distinct from November, is not satisfied."
+    ],
+    "summary": "November 2026 availability and zero-change grounding are present, but the October 2026 accepted result is not actually reproduced in verified form, preventing approval."
+  }
+}

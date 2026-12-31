@@ -95,8 +95,8 @@ public sealed partial class WorkDeliveryService
                 x.WorkstreamId == plan.WorkstreamId && x.Id == owner.IssueId, ct);
             var criterion = criteria[owner.CriterionIndex];
             if (issue is not { Status: "Open", Phase: "AwaitingEvidence" } || issue.Revision != owner.IssueRevision ||
-                issue.AccountableEmployeeId != manager.Id || !issue.Detail.Contains(criterion, StringComparison.Ordinal) ||
-                !Decode<WorkIssueLink[]>(issue.LinksJson).Any(l => l.Kind == "WorkItem" && l.Id == ticket.Id))
+                issue.AccountableEmployeeId != manager.Id ||
+                !CSweet.Agent.SDK.WorkObligation.Matches(Decode<WorkIssueLink[]>(issue.LinksJson), ticket.Id, criterion, issue.Detail))
                 throw new InvalidOperationException("Keep each exact obligation on a linked open issue owned by the manager.");
             var source = Decode<WorkApprovedSource>(issue.SourceJson);
             if (planning.ArtifactPackageDigest?.Members.Any(m => m.ArtifactId == source.DocumentId &&
@@ -106,6 +106,26 @@ public sealed partial class WorkDeliveryService
             await issues.RequireSourceAsync(org, board, source, ct);
             returned.Add(new(issue.Id, issue.Revision, criterion, source));
         }
+
+        // One review consumes one attempt. Never resubmit a partially corrected set of the same
+        // manager's exact, open planning obligations. Unlinked author defects stay on the document.
+        var open = await db.WorkIssueCases.AsNoTracking().Where(x => x.OrganizationId == org &&
+            x.BoardId == board.Id && x.WorkstreamId == plan.WorkstreamId && x.AccountableEmployeeId == manager.Id &&
+            x.Status == "Open" && x.Phase == "AwaitingEvidence")
+            .Select(x => new { x.Id, x.Revision, x.SourceJson, x.LinksJson, x.Detail, x.ObligationKey }).ToListAsync(ct);
+        var linked = new List<ReviewCriterionOwner>();
+        foreach (var issue in open.Where(x => CSweet.Agent.SDK.WorkObligation.IsPlanningFollowUp(x.ObligationKey)))
+        {
+            var source = Decode<WorkApprovedSource>(issue.SourceJson);
+            if (planning.ArtifactPackageDigest?.Members.Any(m => m.ArtifactId == source.DocumentId &&
+                m.AcceptedRevisionId == source.RevisionId && m.Sha256 == source.Digest) != true) continue;
+            var links = Decode<WorkIssueLink[]>(issue.LinksJson);
+            for (var index = 0; index < criteria.Count; index++)
+                if (!results[criteria[index]] && CSweet.Agent.SDK.WorkObligation.Matches(links, ticket.Id, criteria[index], issue.Detail))
+                    linked.Add(new(index, issue.Id, issue.Revision));
+        }
+        if (!CSweet.Agent.SDK.WorkObligation.IsCompleteCorrection(edit.Owners, linked))
+            throw new ArgumentException("Return the complete set of failed checks with unique, separately owned planning evidence or leave the review paused.");
 
         var policy = await db.WorkOrchestrationPolicyRevisions.Include(p => p.Stages).Include(p => p.Transitions)
             .SingleAsync(p => p.Id == run.PolicyRevisionId, ct);

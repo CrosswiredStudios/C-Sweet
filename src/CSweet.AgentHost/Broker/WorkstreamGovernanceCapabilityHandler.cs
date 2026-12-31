@@ -103,6 +103,9 @@ public sealed class WorkstreamGovernanceCapabilityHandler(
                     organizationId, actor.Id, Read<W.ReadPortfolioRequest>(request), token),
                 W.WorkstreamCapabilityNames.TeamRosterReadV2 => await ReadRosterV2Async(
                     session, actor.Id, Read<W.TeamRosterV2Request>(request), token),
+                W.DecisionCapabilityNames.RequestV1 when Read<W.WithdrawDecisionRequest>(request) is { } withdrawal &&
+                    withdrawal.WithdrawDecisionId != Guid.Empty => await WithdrawDecisionAsync(
+                    organizationId, installationId, actor.Id, withdrawal, token),
                 W.DecisionCapabilityNames.RequestV1 => await RequestDecisionAsync(
                     organizationId, installationId, actor.Id, Read<W.DecisionRequest>(request), token),
                 W.DecisionCapabilityNames.ReadV1 => await ReadDecisionsAsync(
@@ -527,6 +530,36 @@ public sealed class WorkstreamGovernanceCapabilityHandler(
         return MapDecision(decision);
     }
 
+    private async Task<W.DecisionRecord> WithdrawDecisionAsync(
+        Guid organizationId, Guid installationId, Guid actorId, W.WithdrawDecisionRequest request, CancellationToken token)
+    {
+        var reason = CSweet.Application.Common.AuthoredText.Required(request.Reason, "Withdrawal reason");
+        var decision = await db.WorkstreamDecisions.SingleOrDefaultAsync(x =>
+            x.OrganizationId == organizationId && x.Id == request.WithdrawDecisionId &&
+            x.RequestedByOrganizationUserId == actorId && x.RequestedByInstallationId == installationId, token)
+            ?? throw new KeyNotFoundException("The requesting employee does not own this decision.");
+        var workstream = await RequireVisibleWorkstreamAsync(organizationId, actorId, decision.WorkstreamId, false, token);
+        if (decision.Status == W.DecisionStatuses.Cancelled && decision.Revision == request.ExpectedRevision + 1 &&
+            decision.Rationale == reason) return MapDecision(decision);
+        if (decision.Status != W.DecisionStatuses.Pending || decision.Revision != request.ExpectedRevision ||
+            decision.SelectedOptionId is not null || decision.DecidedByOrganizationUserId.HasValue ||
+            decision.SupersededByDecisionId.HasValue)
+            throw new DbUpdateConcurrencyException("Only the current unanswered request can be withdrawn.");
+
+        // The revision concurrency token also protects a human answer racing this withdrawal.
+        decision.Status = W.DecisionStatuses.Cancelled;
+        decision.Rationale = reason;
+        decision.Revision++;
+        decision.UpdatedAt = clock.GetUtcNow();
+        await CSweet.Infrastructure.Communications.ExecutiveDecisionService.StageWithdrawalAsync(db, decision, token);
+        AddEvent(organizationId, W.WorkstreamEventNames.DecisionWithdrawnV1, workstream, decision.Id,
+            decision.Revision, decision.TypeKey, "withdrawn", new { decision.Id, decision.Rationale });
+        await db.SaveChangesAsync(token);
+        await audit.WriteAsync("workstream.decision.withdrawn", nameof(WorkstreamDecisionRecord), decision.Id, reason,
+            JsonSerializer.Serialize(new { organizationId, actorId, decision.WorkstreamId }, JsonOptions), token);
+        return MapDecision(decision);
+    }
+
     private async Task<IReadOnlyList<W.DecisionRecord>> ReadDecisionsAsync(
         Guid organizationId, Guid actorId, W.ReadDecisionRequest request, CancellationToken token)
     {
@@ -665,6 +698,7 @@ public sealed class WorkstreamGovernanceCapabilityHandler(
                            available.IsEnabled && available.RevisionStatus == PluginRevisionStatus.Active &&
                            available.Schedule?.IsEnabled == true))
         }).ToList();
+        await RuntimeCheckProjection.ApplyAsync(db, organizationId, pageMembers, token);
         var coverage = members.GroupBy(x => x.TeamRole?.Name ?? x.OrganizationUser?.Role?.Name ?? "Unspecified")
             .Select(x => new TeamRoleCoverage(x.Key, x.Count())).OrderBy(x => x.Role).ToList();
         return new AgentTeamContext(team.Id.ToString("D"), team.TeamKey, team.Name, team.Revision,

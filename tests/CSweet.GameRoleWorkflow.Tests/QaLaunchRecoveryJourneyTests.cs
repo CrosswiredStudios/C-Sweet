@@ -47,6 +47,8 @@ public sealed partial class FreshTeamSprintJourneyTests
     [Theory, Trait("Category", "AgentHarness")]
     [InlineData("final-restart")]
     [InlineData("final-event")]
+    [InlineData("final-route-missing")]
+    [InlineData("final-route-lost")]
     [InlineData("final-director-hold")]
     [InlineData("final-old-qa")]
     [InlineData("final-wrong-source")]
@@ -57,6 +59,8 @@ public sealed partial class FreshTeamSprintJourneyTests
     [InlineData("final-measured")]
     [InlineData("final-no-advice")]
     [InlineData("final-negative")]
+    [InlineData("final-conditional")]
+    [InlineData("final-reconfirmed")]
     [InlineData("final-reassigned")]
     [InlineData("final-stale-plan")]
     [InlineData("final-exhausted")]
@@ -95,6 +99,8 @@ public sealed partial class FreshTeamSprintJourneyTests
         var ticket = await platform.Db.CoreWorkTasks.SingleAsync(x => x.Id == item.WorkItemId);
         var now = DateTimeOffset.UtcNow;
         var final = scenario.StartsWith("final-", StringComparison.Ordinal);
+        var probing = scenario is "final-restart" or "final-route-missing" or "final-route-lost" or "final-director-hold" or "final-negative" or "final-conditional" or "final-reconfirmed";
+        var browser = probing ? await team.ActivateBrowserAsync(live, scenario != "final-route-missing") : null;
         var permission = scenario.StartsWith("permission-", StringComparison.Ordinal);
         if (scenario == "final-old-qa") team.WithoutDevelopmentBrowser(legacyOnly: true);
         using var input = GetType().Assembly.GetManifestResourceStream("neon-breaker-16.json")!;
@@ -278,12 +284,19 @@ public sealed partial class FreshTeamSprintJourneyTests
             Assert.Null(await platform.ClaimAsync(platform.Quality));
             return;
         }
+        var reviewed = 0;
         foreach (var actor in new[] { platform.Gabriel, platform.Victor })
         {
             var endpoint = live ? await CheckpointModelEndpoint.OpenAsync(platform.Db, actor, platform.Organization, team.ProviderId, "CSWEET_NEON_CHECKPOINT") : null;
             team.SetModel(actor, endpoint?.Model ?? "scripted", async (r, ct) => {
                 judgments++;
-                if (endpoint != null) return new { text = await endpoint.GenerateTextAsync(r, ct) };
+                if (actor == platform.Victor && probing) Assert.Contains("Current assigned worker observation", r.GetRawText());
+                if (endpoint != null)
+                {
+                    var text = await endpoint.GenerateTextAsync(r, ct);
+                    if (final) output.WriteLine("Checkout judgment {0} ({1}): {2}", judgments, actor == platform.Victor ? "investigation" : "coordination", text);
+                    return new { text };
+                }
                 if (actor == platform.Victor)
                 {
                     Assert.Contains(commit, r.GetRawText());
@@ -291,13 +304,22 @@ public sealed partial class FreshTeamSprintJourneyTests
                     if (final)
                     {
                         Assert.Contains("vite-clean-checkout-v2", r.GetRawText());
+                        Assert.Contains("Verified facts from the earlier measurement on this same commit", r.GetRawText());
                         Assert.Contains("verify a clean dependency restore", r.GetRawText());
                         Assert.Contains("Out of scope", r.GetRawText());
-                        return new { text = scenario == "final-negative" ? "No. Do not retry. The tooling is still unavailable."
-                            : $"For {commit}, the old receipt lacked linked clean launch evidence. v2 measures the complete one-run checkout and shell. Gameplay is outside this ticket. Retest this exact commit now under the unchanged setup criteria." };
+                        reviewed++;
+                        var waiting = (scenario is "final-conditional" or "final-reconfirmed") && reviewed == 1;
+                        return new { text = JsonSerializer.Serialize(new {
+                            recommendation = scenario == "final-negative" ? "wait" : waiting ? "conditional" : "proceed",
+                            prerequisite = scenario == "final-negative" ? "Independent QA should not retest yet. I keep the slice open; gameplay, audio and accessibility checks belong to other slices."
+                                : waiting ? "QA retests after I confirm the single-run recording route and launch method; not before. That confirmation is my remaining prerequisite."
+                                : null
+                        }) };
                     }
-                    return new { text = scenario == "unresolved" ? "Do not retry. The tooling fix is unavailable."
-                        : $"The old static origin prevented the development URL observation. The new QA runner fixes that. Retest {commit} now with independent Chromium." };
+                    return new { text = JsonSerializer.Serialize(new {
+                        recommendation = scenario == "unresolved" ? "wait" : "proceed",
+                        prerequisite = scenario == "unresolved" ? "The tooling fix is unavailable." : null
+                    }) };
                 }
                 if (r.GetRawText().Contains("zero-based candidate index"))
                 {
@@ -307,7 +329,14 @@ public sealed partial class FreshTeamSprintJourneyTests
                         JsonSerializer.Serialize(new { action = "consult", owner = candidates.FindIndex(m => m.AgentInstallationId == platform.Victor.AgentInstallationId) }) };
                 }
                 Assert.Contains("independent retest of this exact integrated commit", r.GetRawText());
-                return new { text = JsonSerializer.Serialize(new { action = scenario is "unresolved" or "final-negative" ? "hold" : "retry", reason = "Tooling investigation reviewed." }) };
+                if (final)
+                {
+                    Assert.Contains("vite-clean-checkout-v2", r.GetRawText());
+                    Assert.Contains("Retest only the current ticket", r.GetRawText());
+                    Assert.DoesNotContain("Any required vanilla-ts scaffold runs separately", r.GetRawText());
+                }
+                Assert.DoesNotContain(scenario, new[] { "unresolved", "final-negative", "final-conditional" });
+                return new { text = JsonSerializer.Serialize(new { action = "retry", reason = "Tooling investigation reviewed." }) };
             });
         }
         var wake = new AgentAttentionReviewDueEvent(Guid.NewGuid(), now, now.AddMinutes(5), AgentAttentionReasons.Startup);
@@ -316,8 +345,8 @@ public sealed partial class FreshTeamSprintJourneyTests
         else await team.DeliverReviewDecisionAsync(notice);
         Assert.Empty(await platform.Db.WorkOrchestrationEvents.Where(e => e.EventType == "stage.retry.requested").ToListAsync());
         var investigate = scenario is "callback" or "restart" or "unresolved" or "reassigned" or
-            "final-restart" or "final-event" or "final-director-hold" or "final-negative" or "final-reassigned" or
-            "final-stale-plan" or "final-no-advice";
+            "final-restart" or "final-event" or "final-route-lost" or "final-director-hold" or "final-negative" or "final-reassigned" or
+            "final-stale-plan" or "final-no-advice" or "final-conditional" or "final-reconfirmed";
         Assert.Equal(investigate ? 1 : 0, team.CoordinationSessionsTo(platform.Victor));
         if (final && investigate)
         {
@@ -339,7 +368,35 @@ public sealed partial class FreshTeamSprintJourneyTests
                 await team.DeliverStoppedAsync(wake with { ReviewId = Guid.NewGuid(), Reason = AgentAttentionReasons.Recovered });
             }
         }
-        var asked = final && investigate && scenario != "final-no-advice";
+        if (scenario is "final-negative" or "final-conditional" or "final-reconfirmed")
+        {
+            var service = new CSweet.Infrastructure.WorkManagement.WorkOrchestrationService(platform.Db, TimeProvider.System);
+            var key = (await platform.Db.AgentCoordinationSessions.SingleAsync()).IdempotencyKey;
+            foreach (var attemptKey in new[] { key, "different-retry-key" })
+            {
+                var rejected = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                    service.RetryAsync(platform.Organization, platform.Board, stage.Id, platform.Gabriel.AgentInstallationId,
+                        new(ticket.AssignmentRevision, attemptKey, "A manager cannot override a specialist hold.")));
+                Assert.Contains("specialist", rejected.Message);
+            }
+        }
+        if (scenario == "final-reconfirmed")
+        {
+            Assert.Empty(await platform.Db.WorkOrchestrationEvents.Where(e => e.EventType == "stage.retry.requested").ToListAsync());
+            Assert.Equal(1, await platform.Db.WorkstreamDecisions.CountAsync());
+            await team.StartHostsAsync();
+            await team.DeliverStoppedAsync(wake);
+            Assert.Equal(1, team.CoordinationSessionsTo(platform.Victor));
+            browser!.TransitionTo(CSweet.Domain.Setup.AgentRuntimeStatus.CompletionReported, DateTimeOffset.UtcNow);
+            await platform.Db.SaveChangesAsync();
+            browser = await team.ActivateBrowserAsync(false, true);
+            await team.StartHostsAsync();
+            await team.DeliverStoppedAsync(wake with { ReviewId = Guid.NewGuid(), Reason = AgentAttentionReasons.Recovered });
+            Assert.Equal(2, team.CoordinationSessionsTo(platform.Victor));
+            await team.AnswerReviewAsync(platform.Victor, finalize: true);
+            Assert.Equal(2, reviewed);
+        }
+        var asked = final && investigate && scenario is not ("final-no-advice" or "final-negative" or "final-conditional");
         if (asked)
         {
             Assert.Empty(await platform.Db.WorkOrchestrationEvents.Where(e => e.EventType == "stage.retry.requested").ToListAsync());
@@ -352,9 +409,11 @@ public sealed partial class FreshTeamSprintJourneyTests
                 live: live ? await CheckpointModelEndpoint.OpenAsync(platform.Db, director, platform.Organization, team.ProviderId, "CSWEET_NEON_CHECKPOINT") : null,
                 provider: team.ProviderId);
             var recorded = Assert.Single(await producer.Platform.ReadDecisionsAsync(new(WorkstreamId: platform.Project)), d => d.Id == confirmation.Id);
+            if (live) output.WriteLine("Scoped direction {0}: {1}", recorded.SelectedOptionId, recorded.Rationale);
             Assert.True(option == recorded.SelectedOptionId, recorded.Rationale + " " + confirmation.TypeData);
             Assert.DoesNotContain("game over", recorded.Rationale);
             if (scenario == "final-reassigned") (await platform.Db.CoreWorkTasks.SingleAsync(x => x.Id == ticket.Id)).AssignmentRevision++;
+            if (scenario == "final-route-lost") browser!.TransitionTo(CSweet.Domain.Setup.AgentRuntimeStatus.CompletionReported, DateTimeOffset.UtcNow);
             if (scenario == "final-stale-plan") (await platform.Db.CoreWorkTasks.SingleAsync(x => x.Id == ticket.Id)).PlanningRevision++;
             await platform.Db.SaveChangesAsync();
             var confirmed = new GenericResourceEvent(Guid.NewGuid(), now, notice.Context,
@@ -371,18 +430,22 @@ public sealed partial class FreshTeamSprintJourneyTests
             await team.StartHostsAsync();
             await team.DeliverReviewDecisionAsync(notice);
         }
-        Assert.Equal(investigate ? 1 : 0, team.CoordinationSessionsTo(platform.Victor));
-        if (!live && !final) Assert.Equal(scenario == "reassigned" ? 2 : investigate ? 3 : scenario == "hold" ? 1 : 0, judgments);
+        Assert.Equal(scenario == "final-reconfirmed" ? 2 : investigate ? 1 : 0, team.CoordinationSessionsTo(platform.Victor));
+        if (!live && !final) Assert.Equal(scenario is "reassigned" or "unresolved" ? 2 : investigate ? 3 : scenario == "hold" ? 1 : 0, judgments);
         Assert.Equal(asked ? 2 : 1, await platform.Db.WorkstreamDecisions.CountAsync());
         Assert.Equal(final && investigate ? 1 : 0, team.ReopenedTrackers);
         var retries = await platform.Db.WorkOrchestrationEvents.Where(e => e.EventType == "stage.retry.requested").ToListAsync();
-        if (scenario is not ("restart" or "callback" or "final-restart" or "final-event"))
+        if (scenario is not ("restart" or "callback" or "final-restart" or "final-event" or "final-reconfirmed"))
         {
             Assert.Empty(retries);
             Assert.Null(await platform.ClaimAsync(platform.Quality));
             return;
         }
         Assert.Equal(stage.Id, Assert.Single(retries).StageExecutionId);
+        var consulted = await platform.Db.AgentCoordinationSessions.Include(s => s.Turns)
+            .SingleAsync(s => s.IdempotencyKey == retries.Single().IdempotencyKey);
+        var lastAdvice = consulted.Turns.Where(t => t.SpeakerOrganizationUserId == platform.Victor.OrganizationUserId).MaxBy(t => t.Ordinal)!;
+        Assert.True(WorkRetryTarget.SupportsRetry(JsonSerializer.Deserialize<JsonElement>(lastAdvice.ArtifactPayloadJson!)));
         var claimed = await platform.ClaimAsync(platform.Quality);
         if (claimed is null)
         {

@@ -238,7 +238,7 @@
   "ActivityCard.Speed.Estimated": "약 {rate} 토큰/초",
   "ActivityCard.Speed.ReportedLabel": "생성 속도: 초당 {rate} 토큰",
   "ActivityCard.Speed.EstimatedLabel": "예상 생성 속도: 초당 {rate} 토큰",
-  "ActivityCard.Speed.ReportedTooltip": "공급자가 보고한 초당 출력 토큰 수로, 이 응답의 스트리밍 시작부터 계산한 평균입니다.",
+  "ActivityCard.Speed.ReportedTooltip": "공급자가 보고한 첫 번째 토큰 수와 최근 토큰 수를 기준으로 계산한 초당 평균 출력 토큰 수입니다.",
   "ActivityCard.Speed.EstimatedTooltip": "스트리밍 텍스트의 문자 4개를 토큰 1개로 추정합니다. 출력 시작부터의 평균이며 숨겨진 추론과 도구 데이터는 제외합니다.",
   "ActivityCard.Speed.Action": "응답 생성 중"
 }

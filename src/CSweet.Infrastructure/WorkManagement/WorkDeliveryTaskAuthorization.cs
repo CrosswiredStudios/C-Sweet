@@ -1,5 +1,6 @@
 using System.Text.Json;
 using CSweet.Domain.Core;
+using CSweet.Domain.Setup;
 using CSweet.Domain.WorkManagement;
 using CSweet.Infrastructure.Persistence;
 using CSweet.WorkManagement.Contracts;
@@ -9,6 +10,61 @@ namespace CSweet.Infrastructure.WorkManagement;
 
 public static class WorkDeliveryTaskAuthorization
 {
+    // A general create grant or a retained file grant is not a lease to publish a
+    // contribution. Leave ordinary documents and legacy tasks on their own grants.
+    public static async Task RequireDocumentWriterAsync(CSweetDbContext db, Guid org, Guid? origin,
+        Guid employee, Guid installation, string runtime, TimeProvider clock, CancellationToken ct)
+    {
+        if (origin is not Guid id) return;
+        var task = await db.CoreWorkTasks.AsNoTracking().SingleOrDefaultAsync(t =>
+            t.OrganizationId == org && t.Id == id,ct);
+        if (task?.PlanningSpecificationJson is not { } json || WorkEvidenceOwnership.Parse(json) == null) return;
+        if (!Guid.TryParse(runtime,out var instance) || task.ArchivedAt != null ||
+            task.Status != WorkTaskStatus.Running)
+            throw new UnauthorizedAccessException("This document requires the current assigned writer.");
+
+        // Serialize the effect with lease settlement and cancellation. Check the
+        // authoritative clock after acquiring the locks, including after a wait.
+        if (db.Database.IsNpgsql())
+        {
+            if (db.Database.CurrentTransaction == null)
+                throw new InvalidOperationException("Task document publication requires a transaction.");
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                SELECT 1 FROM "AgentWorkAttempts" l
+                JOIN "AgentWorkItems" w ON w."Id" = l."AgentWorkItemId"
+                JOIN "WorkExecutionAttempts" a ON a."AgentWorkItemId" = w."Id"
+                JOIN "WorkStageExecutions" s ON s."Id" = a."StageExecutionId"
+                JOIN "WorkItemExecutions" i ON i."Id" = s."ItemExecutionId"
+                JOIN "WorkSprintExecutions" e ON e."Id" = i."SprintExecutionId"
+                JOIN "CoreWorkTasks" t ON t."Id" = i."WorkItemId"
+                WHERE l."RuntimeInstanceId" = {instance} AND l."FinishedAt" IS NULL
+                  AND t."Id" = {id} AND t."OrganizationId" = {org}
+                FOR SHARE
+                """,ct);
+        }
+        var now = await db.LeaseTimeAsync(clock,ct);
+        var current = await db.WorkStageExecutions.AsNoTracking().AnyAsync(s =>
+            s.ItemExecution!.WorkItemId == id && s.ItemExecution.WorkItem!.ArchivedAt == null &&
+            s.ItemExecution.WorkItem.Status == WorkTaskStatus.Running &&
+            db.WorkItemStageAssignments.Any(a => a.WorkItemId == id && a.StageKey == s.StageKey &&
+                a.OrganizationUserId == employee && a.AgentInstallationId == installation) &&
+            s.ItemExecution.WorkItem.AssignmentRevision == task.AssignmentRevision &&
+            s.ItemExecution.WorkItem.PlanningRevision == task.PlanningRevision &&
+            s.ItemExecution.SprintExecution!.OrganizationId == org &&
+            s.ItemExecution.SprintExecution.Status == WorkSprintExecutionStatus.Active &&
+            s.ItemExecution.Status == WorkItemExecutionStatus.Running &&
+            s.ItemExecution.CurrentStageKey == s.StageKey && s.ItemExecution.Traversal == s.Traversal &&
+            s.Status == WorkStageExecutionStatus.Running && s.OrganizationUserId == employee &&
+            s.AgentInstallationId == installation && (s.StageKey == "development" || s.StageKey == "specialist-execution") &&
+            s.Attempts.Any(a => a.Status == WorkExecutionAttemptStatus.Running &&
+                a.AgentWorkItem!.Status == AgentWorkStatus.Leased && a.AgentWorkItem.AgentInstallationId == installation &&
+                a.AgentWorkItem.OrganizationId == org.ToString() && a.AgentWorkItem.DeadlineAt > now &&
+                a.AgentWorkItem.Attempts.Any(l => l.RuntimeInstanceId == instance && l.FinishedAt == null &&
+                    l.Attempt == a.AgentWorkItem.AttemptCount && l.LeaseExpiresAt > now)),ct);
+        if (!current) throw new UnauthorizedAccessException("This runtime has no active author lease for the document.");
+        await WorkEvidenceOwnership.RequireCompleteAsync(db,task,ct);
+    }
+
     public static async Task PreventManualCompletionAsync(CSweetDbContext db, WorkTask item, CancellationToken ct)
     {
         if (item.TypeKey == WorkItemTypeKeys.WorkflowTicketV1)

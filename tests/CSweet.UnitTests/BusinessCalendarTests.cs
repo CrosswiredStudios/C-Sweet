@@ -1,4 +1,7 @@
 using CSweet.Application.WorkManagement;
+using System.Text.Json;
+using CSweet.Agent.SDK;
+using CSweet.Agent.Testing;
 using CSweet.Domain.Core;
 using CSweet.Domain.Security;
 using CSweet.Infrastructure.Core;
@@ -12,6 +15,121 @@ namespace CSweet.UnitTests;
 
 public sealed class BusinessCalendarTests
 {
+    private sealed class Scheduler(string identity) : CSweetAgentBase
+    {
+        public override string AgentId => identity;
+        public override string Version => "1.0.0";
+
+        protected override async Task<AgentWorkResult> ExecuteCapabilityCoreAsync(
+            AgentCapabilityRequest request, AgentRuntimeContext context, CancellationToken token)
+        {
+            var command = request.Arguments.Deserialize<CreateCalendarEventRequest>(JsonSerializerOptions.Web)!;
+            var series = await context.Platform.Calendar.ScheduleAsync(command,token);
+            return AgentWorkResult.Success(series);
+        }
+    }
+
+    [Theory, Trait("Category","AgentHarness")]
+    [InlineData(false,false,null)]
+    [InlineData(true,false,null)]
+    [InlineData(false,true,null)]
+    [InlineData(true,true,null)]
+    [InlineData(false,true,"revoke")]
+    [InlineData(true,true,"edit")]
+    [InlineData(false,false,"cancel")]
+    public async Task O1_duplicate_trigger_preserves_two_identical_monthly_assignments(bool alternate,bool legacy,string? change)
+    {
+        await using var f = await Fixture.Create();
+        var start = f.Start.AddMonths(1);
+        var recipient = f.Owner;
+        if (change == "revoke")
+        {
+            (await f.Db.CoreOrganizationUsers.SingleAsync(x => x.Id == f.Owner)).PermissionLevel =
+                OrganizationPermissionLevel.Manager;
+            recipient = (await f.Member(OrganizationPermissionLevel.Contributor)).OrganizationUserId!.Value;
+            (await f.Db.CoreOrganizationUsers.SingleAsync(x => x.Id == recipient)).ReportsToOrganizationUserId = f.Owner;
+            await f.Db.SaveChangesAsync();
+        }
+        var command = new CreateCalendarEventRequest(Event(start) with {
+            Title="Reconcile ledger", Recurrence=new("Monthly",Count:2),
+            Work=new("Instructions",recipient,"Reconcile the ledger for this period.")
+        },"authorized-reconciliation");
+        async Task<Guid> Deliver(bool substitute)
+        {
+            var runtime = new AgentTestRuntime().RegisterCapability<CreateCalendarEventRequest,CalendarEventView>(
+                CalendarCapabilities.Schedule,(request,token) => f.Service.CreateAsync(f.Org,f.Actor,request,token));
+            var host = new AgentTestHost(new Scheduler(substitute ? "operations.peer" : "operations.scheduler"),runtime);
+            var result = await host.ExecuteCapabilityAsync("schedule",command);
+            Assert.True(result.Succeeded,result.Error);
+            await f.Service.DispatchDueAsync(default);
+            return result.Value!.Value.Deserialize<CalendarEventView>(JsonSerializerOptions.Web)!.Id;
+        }
+        f.Clock.Now = new DateTimeOffset(start,TimeSpan.Zero);
+        if (legacy)
+        {
+            // Historical dispatch recorded the same item for two different due periods.
+            var original = await f.Service.CreateAsync(f.Org,f.Actor,command,default);
+            var engine = new WorkItemMutationEngine(f.Db,f.Clock);
+            var item = await engine.AddAsync(f.Org,new(f.Owner,null),
+                new(command.Event.Title,command.Event.Work!.Instructions,"Medium",f.Clock.Now.AddHours(1),
+                    $"calendar:{original.Id:N}:{start.Ticks}:work",recipient,CorrelationId:original.Id.ToString()),default);
+            foreach (var date in new[] { start,start.AddMonths(1) })
+                f.Db.Add(new BusinessCalendarDispatch { Id=Guid.NewGuid(), EventId=original.Id,
+                    OccurrenceLocal=date, DueAt=new(date,TimeSpan.Zero), RecipientId=recipient,
+                    Status="Delivered", WorkItemId=item.Id });
+            await f.Db.SaveChangesAsync();
+            f.Db.ChangeTracker.Clear();
+        }
+        var series = await Deliver(alternate);
+        var first = await f.Db.CoreWorkTasks.AsNoTracking().SingleAsync();
+        Assert.Equal(series,await Deliver(!alternate));
+        Assert.Equal(first.Id,(await f.Db.CoreWorkTasks.AsNoTracking().SingleAsync()).Id);
+        if (change == "revoke")
+        {
+            (await f.Db.CoreOrganizationUsers.SingleAsync(x => x.Id == recipient)).ReportsToOrganizationUserId = null;
+            await f.Db.SaveChangesAsync();
+        }
+        if (change == "edit")
+            await f.Service.UpdateAsync(f.Org,f.Actor,new(series,1,command.Event with { Title="Updated request" }),default);
+        if (change == "cancel")
+            await f.Service.CancelAsync(f.Org,f.Actor,new(series,1,start.AddMonths(1)),default);
+        f.Clock.Now = f.Clock.Now.AddMonths(1);
+        Assert.Equal(series,await Deliver(alternate));
+        Assert.Equal(series,await Deliver(!alternate));
+        var deliveries = await f.Db.Set<BusinessCalendarDispatch>().AsNoTracking()
+            .Where(d => d.EventId == series && d.Kind == "work").OrderBy(d => d.OccurrenceLocal).ToArrayAsync();
+        if (change != null)
+        {
+            Assert.Equal(first.Id,(await f.Db.CoreWorkTasks.AsNoTracking().SingleAsync()).Id);
+            Assert.Equal(first.Id,deliveries[0].WorkItemId);
+            if (change == "cancel") Assert.Single(deliveries);
+            else
+            {
+                Assert.Equal(2,deliveries.Length);
+                Assert.Equal("Blocked",deliveries[1].Status);
+                Assert.Null(deliveries[1].WorkItemId);
+                Assert.False(string.IsNullOrEmpty(deliveries[1].Error));
+                Assert.Single(await f.Service.RemindersAsync(f.Org,f.Actor,default));
+            }
+            return;
+        }
+        Assert.Equal(new[] { start,start.AddMonths(1) },deliveries.Select(d => d.OccurrenceLocal));
+        Assert.All(deliveries,d => Assert.True(d.Status == "Delivered",d.Error));
+        Assert.Equal(first.Id,deliveries[0].WorkItemId);
+        Assert.NotEqual(first.Id,deliveries[1].WorkItemId);
+        var tasks = await f.Db.CoreWorkTasks.AsNoTracking().ToArrayAsync();
+        Assert.Equal(2,tasks.Length);
+        Assert.Equal(legacy ? 1 : 0,await f.Db.Set<BusinessCalendarChange>()
+            .CountAsync(c => c.EventId == series && c.Action == "OccurrenceReconciled"));
+        foreach (var d in deliveries)
+        {
+            var item = Assert.Single(tasks,t => t.Id == d.WorkItemId);
+            Assert.Equal(first.Title,item.Title);
+            Assert.Equal(first.Description,item.Description);
+            Assert.Equal($"calendar:{series:N}:{d.OccurrenceLocal.Ticks}:work",item.CreationIdempotencyKey);
+        }
+    }
+
     [Fact]
     public void RecurrencePreservesLocalTimeAcrossDaylightSaving()
     {
@@ -250,7 +368,11 @@ public sealed class BusinessCalendarTests
         Assert.Empty(await f.Db.CoreWorkTasks.ToListAsync());
     }
     private static CalendarEventInput Event(DateTime start) => new("Planning", start, start.AddHours(1));
-    private sealed class FixedClock : TimeProvider { public override DateTimeOffset GetUtcNow() => new(2026, 9, 8, 12, 0, 0, TimeSpan.Zero); }
+    private sealed class FixedClock : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; } = new(2026, 9, 8, 12, 0, 0, TimeSpan.Zero);
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
     private sealed class Fixture : IAsyncDisposable
     {
         public CSweetDbContext Db { get; } = new(new DbContextOptionsBuilder<CSweetDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
@@ -260,6 +382,7 @@ public sealed class BusinessCalendarTests
         public CalendarActor Actor => new(OrganizationUserId: Owner);
         public CalendarQuery Query => new(new DateTimeOffset(Start, TimeSpan.Zero).AddDays(-1), new DateTimeOffset(Start, TimeSpan.Zero).AddDays(7));
         public BusinessCalendarService Service { get; private set; } = null!;
+        public FixedClock Clock { get; } = new();
         public static async Task<Fixture> Create()
         {
             var f = new Fixture();
@@ -269,7 +392,7 @@ public sealed class BusinessCalendarTests
                 f.Db.ScopedActionGrants.Add(new ScopedActionGrant { Id = Guid.NewGuid(), OrganizationId = f.Org, SubjectId = f.Owner,
                     SubjectKind = GrantSubjectKind.OrganizationUser, ScopeKind = GrantScopeKind.Organization, ScopeId = f.Org, Action = action, GrantedAt = DateTimeOffset.UtcNow });
             await f.Db.SaveChangesAsync();
-            var clock = new FixedClock();
+            var clock = f.Clock;
             f.Service = new(f.Db, clock, new EmployeeHierarchyAccessService(f.Db), new WorkItemMutationEngine(f.Db, clock));
             return f;
         }

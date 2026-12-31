@@ -247,6 +247,7 @@ public sealed class AgentEmployeeIdentityResolver(CSweetDbContext db)
                 };
             })
             .ToList();
+        await RuntimeCheckProjection.ApplyAsync(db, organizationId, pageMembers, cancellationToken);
         return new TeamRosterResponse(new AgentTeamContext(
             team.Id.ToString("D"),
             Bound(team.TeamKey, 200),
