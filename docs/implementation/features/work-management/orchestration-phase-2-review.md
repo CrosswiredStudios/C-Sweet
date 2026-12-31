@@ -2,7 +2,67 @@
 
 **Open.** The [tracker](orchestration-tracker.md) records attempts and recovery.
 The [matrix](orchestration-extensibility-tests.md#phase-2-tests) defines the gate.
-All results here come from isolated projects. No changes were applied to a running company.
+The harness results come from isolated projects. No changes were applied to a running company.
+
+## Root-site verification
+
+The [December 31 incident](../../run-reviews/glimmer-studios-neon-breakout-49eacb28-2026-12-31.md)
+extends G2 and S2. The first callback reproduction failed only for the root
+site. The three existing browser variants passed. A saved QA script became
+part of the fingerprinted build. A second experiment found that the SDK
+workspace receipt also appeared in the archive. Its contents include the
+worker workspace ID. Neither belongs in a directly served candidate.
+
+QA 5.20.2 (`53c4327`) stores scripts by content address in the source-bound
+journal. The Git root excludes the SDK receipt and matching untracked
+legacy drafts. A tracked product file under `qa/` remains in the build.
+A new file after smoke prevents acceptance. On a separately authorized
+retry of a blocked stage with legacy root smoke and no interaction state,
+QA obtains fresh smoke evidence while retaining the old journal. This
+change cannot authorize a retry or complete the Producer's personal task.
+
+Technical Director 6.30.2 (`0f545e5`) asks for checks grounded in the approved
+entry point. A runner receipt can be mandatory even when its helper is
+provided by the SDK outside the published source. The initial cross-agent
+fixture omitted the required scenario receipt and was correctly rejected.
+The fixture now supplies both declared receipts for the root. The approval
+gate remains unchanged.
+
+| Executed test scope | Result |
+| --- | --- |
+| QA suite excluding other live-model cases | 285 passed. Six variants of `Browser_QA_uses_the_assigned_VM_with_no_compute_calls_and_redelivery_keeps_one_verdict` include direct probing, shared scenarios and the retained blocked attempt. `Product_file_added_after_root_smoke_prevents_acceptance` blocked a changed candidate. |
+| `Live_root_site_audit_uses_real_Chromium_and_replays_one_verdict` (included above) | Glimmer inspected files, selected root smoke and audited the browser observation. Real headless Chromium measured a visible canvas, first pixel RGB 0,128,0, zero console errors and zero external requests. Setup, probe code and submission were scripted. Redelivery added no launch or verdict. |
+| Technical Director | 348 offline passes including `Direct_site_review_keeps_the_approved_entry_point_on_replay`. Two opt-in planning tests passed separately with Glimmer. `Live_site_review_distinguishes_optional_and_required_build_outputs` approved direct launch and rejected the same candidate when tracked output copies were required. Replay reused each verdict without inference. |
+| `ReviewVerificationJourneyTests` excluding live-model cases | 36 passed with scripted judgments and browser results. `Direct_site_preserves_each_candidate_through_review_verification_and_final_QA` passed the actual review request to QA and returned its result. Each of the two revisions had one smoke and one probe on matching bytes, one comment and no private workspace files. |
+
+Earlier fixture failures included missing approval context and Git history,
+and assumptions about exact tool-call counts. Preserve the requirement to
+inspect evidence without prescribing the number of inspection calls.
+The workstation browser exercise and the cross-agent exercise are separate.
+The latter used prebuilt Release references after mixed local SDK and
+package references failed to compile. The original business has no new
+acceptance or recovery claim.
+
+### Reproduction
+
+Use Release builds with `UseLocalCSweetAgentSdk=false` and
+`UseLocalCSweetWorkManagementContracts=false`. For the isolated game
+workflow suite set `CSweetGameDirectorRepositoryRoot` to the Director
+checkout. Configure the synthetic endpoint with `CSWEET_QA_IMAGE_LIVE_URL`,
+`CSWEET_QA_IMAGE_LIVE_MODEL`, `CSWEET_REVIEW_MODEL_URL` and
+`CSWEET_REVIEW_MODEL`. Set `CHROMIUM_PATH` and `CSWEET_QA_PLAYWRIGHT`
+to the local executable and Playwright package directory. Run each agent
+command from its repository and the last command from Headquarters.
+
+```powershell
+dotnet test tests/CSweet.Agent.QA.VideoGame.Tests -c Release --filter 'Category!=LiveModel|FullyQualifiedName~Live_root_site_audit'
+dotnet test tests/CSweet.Agent.TechnicalDirector.VideoGame.Tests -c Release -p:UseLocalCSweetAgentSdk=false -p:UseLocalCSweetWorkManagementContracts=false --filter 'Category!=LocalInference&Category!=LiveModel|FullyQualifiedName~Live_site_review_distinguishes'
+dotnet test tests/CSweet.GameRoleWorkflow.Tests -c Release -p:UseLocalCSweetAgentSdk=false -p:UseLocalCSweetWorkManagementContracts=false --filter 'FullyQualifiedName~ReviewVerificationJourneyTests&Category!=LiveModel'
+```
+
+Both Linux publications passed self-test, CSAB verification and NuGet
+version inspection. Local packages are under `artifacts/outcome-phase2/root-site/`.
+The QA NuGet build still warns about its existing preview shell dependency.
 
 ## What constitutes success
 

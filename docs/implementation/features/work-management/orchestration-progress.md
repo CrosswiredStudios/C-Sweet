@@ -2,14 +2,24 @@
 
 December 31, 2026 · Phase 2 in progress · Plan and verify the outcome
 
-**Glimmer MVP ready for a local trial.** The integrated build covers all
-eight Phase 2 families. The original two-model qualification remains open.
+**The first local trial exposed a root-site verification defect.** The
+[Neon Breakout #8 regression](orchestration-phase-2-review.md#root-site-verification)
+now covers this failure. The original company remains available for a
+later recovery trial. The original two-model qualification remains open.
 Seven Phase 1 groups have full acceptance. G1 delivery reopened after
 Qwen inferred movement from the name of a key. The Glimmer rerun
 demonstrated safe publication, independent review and reuse of accepted
 proof. Replaying a delivery does not count as a new successful delivery.
 
 ## Current checkpoint
+
+QA 5.20.2 and Technical Director 6.30.2 passed the targeted Glimmer
+checks. QA passed 285 cases. The Technical Director passed 348 offline
+cases and three live tests. All 36 selected cross-agent verification cases
+passed. The actual Producer follow-up remains blocked. Preserve the
+company and its work for the planned recovery exercise.
+
+## Previous Glimmer MVP checkpoint
 
 **The merged build passed all 46 Glimmer checks and all 131 focused
 regressions.** All 33 workflows reproduced their recorded outcomes.

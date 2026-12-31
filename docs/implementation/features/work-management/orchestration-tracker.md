@@ -12,7 +12,7 @@ No pass transfers between builds or substitutes for live evidence.
 | Phase | Scenario groups | Recommendations | Decision |
 | --- | --- | --- | --- |
 | 1. Model the work | G1 S1 R1 C1 A1 O1 P1 X1 | 2, 4, 10 | Candidate 27 passed representation and resource ownership. G1 delivery reopened for unsupported details |
-| 2. Plan and verify | G2 S2 R2 C2 A2 O2 P2 X2 | 1, 3, 4, 7, 10 | Glimmer drives MVP development. 47c passed 46/46 with Glimmer. Record Qwen compatibility separately. |
+| 2. Plan and verify | G2 S2 R2 C2 A2 O2 P2 X2 | 1, 3, 4, 7, 10 | Glimmer MVP trial led to a new root-site regression. Targeted reruns passed. Full qualification remains open. |
 | 3. Incremental repairs | G3 S3 R3 C3 A3 O3 P3 X3 | 5, 6, 10 | Pending phase 2 |
 | 4. Recover active work | G4 S4 R4 C4 A4 O4 P4 X4 | 8, 10 | Pending phase 3 |
 | 5. SDK cooperation | G5 S5 R5 C5 A5 O5 P5 X5 | 9, 10 | Pending phase 4 |
@@ -1842,9 +1842,18 @@ Testing 5.84.0 and WorkManagement.Contracts 5.36.0. The unqualified
 5.84.1 experiment remains on separate local branches. See the
 [merged results](orchestration-phase-2-review.md#glimmer-verification-on-mvp1).
 
+## December 31 · Root-site trial
+
+The [production run](../../run-reviews/glimmer-studios-neon-breakout-49eacb28-2026-12-31.md)
+exposed verification and follow-up defects. Added [required variations](orchestration-extensibility-tests.md#neon-breakout-8)
+to G2/S2, G3/X3, G4/P4, G5 and G7. QA 5.20.2 and Technical Director 6.30.2
+use the original SDK 5.84.0 and work contracts 5.36.0. See [commands,
+scope, failing controls and results](orchestration-phase-2-review.md#root-site-verification).
+
 ## Next action
 
-Use Glimmer for the [local smoke test](orchestration-phase-2-review.md#trying-the-merged-build-in-debug).
-The Debug solution built successfully. The user launches it from
-Visual Studio. Inspect the actual guide and reserved decision separately.
-Pause before Phase 3. Retain the later upgrade, rollback and release gates.
+Keep Glimmer as the development model. Include the new root-site variations
+in the next frozen Phase 2 comparison and retain independent recorded replay.
+Do not carry the previous build's results into the new comparison. Keep Qwen
+qualification separate. Preserve the existing company and project for
+recovery. No live retry, update or reset was performed. Pause after Phase 2.
