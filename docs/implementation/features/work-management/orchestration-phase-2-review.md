@@ -6,7 +6,7 @@ The harness results come from isolated projects. No changes were applied to a ru
 
 ## January 1 Glimmer comparison
 
-January builds mvp2 through mvp7 are diagnostic. Keep comparison results separate
+January builds mvp2 through mvp8 are diagnostic. Keep comparison results separate
 even where two builds share a package. All inference here used synthetic
 assignments with Muse Glimmer 1.5.
 
@@ -51,7 +51,14 @@ assignments with Muse Glimmer 1.5.
   author removed them. The coverage judgment on the corrected report
   demanded a copy of the earlier result. Replay reproduced the third
   revision. No credit for O2. Both the 14 core workflows and the 13
-  supplemental checks passed live.
+  supplemental checks passed live. The broker A2 comparison required three
+  revisions. Its attribution recorded a disclosed one-shipment assumption
+  and also treated the same multiplier as an unsupported rule change.
+* **mvp8** passed the unlinked O2 case in 9.61 seconds with five model
+  requests, two distinct revisions of one document and one independent
+  acceptance. The three extra cases matched replay. The direct A2 route
+  then reproduced the mvp7 broker objection. The direct route passed 13
+  of 14 core cases. No approval transfers from another build or route.
 
 `EstimateBoundariesAsync` joins the manager's retained results by proposal
 item and shared outcome. `PreventsSchedulingAsync` receives assigned and
@@ -109,15 +116,47 @@ variants of `Separate_review_keeps_every_criterion_once_and_preserves_distinct_i
 failed on the old input and passed on the new one. The false approval and
 second coverage rejection are retained in the same SDK fixture.
 
-### Package checks on mvp8
+### Direct and broker comparison
 
-The SDK solution passed 1,310 SDK and two sample tests. Four opt-in tests
+On both routes the factual check duplicated the decision about the basis
+of a multiplier. `DocumentAttribution.Check` now compares the subject,
+unit, timing and applicability of a rule. The calculation input review
+alone judges whether each quantity is justified. An earlier explicit
+objection still vetoes approval. Both synthetic replies are retained in
+`refinement-disputed-quantity.json`. The four
+`A_conditional_quantity_does_not_decide_whether_the_rule_changed`
+cases failed before the change. All passed afterwards, including the
+changed unit and changed applicability controls. A diagnostic using the
+old broker schema was discarded. With the schema synchronized, the six
+diagnostics accepted both disclosed calculations and the corrected report,
+and found the invented offer, extra trigger and unsupported event claims.
+The ordered extract uses a different schema.
+
+### Baseline and release ordering
+
+All attempts after mvp5 share an unpublished version during development.
+Each has a separate package cache and frozen workflow build. The mvp6
+delivery rebuild tried to overwrite a platform assembly locked by a
+different test host. Its database run is incomplete. The mvp9 baseline
+uses a build directory under its own run ID. In package-only mode with
+a frozen workflow, `Assert-WorkPackages` now compares the actual SDK,
+Testing and work contract assembly hashes as well as their versions.
+The two variants of `G2_schedule_checks_an_ambiguous_hold_against_the_reserved_result`
+are required in the game workflow suite.
+
+Headquarters CI consumers that restore from NuGet failed with NU1102
+before publication of 5.84.3. They require a fresh run after publication.
+The initial macOS and remote MCP failures occurred before test execution.
+
+### Package checks on mvp9
+
+The SDK solution passed 1,314 SDK and two sample tests. Four opt-in tests
 run separately. An earlier invocation found missing version-matched notes
 while the release was being prepared. The final solution run includes
 the notes. SDK and Testing packages both contain version 5.84.3. The SDK
 assembly in the package, the SDK test directory and the Producer Linux
 publication matched SHA-256
-`9D934D094B45C39372F326936453BD9DB15496D0FB79EB588527882CCFA6DFE7`.
+`80E75BCC423CA9A9995FDF6EB6C970FF70F6195240B9A59FF958780F4C440F3E`.
 Producer 6.50.2 passed its self-test, NuGet version inspection and local
 Linux bundle verification. Personal Assistant 0.3.2 passed seven tests,
 self-test and package version inspection.
@@ -134,11 +173,71 @@ Both passed. See `readers-legacy-verified.log` and
 Production migration and rollback remain separate gates.
 
 Private records are under `D:/CSweet-TestCache/01a2c867/phase2/` in
-`mvp2`, `mvp2-red` and `mvp3` through `mvp8`. The old frozen directories
+`mvp2`, `mvp2-red` and `mvp3` through `mvp9`. The old frozen directories
 from `artifacts/outcome-phase1` and `artifacts/outcome-phase2` moved to
 `preserved-outcome-phase1` and `preserved-outcome-phase2` under the parent
 of that cache. Original directory names and SHA-256 contents were preserved.
 Keep synthetic captures and binary archives out of source control.
+
+### Glimmer verification on mvp9
+
+The frozen build used SDK and Testing 5.84.3, work contracts 5.36.0,
+Producer 6.50.2, QA 5.20.2 and Technical Director 6.30.2. All 46 live
+checks passed on Glimmer, including the 13 supplemental checks in
+`supplemental` (four SDK, six Producer, one QA, one handoff using the
+actual QA export, one existing-work link). The link also passed recorded
+replay. No Qwen comparison was run against these binaries.
+
+| Live suite | Passed | Requests | Submissions | Independent approvals | Redelivered pairs |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Main | 14 | 98 | 19 | 14 | 19 |
+| Prior workflows | 13 | 97 | 20 | 16 | 20 |
+| Additional checks | 3 | 11 | 5 | 3 | 5 |
+| Broker | 3 | 15 | 8 | 5 | 8 |
+| Total | 33 | 221 | 52 | 38 | 52 |
+
+`Compare-OrchestrationReceipts.ps1` matched all 33 live outcomes to
+recorded execution. No revision content repeated. The 33 cases took
+367.27 cumulative seconds, with 418,035 input and 80,876 output tokens
+across 220 observed requests and one missing usage record. Compared with
+mvp1, this took five more requests, one more submission and 20.49 more
+seconds under different concurrent loads. No speedup is claimed.
+Direct and broker A2 each took five requests, two distinct revisions
+and one independent acceptance. The unlinked O2 report did the same.
+G2 with the reserved decision accepted the independent result in one
+revision. See `glimmer-{phase,prior,extra,broker}/effects.json` and the
+corresponding `-replay` directories under mvp9.
+
+The focused checks passed 126 agent and five staffing cases. All eight
+targeted variants passed, including both authors for the ambiguous hold,
+independent guide, invented offer and absent history. The 36 scripted
+review journeys, 769 Producer and 351 Technical Director tests passed.
+These sets overlap. The Producer suite skipped one opt-in case. Live
+judgments are counted separately from scripted callbacks.
+
+### Root-site inspection after mvp9
+
+The separate QA 5.20.2 selection passed 284 of 285 tests. On reproduction,
+Glimmer requested file inspection and a shell command in one turn.
+`SelectSiteAsync` asserted a single launch before the worker could even
+return an inspection result. A later trial requested a file listing and
+a to-do list together. That trial passed 285 of 286 cases. Neither
+failure produced a verdict. Keep the original traces in `qa-diag` and
+`qa-release`.
+
+QA 5.20.3 keeps the default worker policy and denies all shell commands
+in the workstation site-selection fixture. It lets the harness dispatch
+inspection and planning, retaining the six-turn inspection limit, one
+root selection, smoke, probe, independent audit and one verdict on replay.
+Use a unique `CSWEET_QA_ROOT_CAPTURE` file prefix to capture synthetic
+selections. Both captured turns run through `AgentTestHost` as
+`Mixed_root_inspection_can_recover_from_a_denied_command_and_replay_one_verdict`
+and `Root_site_planning_and_inspection_can_share_one_turn_before_verification`.
+Both passed. In `qa-final`, 287 of 287 passed including real Chromium and
+Glimmer selection and audit. Two shell requests were rejected before
+the model chose the root. The browser probe is fixed test code. The
+agent self-test, NuGet inspection and Linux bundle verification passed.
+This separate run does not change the QA version in the frozen comparison.
 
 ## Root-site verification
 

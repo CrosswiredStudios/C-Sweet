@@ -12,7 +12,7 @@ No pass transfers between builds or substitutes for live evidence.
 | Phase | Scenario groups | Recommendations | Decision |
 | --- | --- | --- | --- |
 | 1. Model the work | G1 S1 R1 C1 A1 O1 P1 X1 | 2, 4, 10 | Candidate 27 passed representation and resource ownership. G1 delivery reopened for unsupported details |
-| 2. Plan and verify | G2 S2 R2 C2 A2 O2 P2 X2 | 1, 3, 4, 7, 10 | Glimmer MVP trial led to a new root-site regression. Targeted reruns passed. Full qualification remains open. |
+| 2. Plan and verify | G2 S2 R2 C2 A2 O2 P2 X2 | 1, 3, 4, 7, 10 | Glimmer mvp9 passed 46 live checks and all 33 workflow replays. Separate root-site QA passed on 5.20.3. Paired qualification remains open. |
 | 3. Incremental repairs | G3 S3 R3 C3 A3 O3 P3 X3 | 5, 6, 10 | Pending phase 2 |
 | 4. Recover active work | G4 S4 R4 C4 A4 O4 P4 X4 | 8, 10 | Pending phase 3 |
 | 5. SDK cooperation | G5 S5 R5 C5 A5 O5 P5 X5 | 9, 10 | Pending phase 4 |
@@ -23,7 +23,7 @@ Each group needs controls, a fault, fresh host replay over retained state, curre
 effect identities, an alternative qualified participant and an independent observation.
 Phase 7 also requires P9 3 × 31 + 16 per model, T11–T15 including 84 accepted deliveries
 and both mixed directions, package-only verification, authorized clone upgrade and rollback,
-published releases, Installed Agents and separately approved supervised pilot. No releases authorized here.
+published releases, Installed Agents and separately approved supervised pilot. The user authorized main merges and automatic releases.
 
 ## Starting state and evidence
 
@@ -1855,16 +1855,26 @@ scope, failing controls and results](orchestration-phase-2-review.md#root-site-v
 See [the review record](orchestration-phase-2-review.md#january-1-glimmer-comparison).
 Producer 6.50.2 retains the reviewed boundary when judging scheduling risks.
 SDK and Testing 5.84.2 distinguish an added trigger from a conditional
-calculation and expose candidate history to review. The 5.84.3 candidate
-(`7a59ddd`) separates past and future assertions from arithmetic, binds
+calculation and expose candidate history to review. The published 5.84.3 SDK
+(`8bc3305`) separates past and future assertions from arithmetic, binds
 the shared checklist to the assigned contribution and retains the
-unlinked-history failures. Producer `fffd207` pins this build. The bundled Personal
+unlinked-history failures. Producer `5525c29` pins this build. The bundled Personal
 Assistant is 0.3.2. Work contracts remain 5.36.0. The unreleased 5.84.1
 prototype remains separate. The [live run](../../run-reviews/glimmer-studios-neon-breakout-49eacb28-2026-12-31.md)
 is still blocked. Its recovery is a separate G4/P4 observation.
 
+The [mvp9 comparison](orchestration-phase-2-review.md#glimmer-verification-on-mvp9)
+matched 52 redelivered pairs without repeated revision content. Both
+NuGet packages are available. SDK PR 47 merged at `2c4424b8` and Producer
+PR 40 at `74bb8542`. The separate QA selection exposed two restrictions
+in the workstation fixture. [Both captured turns](orchestration-phase-2-review.md#root-site-inspection-after-mvp9)
+now pass under a deny-all shell policy. QA 5.20.3 passed 287 checks.
+
 ## Next action
 
-Complete the mvp8 comparison. Keep Qwen qualification separate. Do not
-advance a failed gate. Preserve earlier failures and every remaining
-attempt. Start Phase 3 with G3 and S3 fault reproductions once eligible.
+Check the isolated mvp9 PostgreSQL baseline and package-only release
+workflows. Keep Qwen qualification separate. Begin Phase 3 with G3
+and S3 fault reproductions once eligible. The read-only S3 probe
+already reproduced the same validation error for an unavailable role,
+an empty title and a self-dependency on SDK 5.84.3. See
+`mvp9/structural-check.log` and `mvp9/Observe-Planning.ps1`.

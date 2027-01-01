@@ -40,3 +40,9 @@ retry. Verify one new lease on the original candidate, independent evidence
 and one accepted outcome. Keep the old attempt, decision, and follow-up
 visible until the platform reconciles them. Repeating the personal reminder
 alone does not establish recovery.
+
+At 21:35 UTC on January 1 a read-only check still showed seven stopping
+runtimes. The node heartbeat was current but its last assignment was at
+19:30 UTC. The original review-verification stage remained blocked.
+The synthetic browser trials and published fixes confer no credit for
+this company's recovery.

@@ -866,7 +866,7 @@ public sealed partial class FreshTeamSprintJourneyTests
                             ? "Edition 1 does not match the approved edition or the required pulse count."
                             : "Dividing by one preserves cents instead of converting to the requested unit.";
                         return new {text=JsonSerializer.Serialize(new {checks=new[] {
-                            new {basis="unsupported",infersFunction=false,assumesScope=false,reason}
+                            new {basis="unsupported",infersFunction=false,scope="same",reason}
                         }})};
                     }
                     if (target=="a2-three" && incomplete)
@@ -924,8 +924,8 @@ public sealed partial class FreshTeamSprintJourneyTests
                             future=new {basis="absent", reason="A third quote remains unresolved."},
                             inputs=new[]{new {basis="conditional",reason="The shipment count is explicitly assumed."}},
                             checks=new[] {
-                            new {basis="derived",infersFunction=false,assumesScope=false,reason="Two offers leave the third outstanding."},
-                            new {basis="derived",infersFunction=false,assumesScope=false,reason="Assuming one shipment the difference is 1200 minus 1140."}}})};
+                            new {basis="derived",infersFunction=false,scope="same",reason="Two offers leave the third outstanding."},
+                            new {basis="derived",infersFunction=false,scope="same",reason="Assuming one shipment the difference is 1200 minus 1140."}}})};
                     }
                     var fields=r.GetProperty("responseSchema").GetProperty("properties");
                     Assert.True(fields.TryGetProperty("past",out _));
@@ -934,7 +934,7 @@ public sealed partial class FreshTeamSprintJourneyTests
                         ["past"]=new {basis="absent",reason="No additional history asserted."},
                         ["future"]=new {basis="absent",reason="No prediction asserted."},
                         ["checks"]=new[] {
-                            new {basis="stated",infersFunction=false,assumesScope=false,reason="Checked the exact submission against the fixture."}} };
+                            new {basis="stated",infersFunction=false,scope="same",reason="Checked the exact submission against the fixture."}} };
                     if (fields.TryGetProperty("inputs",out _)) judgment["inputs"]=Array.Empty<object>();
                     return new {text=JsonSerializer.Serialize(judgment)};
                 }

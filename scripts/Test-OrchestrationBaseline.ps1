@@ -94,13 +94,16 @@ function Assert-WorkPackages([string]$directory) {
 
 function Invoke-OrchestrationSuite([string]$project, [string]$filter, [hashtable]$expected) {
     $suite = Join-Path $root "tests/$project"
-    $bin = Join-Path $suite 'bin/Release/net10.0'
     if ($project -eq 'CSweet.GameRoleWorkflow.Tests' -and $WorkflowBuild) {
         $bin = (Resolve-Path -LiteralPath $WorkflowBuild).Path
         Assert-WorkPackages $bin
         & dotnet test (Join-Path $bin "$project.dll") --filter $filter --results-directory $run --logger "trx;LogFileName=$project.trx"
     } else {
-        & dotnet test $suite @common --filter $filter --logger "trx;LogFileName=$project.trx"
+        # A delivery rebuild also builds platform tests. Give each run its own
+        # outputs so another test host cannot lock or replace these assemblies.
+        $build = Join-Path $run 'build'
+        $bin = Join-Path $build "bin/$project/release"
+        & dotnet test $suite @common --artifacts-path $build --filter $filter --logger "trx;LogFileName=$project.trx"
     }
     if ($LASTEXITCODE -ne 0) { throw "$project failed. Inspect $run before proceeding." }
     if ($PackageOnly) {

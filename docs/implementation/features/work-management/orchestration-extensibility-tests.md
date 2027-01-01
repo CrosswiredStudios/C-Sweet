@@ -63,6 +63,23 @@ These are required variations within the existing 56 groups. Use synthetic input
 | 5 · G5 | Substitute another qualified reviewer or tooling specialist under equivalent grants. Revoke the earlier lease. | The replacement can obtain the same evidence and complete the handoff through public contracts. No identity or stage-name dependency. Reject stale authority. |
 | 7 · G7 | Start a separate fresh business trial with an unfamiliar runnable brief and compare with the retained recovery trial. | Trace planning, worker lease, publication, actual browser observations and independent acceptance through reconciliation. Record version provenance, interventions, elapsed time, handoffs and repeated effects for each trial. |
 
+### Office interruption during recovery
+
+Extend G4 and P4 with the [January 1 incident](../../run-reviews/glimmer-studios-neon-breakout-49eacb28-2026-12-31.md#january-1-follow-up).
+Interrupt a start when the provider cannot create its configuration.
+Cancel a separate running assignment. Lose the stop acknowledgments for
+both, restore disk capacity and resume heartbeats before reconciliation.
+Test a fresh host, a late failure from the old attempt and duplicate stop
+notifications. Repeat with another eligible provider.
+
+Verify that a healthy heartbeat alone never releases an uncertain holder.
+Reconcile the original attempts against provider evidence and persist
+each confirmed stop once. When authority and capacity are current, verify
+one eligible replacement lease and one independent review on the retained
+candidate. If a stop cannot be established, identify the owner and missing
+observation without granting concurrent execution. A reminder, another
+heartbeat or an operator restart does not count as autonomous recovery.
+
 ## Phase 2 tests
 
 [Plan and verify the outcome](orchestration-extensibility-plan.md#phase-2-plan-and-verify-the-outcome) · Start from the approved brief or returned review. Compare extracted obligations, accepted proposal, publication, pickup and independent verdict against the same source.
