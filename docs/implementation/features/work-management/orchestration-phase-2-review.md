@@ -1,6 +1,6 @@
 # Phase 2 review · Planning and independent verification
 
-**Open.** The [tracker](orchestration-tracker.md) records attempts and recovery.
+**Glimmer MVP passed. Paired qualification remains open.** The [tracker](orchestration-tracker.md) records attempts and recovery.
 The [matrix](orchestration-extensibility-tests.md#phase-2-tests) defines the gate.
 The harness results come from isolated projects. No changes were applied to a running company.
 
@@ -145,7 +145,8 @@ The two variants of `G2_schedule_checks_an_ambiguous_hold_against_the_reserved_r
 are required in the game workflow suite.
 
 Headquarters CI consumers that restore from NuGet failed with NU1102
-before publication of 5.84.3. They require a fresh run after publication.
+before publication of 5.84.3. All eight checks passed on `e7994dc6`
+after publication. Headquarters PR 199 merged at `121d2cc2`.
 The initial macOS and remote MCP failures occurred before test execution.
 
 ### Package checks on mvp9
@@ -238,6 +239,30 @@ Glimmer selection and audit. Two shell requests were rejected before
 the model chose the root. The browser probe is fixed test code. The
 agent self-test, NuGet inspection and Linux bundle verification passed.
 This separate run does not change the QA version in the frozen comparison.
+
+### PostgreSQL and release verification on January 1
+
+Run `Test-OrchestrationBaseline.ps1` with `-PackageOnly -IncludePostgres`,
+the frozen `-WorkflowBuild`, the isolated feed and the Director checkout.
+The baseline ran against an empty temporary PostgreSQL cluster. All
+1,623 passed with no skips. The suites counted 9 starter, 3 first-contact,
+1,284 platform, 279 game and 48 delivery cases. See `mvp9/baseline1.log`
+and `artifacts/orchestration/660d7a9560dc48af99cf052a92684d2d`. After
+shutdown the disposable database and intermediate objects were removed.
+All 1,255 entries in `mvp9/phase2-evidence.csv` matched after cleanup.
+
+The separate QA 5.20.3 build also passed all 36 scripted
+`ReviewVerificationJourneyTests` using Producer 6.50.2 and SDK 5.84.3.
+See `qa-final/journey.trx`. The published Linux bundles for QA 5.20.3,
+Technical Director 6.30.2 and Producer 6.50.2 each matched their own
+published checksums and passed `pack-csab.py verify`. The release hashes
+in `mvp9/release-checks` belong to CI builds. The packaged SDK DLL
+matched NuGet 5.84.3 byte for byte for Producer and 5.84.0 for QA
+and Technical Director. Using the official SDK and Testing 5.84.3
+DLLs in an isolated test directory passed the same eight targeted cases
+and 36 scripted journeys. See `release-checks/official.trx`. These
+44 overlap with earlier tests. No local package was installed on the
+user's company.
 
 ## Root-site verification
 

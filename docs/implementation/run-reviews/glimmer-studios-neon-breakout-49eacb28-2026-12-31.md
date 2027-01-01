@@ -46,3 +46,14 @@ runtimes. The node heartbeat was current but its last assignment was at
 19:30 UTC. The original review-verification stage remained blocked.
 The synthetic browser trials and published fixes confer no credit for
 this company's recovery.
+
+At 21:50 UTC Office still reported seven stopping runtimes and no new
+assignment. Sprint 1 retained one blocked task and one ready task.
+Published QA 5.20.3, Technical Director 6.30.2 and Producer 6.50.2 passed
+bundle verification. Installation still requires the signed-in administrator.
+Preserve the terminal session while resolving Office reconciliation.
+
+At 22:17 UTC all eight Headquarters PR checks had passed and the merge
+was on main. The live instance still had seven unconfirmed stops, a
+current heartbeat and no newer assignment. The original verification
+stage had no new lease. No operator retry was submitted.

@@ -1,8 +1,8 @@
 # Outcome orchestration implementation tracker
 
-## Phase 2 in progress · Plan and verify the outcome
+## Phase 3 diagnostics · Repair decisions incrementally
 
-**Resume Phase 3 once Phase 2 meets the agreed gate.** On January 1 the user requested continued work toward Phase 3.
+**Glimmer MVP scope.** On January 1 the user requested continued work toward Phase 3.
 Develop with Glimmer in isolated fixtures. Keep deployment and live company recovery separate from qualification.
 The [plan](orchestration-extensibility-plan.md), [scenario matrix](orchestration-extensibility-tests.md),
 [release gates](orchestration-refactoring-plan.md#124-proposed-release-gates) and [adoption procedure](orchestration-adoption.md)
@@ -13,7 +13,7 @@ No pass transfers between builds or substitutes for live evidence.
 | --- | --- | --- | --- |
 | 1. Model the work | G1 S1 R1 C1 A1 O1 P1 X1 | 2, 4, 10 | Candidate 27 passed representation and resource ownership. G1 delivery reopened for unsupported details |
 | 2. Plan and verify | G2 S2 R2 C2 A2 O2 P2 X2 | 1, 3, 4, 7, 10 | Glimmer mvp9 passed 46 live checks and all 33 workflow replays. Separate root-site QA passed on 5.20.3. Paired qualification remains open. |
-| 3. Incremental repairs | G3 S3 R3 C3 A3 O3 P3 X3 | 5, 6, 10 | Pending phase 2 |
+| 3. Incremental repairs | G3 S3 R3 C3 A3 O3 P3 X3 | 5, 6, 10 | G3 and S3 validation failures reproduced. No group qualified yet. |
 | 4. Recover active work | G4 S4 R4 C4 A4 O4 P4 X4 | 8, 10 | Pending phase 3 |
 | 5. SDK cooperation | G5 S5 R5 C5 A5 O5 P5 X5 | 9, 10 | Pending phase 4 |
 | 6. Execution comparison | G6 S6 R6 C6 A6 O6 P6 X6 | 8, 10 | Pending phase 5 |
@@ -1869,12 +1869,43 @@ NuGet packages are available. SDK PR 47 merged at `2c4424b8` and Producer
 PR 40 at `74bb8542`. The separate QA selection exposed two restrictions
 in the workstation fixture. [Both captured turns](orchestration-phase-2-review.md#root-site-inspection-after-mvp9)
 now pass under a deny-all shell policy. QA 5.20.3 passed 287 checks.
+QA PR 33 merged at `bea246ed`. The 36 scripted review journeys also
+passed against this release with SDK 5.84.3 and Producer 6.50.2. The
+isolated baseline passed all 1,623 tests. Published Producer 6.50.2, QA
+5.20.3 and Technical Director 6.30.2 bundles passed SHA-256 and CSAB
+checks. All eight PR checks passed before Headquarters PR 199 merged
+at `121d2cc2`. Installed versions and the live deployment are separate.
+
+## January 1 · Phase 3 initial observations
+
+The local probes use the frozen mvp9 SDK. These are structural
+reproductions, without inference or a new lease. They establish which
+faults the validator conflates. They do not identify the original Qwen
+mistake. Private scripts and logs are in
+`D:/CSweet-TestCache/01a2c867/phase3/diagnostics`. From the Headquarters
+root run `Observe-Retained.ps1`, which also invokes `Observe-Amendments.ps1`
+and the earlier `mvp9/Observe-Planning.ps1`.
+
+* **G3.** A valid edit to scoring retained the controls proposal.
+  `RefinementRecovery.ApplyAmendments` gave the same response for a
+  duplicate, a missing description, an absent target and a non-executable
+  target. On the retained plan, the valid pair passed. Replacing the second
+  target with parent 0 or missing index 18 produced the same rejection.
+  The six inputs still matched their initial hashes. The fixture has 24
+  historical records, 19 findings and 18 proposed items, 12 executable.
+* **S3.** `ScopedWorkRefinement.Validate` rejected a role outside the
+  offer, empty title, self-dependency, invalid parent, outdated prerequisite
+  and two-item cycle. All six returned the same broad message. The cycle
+  tripped the earlier-index rule. Combined incremental validation is unproven.
 
 ## Next action
 
-Check the isolated mvp9 PostgreSQL baseline and package-only release
-workflows. Keep Qwen qualification separate. Begin Phase 3 with G3
-and S3 fault reproductions once eligible. The read-only S3 probe
-already reproduced the same validation error for an unavailable role,
-an empty title and a self-dependency on SDK 5.84.3. See
-`mvp9/structural-check.log` and `mvp9/Observe-Planning.ps1`.
+Extend `CorrectionRevisionJourneyTests` and `PublicRefinementJourneyTests`
+through the public callback. Inject a single invalid choice into the
+retained 19-finding response and a single invalid amendment into a
+two-document revision. Assert the exact affected field and eligible
+references, retained sibling judgments, unchanged retry budget and
+combined validation. Verify a first lease only on new Sprint 3 work
+with both developers, then replay with a fresh host. Keep the incident
+variations in [the matrix](orchestration-extensibility-tests.md#neon-breakout-8).
+Leave Qwen for paired qualification. Keep the active company intact.
