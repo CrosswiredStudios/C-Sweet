@@ -90,6 +90,12 @@ public sealed partial class FreshTeamSprintJourneyTests
     [Theory,Trait("Category","AgentHarness")]
     [InlineData(false)]
     [InlineData(true)]
+    public Task G2_schedule_checks_an_ambiguous_hold_against_the_reserved_result(bool alternate) =>
+        RunRevisionJourneyAsync(false,alternate,variant:"g2-wait",ambiguousHold:true);
+
+    [Theory,Trait("Category","AgentHarness")]
+    [InlineData(false)]
+    [InlineData(true)]
     public Task G2_reuse_independently_verified_controls_and_correct_only_scoring(bool alternate) =>
         RunRevisionJourneyAsync(false,alternate,variant:"g2-reuse");
 

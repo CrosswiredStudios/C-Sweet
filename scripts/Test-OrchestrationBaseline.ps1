@@ -10,8 +10,13 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+$packageHashes = @{}
 if ($PackageOnly -and $WorkflowBuild) {
     & (Join-Path $PSScriptRoot 'Assert-OrchestrationPackageReferences.ps1') -Directory $WorkflowBuild
+    # Local candidates can share an unpublished version. Never mix their assemblies.
+    foreach ($name in 'CSweet.Agent.SDK','CSweet.Agent.Testing','CSweet.WorkManagement.Contracts') {
+        $packageHashes[$name] = (Get-FileHash -LiteralPath (Join-Path $WorkflowBuild "$name.dll")).Hash
+    }
 }
 if ($IncludePostgres -and !$env:CSWEET_P2_DATABASE) {
     throw 'Set CSWEET_P2_DATABASE for a local disposable PostgreSQL server before running the P2 gate.'
@@ -80,18 +85,25 @@ function Assert-WorkPackages([string]$directory) {
         $expected = ($versions.Project.ItemGroup.PackageVersion | Where-Object Include -eq $name).Version
         $actual = [Reflection.AssemblyName]::GetAssemblyName((Join-Path $directory "$name.dll")).Version.ToString(3)
         if ($actual -ne $expected) { throw "$name expected $expected, found $actual at $directory" }
+        if ($packageHashes.ContainsKey($name) -and
+            (Get-FileHash -LiteralPath (Join-Path $directory "$name.dll")).Hash -ne $packageHashes[$name]) {
+            throw "$name $actual differs from the frozen workflow assembly at $directory"
+        }
     }
 }
 
 function Invoke-OrchestrationSuite([string]$project, [string]$filter, [hashtable]$expected) {
     $suite = Join-Path $root "tests/$project"
-    $bin = Join-Path $suite 'bin/Release/net10.0'
     if ($project -eq 'CSweet.GameRoleWorkflow.Tests' -and $WorkflowBuild) {
         $bin = (Resolve-Path -LiteralPath $WorkflowBuild).Path
         Assert-WorkPackages $bin
         & dotnet test (Join-Path $bin "$project.dll") --filter $filter --results-directory $run --logger "trx;LogFileName=$project.trx"
     } else {
-        & dotnet test $suite @common --filter $filter --logger "trx;LogFileName=$project.trx"
+        # A delivery rebuild also builds platform tests. Give each run its own
+        # outputs so another test host cannot lock or replace these assemblies.
+        $build = Join-Path $run 'build'
+        $bin = Join-Path $build "bin/$project/release"
+        & dotnet test $suite @common --artifacts-path $build --filter $filter --logger "trx;LogFileName=$project.trx"
     }
     if ($LASTEXITCODE -ne 0) { throw "$project failed. Inspect $run before proceeding." }
     if ($PackageOnly) {
@@ -264,6 +276,7 @@ $journeys = @{
     'P2_returned_plan_leases_beside_a_retained_fault' = 2
     'G2_approval_does_not_override_required_independent_reviews' = 4
     'G2_an_open_scoring_decision_allows_the_independent_guide' = 2
+    'G2_schedule_checks_an_ambiguous_hold_against_the_reserved_result' = 2
     'G2_an_unmatched_candidate_cannot_supply_a_reused_review' = 2
     'G2_reuse_independently_verified_controls_and_correct_only_scoring' = 2
     'G2_repair_an_invented_condition_without_reopening_the_other_guide' = 2

@@ -4,6 +4,241 @@
 The [matrix](orchestration-extensibility-tests.md#phase-2-tests) defines the gate.
 The harness results come from isolated projects. No changes were applied to a running company.
 
+## January 1 Glimmer comparison
+
+January builds mvp2 through mvp8 are diagnostic. Keep comparison results separate
+even where two builds share a package. All inference here used synthetic
+assignments with Muse Glimmer 1.5.
+
+* **mvp2** passed 32 of 33 workflows. Replay reproduced the G2 hold.
+  The reviewer reserved scoring, but the estimate described a generic
+  decision before editing. Scheduling received the task and a flag
+  without the reserved result. It requested an unnecessary decision.
+  Both worker variants of the new regression failed before the fix.
+* **mvp3** passed four scripted scheduling cases. The live targeted case
+  still held the guide. Merely appending the missing statement to the
+  estimator's instructions did not clarify which result the hold governed.
+  In a separate QA run the model chose a workspace command after reading
+  both files. The root-site fixture rejected that selection before launch.
+  There was no accepted verdict. Its arguments were not retained.
+* **mvp4** passed targeted G2 live and replay. In the full run 31 of 33
+  passed. Replay reproduced the two failures. Both corrected documents
+  eventually passed but took three revisions against a two-revision
+  requirement. The A2 reviewer called an explicitly assumed shipment an
+  extra triggering event. The O2 reviewer inferred that publishing a
+  November report might overwrite the accepted October report.
+  Neither run receives credit for meeting the correction limit.
+  Its PostgreSQL run also detected a delivery assembly built against the
+  next SDK. Discard that run even though its individual tests passed.
+* **mvp5** passed 32 of 33 workflows and all 13 supplemental checks.
+  The 14 core and 13 earlier workflows matched recorded replay. The three
+  broker cases passed live and on replay. The extra suite reproduced
+  `Live_O2_correct_an_unobserved_history` failing in both modes. The
+  incomplete callback inventory prevented a full receipt comparison.
+  Keep the failure in the count. The reviewer asked for a previous result
+  in a separate report and missed two claims in the first revision.
+  A missing file cannot prove it never arrived. An outstanding prerequisite
+  cannot guarantee the dependent operation will take place. A second review
+  noticed the latter problem. The third revision exceeded the two allowed
+  by the scenario. Keep the original correction budget.
+* **mvp6** reproduced a false approval on the first revision of the
+  unlinked O2 report, live and recorded. An optional list of premises
+  omitted the claim about earlier receipt. The reviewer classified a
+  promised action as conditional, a valid category for a disclosed
+  calculation assumption. This lost the distinction between a stated
+  condition and a guarantee. All 13 supplemental checks passed.
+* **mvp7** rejected both unsupported statements in one verdict and the
+  author removed them. The coverage judgment on the corrected report
+  demanded a copy of the earlier result. Replay reproduced the third
+  revision. No credit for O2. Both the 14 core workflows and the 13
+  supplemental checks passed live. The broker A2 comparison required three
+  revisions. Its attribution recorded a disclosed one-shipment assumption
+  and also treated the same multiplier as an unsupported rule change.
+* **mvp8** passed the unlinked O2 case in 9.61 seconds with five model
+  requests, two distinct revisions of one document and one independent
+  acceptance. The three extra cases matched replay. The direct A2 route
+  then reproduced the mvp7 broker objection. The direct route passed 13
+  of 14 core cases. No approval transfers from another build or route.
+
+`EstimateBoundariesAsync` joins the manager's retained results by proposal
+item and shared outcome. `PreventsSchedulingAsync` receives assigned and
+reserved statements separately. Only this judgment depends on the other
+result. The effort fingerprint and worker input stay unchanged. The new
+judgment key includes the reviewed mapping. An existing decision retains
+its normal authority. Four diagnostic prompts spanning both failed inputs
+allowed independent work twice and held explicit prerequisites twice.
+The actual workflow is the acceptance test.
+
+`DocumentAttribution` now asks about an added trigger separately from
+the basis of a multiplier. Retained objections using the old spelling
+still require correction. `ArtifactDeliveryReview.ExecuteAsync` takes
+task origin and prior acceptance from the document it already reads.
+The brief alone cannot establish which artifact would be replaced.
+This observation grants no approval and makes no assertion about a
+different document. The SDK retains both failing replies in its
+`refinement-disclosed-premise` and `refinement-presumed-overwrite` fixtures.
+
+The no-link variation deliberately supplies no `retained-result.v1`.
+The mvp5 reviewer embedded assigned results as escaped text among the
+evidence and ran the temporal premise check only when an earlier result
+was linked. SDK 5.84.3 (`c087e017`) separates the original reviewed results
+from observations and checks premises for free prose with or without a
+history link. The ordered passage check for extracts remains separate.
+An absent link grants no evidence that another document is preserved.
+The SDK fixture `refinement-unlinked-history.json` retains both original
+responses. `Unlinked_result_has_a_review_boundary_and_requires_support_for_promises`
+and `An_absent_history_link_cannot_waive_the_premise_audit` failed before
+the change and passed afterwards. The cross-agent regression compares
+each assigned result with the actual lease evidence and checks that the
+reviewer receives it once. The coverage and factual checks still make
+independent judgments on the candidate.
+
+### Review changes after mvp6
+
+`DocumentAttribution.InspectAsync` asks separately about assertions of
+past events and subsequent actions in free prose. An unsupported event
+can veto a positive general claim assessment. A quantitative claim also
+requires evidence for its inputs. Code returns all the objections to the
+author together. The first diagnostic distinguished a promised outcome
+but still inferred prior nonreceipt. Requiring evidence of the earlier
+event distinguished both unsupported claims from a pending decision and
+from a separate room-access example with and without documented events.
+These four probes do not substitute for the production callback.
+
+The mvp7 prompt repeated the shared brief in the description, requirements,
+two copies of the checklist and the approved source. `ArtifactDeliveryReview`
+now supplies the exact checklist once, drops a description only when identical
+to a requirement, and places the assigned results alongside the history of
+the target in `reviewBoundary`. A separate contribution is reviewed against
+its part of the shared brief. A combined assignment still requires every
+part. Neither scope nor history overrides an independent rejection. The two
+variants of `Separate_review_keeps_every_criterion_once_and_preserves_distinct_instructions`
+failed on the old input and passed on the new one. The false approval and
+second coverage rejection are retained in the same SDK fixture.
+
+### Direct and broker comparison
+
+On both routes the factual check duplicated the decision about the basis
+of a multiplier. `DocumentAttribution.Check` now compares the subject,
+unit, timing and applicability of a rule. The calculation input review
+alone judges whether each quantity is justified. An earlier explicit
+objection still vetoes approval. Both synthetic replies are retained in
+`refinement-disputed-quantity.json`. The four
+`A_conditional_quantity_does_not_decide_whether_the_rule_changed`
+cases failed before the change. All passed afterwards, including the
+changed unit and changed applicability controls. A diagnostic using the
+old broker schema was discarded. With the schema synchronized, the six
+diagnostics accepted both disclosed calculations and the corrected report,
+and found the invented offer, extra trigger and unsupported event claims.
+The ordered extract uses a different schema.
+
+### Baseline and release ordering
+
+All attempts after mvp5 share an unpublished version during development.
+Each has a separate package cache and frozen workflow build. The mvp6
+delivery rebuild tried to overwrite a platform assembly locked by a
+different test host. Its database run is incomplete. The mvp9 baseline
+uses a build directory under its own run ID. In package-only mode with
+a frozen workflow, `Assert-WorkPackages` now compares the actual SDK,
+Testing and work contract assembly hashes as well as their versions.
+The two variants of `G2_schedule_checks_an_ambiguous_hold_against_the_reserved_result`
+are required in the game workflow suite.
+
+Headquarters CI consumers that restore from NuGet failed with NU1102
+before publication of 5.84.3. They require a fresh run after publication.
+The initial macOS and remote MCP failures occurred before test execution.
+
+### Package checks on mvp9
+
+The SDK solution passed 1,314 SDK and two sample tests. Four opt-in tests
+run separately. An earlier invocation found missing version-matched notes
+while the release was being prepared. The final solution run includes
+the notes. SDK and Testing packages both contain version 5.84.3. The SDK
+assembly in the package, the SDK test directory and the Producer Linux
+publication matched SHA-256
+`80E75BCC423CA9A9995FDF6EB6C970FF70F6195240B9A59FF958780F4C440F3E`.
+Producer 6.50.2 passed its self-test, NuGet version inspection and local
+Linux bundle verification. Personal Assistant 0.3.2 passed seven tests,
+self-test and package version inspection.
+
+`Test-OrchestrationReaders.ps1` passed the 5.83.0 → 5.84.3 → 5.83.0
+register round trip. The earlier validator preserved the original record
+and refused the split. A second run with 5.84.2 initially failed because
+the script expected every earlier version to refuse splits. Split support
+shipped in 5.84.0. The revised check ran both version pairs in separate
+processes. It still requires rejection by 5.83.0 and requires 5.84.2 to
+validate both contributions and reproduce the split bytes exactly.
+Both passed. See `readers-legacy-verified.log` and
+`readers-release-verified.log`. This is a register compatibility test.
+Production migration and rollback remain separate gates.
+
+Private records are under `D:/CSweet-TestCache/01a2c867/phase2/` in
+`mvp2`, `mvp2-red` and `mvp3` through `mvp9`. The old frozen directories
+from `artifacts/outcome-phase1` and `artifacts/outcome-phase2` moved to
+`preserved-outcome-phase1` and `preserved-outcome-phase2` under the parent
+of that cache. Original directory names and SHA-256 contents were preserved.
+Keep synthetic captures and binary archives out of source control.
+
+### Glimmer verification on mvp9
+
+The frozen build used SDK and Testing 5.84.3, work contracts 5.36.0,
+Producer 6.50.2, QA 5.20.2 and Technical Director 6.30.2. All 46 live
+checks passed on Glimmer, including the 13 supplemental checks in
+`supplemental` (four SDK, six Producer, one QA, one handoff using the
+actual QA export, one existing-work link). The link also passed recorded
+replay. No Qwen comparison was run against these binaries.
+
+| Live suite | Passed | Requests | Submissions | Independent approvals | Redelivered pairs |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Main | 14 | 98 | 19 | 14 | 19 |
+| Prior workflows | 13 | 97 | 20 | 16 | 20 |
+| Additional checks | 3 | 11 | 5 | 3 | 5 |
+| Broker | 3 | 15 | 8 | 5 | 8 |
+| Total | 33 | 221 | 52 | 38 | 52 |
+
+`Compare-OrchestrationReceipts.ps1` matched all 33 live outcomes to
+recorded execution. No revision content repeated. The 33 cases took
+367.27 cumulative seconds, with 418,035 input and 80,876 output tokens
+across 220 observed requests and one missing usage record. Compared with
+mvp1, this took five more requests, one more submission and 20.49 more
+seconds under different concurrent loads. No speedup is claimed.
+Direct and broker A2 each took five requests, two distinct revisions
+and one independent acceptance. The unlinked O2 report did the same.
+G2 with the reserved decision accepted the independent result in one
+revision. See `glimmer-{phase,prior,extra,broker}/effects.json` and the
+corresponding `-replay` directories under mvp9.
+
+The focused checks passed 126 agent and five staffing cases. All eight
+targeted variants passed, including both authors for the ambiguous hold,
+independent guide, invented offer and absent history. The 36 scripted
+review journeys, 769 Producer and 351 Technical Director tests passed.
+These sets overlap. The Producer suite skipped one opt-in case. Live
+judgments are counted separately from scripted callbacks.
+
+### Root-site inspection after mvp9
+
+The separate QA 5.20.2 selection passed 284 of 285 tests. On reproduction,
+Glimmer requested file inspection and a shell command in one turn.
+`SelectSiteAsync` asserted a single launch before the worker could even
+return an inspection result. A later trial requested a file listing and
+a to-do list together. That trial passed 285 of 286 cases. Neither
+failure produced a verdict. Keep the original traces in `qa-diag` and
+`qa-release`.
+
+QA 5.20.3 keeps the default worker policy and denies all shell commands
+in the workstation site-selection fixture. It lets the harness dispatch
+inspection and planning, retaining the six-turn inspection limit, one
+root selection, smoke, probe, independent audit and one verdict on replay.
+Use a unique `CSWEET_QA_ROOT_CAPTURE` file prefix to capture synthetic
+selections. Both captured turns run through `AgentTestHost` as
+`Mixed_root_inspection_can_recover_from_a_denied_command_and_replay_one_verdict`
+and `Root_site_planning_and_inspection_can_share_one_turn_before_verification`.
+Both passed. In `qa-final`, 287 of 287 passed including real Chromium and
+Glimmer selection and audit. Two shell requests were rejected before
+the model chose the root. The browser probe is fixed test code. The
+agent self-test, NuGet inspection and Linux bundle verification passed.
+This separate run does not change the QA version in the frozen comparison.
+
 ## Root-site verification
 
 The [December 31 incident](../../run-reviews/glimmer-studios-neon-breakout-49eacb28-2026-12-31.md)

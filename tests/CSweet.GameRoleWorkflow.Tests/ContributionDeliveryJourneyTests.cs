@@ -853,7 +853,7 @@ public sealed partial class FreshTeamSprintJourneyTests
                         Assert.Equal(ConditionIncidents()[0].GetProperty("body").GetString(),body);
                         return new {text=JsonSerializer.Serialize(new {checks=new[] {
                             new {basis="stated",reason="The rate is given."},
-                            new {basis="condition",reason="Another event could earn the same value. The condition 'brick destroyed' is unstated."}}})};
+                            new {basis="addedTrigger",reason="Another event could earn the same value. The condition 'brick destroyed' is unstated."}}})};
                     }
                     // A first-pass coverage veto can still be followed by independent
                     // attribution of new quantities. Verify the injected fault here.
@@ -866,7 +866,7 @@ public sealed partial class FreshTeamSprintJourneyTests
                             ? "Edition 1 does not match the approved edition or the required pulse count."
                             : "Dividing by one preserves cents instead of converting to the requested unit.";
                         return new {text=JsonSerializer.Serialize(new {checks=new[] {
-                            new {basis="unsupported",infersFunction=false,assumesScope=false,reason}
+                            new {basis="unsupported",infersFunction=false,scope="same",reason}
                         }})};
                     }
                     if (target=="a2-three" && incomplete)
@@ -914,14 +914,29 @@ public sealed partial class FreshTeamSprintJourneyTests
                     if (target=="a2-three")
                     {
                         Assert.Contains("alternative source",body);
+                        var schema = r.GetProperty("responseSchema").GetProperty("properties");
+                        var kinds = schema.GetProperty("checks").GetProperty("items").GetProperty("properties")
+                            .GetProperty("basis").GetProperty("enum").Deserialize<string[]>()!;
+                        Assert.Contains("addedTrigger",kinds);
+                        Assert.DoesNotContain("condition",kinds);
                         return new {text=JsonSerializer.Serialize(new {
+                            past=new {basis="established", reason="The third vendor declined to quote."},
+                            future=new {basis="absent", reason="A third quote remains unresolved."},
                             inputs=new[]{new {basis="conditional",reason="The shipment count is explicitly assumed."}},
                             checks=new[] {
-                            new {basis="derived",infersFunction=false,assumesScope=false,reason="Two offers leave the third outstanding."},
-                            new {basis="derived",infersFunction=false,assumesScope=false,reason="Assuming one shipment the difference is 1200 minus 1140."}}})};
+                            new {basis="derived",infersFunction=false,scope="same",reason="Two offers leave the third outstanding."},
+                            new {basis="derived",infersFunction=false,scope="same",reason="Assuming one shipment the difference is 1200 minus 1140."}}})};
                     }
-                    return new { text=JsonSerializer.Serialize(new { inputs=Array.Empty<object>(), checks=new[] {
-                        new {basis="stated",infersFunction=false,assumesScope=false,reason="Checked the exact submission against the fixture."}} }) };
+                    var fields=r.GetProperty("responseSchema").GetProperty("properties");
+                    Assert.True(fields.TryGetProperty("past",out _));
+                    Assert.True(fields.TryGetProperty("future",out _));
+                    var judgment = new Dictionary<string,object> {
+                        ["past"]=new {basis="absent",reason="No additional history asserted."},
+                        ["future"]=new {basis="absent",reason="No prediction asserted."},
+                        ["checks"]=new[] {
+                            new {basis="stated",infersFunction=false,scope="same",reason="Checked the exact submission against the fixture."}} };
+                    if (fields.TryGetProperty("inputs",out _)) judgment["inputs"]=Array.Empty<object>();
+                    return new {text=JsonSerializer.Serialize(judgment)};
                 }
                 if (!review)
                 {
@@ -1013,6 +1028,19 @@ public sealed partial class FreshTeamSprintJourneyTests
                         _ => throw new InvalidOperationException(target) } };
                 }
                 var content = input.GetProperty("content").GetString()!;
+                var assignedResults = input.GetProperty("reviewBoundary").GetProperty("results").EnumerateArray().ToArray();
+                var reviewed = work.Evidence.Where(e => e.Kind == "reviewed-result.v1").ToArray();
+                Assert.Equal(reviewed.Length, assignedResults.Length);
+                foreach (var (receipt, result) in reviewed.Zip(assignedResults))
+                    Assert.True(JsonElement.DeepEquals(JsonSerializer.Deserialize<JsonElement>(receipt.Value), result));
+                Assert.DoesNotContain(input.GetProperty("reviewEvidence").EnumerateArray(),
+                    e => e.GetProperty("kind").GetString() == "reviewed-result.v1");
+                if (target is "o2-missing" or "o2-zero")
+                {
+                    var history = input.GetProperty("reviewBoundary");
+                    Assert.True(history.GetProperty("createdByThisTask").GetBoolean());
+                    Assert.False(history.GetProperty("targetHasAcceptedRevision").GetBoolean());
+                }
                 if (target=="audio/card.json")
                 {
                     var data=input.GetProperty("reviewEvidence").Deserialize<WorkExecutionEvidence[]>(JsonSerializerOptions.Web)!;
