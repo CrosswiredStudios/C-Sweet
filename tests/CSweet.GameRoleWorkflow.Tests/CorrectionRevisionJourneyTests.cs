@@ -181,7 +181,7 @@ public sealed partial class FreshTeamSprintJourneyTests
     private async Task RunRevisionJourneyAsync(bool live, bool alternate = false, bool isolate = false, string? variant = null,
         DbContextOptions<CSweet.Infrastructure.Persistence.CSweetDbContext>? database = null, bool challenge = false,
         bool repeatRejected = false, bool twoObjections = false, bool restoreAccess = false, string? recordedReport = null,
-        bool confirmLast = false, bool brokerInstructions = false, bool liveCorrectionReview = false)
+        bool confirmLast = false, bool brokerInstructions = false, bool liveCorrectionReview = false, bool ambiguousHold = false)
     {
         var json = JsonSerializerOptions.Web;
         T Load<T>(string name) => JsonSerializer.Deserialize<T>(File.ReadAllText(Path.Combine(
@@ -316,7 +316,7 @@ public sealed partial class FreshTeamSprintJourneyTests
         if (confirmLast)
             input = input with { ConfirmedReferences=new Dictionary<Guid,Guid> {
                 [findings[^1].Id]=old.Single(t=>t.Identifier=="G-2").Id } };
-        await team.ResumeReviewAsync(input,draft,findings,feedback,model,live,output.WriteLine,directReview ? "decision" : variant,restoreAccess,recordedReport);
+        await team.ResumeReviewAsync(input,draft,findings,feedback,model,live,output.WriteLine,directReview ? "decision" : variant,restoreAccess,recordedReport,ambiguousHold);
         if (variant is "linked" or "legacy" or "r2-restricted")
         {
             Assert.False(await platform.Db.WorkSprints.AnyAsync(s => s.Status == WorkSprintStatus.Active));
@@ -504,7 +504,7 @@ public sealed partial class FreshTeamSprintJourneyTests
     internal sealed partial class PlanningTeam
     {
         internal async Task ResumeReviewAsync(WorkRefinementRequest request, WorkRefinementDraft prior, RefinementFinding[] findings,
-            string feedback, FirstSprintModel model, bool live, Action<string> log, string? variant, bool restoreAccess, string? recordedReport)
+            string feedback, FirstSprintModel model, bool live, Action<string> log, string? variant, bool restoreAccess, string? recordedReport, bool ambiguousHold)
         {
             reviewingRelease = true;
             var now = DateTimeOffset.UtcNow;
@@ -635,9 +635,10 @@ public sealed partial class FreshTeamSprintJourneyTests
                 ? File.ReadAllText(Path.Combine(AppContext.BaseDirectory,"Fixtures","glimmer-conflicting-reviews.json")) : null;
             int reviewCorrections = 0;
             int riskChecks = 0;
-            var glimmerEstimate = platform.Engineer.Role=="software-developer" && variant=="g2-wait" && !live;
+            var glimmerEstimate = ambiguousHold || platform.Engineer.Role=="software-developer" && variant=="g2-wait" && !live;
             var estimateFixture=JsonSerializer.Deserialize<JsonElement>(File.ReadAllText(Path.Combine(
-                AppContext.BaseDirectory,"Fixtures",glimmerEstimate ? "glimmer-reserved-estimate.json" : "qwen-returned-estimate.json")));
+                AppContext.BaseDirectory,"Fixtures",ambiguousHold ? "glimmer-ambiguous-hold.json" :
+                    glimmerEstimate ? "glimmer-reserved-estimate.json" : "qwen-returned-estimate.json")));
             const string requiredSeparation = "The two distinct documents each require a separate assignment and review.";
             var staleRejection = !live && variant=="x2-revised" && platform.Engineer.Role == "software-developer"
                 ? File.ReadAllText(Path.Combine(AppContext.BaseDirectory,"Fixtures","glimmer-superseded-rejection.json")) : null;
@@ -833,12 +834,14 @@ public sealed partial class FreshTeamSprintJourneyTests
                     }
                     if (variant=="g2-wait" && first.Contains("preventsScheduling"))
                     {
-                        Assert.Contains("scoring reference",messages[1].content);
+                        var evidence = JsonSerializer.Deserialize<JsonElement>(messages[1].content);
+                        if (!ambiguousHold) Assert.Contains("scoring reference",messages[1].content);
                         var schema=r.GetProperty("responseSchema");
                         Assert.Equal("boolean",schema.GetProperty("properties").GetProperty("preventsScheduling").GetProperty("type").GetString());
                         Assert.Equal("preventsScheduling",Assert.Single(schema.GetProperty("required").EnumerateArray()).GetString());
-                        Assert.Contains("Deliver the independent controls guide", messages[1].content);
-                        Assert.DoesNotContain("Confirm scoring", messages[1].content);
+                        Assert.Equal("Deliver the independent controls guide", Assert.Single(evidence.GetProperty("assignedScope").EnumerateArray()).GetString());
+                        Assert.DoesNotContain("Confirm scoring", evidence.GetProperty("Description").GetString());
+                        Assert.Equal("Confirm scoring", Assert.Single(evidence.GetProperty("reservedAtReview").EnumerateArray()).GetString());
                         if (glimmerEstimate)
                         {
                             // The recorded estimate overstated the hold. The corrected

@@ -38,6 +38,14 @@ else
 {
     RefinementRecovery.Validate(request,Read("compatible"));
     var split = Read("split");
+#if SPLIT_READER
+    if (!split.Register.Findings.Single().Contributions().SequenceEqual([0,1]))
+        throw new InvalidOperationException("Rollback lost a contribution.");
+    Save("rollback-split",split);
+    if (!File.ReadAllBytes(PathOf("split")).SequenceEqual(File.ReadAllBytes(PathOf("rollback-split"))))
+        throw new InvalidOperationException("Rollback changed the split register.");
+    Console.WriteLine("Preserved both contributions and the split register bytes.");
+#else
     try { RefinementRecovery.Validate(request,split); }
     catch (AgentModelJsonException ex)
     {
@@ -45,5 +53,6 @@ else
         return;
     }
     throw new InvalidOperationException("The legacy validator accepted a partial representation.");
+#endif
 }
 #endif

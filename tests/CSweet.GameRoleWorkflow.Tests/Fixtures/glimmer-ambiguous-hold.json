@@ -1,0 +1,4 @@
+{
+  "estimate": "{\"estimates\": [{\"points\": 1, \"confidence\": \"medium\", \"rationale\": \"Single small documentation file with two specified controls (arrow keys for movement, space to launch); no code integration or reuse work is evidenced. Effort is primarily drafting and verification against the stated criteria, with uncertainty from the pending separate management decision and unspecified document format.\"}], \"assumptions\": [\"The target is a new or standalone docs/controls.md describing only the specified controls.\", \"No additional controls, formatting template, or in-game behavior changes are in scope for this result.\"], \"blockers\": [\"Separate management decision required before editing, per source evidence; decision is pending and reserved for a separate result.\"]}",
+  "risk": "{\"preventsScheduling\": true}"
+}

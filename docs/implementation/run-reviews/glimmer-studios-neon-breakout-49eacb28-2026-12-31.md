@@ -13,3 +13,30 @@ The Producer routed the investigation under decision `24dfeced-36ba-4ca6-8a3c-e6
 ## Interventions and recovery
 
 Investigation was read-only. There was no operator retry, reassignment, installation, data change or replacement project. Tests ran on synthetic work. Retain the original submission and independent evidence. A future recovery observation must distinguish a requeued reminder from a leased verification run and an accepted result. Record installed versions again at that point.
+
+## January 1 follow-up
+
+At 20:13 UTC the original verification stage was still blocked, #10 depended
+on #8, and no new verification lease had been accepted. QA 5.20.0,
+Technical Director 6.30.0 and Producer 6.50.0 remained installed.
+
+A later infrastructure incident also prevents pickup. The system volume
+ran out of space. Three runtime starts reported Hyper-V configuration
+storage failures. At 20:32 UTC seven runtimes were stopping, with four
+cancelled and three failed assignments still lacking confirmed stop times.
+Office heartbeats continued. The Node log showed cancelled reconciliation
+requests. No evidence established that the virtual machines had stopped.
+
+Operator actions were limited to relocating verified test archives off
+the system volume and attempting a Node service restart. Windows denied
+the restart. Node remained connected and reported zero active work.
+No service was stopped, no agent was installed and no business records
+were changed by the operator. The disk incident happened after the
+original QA failure.
+
+Observe stop acknowledgments and restored pickup first. Then use Installed
+Agents and, if the original stage remains blocked, one authorized board
+retry. Verify one new lease on the original candidate, independent evidence
+and one accepted outcome. Keep the old attempt, decision, and follow-up
+visible until the platform reconciles them. Repeating the personal reminder
+alone does not establish recovery.

@@ -7,14 +7,16 @@ param(
     [Parameter(Mandatory)][string]$PreviousFeed,
     [Parameter(Mandatory)][string]$CandidateFeed,
     [string]$Previous = '5.83.0',
-    [string]$Candidate = '5.84.0'
+    [string]$Candidate = '5.84.3'
 )
 $ErrorActionPreference = 'Stop'
 $root = (New-Item -ItemType Directory -Path $Results).FullName
 foreach ($version in $Previous,$Candidate) {
     if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'Use exact release versions.' }
     $dir = (New-Item -ItemType Directory -Path "$root/$version").FullName
-    $symbol = if ($version -eq $Candidate) { 'CURRENT' } else { 'LEGACY' }
+    $symbol = if ($version -eq $Candidate) { 'CURRENT' }
+        elseif ([version]$version -ge [version]'5.84.0') { 'SPLIT_READER' }
+        else { 'LEGACY' }
     $settings = if ($symbol -eq 'CURRENT') { $CandidateConfig } else { $NuGetConfig }
     $feed = if ($symbol -eq 'CURRENT') { $CandidateFeed } else { $PreviousFeed }
     $config = (Resolve-Path -LiteralPath $settings).Path

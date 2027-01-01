@@ -2,8 +2,8 @@
 
 ## Phase 2 in progress · Plan and verify the outcome
 
-**Pause after Phase 2 acceptance, before Phase 3.** The user changed the stopping point during 43b.
-Work in isolated fixtures only. Existing deployment, active assignments and approved packages remain untouched.
+**Resume Phase 3 once Phase 2 meets the agreed gate.** On January 1 the user requested continued work toward Phase 3.
+Develop with Glimmer in isolated fixtures. Keep deployment and live company recovery separate from qualification.
 The [plan](orchestration-extensibility-plan.md), [scenario matrix](orchestration-extensibility-tests.md),
 [release gates](orchestration-refactoring-plan.md#124-proposed-release-gates) and [adoption procedure](orchestration-adoption.md)
 govern advancement. All four read on December 30, 2026. Record observed effects separately from expectations.
@@ -1850,10 +1850,21 @@ to G2/S2, G3/X3, G4/P4, G5 and G7. QA 5.20.2 and Technical Director 6.30.2
 use the original SDK 5.84.0 and work contracts 5.36.0. See [commands,
 scope, failing controls and results](orchestration-phase-2-review.md#root-site-verification).
 
+## January 1 · Glimmer comparison after the root-site trial
+
+See [the review record](orchestration-phase-2-review.md#january-1-glimmer-comparison).
+Producer 6.50.2 retains the reviewed boundary when judging scheduling risks.
+SDK and Testing 5.84.2 distinguish an added trigger from a conditional
+calculation and expose candidate history to review. The 5.84.3 candidate
+(`7a59ddd`) separates past and future assertions from arithmetic, binds
+the shared checklist to the assigned contribution and retains the
+unlinked-history failures. Producer `fffd207` pins this build. The bundled Personal
+Assistant is 0.3.2. Work contracts remain 5.36.0. The unreleased 5.84.1
+prototype remains separate. The [live run](../../run-reviews/glimmer-studios-neon-breakout-49eacb28-2026-12-31.md)
+is still blocked. Its recovery is a separate G4/P4 observation.
+
 ## Next action
 
-Keep Glimmer as the development model. Include the new root-site variations
-in the next frozen Phase 2 comparison and retain independent recorded replay.
-Do not carry the previous build's results into the new comparison. Keep Qwen
-qualification separate. Preserve the existing company and project for
-recovery. No live retry, update or reset was performed. Pause after Phase 2.
+Complete the mvp8 comparison. Keep Qwen qualification separate. Do not
+advance a failed gate. Preserve earlier failures and every remaining
+attempt. Start Phase 3 with G3 and S3 fault reproductions once eligible.
