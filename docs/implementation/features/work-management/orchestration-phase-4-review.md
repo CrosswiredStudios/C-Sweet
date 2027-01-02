@@ -7,6 +7,21 @@ evidence on #44. Keep blocked operations out of delivery totals.
 
 ### January 2 follow-up
 
+**18:16 UTC.** [The returned stage ran once](../../run-reviews/glimmer-games-glimmer-blocks-d712e838-2027-01-01.md#independent-measurement-on-january-2-utc).
+The assigned independent reviewer operated the browser. A faulty wait and
+an unenforced shorter time limit prevented qualification. A corrected draft
+did not consume a second run. No acceptance or downstream delivery credit.
+
+[QA 5.20.11 tests](orchestration-tracker.md#january-2--returned-review-deadline)
+used a synthetic browser page. In 28.43 seconds
+`Live_reconsidered_review_preserves_one_authorized_browser_measurement`
+exercised Glimmer 1.5 with the production preflight on a faulty wait
+and a replacement draft. Glimmer requested revision, allowed the new
+measurement and audited the evidence. The harness supplied both scripts,
+the approval history and the tool choices. Real Chromium launched once.
+`Reconsidered_review_deadline_stops_the_runner` terminated a synthetic
+ten-second process at the two-second limit. It used no model judgment.
+
 At 17:40 UTC [Marcus approved the assigned reviewer operating the test](../../run-reviews/glimmer-games-glimmer-blocks-d712e838-2027-01-01.md#reconsidering-the-extra-operator-on-january-2-utc).
 This supersedes the earlier separate operator condition. Keep the one-run
 limit, exact candidate and proof requirements. [Package and consumer checks](orchestration-tracker.md#january-2--reconsidering-a-review-condition)
@@ -47,6 +62,35 @@ ran one Chromium interaction and obtained a Glimmer 1.5 audit. A real product ch
 prevented reuse. In a second live test Glimmer directed missing evidence to a decision
 and retained a reported product failure for engineering. The uncertainty control and
 Producer wake tests were scripted. At that observation #44 was on specialist rework.
+
+## January 2 package rerun
+
+The later `multi511` rebuild confirmed QA 5.20.11 in the workflow
+output directory. All 60 cases using that suite passed. Summed case
+times were G4 28 in 55.91 s, S4 10 in 24.47 s, R4 two in 0.47 s,
+C4 eight in 24.17 s and X4 twelve in 31.18 s. These overlap the
+earlier run. The separate A4, O4 and P4 results below remain from
+`pg509`.
+
+Local isolated Release used the published 5.85.1 SDK and Testing packages,
+Producer 6.50.9 and QA 5.20.9. All 96 named group cases passed. Times sum
+individual TRX cases and can overlap. The new G4 cases cover the authorized
+card return with two authors. The historical baseline below remains separate.
+
+| Group | Report | Cases | Seconds |
+|---|---|---:|---:|
+| G4 | multi509 | 28 | 76.86 |
+| S4 | multi509 | 10 | 39.38 |
+| R4 | multi509 | 2 | 0.67 |
+| C4 | multi509 | 8 | 32.26 |
+| X4 | multi509 | 12 | 50.89 |
+| A4 | pg509 | 30 | 25.65 |
+| O4 | pg509 | 4 | 11.96 |
+| P4 | pg509 | 2 | 2.71 |
+
+`pg509` also passed 27 ownership and recovery controls. The disposable PostgreSQL
+18.3 container was stopped after the tests. These results do not establish
+adoption on a live clone or verification of an external provider.
 
 ## Reproducible checks
 

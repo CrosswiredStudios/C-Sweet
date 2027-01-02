@@ -14,12 +14,16 @@ Read AGENTS.md and docs/implementation/features/work-management/orchestration-ph
 first. Follow the four linked plans, tracker and run reviews. If this file is absent locally,
 read it from origin/main without switching branches or modifying the running checkout.
 
-January 2 at 17:42 UTC. Gabriel updated while idle to Producer 6.50.9. The
+January 2 after 18:16 UTC. Gabriel updated while idle to Producer 6.50.9. The
 scheduled wake produced one replacement request. Marcus approved Rohan testing
 Adrian’s unchanged implementation under decision 52c303a3 revision 2. The
-earlier operator restriction was superseded. QA 5.20.9 is published. Check
-the installed version, original allowance, assignment and current decision
-before resubmission. A fresh stage must never replenish the allowance.
+earlier operator restriction was superseded. Installed Agents confirmed
+QA 5.20.10. One board return created quality stage f59d3ecc and work
+c432a5be. Rohan leased it and spent the one approved measurement. He observed
+the wall shift but missed floor rotation. The script exceeded 35 seconds.
+QA blocked and saved a correction. Marcus requested capacity under 11ffeb37
+revision 2. Do not treat that request as another authorized run.
+Three preceding QA starts failed to allocate VM memory on OmniBook.
 
 Start with read-only checks. Identify the active build, installed versions, original work IDs,
 current leases and latest accepted results. Compare with main, including c095733f and 2a69f493.
@@ -30,9 +34,9 @@ Do not replay them. In sprint 5, #39 and #41 completed. The user-approved idle u
 Producer 6.50.5 enabled automatic #42 recovery. Victor approved the combined candidate and
 Rohan passed 6d020660. The owner then approved idle updates to QA 5.20.6 and Producer
 6.50.7 and one browser retry for #44. The original QA stage was retried once.
-No fifth measurement was evidenced at the consultation stop. Read the January 2
+The fifth measurement later ran on the returned candidate. Read the January 2
 review and current decision. Do not repeat Retry or a prior resubmission.
-Use only the normal unchanged-candidate action with the bounded QA reader.
+The normal unchanged-candidate action was already used once at 18:05:54.
 Require independent proof of both kicks in one normal 35-second journey
 on d1da8268. Keep #45 and #47 gated on actual
 prerequisites. Preserve the #44 personal card and management review, and the three older
@@ -61,6 +65,8 @@ remains blocked and the next safe action. Keep Phase 5 on hold until Phase 4 qua
 
 | Component | Verified source | Deployment boundary |
 |---|---|---|
+| Returned QA retry | [QA 5.20.11](https://github.com/CrosswiredStudios/CSweet.Agent.QA.VideoGame/pull/41) | [Time and draft checks](orchestration-tracker.md#january-2--returned-review-deadline). Verify installed version and approval before any further measurement. |
+| Historical journal | [QA 5.20.10](https://github.com/CrosswiredStudios/CSweet.Agent.QA.VideoGame/pull/40) | [Cross-revision check](orchestration-tracker.md#january-2--returned-review-across-revisions). Preserve the original evidence on assignment 1. |
 | Review conditions | [SDK 5.85.1](https://github.com/CrosswiredStudios/CSweet.Agent.Sdk/pull/49), [Producer 6.50.9](https://github.com/CrosswiredStudios/CSweet.Agent.Producer.VideoGame/pull/47), [QA 5.20.9](https://github.com/CrosswiredStudios/CSweet.Agent.QA.VideoGame/pull/39) | [Current review](orchestration-tracker.md#january-2--reconsidering-a-review-condition). A management decision permits measurement only. |
 | Headquarters | [PR 203](https://github.com/CrosswiredStudios/C-Sweet/pull/203), merge `c095733f` | [Linux image published](https://github.com/CrosswiredStudios/C-Sweet/actions/runs/53252163367). Check the build actually running on each machine. |
 | OmniBook fixes | [`2a69f493`](https://github.com/CrosswiredStudios/C-Sweet/commit/2a69f493bb01d663a5eac6187eb958e33b599ffe) on Headquarters main | Adds stream silence detection, restart handling and resolution of replaced documents. Verify the running version independently. |
@@ -92,10 +98,14 @@ Keep those pins out of the Glimmer baseline.
   The [later idle updates](../../run-reviews/glimmer-games-glimmer-blocks-d712e838-2027-01-01.md#idle-updates-and-runner-decision-january-2-utc)
   preserved the original integration. [QA 5.20.8](https://github.com/CrosswiredStudios/CSweet.Agent.QA.VideoGame/pull/38)
   can reconcile a future claimed launch. It cannot reconstruct an older missing receipt.
-  The last measured run was 4. A missing receipt alone does not establish an unused grant.
-  Check decision `181c74c6-ad24-4553-9956-84135c6f837b` and the current stage.
-  The assigned local runner allows 45 seconds including startup and capture, separate compute
-  allows 22. Neither fact establishes that the approved journey ran.
+  The original stage measured four runs. The returned stage consumed the fifth.
+  Read the [reconsideration](../../run-reviews/glimmer-games-glimmer-blocks-d712e838-2027-01-01.md#reconsidering-the-extra-operator-on-january-2-utc)
+  and [local startup failures](../../run-reviews/glimmer-games-glimmer-blocks-d712e838-2027-01-01.md#historical-browser-budget-and-office-memory-on-january-2-utc).
+  Check decision `52c303a3-74e3-4a0e-9239-c59a238c044a` and the current stage.
+  Read [the blocked measurement](../../run-reviews/glimmer-games-glimmer-blocks-d712e838-2027-01-01.md#independent-measurement-on-january-2-utc).
+  A normal board retry must be separately authorized. Never repeat the candidate
+  return. QA 5.20.11 checks the shorter duration against the local 45-second
+  watchdog. Require both shifts in one normal session on the unchanged commit.
 * For an interrupted handoff, compare the clean control and the fault case after reconnect and another
   reconciliation pass. Verify one accepted effect per authorized operation and no commitment from a
   superseded lease. Use synthetic fixtures for fault injection. Do not interrupt the live project to test.

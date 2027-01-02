@@ -524,6 +524,146 @@
       "result": "Choice 0 allowed Rohan to measure Adrian’s unchanged candidate once within the previous duration. Both criteria remain open.",
       "nextOwner": "Rohan Desai",
       "source": "Decision 52c303a3-74e3-4a0e-9239-c59a238c044a revision 2, approver 9d775a90-1959-45ec-8c3b-a722512c9058"
+    },
+    {
+      "id": "qa-runtime-memory-first",
+      "utc": "2027-01-02T17:47:31.988024Z",
+      "sender": "OmniBook RuntimeHost",
+      "recipient": "Office",
+      "purpose": "Reconcile startup for the pending attention review",
+      "result": "Hyper-V could not allocate 4096 MiB. Recovered StartFailed with no agent session or ticket lease. Pending work retained.",
+      "nextOwner": "Office",
+      "source": "Run 5cd07797-03a8-4bd9-9eb1-cd0d3142b7ee and diagnostic 93dbb3a55208434f8ceaf88167af17ee"
+    },
+    {
+      "id": "qa-runtime-memory-second",
+      "utc": "2027-01-02T17:57:38.902463Z",
+      "sender": "OmniBook RuntimeHost",
+      "recipient": "Office",
+      "purpose": "Reconcile the next automatic attention startup",
+      "result": "The same 4096 MiB allocation failed before an agent connected. No review operation began. The pending attention work remained available.",
+      "nextOwner": "Office",
+      "source": "Run f5ee41a0-8457-419f-9a64-824f5e2ac08c and diagnostic 88a6eff0f5884e77a91a0a05a9ad8e98"
+    },
+    {
+      "id": "qa-runtime-memory-third",
+      "utc": "2027-01-02T18:05:27.835650Z",
+      "sender": "OmniBook RuntimeHost",
+      "recipient": "Office",
+      "purpose": "Retire the interrupted startup before installation",
+      "result": "A third start failed to initialize VM memory before any session or QA lease. The startup reached StartFailed.",
+      "nextOwner": "Office",
+      "source": "Run 6c058f25-6623-490a-999b-58efce46a6bc and diagnostic e5c556f1152c4abe92fec69d0f2bc39b"
+    },
+    {
+      "id": "qa-5210-installed",
+      "utc": "2027-01-02T18:05:41.313474Z",
+      "sender": "Operator",
+      "recipient": "Rohan Desai",
+      "purpose": "Apply the released QA update during an idle interval",
+      "result": "Installed Agents confirmed 5.20.10. A concurrent startup was cancelled by configuration fallback without a session. All three unclaimed attention entries remained.",
+      "nextOwner": "Rohan Desai",
+      "source": "Installed Agents, activity read and runtime 171e84d1-d7f2-480c-927c-6cc85ac15cf4"
+    },
+    {
+      "id": "review-44-resubmission",
+      "utc": "2027-01-02T18:05:54.907245Z",
+      "sender": "Operator",
+      "recipient": "Work board",
+      "purpose": "Return the unchanged candidate through the approved board action once",
+      "result": "Reused the existing integration and retained both author attempts and the original QA report. No manual Retry, new commit or new merge.",
+      "nextOwner": "Rohan Desai",
+      "source": "Specialist stage 65b16d7f-3598-493c-af0c-ab705e9e4925 and retained integration stage 2446b205-48fb-4896-839a-710fa89e087f"
+    },
+    {
+      "id": "review-44-dispatch",
+      "utc": "2027-01-02T18:05:55.613023Z",
+      "sender": "Work board",
+      "recipient": "Rohan Desai",
+      "purpose": "Dispatch the independent review on assignment 2",
+      "result": "One quality stage and one work item. At 18:06:41 no lease or browser result yet.",
+      "nextOwner": "Office",
+      "source": "Quality stage f59d3ecc-0fc7-456e-a5e5-b351c4840b81, work c432a5be-c46c-4d20-9d6d-6ab9098e29ca"
+    },
+    {
+      "id": "qa-runtime-session-return",
+      "utc": "2027-01-02T18:09:19.063888Z",
+      "sender": "Office",
+      "recipient": "Rohan Desai",
+      "purpose": "Recover the queued runtime after allocation failures",
+      "result": "The worker established a session without a Debug restart.",
+      "nextOwner": "Rohan Desai",
+      "source": "QA runtime 954e4af0-b13f-4c2e-ba55-0ca6f0b40ee0"
+    },
+    {
+      "id": "review-44-picked-up",
+      "utc": "2027-01-02T18:09:21.484859Z",
+      "sender": "Work inbox",
+      "recipient": "Rohan Desai",
+      "purpose": "Pick up the approved review of the original candidate",
+      "result": "Returned stage reached Running on the first dispatch. Work c432a5be retained one lease during subsequent progress updates.",
+      "nextOwner": "Rohan Desai",
+      "source": "Quality stage f59d3ecc-0fc7-456e-a5e5-b351c4840b81, worker attempt 451280f1-66a3-4e42-9943-64c6cceaeb3f"
+    },
+    {
+      "id": "review-44-authority-read",
+      "utc": "2027-01-02T18:09:25.449759Z",
+      "sender": "Rohan Desai",
+      "recipient": "Workstream governance",
+      "purpose": "Check the decision history against the returned work",
+      "result": "QA 5.20.10 completed read_workstream_decisions after workspace preparation, then read the board and retained evidence.",
+      "nextOwner": "Rohan Desai",
+      "source": "Capability event 99a93aae-e708-4d94-ad01-37c8b49157ed"
+    },
+    {
+      "id": "review-44-launch",
+      "utc": "2027-01-02T18:11:52.293976Z",
+      "sender": "Rohan Desai",
+      "recipient": "QA browser",
+      "purpose": "Claim the one remaining measurement",
+      "result": "One launch claim on decision 52c303a3 after checking authority again.",
+      "nextOwner": "Rohan Desai",
+      "source": "Launch bad1de9a-3012-41e0-a276-155a75457253"
+    },
+    {
+      "id": "review-44-result",
+      "utc": "2027-01-02T18:13:01.447106Z",
+      "sender": "QA browser",
+      "recipient": "Rohan Desai",
+      "purpose": "Retain the combined measurement",
+      "result": "Wall rotation observed. The floor predicate missed contact. The script reported 38.72 seconds against 35. Check validation then rejected a check.",
+      "nextOwner": "Rohan Desai",
+      "source": "Capability event bc361dfb-26bf-4203-bfde-5724531877c9"
+    },
+    {
+      "id": "review-44-blocked",
+      "utc": "2027-01-02T18:14:30.250831Z",
+      "sender": "Rohan Desai",
+      "recipient": "Gabriel",
+      "purpose": "Preserve independent verification",
+      "result": "Blocked with two criteria unverified. The allowance receipt counted one run. A corrected draft did not execute.",
+      "nextOwner": "Gabriel",
+      "source": "Quality outcome attempt c3cd7350-da62-4224-87a7-6d63301704eb"
+    },
+    {
+      "id": "review-44-capacity",
+      "utc": "2027-01-02T18:15:05.442924Z",
+      "sender": "Gabriel",
+      "recipient": "Marcus",
+      "purpose": "Request direction on missing floor evidence",
+      "result": "Asked whether to restore capacity, check split runs or seek a waiver. This request added no runs.",
+      "nextOwner": "Marcus",
+      "source": "Decision 11ffeb37-9dab-401f-bfb6-2a61970e7cbd revision 1"
+    },
+    {
+      "id": "review-44-direction",
+      "utc": "2027-01-02T18:16:37.827799Z",
+      "sender": "Marcus",
+      "recipient": "Gabriel and Rohan",
+      "purpose": "Resolve the evidence question",
+      "result": "The supervisor chose to request capacity for the unchanged candidate. Both checks remain mandatory. This direction grants no run.",
+      "nextOwner": "Authorized board operator",
+      "source": "Decision 11ffeb37-9dab-401f-bfb6-2a61970e7cbd revision 2"
     }
   ]
 }

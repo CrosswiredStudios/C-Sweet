@@ -7,9 +7,73 @@ and [run review](../../run-reviews/glimmer-games-glimmer-blocks-d712e838-2027-01
 Glimmer Blocks #32–37 completed. The original #34 consumed both accepted corrections and eight unchanged
 inputs once. Its independent 7/7 verdict and the delivered release are separate from the document's
 Submitted status. The next sprint completed #41 and #42. After one authorized #44 retry,
-specialist rework stopped with both independent checks open. #45 and #47 are pending.
+the original authority approved the reviewer operating the test.
+[One operator return](../../run-reviews/glimmer-games-glimmer-blocks-d712e838-2027-01-01.md#historical-browser-budget-and-office-memory-on-january-2-utc)
+dispatched the original candidate to Rohan on QA 5.20.10. He leased it and
+[used the authorized run](../../run-reviews/glimmer-games-glimmer-blocks-d712e838-2027-01-01.md#independent-measurement-on-january-2-utc).
+The wall shift was visible. A faulty wait missed floor contact and the
+script exceeded its approved duration. The verdict blocked at 18:14 UTC.
+Marcus requested additional capacity without relaxing either criterion.
+#45 and #47 are pending.
 No Debug restart or stored-state edit. Keep Phase 5
 closed pending original-ticket recovery and independent qualification.
+
+### January 2 · Returned review deadline
+
+[QA 5.20.11](https://github.com/CrosswiredStudios/CSweet.Agent.QA.VideoGame/pull/41)
+checks the exact script before launch. `ReviewAllowance` reconciles the original
+counter, spent result, assigned reviewer, accepted board retry and current
+decision. A retry after the single blocked measurement uses the stopped
+attempt as its counter key. It cannot replenish the original decision.
+Legacy terms may narrow the watchdog only. Missing or conflicting times
+hold the return. `LocalQaBrowser.RunBoundedAsync` includes startup and
+capture in the deadline.
+
+Local `qa511full` passed 320 with 14 skips. `qa511e` passed 27/27,
+including 22 `Reconsidered_review_reuses_only_the_unused_run` cases,
+one process deadline and four live synthetic cases. Fresh-host redelivery
+retained one launch. A wrong approver, changed attempt, pending decision,
+missing launch and second retry all held. The earlier test adapter incorrectly
+expected a tool call for a structured assessment. Once corrected, the fixture
+needed to count both extra turns to save and submit the faulty draft.
+The package self-test, NuGet version and Linux bundle verification passed.
+NuGet reported NU5104 about a prerelease dependency.
+
+[QA release](https://github.com/CrosswiredStudios/CSweet.Agent.QA.VideoGame/actions/runs/53339925610)
+completed on `bfe990b`. The five-group workflow rebuild `multi511`
+passed 60/60. The first three synthetic coordination cases stopped at
+configuration because the harness required an explicit output budget.
+With 8,192 tokens, `g4511b` retained a pause and a missing allowance
+but the permitted scenario produced no lease. The first response was not
+captured. On isolated repeat `g4511c` Glimmer chose consultation, received
+advice to proceed and requested a retry. One QA lease followed. Retain
+the inconsistent observation as an open qualification item.
+
+### January 2 · Returned review across revisions
+
+[Headquarters #217](https://github.com/CrosswiredStudios/C-Sweet/pull/217)
+merged at `0d1e2cf9`. Its [harness](https://github.com/CrosswiredStudios/C-Sweet/actions/runs/53333814902)
+passed 517 workflows, 63 ownership cases and 648 document cases with
+14 workflow and 11 document skips. All eight PR checks passed. Local
+`definitions510` passed 46 installation lifecycle cases.
+
+[All eight groups](orchestration-phase-4-review.md#january-2-package-rerun)
+passed 96 deterministic cases on QA 5.20.9. Before live resubmission the
+historical assignment check exposed a gap. `WorkOrchestrator` increments the
+ticket assignment revision on author rework. `WorkOrchestrationService`
+projects today’s value even on older stages. QA 5.20.9 would therefore look
+for the old smoke receipt in the wrong journal.
+
+[QA 5.20.10](https://github.com/CrosswiredStudios/CSweet.Agent.QA.VideoGame/pull/40)
+matches the original receipt to a locally computed current or immediately
+preceding assignment identity. It reads the original plan and draft, checks
+the remaining allowance and writes new measurements in the current journal.
+The first fixture reused the same workspace across revisions. The second
+kept an old revision on the simulated resubmission receipt. Both stopped
+before launch. With distinct checkouts and updated receipt, `qa510live`
+passed 17/17 including a real synthetic Chromium run and Glimmer 1.5 audit.
+`qa510full` passed 311 with 13 skips. The capped local compiler used one
+worker with analyzers disabled. Package and Linux bundle verified.
 
 ### January 2 · Reconsidering a review condition
 

@@ -125,6 +125,17 @@ the affected machine before attributing its rejection to one specific path.
 
 ## Phase 4 tests
 
+[The January 2 rerun](orchestration-phase-4-review.md#january-2-package-rerun)
+covered all eight groups. For G4, also challenge unsupported operator requirements,
+preserve explicit separation, denial and a pause, then replay the approved return
+using a fresh workspace after the assignment revision advances. Retain the original
+smoke receipt, reject unrelated journal keys and spend at most the one unused run.
+For a [separately granted retry](orchestration-tracker.md#january-2--returned-review-deadline),
+reconcile that spent launch against the latest stopped attempt. Give the reviewer
+a draft with an impossible wait. Require revision before launch, the shorter
+process deadline, one durable result after restart and zero new launches on
+redelivery. Include stale approval, revoked authority and unknown duration controls.
+
 [January 2 evidence by group](orchestration-tracker.md#january-2--recovery-evidence) records the
 observed effects and the limits on qualification. The [G4 follow-up](orchestration-phase-4-review.md#january-2-follow-up)
 adds a human-authorized retry and a retained build after the QA plan changes.

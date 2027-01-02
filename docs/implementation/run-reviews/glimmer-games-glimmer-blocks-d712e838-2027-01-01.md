@@ -514,7 +514,8 @@ read showed no active or queued Producer work. Installed Agents applied
 **Autonomous recovery.** The original staffing work became ready at 17:35:48.
 Attempt `67e97033` read the decision, board, current execution and scoped
 roster before inference. Gabriel requested a replacement at 17:37:55.
-The retained QA attempt was `cfd3721e`, assignment 2, planning revision 1,
+The request bound the current assignment 2, planning revision 1, prior QA
+attempt `cfd3721e` on assignment 1 and
 integrated commit `d1da8268066533694efb1afafcd846acc3159a77`. Decision
 `181c74c6` moved to Superseded revision 3. Marcus Vale selected the first
 option on `52c303a3-74e3-4a0e-9239-c59a238c044a` at 17:40:15, 140.17 seconds
@@ -522,3 +523,98 @@ after the request. He removed the operator restriction, preserved one
 35-second normal-entry run and required both shifts with no invalid cells
 on the same candidate. One replacement was present at 17:41:34. This grants
 neither a QA pass nor another engineering attempt.
+
+## Historical browser budget and Office memory on January 2 UTC
+
+The original QA run used assignment revision 1. The board showed revision 2
+on every stage after rework. Comparing the original capture to
+`WorkOrchestrationService` and the rework transition in `WorkOrchestrator`
+exposed this difference before resubmission. The [QA revision check](../features/work-management/orchestration-tracker.md#january-2--returned-review-across-revisions)
+requires the exact historical receipt and a reconciled unused run. An old
+counter or a missing measurement by itself cannot grant permission.
+
+**OmniBook capacity.** Two attention starts failed before the worker connected.
+The Windows Application log for RuntimeHost requests
+`93dbb3a55208434f8ceaf88167af17ee` and `88a6eff0f5884e77a91a0a05a9ad8e98`
+reported Hyper-V allocation failure for 4096 MiB (`0x800705AA`). The first
+overlapped isolated tests. The second occurred after those tests ended.
+Headquarters recorded StartFailed at 17:47:31 and 17:57:38 and retained
+the pending attention work. At 17:57 UTC the machine had 2,719 MiB available.
+Neither start claimed a QA attempt. No application was closed. No user
+workload was stopped and no memory setting was changed. These observations
+are independent of the desktop shutdown incident.
+
+The third start failed during VM memory initialization. Request
+`e5c556f1152c4abe92fec69d0f2bc39b` reached StartFailed at 18:05:27.
+
+**Update intervention.** The runtime read showed the failed instance
+had completed cleanup. Activity at 18:05:32 showed three pending attention
+items without attempts or leases. A new startup queued at 18:05:31.947996
+overlapped these reads. The platform cancelled that startup on configuration
+fallback at 18:05:36.373883. It never established an agent session. The
+three unclaimed items remained after Installed Agents confirmed QA 5.20.10.
+Debug continued running throughout.
+
+**Board intervention.** After confirming decision revision 2, the same
+approver, ticket revision 30 and unchanged commit, the operator confirmed
+one existing-candidate return at 18:05:54.907245. Both specialist attempts
+and the previous failed QA report remained. The platform retained the
+integration and dispatched stage `f59d3ecc-0fc7-456e-a5e5-b351c4840b81`
+to Rohan’s original installation in 0.71 seconds. Work item
+`c432a5be-c46c-4d20-9d6d-6ab9098e29ca` was waiting for capacity at 18:06:41.
+No lease, measurement or verdict was established by dispatch.
+
+**Automatic pickup.** Office established runtime `954e4af0` at 18:09:19.
+The returned quality stage reached Running at 18:09:21.484859, 3m26.58s
+after confirmation. Attempt `451280f1-66a3-4e42-9943-64c6cceaeb3f` renewed
+on that same work item. Capability event `99a93aae-e708-4d94-ad01-37c8b49157ed`
+confirmed QA 5.20.10 reading the decision at 18:09:25. Rohan saved his plan
+at 18:11:01 and script at 18:11:23. After workspace inspection and another
+decision read, QA claimed launch `bad1de9a-3012-41e0-a276-155a75457253`
+at 18:11:52.293976 against decision `52c303a3`.
+
+## Independent measurement on January 2 UTC
+
+Rohan’s QA stage attempt `c3cd7350-da62-4224-87a7-6d63301704eb`
+claimed Chromium request `bdad3b33-8744-4727-9390-8e3f308a9b05`.
+The archive was recorded at 18:12:58.938359. Interaction state event
+`bc361dfb-26bf-4203-bfde-5724531877c9` at 18:13:01.447106 retained
+the result on `d1da8268066533694efb1afafcd846acc3159a77`. The I piece
+rotated from the right wall at column 9 to columns 6–9, in bounds
+without overlap. O and T pieces followed naturally. The floor predicate
+expected three cells above a single centered cell. The observed T had
+the inverse orientation. No rotation intervened. The test missed floor
+contact and never measured the required floor rotation.
+
+**Control failure.** QA 5.20.10 enforced one launch but left the
+45-second runner watchdog in place. The script reported 38.72 seconds,
+3.72 seconds beyond the approved 35. The next check passed the full
+scenario JSON as evidence. The runner rejected it with a combined
+validation error after eight checks. The rejected length was not retained,
+so the exact validation branch is unknown. No application errors were
+recorded. Neither an incomplete measurement nor an overrun proves acceptance.
+
+**Autonomous outcome.** Rohan saved a corrected draft. The counter
+returned the earlier result on his next request. His blocked verdict at
+18:14:30.250831 reported two missing criteria and one used run against
+four previously spent, five total. The original lease to verdict took
+5m08.77s. Gabriel requested direction at 18:15:05.442924. Marcus selected
+restore capacity on decision `11ffeb37-9dab-401f-bfb6-2a61970e7cbd`
+revision 2 at 18:16:37.827799. He kept the candidate and both observations
+in one journey. That decision calls for a separate capacity approval.
+No additional run was granted by this decision. #45 and #47 were pending.
+
+At 18:33:57 UTC the original quality stage still had one attempt,
+blocked since 18:14:30. The personal reminder had no execution lease.
+The later attention wake did not retry the measurement. #39, #41 and
+#42 remained complete. #45 and #47 remained pending.
+
+**Separate OmniBook attention wait.** At 18:36:26 runtime
+`5c1fdd92-535a-47f2-94c6-74ead2242da0` recorded startup cleanup and
+returned to the Office capacity queue in 83 ms. The last 50 events included
+17 queue entries, 17 stopping entries and 16 starting entries. At 18:37:33
+Office 0.20.8 reported one active assignment, no placement readiness and
+no recent fleet assignment for that QA runtime. The attention work
+`62e88f81-b8b2-4776-ad17-55ebbffaccc3` had no lease. Do not infer
+17 launches or count these waits as project retries. No runtime was stopped
+by the operator.
