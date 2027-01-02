@@ -32,6 +32,8 @@ public sealed partial class BusinessCalendarService
                 var byOccurrence = workRecords.ToLookup(x => x.OccurrenceLocal);
                 var aliases = recurring ? await AliasedOccurrencesAsync(e,workRecords,token) : [];
                 var touched = false;
+                // Keep the current period eligible even when a long outage needs several passes.
+                var remainingCatchUp = 32;
                 foreach (var occurrence in due)
                 {
                     if (!recurring && workRecords.Any(x => x.Status == "Delivered")) continue;
@@ -39,11 +41,18 @@ public sealed partial class BusinessCalendarService
                     var repair = record != null;
                     if (record == null)
                     {
+                        var dueAt = CalendarRecurrenceEngine.ToInstant(occurrence.Input.StartLocal, occurrence.Input.TimeZoneId);
+                        // Instructions create one independently keyed assignment per period.
+                        // Never backdate an edit, or repeatedly activate the same existing item.
+                        var earlier = occurrence.Key != due[^1].Key;
+                        var recover = earlier && recurring && occurrence.Input.Work!.Kind == "Instructions" &&
+                            dueAt >= e.UpdatedAt && dueAt >= e.CreatedAt;
+                        if (recover && remainingCatchUp-- <= 0) continue;
                         record = new BusinessCalendarDispatch { Id = Guid.NewGuid(), EventId = id,
-                            OccurrenceLocal = occurrence.Key, DueAt = CalendarRecurrenceEngine.ToInstant(occurrence.Input.StartLocal, occurrence.Input.TimeZoneId),
+                            OccurrenceLocal = occurrence.Key, DueAt = dueAt,
                             RecipientId = occurrence.Input.Work!.TargetOrganizationUserId };
                         db.Add(record); records.Add(record); touched = true;
-                        if (occurrence.Key != due[^1].Key) { record.Status = "Skipped"; continue; }
+                        if (earlier && !recover) { record.Status = "Skipped"; continue; }
                     }
                     else
                     {

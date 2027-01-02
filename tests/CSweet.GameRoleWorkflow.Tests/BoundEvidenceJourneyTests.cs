@@ -28,7 +28,14 @@ public sealed partial class FreshTeamSprintJourneyTests
     public Task O3_interrupted_location_review_and_X3_exhaustion_preserve_other_locations(bool alternate,bool exhaust) =>
         ReviewSourcesAsync(false,alternate,true,exhaust);
 
-    private static async Task ReviewSourcesAsync(bool live, bool alternate, bool locations=false, bool exhaust=false)
+    [Theory,Trait("Category","AgentHarness")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task R4_offline_access_restoration_resumes_the_retained_review(bool alternate) =>
+        ReviewSourcesAsync(false,alternate,interruptAccess:true);
+
+    private static async Task ReviewSourcesAsync(bool live, bool alternate, bool locations=false, bool exhaust=false,
+        bool interruptAccess=false)
     {
         static Guid Id(int n) => Guid.Parse($"01900000-0000-0000-0000-{n:D12}");
         static ArtifactDocument Document(int n, string text, int version = 1, Guid? work = null)
@@ -36,7 +43,8 @@ public sealed partial class FreshTeamSprintJourneyTests
             var status = work == null ? "Accepted" : "Submitted";
             var revision = new ArtifactRevision(Id(n*100+version), version, version > 1 ? Id(n*100+version-1) : null, text, FreshTeamSprintPlatform.Digest(text),
                 status, DateTimeOffset.UnixEpoch,null,null);
-            return new(Id(n),"Record","brief",status,revision.Id,work == null ? revision.Id : null,null,null,work,[revision]);
+            return new(Id(n),"Record","brief",status,revision.Id,SubmittedRevisionId:work == null ? null : revision.Id,
+                AcceptedRevisionId:work == null ? revision.Id : null,OriginConversationId:null,OriginWorkItemId:work,Revisions:[revision]);
         }
         var capture = new RefinementInferenceCapture("r3-shared");
         var states = new Dictionary<string,AgentOperatingStateResponse>();
@@ -58,7 +66,10 @@ public sealed partial class FreshTeamSprintJourneyTests
         }
         int round=0;
         var occurrence=locations ? "location-report:2026-04" : "circulation-audit";
-        Guid ReviewerId(int n) => locations && round>0 && n==9 ? Id(3) : Id(1);
+        var withdrawn = interruptAccess;
+        var denials = 0;
+        var observations = new List<(Guid Reviewer, int Item, Guid Revision)>();
+        Guid ReviewerId(int n) => locations && round>0 && n==9 || interruptAccess && !withdrawn ? Id(3) : Id(1);
         ArtifactDocument Source(int n) => n==5 ? door : desk;
         // Recreate both the owning context and the assigned reviewer over retained evidence.
         async Task<IReadOnlyList<DecisionBatches.Decision>> Read(params int[] order)
@@ -74,7 +85,7 @@ public sealed partial class FreshTeamSprintJourneyTests
                 source=Source(n).Revisions.Single(), submission=claims[n].Revisions.Single(),
                 criterion="Verify the cited count against the supplied log."
             }))).ToArray();
-            return await DecisionBatches.ResolveBoundAsync(occurrence, inputs, round>1 ? 1 : 3, async (ids,errors,ct) => {
+            return await DecisionBatches.ResolveBoundAsync(occurrence, inputs, interruptAccess || round>1 ? 1 : 3, async (ids,errors,ct) => {
                 if(locations && ++round>1)
                 {
                     Assert.Equal([9],ids);
@@ -85,7 +96,8 @@ public sealed partial class FreshTeamSprintJourneyTests
                 foreach(var n in ids)
                 {
                     calls.Add(n);
-                    var verdict=await Review(n, Source(n), claims[n]);
+                    var verdict=await Review(n, Source(n), claims[n]) ??
+                        throw new UnauthorizedAccessException("Review was blocked before a verdict.");
                     decisions.Add(new(n,verdict.Passed?"supported":"disputed",verdict.Summary));
                 }
                 return new([.. decisions]);
@@ -115,6 +127,27 @@ public sealed partial class FreshTeamSprintJourneyTests
             Assert.Equal(3,round);
             return;
         }
+        if (interruptAccess)
+        {
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Read(5,7,9));
+            Assert.Equal(1, denials);
+            Assert.Equal([(Id(1),5,door.AcceptedRevisionId!.Value)], observations);
+            // Restore the grant while no reviewer host exists. Replay the interrupted
+            // delivery with a different reviewer and retain the completed door check.
+            withdrawn = false;
+            var restored = await Read(5,7,9);
+            Assert.All(restored, d => Assert.Equal("supported",d.Choice));
+            Assert.Equal(restored,await Read(5,7,9));
+            Assert.Equal([(Id(1),5,door.AcceptedRevisionId.Value),(Id(3),7,desk.AcceptedRevisionId!.Value),
+                (Id(3),9,desk.AcceptedRevisionId.Value)], observations);
+            claims[9]=Document(9,"The desk log records 82 loans in June.",2,Id(39));
+            var changedClaim = await Read(9,7,5);
+            Assert.Equal("disputed", changedClaim[0].Choice);
+            Assert.Equal(changedClaim, await Read(9,7,5));
+            Assert.Equal([5,7,9,9], observations.Select(x=>x.Item));
+            Assert.Equal(1, denials);
+            return;
+        }
         var original=await Read(7,9,5);
         Assert.All(original,d=>Assert.Equal("supported",d.Choice));
         Assert.Equal(original,await Read(7,9,5));
@@ -128,7 +161,7 @@ public sealed partial class FreshTeamSprintJourneyTests
         Assert.Equal([7,9,5,9,7],calls);
         if(live) capture.CheckReplay();
 
-        async Task<WorkArtifactQualityResult> Review(int n,ArtifactDocument source,ArtifactDocument draft)
+        async Task<WorkArtifactQualityResult?> Review(int n,ArtifactDocument source,ArtifactDocument draft)
         {
             var json=JsonSerializerOptions.Web;
             var sourceRevision=source.Revisions.Single();
@@ -137,7 +170,7 @@ public sealed partial class FreshTeamSprintJourneyTests
             var version = sourceRevision.Number;
             var plan=new WorkItemPlanningSpecification(["Verify the cited count against the supplied log."],["The cited count and month match the log."]) {
                 ArtifactPackageDigest=new(package,version,ArtifactPackageDigestCalculator.Calculate(package,version,[member]),DateTimeOffset.UnixEpoch,[member]) };
-            var replacement=locations && round>1;
+            var replacement=locations && round>1 || interruptAccess && !withdrawn;
             var reviewer=replacement ? ReviewerId(n) : Id(1);
             var item=JsonSerializer.Deserialize<WorkItem>("{}")! with {Id=Id(n+30),Planning=plan,PlanningRevision=version,
                 StageAssignments=[new("quality","AgentInstallation",AgentInstallationId:reviewer)]};
@@ -156,9 +189,15 @@ public sealed partial class FreshTeamSprintJourneyTests
                 .RegisterCapability<WorkItemReference,WorkItem>(WorkItemCapabilities.Read,(_,_)=>Task.FromResult(item))
                 .RegisterCapability<JsonElement,ArtifactDocument>(PlatformCapabilities.ArtifactRead,(r,_)=>{
                     var id = r.GetProperty("artifactId").GetGuid();
+                    if (withdrawn && id == desk.Id)
+                    {
+                        denials++;
+                        throw new UnauthorizedAccessException("Source grant withdrawn");
+                    }
                     return Task.FromResult(new[] { source, draft }.Single(document => document.Id == id));
                 })
                 .RegisterCapability<JsonElement,object>(PlatformCapabilities.LlmChatStream,async (request,ct)=>{
+                    observations.Add((reviewer,n,sourceRevision.Id));
                     if(live) return await PlanningTeam.SendDocumentReviewAsync(request,false,true,capture,"reviewer",ct);
                     var matches=sourceRevision.Content.Contains(rev.Content.Split("records ")[1].TrimEnd('.'),StringComparison.Ordinal);
                     var reason=matches?"Count and month match the log.":"The cited count differs from the current log.";
@@ -174,6 +213,13 @@ public sealed partial class FreshTeamSprintJourneyTests
             Assert.True(response.Succeeded,response.Error);
             var result=response.Value!.Value.Deserialize<WorkExecutionOutcomeV1>(json)!;
             Assert.Equal(assignment.AttemptId,result.AttemptId);
+            if (withdrawn && source.Id == desk.Id)
+            {
+                Assert.Equal(WorkExecutionDispositions.Blocked,result.Disposition);
+                Assert.Equal(assignment.StageExecutionId,result.StageExecutionId);
+                Assert.Empty(result.Evidence);
+                return null;
+            }
             var verdict=result.Output.Deserialize<WorkArtifactQualityResult>(json)!;
             ArtifactDeliveryReview.Validate(verdict,draft.Id,rev.Id,rev.ContentSha256,plan.AcceptanceCriteria);
             return verdict;

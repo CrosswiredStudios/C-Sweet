@@ -364,8 +364,9 @@ public sealed partial class WorkManagementCapabilityHandler(
             }).SingleAsync(cancellationToken);
         var workItem = await db.CoreWorkTasks.AsNoTracking()
             .SingleAsync(x => x.Id == stageSource.WorkItemId, cancellationToken);
+        var policyKey = WorkOrchestrator.PolicyKey(stage.StageKey);
         var maximumAttempts = await db.WorkOrchestrationStages.AsNoTracking()
-            .Where(x => x.PolicyRevisionId == stageSource.PolicyRevisionId && x.Key == stage.StageKey)
+            .Where(x => x.PolicyRevisionId == stageSource.PolicyRevisionId && x.Key == policyKey)
             .Select(x => x.MaximumAttempts).SingleAsync(cancellationToken);
         return new Wire.WorkStageExecutionResponse(
             stage.Id, stage.StageKey, stage.StageType, stage.Traversal, stage.Status,
@@ -408,7 +409,7 @@ public sealed partial class WorkManagementCapabilityHandler(
                     stage.LastError, stage.RetryAt, stage.UpdatedAt)
                 {
                     AssignmentRevision = revisions.GetValueOrDefault(item.WorkItemId),
-                    MaximumAttempts = maximumAttempts.GetValueOrDefault(stage.StageKey),
+                    MaximumAttempts = maximumAttempts.GetValueOrDefault(WorkOrchestrator.PolicyKey(stage.StageKey)),
                     LatestOutcome = ReadLatestOutcome(stage, latest.GetValueOrDefault(stage.Id))
                 }).ToList(),
                 item.UpdatedAt)).ToList());

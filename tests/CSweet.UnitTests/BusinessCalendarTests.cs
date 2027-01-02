@@ -156,6 +156,56 @@ public sealed class BusinessCalendarTests
         Assert.Equal(new DateTimeOffset(2026, 11, 1, 8, 30, 0, TimeSpan.Zero), CalendarRecurrenceEngine.ToInstant(new(2026, 11, 1, 1, 30, 0), "America/Los_Angeles"));
     }
 
+    [Theory, Trait("Category","AgentHarness")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task O4_missed_period_and_two_late_wakes_retain_distinct_assignments(bool alternate)
+    {
+        await using var f = await Fixture.Create();
+        var start = f.Start.AddMonths(1);
+        var command = new CreateCalendarEventRequest(Event(start) with {
+            Title = "Reconcile the previous period", Recurrence = new("Monthly",Count:2),
+            Work = new("Instructions", f.Owner, "Return a separate report for this period.")
+        }, "monthly-report");
+        async Task<Guid> Schedule(bool substitute)
+        {
+            var runtime = new AgentTestRuntime().RegisterCapability<CreateCalendarEventRequest,CalendarEventView>(
+                CalendarCapabilities.Schedule,(request,token) => f.Service.CreateAsync(f.Org,f.Actor,request,token));
+            var host = new AgentTestHost(new Scheduler(substitute ? "operations.peer" : "operations.scheduler"),runtime);
+            var result = await host.ExecuteCapabilityAsync("schedule",command);
+            Assert.True(result.Succeeded,result.Error);
+            return result.Value!.Value.Deserialize<CalendarEventView>(JsonSerializerOptions.Web)!.Id;
+        }
+        var series = await Schedule(alternate);
+        await f.Service.DispatchDueAsync(default);
+        Assert.Empty(await f.Db.CoreWorkTasks.ToArrayAsync());
+        f.Clock.Now = new DateTimeOffset(start.AddMonths(1), TimeSpan.Zero);
+        Guid[]? first = null;
+        for (int i = 0; i < 3; i++)
+        {
+            f.Db.ChangeTracker.Clear();
+            if (i > 0) Assert.Equal(series,await Schedule(i == 1 ? !alternate : alternate));
+            var service = new BusinessCalendarService(f.Db,f.Clock,new EmployeeHierarchyAccessService(f.Db),
+                new WorkItemMutationEngine(f.Db,f.Clock));
+            await service.DispatchDueAsync(default);
+            var records = await f.Db.Set<BusinessCalendarDispatch>().AsNoTracking().Where(d => d.EventId == series && d.Kind == "work")
+                .OrderBy(d => d.OccurrenceLocal).ToArrayAsync();
+            Assert.Equal([start,start.AddMonths(1)],records.Select(d => d.OccurrenceLocal));
+            Assert.All(records, d => Assert.Equal("Delivered",d.Status));
+            var tasks = await f.Db.CoreWorkTasks.AsNoTracking().ToArrayAsync();
+            Assert.Equal(2,tasks.Length);
+            foreach (var record in records)
+            {
+                var task = Assert.Single(tasks,t => t.Id == record.WorkItemId);
+                Assert.Equal($"calendar:{series:N}:{record.OccurrenceLocal.Ticks}:work",task.CreationIdempotencyKey);
+            }
+            var ids = records.SelectMany(d => new[] { d.Id, d.WorkItemId!.Value }).ToArray();
+            Assert.Equal(4,ids.Distinct().Count());
+            first ??= ids;
+            Assert.Equal(first,ids);
+        }
+    }
+
     [Fact]
     public async Task OwnershipViewerAndBusinessBoundariesAreEnforced()
     {
