@@ -7,6 +7,31 @@ evidence on #44. Keep blocked operations out of delivery totals.
 
 ### January 2 follow-up
 
+**19:49 UTC.** The original hold was unchanged. Five reviews waited
+for Office capacity. Startup and cleanup continued on the old Debug
+build. Recheck admission after the operator’s next Visual Studio launch.
+The [archive rejection tests](orchestration-tracker.md#january-2--evidence-rejected-before-storage)
+preserve a diagnostic for future rejected output. There is no authority
+to repeat the original launch or infer its verdict.
+
+**19:23 UTC.** The original investigation reminder was blocked after the
+Producer assigned itself work with no supported correlation. The
+[recovery tests](orchestration-tracker.md#january-2--missing-result-and-investigation)
+used a synthetic decision and reminder. They do not establish delivery to
+the live owner. A report would still leave the missing measurement unresolved.
+
+**18:58 UTC.** One further authorized Board retry produced one worker lease,
+one preflight revision, one launch claim and a blocked outcome. Rohan tested
+Adrian’s candidate himself. No retained result confirms both shifts in a
+single session. Record this as a recovery failure and keep #44 open.
+
+**19:00 UTC.** Direction `ea17ccf3` assigned investigation to the Producer.
+The next call queued 32.16 seconds after the claim, before the full
+35-second allowance elapsed. The archive is unconfirmed and the exit reason unknown. A
+separate synthetic test stalled Chromium during capture after a successful
+observation. QA retained that observation for diagnosis and kept the owner
+hold. This test demonstrates the recovery behavior for future runs only.
+
 **18:16 UTC.** [The returned stage ran once](../../run-reviews/glimmer-games-glimmer-blocks-d712e838-2027-01-01.md#independent-measurement-on-january-2-utc).
 The assigned independent reviewer operated the browser. A faulty wait and
 an unenforced shorter time limit prevented qualification. A corrected draft
@@ -64,6 +89,31 @@ and retained a reported product failure for engineering. The uncertainty control
 Producer wake tests were scripted. At that observation #44 was on specialist rework.
 
 ## January 2 package rerun
+
+With QA 5.20.13 and Producer 6.50.10, `combined513` passed all 113
+cases in 6 m 59 s. G4 passed 29 in 118.23 s summed, S4 ten in 59.82 s,
+R4 two in 0.17 s, C4 eight in 17.97 s and X4 twelve in 58.83 s.
+The other 52 included 36 review cases, seven software report cases
+and nine development investigations. `both513replay` reproduced both
+Glimmer cases with all five recorded calls, without new inference.
+These overlap the earlier runs. No business work was dispatched.
+
+[Headquarters #221](https://github.com/CrosswiredStudios/C-Sweet/pull/221)
+adds `G4_interrupted_capture_returns_one_report_to_the_decision_owner`.
+The first fixture omitted the Producer’s ticket read. After adding the
+read and the accepted scope, `joined513b` passed in 13.58 s. The QA
+callback held after a simulated capture failure. Two reconciliation passes
+retained one attempt and no validation. Producer read the retained outcome,
+reported to the decision owner and ignored a duplicate wake on a fresh host.
+The investigation decision and judgment were scripted. `broader513` passed
+all 65 cases, 37 review journeys including this case and 28 earlier G4 cases.
+
+`combined512` loaded Producer 6.50.10 and QA 5.20.12. Summed times
+for the repeated cases were G4 28 in 140.60 s, S4 ten in 60.95 s,
+R4 two in 0.39 s, C4 eight in 20.48 s and X4 twelve in 67.82 s.
+The same run passed seven software report cases in 34.40 s and nine
+peer investigations in 66.68 s. Strict replay passed twice with the
+recorded responses and no new model calls.
 
 The later `multi511` rebuild confirmed QA 5.20.11 in the workflow
 output directory. All 60 cases using that suite passed. Summed case

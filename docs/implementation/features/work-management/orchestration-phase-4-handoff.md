@@ -14,7 +14,7 @@ Read AGENTS.md and docs/implementation/features/work-management/orchestration-ph
 first. Follow the four linked plans, tracker and run reviews. If this file is absent locally,
 read it from origin/main without switching branches or modifying the running checkout.
 
-January 2 after 18:16 UTC. Gabriel updated while idle to Producer 6.50.9. The
+January 2 after 20:16 UTC. Gabriel updated while idle to Producer 6.50.9. The
 scheduled wake produced one replacement request. Marcus approved Rohan testing
 Adrian’s unchanged implementation under decision 52c303a3 revision 2. The
 earlier operator restriction was superseded. Installed Agents confirmed
@@ -24,6 +24,25 @@ the wall shift but missed floor rotation. The script exceeded 35 seconds.
 QA blocked and saved a correction. Marcus requested capacity under 11ffeb37
 revision 2. Do not treat that request as another authorized run.
 Three preceding QA starts failed to allocate VM memory on OmniBook.
+The unrelated attention task later reached a placement refusal and a
+separate 4 GiB allocation failure at 18:41. After the owner separately
+authorized one further bounded run, Installed Agents confirmed QA 5.20.11.
+The original card Retry at 18:52 produced one QA lease at 18:54.
+Preflight revised the draft. The one authorized launch at 18:57 consumed
+the allowance. No archive was confirmed. The stage blocked at 18:58.
+Decision ea17ccf3 revision 2 directed Gabriel to investigate. Reconcile
+request f4fdf07e before any further testing. Do not retry the card again.
+Gabriel recorded the missing result and then rejected his own investigation
+reminder cd898a51. Producer 6.50.10 can reconcile it on a scheduled review.
+Check installed versions and current authority before any idle update. Look
+for one report to the decision owner and one wait on the original reminder.
+The suspected validator fault is unproven. No browser allowance remains.
+At 19:49 five background reviews waited for Office capacity. Gabriel’s
+review cycled through startup and cleanup. Headquarters #219 requires
+an operator rebuild and Visual Studio launch at a safe break. Leave
+Debug alone. A new build cannot replace missing browser evidence.
+The 20:16 UTC recheck found #44 unchanged at revision 38. Installed
+Agents displayed Producer 6.50.9 and QA 5.20.11. No new update applied.
 
 Start with read-only checks. Identify the active build, installed versions, original work IDs,
 current leases and latest accepted results. Compare with main, including c095733f and 2a69f493.
@@ -65,6 +84,10 @@ remains blocked and the next safe action. Keep Phase 5 on hold until Phase 4 qua
 
 | Component | Verified source | Deployment boundary |
 |---|---|---|
+| Rejected browser evidence | [QA 5.20.13](https://github.com/CrosswiredStudios/CSweet.Agent.QA.VideoGame/pull/43) | [Released](https://github.com/CrosswiredStudios/CSweet.Agent.QA.VideoGame/actions/runs/53350446389). Classifies a new failed archive or report. No retroactive diagnosis. |
+| Investigation | [Producer 6.50.10](https://github.com/CrosswiredStudios/CSweet.Agent.Producer.VideoGame/pull/48) | [Released](https://github.com/CrosswiredStudios/CSweet.Agent.Producer.VideoGame/actions/runs/53347650666). The incident occurred on 6.50.9. Reconciliation cannot launch the browser or resolve #44. |
+| Interrupted capture | [QA 5.20.12](https://github.com/CrosswiredStudios/CSweet.Agent.QA.VideoGame/pull/42) | [Released](https://github.com/CrosswiredStudios/CSweet.Agent.QA.VideoGame/actions/runs/53344738576) after the hold. Rohan ran 5.20.11. The diagnostics cannot restore the lost result or grant another run. |
+| Office startup | [Headquarters #219](https://github.com/CrosswiredStudios/C-Sweet/pull/219) | Applies on a future Visual Studio launch. An admission wait and a Hyper-V allocation failure are distinct. |
 | Returned QA retry | [QA 5.20.11](https://github.com/CrosswiredStudios/CSweet.Agent.QA.VideoGame/pull/41) | [Time and draft checks](orchestration-tracker.md#january-2--returned-review-deadline). Verify installed version and approval before any further measurement. |
 | Historical journal | [QA 5.20.10](https://github.com/CrosswiredStudios/CSweet.Agent.QA.VideoGame/pull/40) | [Cross-revision check](orchestration-tracker.md#january-2--returned-review-across-revisions). Preserve the original evidence on assignment 1. |
 | Review conditions | [SDK 5.85.1](https://github.com/CrosswiredStudios/CSweet.Agent.Sdk/pull/49), [Producer 6.50.9](https://github.com/CrosswiredStudios/CSweet.Agent.Producer.VideoGame/pull/47), [QA 5.20.9](https://github.com/CrosswiredStudios/CSweet.Agent.QA.VideoGame/pull/39) | [Current review](orchestration-tracker.md#january-2--reconsidering-a-review-condition). A management decision permits measurement only. |
@@ -98,7 +121,8 @@ Keep those pins out of the Glimmer baseline.
   The [later idle updates](../../run-reviews/glimmer-games-glimmer-blocks-d712e838-2027-01-01.md#idle-updates-and-runner-decision-january-2-utc)
   preserved the original integration. [QA 5.20.8](https://github.com/CrosswiredStudios/CSweet.Agent.QA.VideoGame/pull/38)
   can reconcile a future claimed launch. It cannot reconstruct an older missing receipt.
-  The original stage measured four runs. The returned stage consumed the fifth.
+  The original stage measured four runs. The returned stage consumed the fifth
+  and the separately approved retry claimed the sixth without a confirmed result.
   Read the [reconsideration](../../run-reviews/glimmer-games-glimmer-blocks-d712e838-2027-01-01.md#reconsidering-the-extra-operator-on-january-2-utc)
   and [local startup failures](../../run-reviews/glimmer-games-glimmer-blocks-d712e838-2027-01-01.md#historical-browser-budget-and-office-memory-on-january-2-utc).
   Check decision `52c303a3-74e3-4a0e-9239-c59a238c044a` and the current stage.

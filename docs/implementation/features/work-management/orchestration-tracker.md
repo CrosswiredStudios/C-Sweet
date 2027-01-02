@@ -14,9 +14,168 @@ dispatched the original candidate to Rohan on QA 5.20.10. He leased it and
 The wall shift was visible. A faulty wait missed floor contact and the
 script exceeded its approved duration. The verdict blocked at 18:14 UTC.
 Marcus requested additional capacity without relaxing either criterion.
+The owner authorized one further run. Rohan on QA 5.20.11 claimed it at
+18:57 after revising the draft. At 18:58 the stage blocked again with
+no confirmed archive. Reconcile the spent launch. No test allowance remains.
 #45 and #47 are pending.
+The 19:49 and 20:16 board reads showed both Ready, with execution still pending.
+Gabriel’s review was waiting on Office capacity. The original investigation
+assignment and manager review still needed attention.
 No Debug restart or stored-state edit. Keep Phase 5
 closed pending original-ticket recovery and independent qualification.
+
+### January 2 · Evidence rejected before storage
+
+The [bounded retry timeline](../../run-reviews/glimmer-games-glimmer-blocks-d712e838-2027-01-01.md#bounded-retry-on-january-2-utc)
+shows the next model call queued around 32.16 seconds after the claim.
+This weighs against the full 35-second deadline. The original cause is
+unknown. Three additional synthetic controls lost the diagnostic on
+5.20.12 behavior in `q513red`. The launch remained spent.
+
+[QA 5.20.13](https://github.com/CrosswiredStudios/CSweet.Agent.QA.VideoGame/pull/43)
+merged at `009ca419` and [released](https://github.com/CrosswiredStudios/CSweet.Agent.QA.VideoGame/actions/runs/53350446389).
+`LocalQaBrowser.PackEvidence` enforces the same 4 MiB ceiling and refuses
+links. `GameQaInteractionTesting.FinishLocalAsync` distinguishes unreadable
+new archives, malformed reports and failed validation. Stored evidence
+replay and journal write failures keep their previous recovery paths.
+The four new scripted cases of `Reconsidered_review_reuses_only_the_unused_run`
+verified the reason on both hosts, one spent launch, no verdict and no
+credit for a different request. `q513full` passed 326 with 16 skips.
+`q513live` passed 35/35, including all 28 returned-review cases, two
+process checks and five live Glimmer 1.5 cases on synthetic inputs. These
+covered preflight revision, missing proof, smoke reuse and independent
+audit. Tool choices and the interrupted launches in the new cases were
+scripted. Self-test, NuGet version and Linux bundle passed with the
+existing NU5104 warning. This release did not run the original ticket.
+
+### January 2 · Missing result and investigation
+
+[Producer 6.50.10](https://github.com/CrosswiredStudios/CSweet.Agent.Producer.VideoGame/pull/48)
+merged at `31829334` and [released](https://github.com/CrosswiredStudios/CSweet.Agent.Producer.VideoGame/actions/runs/53347650666).
+On #44 the generic decision tools let Gabriel create a reminder he could
+not process. `ReportProcessingStopAsync` now handles an empty, owner-required
+QA processing stop. It checks the current decision, owner, assignment and
+attempt before acting. The model assesses the evidence and direction. A
+direct report uses a stable key. `ResumeLegacyTrackingAsync` can reconcile
+the linked reminder on upgrade. It cannot spend a QA attempt.
+
+The first reassignment control exposed a stale cached assessment on
+redelivery. The saved assessment now records installation and assignment
+revision. `p510bfull` passed 790 with nine skips. Self-test, NuGet version
+and Linux bundle passed. `p510b` passed all 18 cases. Eight scripted
+`Missing_result_returns_to_its_decision_owner_once` cases include a fresh
+host finding a consumed decision on configuration review, one dispatch and
+one deferred reminder. Revocation, a different assignee, missing authority
+and a changed attempt prevented dispatch. Eight more scripted cases covered
+review conditions. With synthetic inputs Glimmer 1.5 made five judgments
+in two live cases. `Live_processing_report_challenges_an_unverified_validator_fault`
+reported the missing receipt and respected a pause (6.47 s).
+`Live_check_the_basis_for_a_second_operator` challenged an unsupported
+condition and preserved explicit separation and a pause (24.03 s).
+
+The local Producer test and publish directories initially used the sibling
+contracts build. It had the same version and source revision but a different
+binary hash. The release workflow already disables both sibling references.
+With `UseLocalCSweetAgentSdk=false` and
+`UseLocalCSweetWorkManagementContracts=false`, `p510pkg` passed 790 with
+nine skips. `p510pkglive` passed all 18 including both live cases. The
+repeat self-test, pack and Linux bundle check passed. SHA-256 matched the
+NuGet entries for SDK 5.85.1 (`719A5E14EF42`) and work contracts 5.36.0
+(`F9FFCD0929F4`) in both agents’ test and Linux publish directories and in
+the Headquarters workflow output.
+
+[Headquarters #221](https://github.com/CrosswiredStudios/C-Sweet/pull/221)
+passes the QA callback’s actual blocked result through Headquarters
+to Producer after two reconciliations. The new AgentHarness test requires
+the assigned lease, one stopped attempt, no validation, one report to
+the decision owner and no second judgment on duplicate delivery.
+[The combined run](orchestration-phase-4-review.md#january-2-package-rerun)
+passed 113 cases and both strict replays on the latest packages.
+The [GitHub harness](https://github.com/CrosswiredStudios/C-Sweet/actions/runs/53348982382)
+confirmed the new case in 14 s. It passed 518 workflow cases, 194 ownership
+and runtime cases and 648 document cases, with 14, one and 11 skips
+respectively. The macOS check passed. Merge `b1f221fa`.
+
+### January 2 · Strict recovery replay
+
+[Headquarters #220](https://github.com/CrosswiredStudios/C-Sweet/pull/220)
+uses the existing synthetic employee allocator and a fixed provider profile
+for captured QA coordination. On fresh databases the strict replay first
+refused a different provider ID (`g4512replay`) and then a swapped list
+of investigators (`g4512breplay`). The same index could name a different
+employee. Scripted controls still vary employee IDs. Production discovery
+and exact request, binding and response checks are unchanged.
+The [GitHub run](https://github.com/CrosswiredStudios/C-Sweet/actions/runs/53345772092)
+passed 517 journeys, 194 ownership and runtime cases and 648 document
+cases, with 14, one and 11 skips respectively. Merge `a84e7dc2`.
+
+`g4512` passed three live cases. With QA 5.20.12 `multi512` passed all
+60 G4, S4, R4, C4 and X4 controls. `g4512b` passed both live interaction
+cases. On the final fixture `g4512creplay` consumed those same five
+Glimmer exchanges without inference. Both tests passed. The authorized case
+issued one QA lease and the missing allowance case held despite positive
+advice. No captured response explains the earlier `g4511b` miss.
+
+With Producer 6.50.10 and QA 5.20.12 loaded together, `combined512`
+passed 76/76. These include the same 60 group cases, seven software QA
+lease controls and nine stopped development investigations. `both512replay`
+passed both strict replays using the same five responses.
+
+In `alt512`, Glimmer passed both software permission cases, the original
+independent reviewer handoff and the sandbox renewal receipt case with
+game and software QA. The fifth test failed before inference because
+the offline Office image was absent. The supported `CSWEET_G4_BROWSER`
+path passed `Live_G4_independent_source_measurement` in `source512`.
+Local Chromium observed the fixture, QA reported the result, and the
+original technical reviewer claimed one measurement after redelivery.
+This does not verify the absent Office image or a deployed provider.
+
+### January 2 · Interrupted bounded review
+
+[QA 5.20.12](https://github.com/CrosswiredStudios/CSweet.Agent.QA.VideoGame/pull/42)
+merged at `c3832e4` and [released](https://github.com/CrosswiredStudios/CSweet.Agent.QA.VideoGame/actions/runs/53344738576).
+Rohan was still on 5.20.11 during the incident. `LocalQaBrowser.RunBoundedAsync`
+keeps the process limit. The script receives `remainingMs()` after startup and
+a four-second reserve for capture. `GameQaInteractionTesting.CompleteLocalAsync`
+saves a deadline or exit diagnostic and matching partial observations on the
+incomplete launch. The owner hold ends the turn. A partial check cannot
+validate a criterion, produce an archive or replenish capacity.
+
+The first new tests exposed an allowlist omission in the Chromium fixture
+and repeated report corrections masking the owner hold. The first full run
+also caught an outdated runner signature assertion. After correction,
+`qa512full2` passed 322 with 16 skips. Self-test, package version and Linux
+bundle verified with the existing NU5104 warning. `qa512c` passed 31/31.
+The 24 `Reconsidered_review_reuses_only_the_unused_run` cases include
+fresh-host redelivery after interrupted capture, mismatched request data
+and another eligible reviewer. Two process tests include a real synthetic
+Chromium screenshot stall at a ten-second limit. Five live Glimmer 1.5
+cases include `Live_reconsidered_review_revises_a_late_process_timer_before_claim`
+(24.95 seconds). Glimmer requested revision before launch, allowed the
+replacement and audited its one measurement. Draft scripts, tool choices
+and approvals were fixtures. No business retry or acceptance followed.
+
+### January 2 · Office startup admission
+
+[Headquarters #219](https://github.com/CrosswiredStudios/C-Sweet/pull/219)
+separates Office placement from startup. On OmniBook a full Office
+caused repeated Starting, Stopping and Queued events for the same pending
+attention task. `FleetAgentWorkloadRunner.StartWhenReadyAsync` checks
+capacity before `AgentRuntimeManager` saves a broker token and start.
+The unchanged wait retains the same queue record. Post-submission
+failures still require shutdown confirmation. The later actual Hyper-V
+memory refusal is a separate resource limit. This change does not supply
+additional memory or authorize another QA attempt.
+
+Merged at `0a425354`. The [harness](https://github.com/CrosswiredStudios/C-Sweet/actions/runs/53341061181)
+required one `Fleet_without_a_slot_preserves_one_queue_record_across_restarts`,
+four `Coordination_handoff_claims_the_released_slot_before_routine_reviews`
+and three `FailedStartupRetainsSlotUntilEveryFleetAttemptIsStopped` cases.
+All eight ran. The ownership suite passed 194 with one skip and document
+tests passed 648 with 11 skips. [Memory and runtime](https://github.com/CrosswiredStudios/C-Sweet/actions/runs/53341079272),
+macOS, Linux image and reviewed remote MCP workflows passed. An isolated
+local Headquarters compile had exceeded its heap limit. The active Debug
+instance was left running on the preceding build.
 
 ### January 2 · Returned review deadline
 
