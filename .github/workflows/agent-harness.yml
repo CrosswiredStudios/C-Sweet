@@ -121,6 +121,7 @@ jobs:
               Assert-ExecutedCases game G4_restored_worker_returns_one_measurement_to_the_original_review 2
               Assert-ExecutedCases game G4_decided_consultation_keeps_repository_work_on_its_assignment 7
               Assert-ExecutedCases game G4_browser_gap_keeps_the_original_QA_stage_and_run_allowance 9
+              Assert-ExecutedCases game G4_authorized_card_retry_retains_one_blocked_outcome_and_one_QA_lease 2
           }
       - name: Stop the disposable database
         if: always() && env.HARNESS_DATABASE_ID != ''

@@ -27,6 +27,12 @@ public sealed partial class FreshTeamSprintJourneyTests
     public Task G4_browser_gap_keeps_the_original_QA_stage_and_run_allowance(string scenario, bool alternateAuthor) =>
         ReplayLaunchGapAsync(scenario, false, alternateAuthor: alternateAuthor);
 
+    [Theory, Trait("Category", "AgentHarness")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task G4_authorized_card_retry_retains_one_blocked_outcome_and_one_QA_lease(bool alternateAuthor) =>
+        ReplayLaunchGapAsync("interaction-legacy", false, alternateAuthor: alternateAuthor, humanRetry: true);
+
     [NeonCascadeLiveFact, Trait("Category", "AgentHarness"), Trait("Category", "LiveModel")]
     public Task Live_G4_reassess_the_runner_before_an_independent_interaction_retest() =>
         ReplayLaunchGapAsync("interaction-restart", true);
@@ -139,7 +145,8 @@ public sealed partial class FreshTeamSprintJourneyTests
     public Task Live_second_checkout_stop_requires_ticket_scope_and_one_final_lease() =>
         ReplayLaunchGapAsync("final-restart", true);
 
-    private async Task ReplayLaunchGapAsync(string scenario, bool live, bool verifySource = false, bool alternateAuthor = false)
+    private async Task ReplayLaunchGapAsync(string scenario, bool live, bool verifySource = false, bool alternateAuthor = false,
+        bool humanRetry = false)
     {
         var model = new FirstSprintModel(false);
         await using var platform = new FreshTeamSprintPlatform(useSoftwareDeveloper: alternateAuthor);
@@ -687,18 +694,34 @@ public sealed partial class FreshTeamSprintJourneyTests
             c => c.WorkContext?.DecisionId == request.Id);
         Assert.Equal(asked ? 2 : 1, await platform.Db.WorkstreamDecisions.CountAsync());
         Assert.Equal((final || measurement) && investigate ? 1 : 0, team.ReopenedTrackers);
+        if (humanRetry)
+        {
+            // The old QA report has no capacity receipt. Neither advice nor replay can grant another run.
+            Assert.False(await platform.Db.WorkOrchestrationEvents.AnyAsync(e => e.EventType == "stage.retry.requested"));
+            Assert.Null(await platform.ClaimAsync(platform.Quality));
+            await platform.RetryBlockedCardAsPersonAsync(ticket.Id);
+            // After the card leaves Blocked, a stale wake falls through to normal portfolio review.
+            team.ProducerRuntime.RegisterCapability<ReadPortfolioRequest, PortfolioResponse>(
+                PlatformCapabilities.PortfolioRead, (_, _) => Task.FromResult(new PortfolioResponse([])));
+            await team.StartHostsAsync();
+            await team.DeliverReviewDecisionAsync(notice);
+            await team.DeliverStoppedAsync(wake);
+        }
         var retries = await platform.Db.WorkOrchestrationEvents.Where(e => e.EventType == "stage.retry.requested").ToListAsync();
-        if (scenario is not ("interaction-restart" or "interaction-correction" or "measurement-restored" or "measurement-pause" or "measurement-cancel-last" or "measurement-cancel-committed" or "restart" or "callback" or "final-restart" or "final-event" or "final-reconfirmed"))
+        if (!humanRetry && scenario is not ("interaction-restart" or "interaction-correction" or "measurement-restored" or "measurement-pause" or "measurement-cancel-last" or "measurement-cancel-committed" or "restart" or "callback" or "final-restart" or "final-event" or "final-reconfirmed"))
         {
             Assert.Empty(retries);
             Assert.Null(await platform.ClaimAsync(platform.Quality));
             return;
         }
         Assert.Equal(stage.Id, Assert.Single(retries).StageExecutionId);
-        var consulted = await platform.Db.AgentCoordinationSessions.Include(s => s.Turns)
-            .SingleAsync(s => s.IdempotencyKey == retries.Single().IdempotencyKey);
-        var lastAdvice = consulted.Turns.Where(t => t.SpeakerOrganizationUserId == platform.Victor.OrganizationUserId).MaxBy(t => t.Ordinal)!;
-        Assert.True(WorkRetryTarget.SupportsRetry(JsonSerializer.Deserialize<JsonElement>(lastAdvice.ArtifactPayloadJson!)));
+        if (!humanRetry)
+        {
+            var consulted = await platform.Db.AgentCoordinationSessions.Include(s => s.Turns)
+                .SingleAsync(s => s.IdempotencyKey == retries.Single().IdempotencyKey);
+            var lastAdvice = consulted.Turns.Where(t => t.SpeakerOrganizationUserId == platform.Victor.OrganizationUserId).MaxBy(t => t.Ordinal)!;
+            Assert.True(WorkRetryTarget.SupportsRetry(JsonSerializer.Deserialize<JsonElement>(lastAdvice.ArtifactPayloadJson!)));
+        }
         var claimed = await platform.ClaimAsync(platform.Quality);
         if (claimed is null)
         {
@@ -732,7 +755,22 @@ public sealed partial class FreshTeamSprintJourneyTests
             Assert.Single(trackers, c => c.WorkContext?.DecisionId == request.Id && c.CorrelationId == null);
         }
         Assert.Equal(ticket.AssignmentRevision, assignment.AssignmentRevision);
-        Assert.Contains(assignment.Evidence!, e => e.Kind == "manager-direction" && e.Value.Contains(commit));
+        if (humanRetry)
+        {
+            Assert.Equal(platform.Quality.AgentInstallationId, assignment.AgentInstallationId);
+            Assert.Equal(pinnedPlanningRevision, assignment.PlanningRevision);
+            var prior = Assert.Single(assignment.PriorOutcomes!, o => o.StageExecutionId == stage.Id);
+            Assert.Equal(verdict.AttemptId, prior.AttemptId);
+            Assert.Equal(WorkExecutionDispositions.Blocked, prior.Disposition);
+            Assert.Equal(commit, Assert.Single(prior.Evidence, e => e.Kind == "commit").Value);
+            await team.StartHostsAsync();
+            await team.DeliverReviewDecisionAsync(notice);
+            await team.DeliverStoppedAsync(wake);
+            Assert.Equal(2, await platform.Db.WorkExecutionAttempts.CountAsync(a => a.StageExecutionId == stage.Id));
+            Assert.Equal(retries.Single().Id, (await platform.Db.WorkOrchestrationEvents.AsNoTracking()
+                .SingleAsync(e => e.EventType == "stage.retry.requested")).Id);
+        }
+        else Assert.Contains(assignment.Evidence!, e => e.Kind == "manager-direction" && e.Value.Contains(commit));
         if (verifySource)
         {
             var current = await producer.Platform.Work.ReadItemAsync(new(platform.Board, ticket.Id));
