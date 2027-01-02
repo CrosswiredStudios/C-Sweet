@@ -273,15 +273,26 @@ public sealed class InfrastructurePlatformCapabilityHandler(
         var now = DateTimeOffset.UtcNow;
         if (!request.Force && stored.NextReconciliationAt > now)
             throw new InvalidOperationException("The deterministic weekly reconciliation is not due yet.");
+        var drift = new List<string>();
+        var actions = new List<string>();
+        if (stored.ObservedStateRevisionId is null)
+        {
+            drift.Add("Observed provider state has not been recorded.");
+            actions.Add("Run manifest-declared provider reads and persist observed state.");
+        }
+        // A prior environment snapshot cannot resolve an individual operation. Include stopped
+        // proposals too. Loss of execution authority does not erase a possible external effect.
+        foreach (var key in await PendingReceiptsAsync(organizationId, installationId, environment.Id, token))
+        {
+            drift.Add($"Provider confirmation outstanding for operation {key}.");
+            actions.Add($"Ask the provider account owner for the receipt for {key}. Do not resubmit the operation.");
+        }
         var report = new InfrastructureReconciliationReport(Guid.NewGuid(), request.EnvironmentId,
-            stored.ObservedStateRevisionId is null ? "AttentionRequired" : "Reconciled",
-            stored.ObservedStateRevisionId is null ? ["Observed provider state has not been recorded."] : [],
-            [], stored.ObservedStateRevisionId is null ? ["Run manifest-declared provider reads and persist observed state."] : [],
-            now, now.AddDays(7));
+            actions.Count == 0 ? "Reconciled" : "AttentionRequired", drift, [], actions, now, now.AddDays(7));
         db.PluginOperationalStates.Add(new PluginOperationalState
         {
             Id = report.Id, OrganizationId = organizationId, AgentInstallationId = installationId,
-            Kind = "infrastructure-reconciliation", ExternalKey = $"{request.EnvironmentId:N}:{now:yyyyMMddHHmmss}",
+            Kind = "infrastructure-reconciliation", ExternalKey = $"{request.EnvironmentId:N}:revision:{environment.Revision}",
             PayloadJson = JsonSerializer.Serialize(report, JsonOptions), Revision = 1, CreatedAt = now, UpdatedAt = now
         });
         environment.PayloadJson = JsonSerializer.Serialize(stored with { NextReconciliationAt = report.NextReconciliationAt }, JsonOptions);
@@ -289,6 +300,40 @@ public sealed class InfrastructurePlatformCapabilityHandler(
         environment.UpdatedAt = now;
         await db.SaveChangesAsync(token);
         return report;
+    }
+
+    private async Task<List<string>> PendingReceiptsAsync(Guid organizationId, Guid installationId,
+        Guid environmentId, CancellationToken token)
+    {
+        // Legacy receipts use the same proposal prefix and serialized states. Narrow the text
+        // columns in SQL, then match typed identities before disclosing a correlation to an agent.
+        var environmentKey = environmentId.ToString("D");
+        const int pageSize = 32;
+        var candidates = await (
+            from receipt in db.PluginOperationalStates.AsNoTracking()
+            join proposal in db.ActionProposals.AsNoTracking()
+                on receipt.ExternalKey.Substring(0, 32) equals proposal.Id.ToString().Replace("-", "").ToLower()
+            where receipt.OrganizationId == organizationId && receipt.AgentInstallationId == installationId &&
+                receipt.Kind == "infrastructure-operation-receipt" &&
+                (receipt.PayloadJson.Contains("\"Started\"") || receipt.PayloadJson.Contains("\"ReconciliationRequired\"")) &&
+                proposal.OrganizationId == organizationId && proposal.AgentInstallationId == installationId &&
+                proposal.ActionType == InfrastructureChangeExecutionService.ActionType && proposal.PayloadJson.Contains(environmentKey)
+            orderby receipt.Id
+            select new { receipt.ExternalKey, receipt.PayloadJson, proposal.Id, Envelope = proposal.PayloadJson }
+        ).Take(pageSize).ToListAsync(token);
+        var pending = new List<string>();
+        foreach (var row in candidates)
+        {
+            var operation = JsonSerializer.Deserialize<InfrastructureOperationReceipt>(row.PayloadJson, JsonOptions);
+            if (operation?.Status is not ("Started" or "ReconciliationRequired")) continue;
+            if (operation.ChangeSetId != row.Id || operation.CorrelationId != row.ExternalKey)
+                throw new InvalidOperationException("The operation receipt could not be bound to its original proposal.");
+            if (JsonSerializer.Deserialize<InfrastructureChangeEnvelope>(row.Envelope, JsonOptions)?.Change.EnvironmentId == environmentId)
+                pending.Add(row.ExternalKey);
+        }
+        if (candidates.Count == pageSize && pending.Count == 0)
+            throw new InvalidOperationException("The pending operation review was incomplete. Check the provider records.");
+        return pending;
     }
 
     private async Task<InfrastructureDeploymentContract> PublishDeploymentContractAsync(Guid organizationId,

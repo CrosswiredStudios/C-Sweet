@@ -22,6 +22,9 @@ public sealed class ProviderReceiptRecoveryTests
         protected override async Task<AgentWorkResult> ExecuteCapabilityCoreAsync(AgentCapabilityRequest request,
             AgentRuntimeContext context, CancellationToken token)
         {
+            if (request.Capability == "review")
+                return AgentWorkResult.Success(await context.Platform.Infrastructure.ReconcileAsync(
+                    request.Arguments.Deserialize<InfrastructureReconcileRequest>(Json)!,token));
             var input = request.Arguments.Deserialize<InfrastructureOperationExecuteRequest>(Json)!;
             var receipts = await context.Platform.Infrastructure.ExecuteApprovedChangeAsync(input,token);
             return AgentWorkResult.Success(receipts);
@@ -82,7 +85,11 @@ public sealed class ProviderReceiptRecoveryTests
 
     public static async Task<InfrastructureOperationReceipt> ExerciseRenewalAsync(string fault)
     {
-        var options = new DbContextOptionsBuilder<CSweetDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options;
+        await using var connection = new Microsoft.Data.Sqlite.SqliteConnection("Data Source=:memory:;Foreign Keys=False");
+        await connection.OpenAsync();
+        var options = new DbContextOptionsBuilder<CSweetDbContext>().UseSqlite(connection)
+            .ReplaceService<Microsoft.EntityFrameworkCore.Infrastructure.IModelCustomizer,PluginAccountUpgradeTests.SqliteModelCustomizer>()
+            .AddInterceptors(new SqliteRealtimeSequence()).Options;
         var id = Guid.NewGuid();
         var org = Guid.NewGuid();
         var installation = Guid.NewGuid();
@@ -95,6 +102,7 @@ public sealed class ProviderReceiptRecoveryTests
             digest,change.IdempotencyKey,null,null,false,change,[]);
         await using (var db = new CSweetDbContext(options))
         {
+            await db.Database.EnsureCreatedAsync();
             db.ActionProposals.Add(new() { Id = id,OrganizationId = org,AgentInstallationId = installation,
                 ActionType = envelope.ActionType,PayloadJson = JsonSerializer.Serialize(envelope,Json),
                 Status = ProposalStatus.Approved,RiskClass = "FiscalWrite",CreatedAt = now });
@@ -142,7 +150,12 @@ public sealed class ProviderReceiptRecoveryTests
             await observer.SaveChangesAsync();
         }
         var uncertain = fault is "missing" or "foreign" or "changed" or "revoked" or "lookup-down";
-        if (fault == "late-proof") await Assert.ThrowsAsync<InvalidOperationException>(() => Deliver(true));
+        if (fault == "late-proof")
+        {
+            await Assert.ThrowsAsync<InvalidOperationException>(() => Deliver(true));
+            await ReviewAsync(change.EnvironmentId,true);
+        }
+        if (fault == "crash") await ReviewAsync(change.EnvironmentId,true);
         foreach (var alternate in new[] { true,false })
         {
             if (uncertain)
@@ -162,7 +175,7 @@ public sealed class ProviderReceiptRecoveryTests
                 Assert.Equal(provider.Committed.ReceiptId,proof.ReceiptId);
             }
         }
-        var saved = (await observer.PluginOperationalStates.AsNoTracking().SingleAsync()).PayloadJson;
+        var saved = (await observer.PluginOperationalStates.AsNoTracking().SingleAsync(x => x.Id == record.Id)).PayloadJson;
         Assert.Equal(uncertain ? "ReconciliationRequired" : "Succeeded",JsonSerializer.Deserialize<InfrastructureOperationReceipt>(saved,Json)!.Status);
         Assert.Equal(1,provider.Writes);
         Assert.Equal(fault is "clean" or "revoked" ? 0 : uncertain || fault == "late-proof" ? 2 : 1,provider.Reads);
@@ -184,6 +197,57 @@ public sealed class ProviderReceiptRecoveryTests
         }
         Assert.Equal(new DateOnly(2027,3,1),provider.Until);
         Assert.Single(await observer.BudgetReservations.ToListAsync());
+        await ReviewAsync(Guid.NewGuid(),false);
+        await ReviewAsync(change.EnvironmentId,uncertain);
+        Assert.Equal(1,provider.Writes);
         return JsonSerializer.Deserialize<InfrastructureOperationReceipt>(saved,Json)!;
+
+        async Task ReviewAsync(Guid environmentId, bool pending)
+        {
+            await using var current = new CSweetDbContext(options);
+            var revisit = await current.PluginOperationalStates.AnyAsync(x => x.Id == environmentId);
+            if (!revisit) current.PluginOperationalStates.Add(new() {
+                Id = environmentId, OrganizationId = org, AgentInstallationId = installation,
+                Kind = "infrastructure-environment", ExternalKey = environmentId.ToString("N"),
+                PayloadJson = JsonSerializer.Serialize(new { provider = "sandbox", accountReference = "synthetic",
+                    environment = "test", observedStateRevisionId = Guid.NewGuid() },Json),
+                Revision = 1, CreatedAt = now, UpdatedAt = now });
+            await current.SaveChangesAsync();
+            var agent = new Operator("operations.reviewer");
+            var capability = InfrastructureCapabilityNames.Reconcile;
+            var session = new AgentSession("sandbox",agent.AgentId,installation.ToString(),org.ToString(),"run","tick",
+                new(new HashSet<string>(),new HashSet<string>(),new HashSet<string> { capability },1));
+            var handler = new InfrastructurePlatformCapabilityHandler(current,provider,
+                new InfrastructureChangeExecutionService(current,provider,audit),audit);
+            var runtime = new AgentTestRuntime().RegisterCapability<InfrastructureReconcileRequest,InfrastructureReconciliationReport>(
+                capability, async (r,ct) => {
+                    var call = new RequestCapability { RequestId = Guid.NewGuid().ToString(), Capability = capability,
+                        Payload = JsonPayload.From(r,Json) };
+                    await foreach (var row in handler.HandleAsync(session,call,ct))
+                    {
+                        Assert.True(row.Succeeded,row.Error);
+                        return row.Payload.ToElement().Deserialize<InfrastructureReconciliationReport>(Json)!;
+                    }
+                    throw new InvalidOperationException("Missing report");
+                });
+            var host = new AgentTestHost(agent,runtime,installationId:installation.ToString(),businessId:org.ToString());
+            var response = await host.ExecuteCapabilityAsync("review",new InfrastructureReconcileRequest(environmentId,Force:revisit));
+            Assert.True(response.Succeeded,response.Error);
+            var report = response.Value!.Value.Deserialize<InfrastructureReconciliationReport>(Json)!;
+            Assert.Equal(pending ? "AttentionRequired" : "Reconciled",report.Status);
+            if (pending) Assert.Contains(record.ExternalKey,Assert.Single(report.RequiredActions));
+            else Assert.Empty(report.RequiredActions);
+            await using var check = new CSweetDbContext(options);
+            var stored = await check.PluginOperationalStates.SingleAsync(x=>x.Id == report.Id);
+            Assert.Equal(installation,stored.AgentInstallationId);
+            Assert.Equal(JsonSerializer.Serialize(report,Json),stored.PayloadJson);
+            if (revisit)
+            {
+                var prior = await check.PluginOperationalStates.AsNoTracking().SingleAsync(x =>
+                    x.Id != report.Id && x.Kind == "infrastructure-reconciliation" &&
+                    x.ExternalKey.StartsWith(environmentId.ToString("N") + ":"));
+                Assert.Equal("AttentionRequired",JsonSerializer.Deserialize<InfrastructureReconciliationReport>(prior.PayloadJson,Json)!.Status);
+            }
+        }
     }
 }

@@ -90,6 +90,23 @@ unit and employee cases, including the relational calendar update. Counts overla
 the combined CI build, operator handoff, production upgrade and retained-work checks. Follow the
 [run review](../../run-reviews/glimmer-studios-neon-breakout-49eacb28-2026-12-31.md) before changing a running instance.
 
+### January 1 · Operator reconciliation
+
+On `842ac928`, `final-combined` passed all 73 scripted workflow cases. Extending A4 through the
+operator's `Infrastructure.ReconcileAsync` call then exposed five false successes in nine cases
+(`a4-stale`). A prior observation of the environment had hidden unresolved provider writes.
+The report now presents the exact outstanding operation to its responsible installation and requests
+provider evidence. The operator can read this report even after execution authority is revoked.
+An unrelated environment gets no finding. The lookup reads up to 32 scoped candidates and does not execute.
+
+All nine passed in memory and on SQLite. Rechecking immediately after a crash or late proof then
+reproduced two report-key collisions (`a4-revisit`). Binding each report to the environment revision
+preserved the hold and the later confirmation separately. `a4-resolved` passed 78 targeted cases
+including the nine A4 journeys. `operator-glimmer` passed A4 and G4 in 35 seconds with Glimmer 1.5
+(`journey/live-a4-02` for the two receipt judgments). A scripted operator received the persisted
+request through a fresh host. The independent reviewers used live inference. An actual supplier reply,
+a deployed provider with receipt lookup, and recovery of the user's live work remain unverified.
+
 **Glimmer MVP scope.** On January 1 the user requested continued work toward Phase 3.
 Develop with Glimmer in isolated fixtures. Keep deployment and live company recovery separate from qualification.
 The [plan](orchestration-extensibility-plan.md), [scenario matrix](orchestration-extensibility-tests.md),
