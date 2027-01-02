@@ -44,9 +44,51 @@ live case. `dotnet test tests/CSweet.UnitTests -c Release` filtered to WorkDispa
 WorkOrchestrationRetryTests passed 204 (`g4-unit`). BusinessCalendarTests and WorkOrchestrationRetryTests passed 37
 (`o4-green`). Counts overlap. Producer passed 770 with seven optional skips and self-test.
 
-Next verify the paired Headquarters CI results, provider receipt reconciliation (A4), partial and incomplete
-publication (S4), reconnect projections (P4), calendar report completion, additional interruption boundaries
-and retained Office recovery. No phase exit or production recovery is claimed.
+### January 1 · Recovery review, second build
+
+[Headquarters PR 203](https://github.com/CrosswiredStudios/C-Sweet/pull/203) with the same Producer release.
+The first Linux harness at `87bfe2f3` rejected an existing manager diagnostic after three automatic timeouts.
+`Repeated_unnamed_timeout_gets_one_manager_diagnosis_on_original_assignment` now checks both the independent
+manager's single diagnosis of a verified timeout and refusal of another grant under a different key.
+The timeout suite passed six cases. The original automatic budget still applies to assignees.
+
+* S4 · `S4_lost_group_acknowledgment_preserves_published_keys_and_leases_only_missing_work` interrupted
+  publication after 1, 2 and all 6 committed keys in two teams. A fresh host replayed the original delivery.
+  One accepted amendment, one identity per key, preserved earlier assignments and one worker pickup.
+  Losing the last response and discovering a later omission are different cases. Keep the earlier reviewed
+  correction journeys for omissions and independently check competing writers during further amendments.
+* P4 · `P4_remote_resolution_reconnects_activity_and_card_without_repeating_work` passed two SQLite cases.
+  A scripted employee deferred against a pending request. Another context resolved the wait. The card and
+  activity converged without the event, then a fresh employee host completed the original item. A stale wake
+  made no third callback. This checks the activity service, not a browser session.
+* O4 · The first attempt at employee pickup exposed an unsupported in-memory database update. Both cases in
+  `o4-sql` now run the relational claim, SDK employee callback and completion. Independent ledger entries
+  matched both work IDs and monthly deadlines. Reverse delivery and two additional cycles produced two
+  completed cards and exactly two scripted reports. No financial provider was called.
+* A4 · `A4_renewal_reconciles_exact_provider_commit_or_holds` passed nine sandbox cases. Clean, lost response,
+  crash and late proof retained one confirmed receipt. Missing, changed or foreign proof, revoked authority
+  and lookup outage produced no additional write. The ledger advanced one month once in each case.
+  Reuse with a different approved payload was denied. Headquarters owns the binding and durable hold.
+  Only gateways implementing `IInfrastructureOperationReceipts` can reconcile automatically. The existing
+  manifest gateway cannot look up a committed operation and remains on hold for an ambiguous outcome.
+* Live · `live-a4-g4` passed both cases in 26 seconds with Glimmer 1.5. In
+  `Live_A4_reconcile_or_return_to_the_responsible_operator` the game QA reviewer accepted the confirmed
+  date and software QA returned findings for the unproved date. Source records came from the synthetic
+  provider journey. A responsible installation was recorded. Direct delivery and acknowledgment of a
+  help request remain unverified. The G4 team repeated the original measurement recovery on this build.
+  Agent prompts and replies for A4 are under `journey/live-a4-01`. The provider and operator were scripted.
+* Office · [PR 28](https://github.com/CrosswiredStudios/CSweet.Office/pull/28) merged as `4c3470e`.
+  Stop replay now isolates the time allowance of each outstanding cleanup and prevents overlapping passes.
+  `StopReplay_InterruptedCreationCannotStarveCancelledRuntime` covers two provider identities. Targeted tests
+  passed 18 cases. The isolated output path broke repository discovery for 27 installer tests. All 327
+  passed in the normal Windows build location (`office/local-all.trx`). The independent build passed.
+  Office 0.20.9 is source only. Do not infer a live stop from elapsed time, heartbeat or capacity.
+
+Evidence is under the same Phase 4 root. `journey/phase4-replay.trx` passed 67 scripted journeys before the
+diagnostic adjustment. `journey/timeouts.trx` passed six afterward. `journey/final78.trx` covers 78 targeted
+unit and employee cases, including the relational calendar update. Counts overlap. Keep the gate open for
+the combined CI build, operator handoff, production upgrade and retained-work checks. Follow the
+[run review](../../run-reviews/glimmer-studios-neon-breakout-49eacb28-2026-12-31.md) before changing a running instance.
 
 **Glimmer MVP scope.** On January 1 the user requested continued work toward Phase 3.
 Develop with Glimmer in isolated fixtures. Keep deployment and live company recovery separate from qualification.

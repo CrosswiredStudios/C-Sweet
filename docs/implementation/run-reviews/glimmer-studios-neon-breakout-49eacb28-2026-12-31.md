@@ -57,3 +57,20 @@ At 22:17 UTC all eight Headquarters PR checks had passed and the merge
 was on main. The live instance still had seven unconfirmed stops, a
 current heartbeat and no newer assignment. The original verification
 stage had no new lease. No operator retry was submitted.
+
+## Phase 4 observation on January 1 at 20:15 Pacific
+
+The read-only Headquarters check showed seven runtimes still stopping. The Office heartbeat was three
+seconds old. The most recent node assignment was at 11:30 Pacific. Ticket 8 still held its original
+`review-verification` stage. Earlier inspection found three failed assignments without an instance ID
+and four cancelled assignments with an instance ID, all without a confirmed stop. No runtime was cleared.
+
+[Office PR 28](https://github.com/CrosswiredStudios/CSweet.Office/pull/28) addresses a reproduced risk that
+slow cleanup can starve later journal entries. The local service account's journal was unavailable for
+inspection. The cause on this machine remains unconfirmed. Synthetic Glimmer recovery established one
+lease on a retained publication after restoration. It did not release an Office slot on this instance.
+
+Verify the installed provider's stop evidence through the Office administrator before retiring any runtime.
+After a supported upgrade, check the original assignment, remaining budget, provider acknowledgment and
+single QA pickup through another reconciliation cycle. Record any installation or operator intervention
+separately. No business, ticket, grant, release installation or running service was changed during this check.
