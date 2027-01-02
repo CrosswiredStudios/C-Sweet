@@ -18,6 +18,8 @@ internal sealed record ProtectedOwnerRegistration(OwnerRegistration Registration
 public sealed class ConnectionServiceOwnerGateway(IHttpClientFactory clients, IDataProtectionProvider protection,
     IOptions<ConnectionServiceOwnerOptions> ownerOptions, ConnectionServiceSelectionStore selections)
 {
+    // The installation has one owner registration shared by all request scopes.
+    private static readonly SemaphoreSlim Preparation = new(1, 1);
     private readonly IDataProtector protector = protection.CreateProtector("CSweet.ConnectionService.Owner.v1");
     private string FilePath => Path.IsPathFullyQualified(ownerOptions.Value.RegistrationPath) ? ownerOptions.Value.RegistrationPath : throw new InvalidOperationException("Configure a separate protected owner registration path before owner setup.");
     public async Task<OwnerBootstrapDetails> Prepare(Guid actor, CancellationToken ct)
@@ -25,13 +27,20 @@ public sealed class ConnectionServiceOwnerGateway(IHttpClientFactory clients, ID
         var choice = selections.Current();
         if (choice.Mode != "SelfHosted" || actor == Guid.Empty) throw new InvalidOperationException("Owner bootstrap is a separate action for your self-hosted service.");
         var origin = ManagedServiceTrust.CanonicalOrigin(choice.Origin!);
+        Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
+        await Preparation.WaitAsync(ct);
+        try { return await PrepareRegistrationAsync(actor, origin, ct); }
+        finally { Preparation.Release(); }
+    }
+
+    private async Task<OwnerBootstrapDetails> PrepareRegistrationAsync(Guid actor, string origin, CancellationToken ct)
+    {
         ProtectedOwnerRegistration record;
         if (File.Exists(FilePath)) record = await Read(ct);
         else
         {
             using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
             record = new(new(Guid.NewGuid(), origin, Guid.NewGuid().ToString("N"), 1), DeploymentProofCodec.Encode(key.ExportPkcs8PrivateKey()));
-            Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
             var temporary = FilePath + "." + Guid.NewGuid().ToString("N") + ".pending";
             try
             {
