@@ -445,6 +445,14 @@ public sealed partial class FreshTeamSprintJourneyTests(Xunit.Abstractions.ITest
         Assert.Contains("bounded diagnostics", Assert.Single(next.Evidence, e => e.Kind == "manager-direction").Value);
         await team.StartHostsAsync();
         await team.DeliverStoppedAsync(wake);
+        await platform.ReportTimeoutAsync(lease, null);
+        platform.Db.ChangeTracker.Clear();
+        var controls = new WorkOrchestrationService(platform.Db, TimeProvider.System);
+        var denied = await Assert.ThrowsAsync<InvalidOperationException>(() => controls.RetryAsync(platform.Organization,
+            platform.Board, stage.Id, platform.Gabriel.AgentInstallationId,
+            new(next.AssignmentRevision, "another-diagnosis", "Investigate the same failure again.")));
+        Assert.Contains("budget", denied.Message);
+        Assert.Null(await platform.ClaimAsync());
         Assert.Single(await platform.Db.WorkOrchestrationEvents.Where(e => e.EventType == "stage.retry.requested").ToArrayAsync());
     }
 

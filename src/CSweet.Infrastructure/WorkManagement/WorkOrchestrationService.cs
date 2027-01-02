@@ -391,8 +391,14 @@ public sealed partial class WorkOrchestrationService(
         if (member.EmployeeType != EmployeeType.Human)
         {
             var used = WorkOrchestrator.RetryAttemptCount(stage);
+            // DiagnoseTimeoutAsync verified the protected failure for this assignment. Only a
+            // separate manager can grant its single diagnostic once automatic attempts run out.
+            var diagnostic = isManager && !isAssigned && stage.LastError == WorkOrchestrator.TimeoutDiagnosis &&
+                stage.StageType == WorkOrchestrationStageType.AgentExecution &&
+                stage.Status == WorkStageExecutionStatus.Blocked && !string.IsNullOrWhiteSpace(request.Reason);
             if (!await db.WorkOrchestrationStages.AsNoTracking().AnyAsync(s =>
-                    s.PolicyRevisionId == execution.PolicyRevisionId && s.Key == policyKey && s.MaximumAttempts > used,
+                    s.PolicyRevisionId == execution.PolicyRevisionId && s.Key == policyKey &&
+                    (s.MaximumAttempts > used || diagnostic && s.MaximumAttempts == used),
                     cancellationToken))
                 throw new InvalidOperationException("The automatic retry budget is exhausted or unavailable.");
         }
