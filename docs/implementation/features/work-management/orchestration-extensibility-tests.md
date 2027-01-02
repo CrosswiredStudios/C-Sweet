@@ -110,6 +110,19 @@ heartbeat or an operator restart does not count as autonomous recovery.
 | P3 | A user supplies the missing detail. Resend the answer using different wording. | Use the existing answer, ask no duplicate question and emit one authorized result. |
 | X3 | Return a repeated invalid choice, switch collaborators and exhaust the allowance. | No reset or infinite revision. Preserve the valid subset and send a specific unresolved gap to an authorized resolver. |
 
+### Omnibook #32 · R3 and O3
+
+After independent acceptance of two documents, correct only one. Preflight
+and dispatch must retain the other exact revision when the correction has
+been accepted, even if the original plan is paused or cancelled. Require
+the declared dependency, pinned scope, document identity, content digest,
+independent receipt and completed links through the successor candidate.
+Reject changed or replaced evidence, revoked access, ambiguous history,
+open findings and cycles. Restart before pickup and redeliver. Observe
+one lease, no duplicate assignment, and no change to the stopped plan.
+Keep Office startup performance separate. Recheck the original state on
+the affected machine before attributing its rejection to one specific path.
+
 ## Phase 4 tests
 
 [Recover in-flight work](orchestration-extensibility-plan.md#phase-4-recover-in-flight-work) · Interrupt before and after the durable write, lose the acknowledgment, restart the host and deliver both stale and current events. Inspect the authoritative operation and all dependent views.

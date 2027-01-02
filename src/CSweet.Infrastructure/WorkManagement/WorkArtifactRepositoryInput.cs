@@ -65,10 +65,44 @@ internal static partial class WorkArtifactRepositoryInput
         return new(plan, selected.Values.OrderBy(b => b.RepositoryId).ToArray(), WorkDeliveryService.Digest(inputs));
     }
 
+    // Preflight sees only completed prerequisites. Same-Story corrections and repository
+    // inputs have their own promotion checks and are never admitted by this path.
+    internal static async Task PreflightDocumentsAsync(CSweetDbContext db, WorkTask item,
+        WorkItemDeliverySpecification delivery, Guid[] completed, IReadOnlyList<WorkExecutionEvidence> inputs,
+        CancellationToken ct)
+    {
+        var ids = delivery.DependencyItemIds.Intersect(completed).ToArray();
+        if (ids.Length == 0) return;
+        var (plan, _) = await WorkDeliveryTaskAuthorization.RequireAsync(db, item, ct);
+        var story = WorkDeliveryService.Scopes(plan).SingleOrDefault(s => s.BoardId == item.BoardId &&
+            s.Scope == WorkExecutionScopes.Story && s.ItemId == item.ParentWorkTaskId);
+        if (story == null || !story.ChildIds.Contains(item.Id)) return;
+        foreach (var id in ids.Except(story.ChildIds))
+        {
+            var dependency = await db.CoreWorkTasks.AsNoTracking().SingleAsync(t => t.Id == id &&
+                t.OrganizationId == item.OrganizationId && t.BoardId == item.BoardId, ct);
+            if (dependency.ParentWorkTaskId == item.ParentWorkTaskId) continue;
+            await RequireDocumentAuthorityAsync(db, plan, item, dependency, inputs, ct);
+        }
+    }
+
     // Another Story can supply an accepted document, never a branch. The producing plan
     // may already be complete. Recheck the exact handed-off revision on later reads too.
     private static async Task<string> RequireDocumentAsync(CSweetDbContext db, WorkDeliveryPlan plan,
         WorkTask item, WorkTask dependency, WorkExecutionAssignment assignment, CancellationToken ct)
+    {
+        var board = await db.WorkBoards.AsNoTracking().SingleAsync(b => b.Id == item.BoardId &&
+            b.OrganizationId == plan.OrganizationId && b.WorkstreamId == plan.WorkstreamId, ct);
+        var evidence = await WorkOrchestrator.ReadDependencyEvidenceAsync(db, plan.OrganizationId, board, [dependency.Id], ct,
+            includeCode: false, includeQualityReceipts: true);
+        var document = await RequireDocumentAuthorityAsync(db, plan, item, dependency, evidence, ct);
+        if (!assignment.Evidence.Contains(document))
+            throw new UnauthorizedAccessException("The assignment requires the current independently accepted dependency document.");
+        return WorkDeliveryService.Digest(document);
+    }
+
+    private static async Task<WorkExecutionEvidence> RequireDocumentAuthorityAsync(CSweetDbContext db, WorkDeliveryPlan plan,
+        WorkTask item, WorkTask dependency, IReadOnlyList<WorkExecutionEvidence> inputs, CancellationToken ct)
     {
         if (!dependency.IsExecutable || dependency.ParentWorkTaskId is null ||
             dependency.DeliverySpecificationJson is not { } json ||
@@ -79,19 +113,24 @@ internal static partial class WorkArtifactRepositoryInput
             throw new UnauthorizedAccessException("Only a declared document can supply evidence from another Story.");
 
         var source = await db.WorkDeliveryPlans.AsNoTracking().SingleOrDefaultAsync(p => p.Id == planId &&
-            p.OrganizationId == plan.OrganizationId && p.WorkstreamId == plan.WorkstreamId &&
-            (p.Status == "Active" || p.Status == "Completed"), ct)
-            ?? throw new UnauthorizedAccessException("The document requires an active or completed delivery in this project.");
+            p.OrganizationId == plan.OrganizationId && p.WorkstreamId == plan.WorkstreamId, ct)
+            ?? throw new UnauthorizedAccessException("The document requires a delivery in this project.");
         var scopes = await WorkDeliveryTaskAuthorization.RequirePinnedInputsAsync(db, source, dependency, ct);
         if (!scopes.Any(s => s.Scope == WorkExecutionScopes.Story && s.ItemId == dependency.ParentWorkTaskId))
             throw new UnauthorizedAccessException("The document is outside its approved Story.");
 
-        var board = await db.WorkBoards.AsNoTracking().SingleAsync(b => b.Id == item.BoardId &&
-            b.OrganizationId == plan.OrganizationId && b.WorkstreamId == plan.WorkstreamId, ct);
-        var evidence = await WorkOrchestrator.ReadDependencyEvidenceAsync(db, plan.OrganizationId, board, [dependency.Id], ct, includeCode: false);
-        if (evidence is not [{ Kind: "dependency-document.v1" } document] || !assignment.Evidence.Contains(document))
-            throw new UnauthorizedAccessException("The assignment requires the current independently accepted dependency document.");
-        return WorkDeliveryService.Digest(document);
+        // Both callers supply current platform reads. The receipt is emitted only when the
+        // independent QA attempt matches the author's exact revision and content digest.
+        bool Matches(WorkExecutionEvidence entry, string kind) => entry.Kind == kind &&
+            System.Text.Json.JsonSerializer.Deserialize<System.Text.Json.JsonElement>(entry.Value)
+                .GetProperty("sourceWorkItemId").GetGuid() == dependency.Id;
+        var document = inputs.SingleOrDefault(e => Matches(e, "dependency-document.v1"))
+            ?? throw new InvalidOperationException("The dependency requires an independently accepted document.");
+        if (source.Status is not ("Active" or "Completed") &&
+            (!inputs.Any(e => Matches(e, "dependency-quality.v1")) ||
+             !await RetainedDocumentAuthority.AcceptedAsync(db, source, dependency, document, ct)))
+            throw new InvalidOperationException("The stopped delivery needs an accepted correction retaining this exact dependency revision.");
+        return document;
     }
 
     // The retained document supplies history only. With code repairs, wait for the

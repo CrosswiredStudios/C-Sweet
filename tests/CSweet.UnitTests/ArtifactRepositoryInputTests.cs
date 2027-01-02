@@ -38,6 +38,26 @@ public sealed class ArtifactRepositoryInputTests
     [InlineData("unreviewed")]
     [InlineData("undeclared")]
     [InlineData("paused")]
+    [InlineData("no-grant")]
+    [InlineData("retained-cancelled")]
+    [InlineData("retained-paused")]
+    [InlineData("retained-replaced")]
+    [InlineData("retained-wrong-revision")]
+    [InlineData("retained-wrong-digest")]
+    [InlineData("retained-wrong-project")]
+    [InlineData("retained-rejected")]
+    [InlineData("retained-stale-link")]
+    [InlineData("retained-cycle")]
+    [InlineData("retained-chain")]
+    [InlineData("retained-wrong-manager")]
+    [InlineData("retained-open-finding")]
+    [InlineData("retained-no-document")]
+    [InlineData("retained-duplicate")]
+    [InlineData("retained-pending")]
+    [InlineData("retained-wrong-board")]
+    [InlineData("retained-source-in-set")]
+    [InlineData("retained-stale-scope")]
+    [InlineData("retained-mismatched-review")]
     [InlineData("missing-receipt")]
     public async Task Playthrough_report_keeps_prior_Story_evidence_and_leases_once_after_restart(string scenario)
     {
@@ -55,7 +75,9 @@ public sealed class ArtifactRepositoryInputTests
             f.Db.Add(new WorkTaskIntegrationReceipt { Id = Guid.NewGuid(), OrganizationId = f.Org, PlanId = plan.Id,
                 WorkItemId = f.Task.Id, RepositoryId = f.Repositories.Single(), Status = "Completed", CandidateCommitSha = f.Task.MergeCommitSha });
         var nested = scenario is "nested-correction" or "nested-stale";
-        Guid[] dependencies = nested || scenario == "document-only" ? [specification.Id] : [f.Task.Id, specification.Id];
+        var corrected = scenario.StartsWith("retained-") && scenario != "retained-hold";
+        var retained = scenario is "retained-cancelled" or "retained-paused" or "retained-chain";
+        Guid[] dependencies = nested || corrected || scenario == "document-only" ? [specification.Id] : [f.Task.Id, specification.Id];
         var report = new WorkTask { Id = Guid.NewGuid(), OrganizationId = f.Org, BoardId = f.Board.Id,
             ParentWorkTaskId = f.Story.Id, Identifier = "GAME-27", Kind = WorkItemKind.Task, IsExecutable = true,
             PlanningRevision = 2, AssignmentRevision = 1, Status = WorkTaskStatus.Ready,
@@ -68,6 +90,7 @@ public sealed class ArtifactRepositoryInputTests
                 report.Dependencies.Add(new() { WorkItemId = report.Id, DependsOnWorkItemId = id });
         if (nested) report.ParentWorkTaskId = specification.ParentWorkTaskId;
         var (install, staffing, stage) = AddReportStage(f, report);
+        if (scenario == "no-grant") install.Grant!.ProvidedCapabilitiesJson = "[]";
         f.Db.Add(report);
         var scopes = WorkDeliveryService.Scopes(plan).ToArray();
         var story = scopes.Single(s => s.Scope == "Story");
@@ -115,6 +138,8 @@ public sealed class ArtifactRepositoryInputTests
             stage.LastOutcomeCode = "prerequisite-unavailable";
             stage.LastSummary = report.WaitingReason = "Repository inputs must belong to declared dependencies in the same approved Story.";
         }
+        var original = f.Db.WorkDeliveryPlans.Local.Single(p => p.Id != plan.Id);
+        if (corrected) original.Status = "Paused";
         await f.Db.SaveChangesAsync();
 
         var protection = new EphemeralDataProtectionProvider();
@@ -128,10 +153,27 @@ public sealed class ArtifactRepositoryInputTests
                 NullLogger<WorkOrchestrator>.Instance, client).PulseAsync();
         }
         await Pulse();
+        if (corrected)
+        {
+            await using (var held = new CSweetDbContext(options))
+            {
+                Assert.Equal("prerequisite-unavailable", (await held.WorkStageExecutions.SingleAsync(s => s.Id == stage.Id)).LastOutcomeCode);
+                Assert.Empty(held.AgentWorkItems);
+            }
+            await Assert.ThrowsAsync<InvalidOperationException>(Preflight);
+            // A different result is corrected. Only the evidence changes, never the waiting assignment.
+            LinkCorrection(original, "prior", scenario == "retained-chain");
+            await f.Db.SaveChangesAsync();
+            if (retained) await Preflight();
+            else await Assert.ThrowsAsync<InvalidOperationException>(Preflight);
+            await Pulse();
+        }
         await Pulse();
         await using var db = new CSweetDbContext(options);
         var current = await db.WorkStageExecutions.SingleAsync(s => s.Id == stage.Id);
-        if (scenario is not ("fresh" or "retained-hold" or "document-only" or "active-source" or "nested-correction"))
+        if (corrected)
+            Assert.Equal(original.Status, (await db.WorkDeliveryPlans.AsNoTracking().SingleAsync(p => p.Id == original.Id)).Status);
+        if (!retained && scenario is not ("fresh" or "retained-hold" or "document-only" or "active-source" or "nested-correction"))
         {
             Assert.Equal("prerequisite-unavailable", current.LastOutcomeCode);
             Assert.Single(await db.WorkOrchestrationEvents.Where(e => e.EventType == "stage.prerequisite.missing").ToArrayAsync());
@@ -140,10 +182,10 @@ public sealed class ArtifactRepositoryInputTests
             Assert.Equal(0, host.Inspections);
             return;
         }
-        Assert.Null(current.LastOutcomeCode);
+        Assert.True(current.LastOutcomeCode is null, current.LastSummary);
         Assert.Null(current.LastSummary);
         Assert.Null((await db.CoreWorkTasks.SingleAsync(t => t.Id == report.Id)).WaitingReason);
-        Assert.Equal(scenario is "retained-hold" or "nested-correction" ? 1 : 0,
+        Assert.Equal(retained || scenario is "retained-hold" or "nested-correction" ? 1 : 0,
             await db.WorkOrchestrationEvents.CountAsync(e => e.StageExecutionId == stage.Id && e.EventType == "stage.prerequisite.restored"));
         var runtime = new AgentRuntimeInstance { Id = Guid.NewGuid(), AgentInstallationId = install.Id, TickId = Guid.NewGuid(),
             QueuedAt = DateTimeOffset.UtcNow, RuntimeDeadlineAt = DateTimeOffset.UtcNow.AddMinutes(10) };
@@ -163,16 +205,23 @@ public sealed class ArtifactRepositoryInputTests
         var evidence = Assert.Single(assignment.Evidence, e => e.Kind == "dependency-document.v1");
         Assert.Equal(revision.Id, JsonSerializer.Deserialize<JsonElement>(evidence.Value).GetProperty("revisionId").GetGuid());
         Assert.DoesNotContain(assignment.Evidence, e => e.Kind == "corrective-release-input.v1");
-        if (scenario is "document-only" or "nested-correction")
+        if (retained || scenario is "document-only" or "nested-correction")
         {
             Assert.Null(assignment.Candidate);
             Assert.Equal(0, host.Inspections);
-            var reader = new AgentTestHost(new ReportReader(), new AgentTestRuntime());
-            var received = await reader.ExecuteCapabilityAsync(WorkManagementCapabilityNames.ExecutionRun, assignment);
-            Assert.True(received.Succeeded, received.Error);
-            Assert.Equal(revision.Id, received.Value!.Value.GetProperty("revisionId").GetGuid());
-            await Pulse();
+            for (var replay = 0; replay < 2; replay++)
+            {
+                var reader = new AgentTestHost(new ReportReader(), new AgentTestRuntime());
+                var received = await reader.ExecuteCapabilityAsync(WorkManagementCapabilityNames.ExecutionRun, assignment);
+                Assert.True(received.Succeeded, received.Error);
+                var outcome = received.Value!.Value.Deserialize<WorkExecutionOutcomeV1>(JsonSerializerOptions.Web)!;
+                Assert.Equal(assignment.AttemptId, outcome.AttemptId);
+                Assert.Equal(revision.Id, outcome.Output.GetProperty("revisionId").GetGuid());
+                await Pulse();
+            }
             Assert.Null(await inbox.ClaimAsync(session, default));
+            Assert.Single(await db.WorkExecutionAttempts.Where(a => a.StageExecutionId == stage.Id).ToArrayAsync());
+            Assert.Single(await db.WorkOrchestrationEvents.Where(e => e.EventType == "attempt.dispatched" && e.StageExecutionId == stage.Id).ToArrayAsync());
             return;
         }
         Assert.Equal(f.Repositories.Single(), Assert.Single(assignment.Candidate!.Repositories).RepositoryId);
@@ -200,6 +249,52 @@ public sealed class ArtifactRepositoryInputTests
         await db.SaveChangesAsync();
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             service.ReadEvidenceAsync(f.Org, install.Id, new(plan.Id, assignment.ExecutionId)));
+
+        async Task Preflight()
+        {
+            await using var context = new CSweetDbContext(options);
+            var task = await context.CoreWorkTasks.SingleAsync(t => t.Id == report.Id);
+            var delivery = WorkDeliveryService.Decode<WorkItemDeliverySpecification>(task.DeliverySpecificationJson!);
+            var inputs = await WorkOrchestrator.ReadPrerequisitesAsync(context, f.Board,
+                WorkDeliveryService.Decode<WorkItemPlanningSpecification>(task.PlanningSpecificationJson!), dependencies, true, default);
+            await WorkArtifactRepositoryInput.PreflightDocumentsAsync(context, task, delivery, dependencies, inputs, default);
+        }
+
+        void LinkCorrection(WorkDeliveryPlan previous, string digest, bool chain)
+        {
+            previous.Status = scenario == "retained-paused" ? "Paused" : "Cancelled";
+            var next = new WorkDeliveryPlan { Id = Guid.NewGuid(), OrganizationId = f.Org,
+                WorkstreamId = scenario == "retained-wrong-project" ? Guid.NewGuid() : f.Project,
+                ManagerOrganizationUserId = scenario == "retained-wrong-manager" ? Guid.NewGuid() : f.Manager.Id, Status = "Completed" };
+            var doc = new WorkDeliveryDocumentCandidate(specification.Id, revision.ArtifactId, revision.Id, revision.ContentSha256!);
+            var rejected = new WorkDeliveryExecution { Id = Guid.NewGuid(), PlanId = previous.Id, BoardId = f.Board.Id,
+                ScopeRevision = previous.ScopeRevision, Scope = "Release", Status = "Superseded",
+                CandidateJson = WorkDeliveryService.Encode(new WorkDeliveryCandidate(digest, previous.ScopeRevision, [], [doc])) };
+            var finding = new WorkDeliveryFinding { Id = Guid.NewGuid(), PlanId = previous.Id, OrganizationId = f.Org,
+                ExecutionId = rejected.Id, Status = scenario == "retained-open-finding" ? "Open" : "Resolved", CandidateDigest = digest };
+            var changed = scenario == "retained-replaced" ? specification.Id : Guid.NewGuid();
+            var link = new WorkDeliveryCorrection(Guid.NewGuid(), rejected.Id,
+                scenario == "retained-stale-link" ? "different" : digest, f.Board.Id, f.Manager.Id, "Completed",
+                3, [finding.Id], changed, scenario == "retained-cycle" ? previous.Id : next.Id, [Guid.NewGuid()]);
+            if (scenario == "retained-pending") link = link with { Status = "Assigned" };
+            if (scenario == "retained-source-in-set") link = link with { SourceItemIds = [changed, specification.Id] };
+            previous.CorrectionsJson = WorkDeliveryService.Encode(new[] { link });
+            f.Db.AddRange(rejected, finding, next);
+            if (chain) { LinkCorrection(next, "second", false); return; }
+            if (scenario == "retained-wrong-revision") doc = doc with { RevisionId = Guid.NewGuid() };
+            if (scenario == "retained-wrong-digest") doc = doc with { Sha256 = new string('0', 64) };
+            WorkDeliveryDocumentCandidate[] accepted = scenario switch
+            {
+                "retained-no-document" => [],
+                "retained-duplicate" => [doc, doc],
+                _ => [doc]
+            };
+            f.Db.Add(new WorkDeliveryExecution { Id = Guid.NewGuid(), PlanId = next.Id,
+                BoardId = scenario == "retained-wrong-board" ? Guid.NewGuid() : f.Board.Id,
+                ScopeRevision = next.ScopeRevision, Scope = "Release", Status = scenario == "retained-rejected" ? "Blocked" : "Completed",
+                CandidateJson = WorkDeliveryService.Encode(new WorkDeliveryCandidate("accepted", next.ScopeRevision, [], accepted)) });
+            if (scenario == "retained-stale-scope") next.ScopeRevision++;
+        }
     }
 
     private static (WorkTask, ArtifactRevision) AddPriorSpecification(HierarchicalDeliveryServiceTests.Fixture f, string scenario)
@@ -246,6 +341,16 @@ public sealed class ArtifactRepositoryInputTests
         attempt.ResultJson = WorkDeliveryService.Encode(new WorkExecutionOutcomeV1(worker.Id, attempt.Id, WorkExecutionDispositions.Completed,
             "completed", "Delivered", new WorkArtifactDelivery(document.Id, revision.Id, revision.ContentSha256).ToOutput(), [], []));
         f.Db.AddRange(plan, source, staffing, sprint, execution, worker, review, document, revision, attempt);
+        if (scenario.StartsWith("retained-") && scenario != "retained-hold")
+        {
+            var quality = new WorkExecutionAttempt { Id = Guid.NewGuid(), StageExecutionId = review.Id,
+                Status = WorkExecutionAttemptStatus.Completed, Attempt = 1 };
+            var result = new WorkArtifactQualityResult(document.Id,
+                scenario == "retained-mismatched-review" ? Guid.NewGuid() : revision.Id, revision.ContentSha256, true, "Passed", [], []);
+            quality.ResultJson = WorkDeliveryService.Encode(new WorkExecutionOutcomeV1(review.Id, quality.Id,
+                WorkExecutionDispositions.Completed, "passed", "Reviewed", JsonSerializer.SerializeToElement(result, JsonSerializerOptions.Web), [], []));
+            f.Db.Add(quality);
+        }
         return (source, revision);
     }
 
@@ -310,7 +415,8 @@ public sealed class ArtifactRepositoryInputTests
         if (reportOnly) host.Target = new string('1',40);
         await Pulse();
         await Pulse();
-        Assert.Contains(reportOnly ? "branch has moved" : "source preparation", report.WaitingReason);
+        Assert.Contains(reportOnly ? "branch has moved" : "source preparation",
+            (await db.CoreWorkTasks.AsNoTracking().SingleAsync(t => t.Id == report.Id)).WaitingReason);
         Assert.Single(await db.WorkOrchestrationEvents.Where(e => e.EventType == "stage.prerequisite.missing").ToArrayAsync());
         Assert.Empty(await db.WorkExecutionAttempts.ToArrayAsync());
         Assert.Empty(host.CandidateKeys);
@@ -318,17 +424,20 @@ public sealed class ArtifactRepositoryInputTests
         else
         {
             Assert.Equal(0, host.Inspections);
+            // Each visit clears tracked entities. Advance the persisted preparation fixture.
+            execution = await db.WorkDeliveryExecutions.SingleAsync(e => e.Id == execution.Id);
             execution.Status = "Completed";
-            f.Task.Status = WorkTaskStatus.Completed;
-            f.Task.MergeStatus = "Merged";
-            f.Task.MergeCommitSha = new string('d', 40);
+            var prepared = await db.CoreWorkTasks.SingleAsync(t => t.Id == f.Task.Id);
+            prepared.Status = WorkTaskStatus.Completed;
+            prepared.MergeStatus = "Merged";
+            prepared.MergeCommitSha = new string('d', 40);
             db.Add(new WorkTaskIntegrationReceipt { Id = Guid.NewGuid(), OrganizationId = f.Org, PlanId = plan.Id, WorkItemId = f.Task.Id,
-                RepositoryId = f.Repositories[0], Status = "Completed", CandidateCommitSha = f.Task.MergeCommitSha });
+                RepositoryId = f.Repositories[0], Status = "Completed", CandidateCommitSha = prepared.MergeCommitSha });
             await db.SaveChangesAsync();
             await Pulse();
             Assert.Empty(await db.WorkExecutionAttempts.ToArrayAsync());
             db.Add(new WorkDeliveryPromotion { Id = Guid.NewGuid(), ExecutionId = execution.Id, RepositoryId = f.Repositories[0],
-                Status = "Completed", SourceCommitSha = f.Task.MergeCommitSha, MergeCommitSha = host.Head });
+                Status = "Completed", SourceCommitSha = prepared.MergeCommitSha, MergeCommitSha = host.Head });
         }
         await db.SaveChangesAsync();
         db.ChangeTracker.Clear();
@@ -397,6 +506,7 @@ public sealed class ArtifactRepositoryInputTests
         var db = f.Db;
         var install = new AgentInstallation { Id = Guid.NewGuid(), BusinessId = f.Org.ToString(), IsEnabled = true,
             RevisionStatus = PluginRevisionStatus.Active, SetupState = PluginSetupState.Ready,
+            Grant = new AgentInstallationGrant { Id = Guid.NewGuid(), ProvidedCapabilitiesJson = """["work.execution.run"]""" },
             PackageVersion = new AgentPackageVersion { Id = Guid.NewGuid(), ManifestJson = """{"provides":[{"name":"work.execution.run"}]}""" } };
         f.Author.AgentInstallationId = install.Id;
         f.Author.EmployeeType = EmployeeType.Agent;
@@ -432,7 +542,7 @@ public sealed class ArtifactRepositoryInputTests
             if (assignment.Candidate is null)
             {
                 var evidence = Assert.Single(assignment.Evidence, e => e.Kind == "dependency-document.v1");
-                return AgentWorkResult.Success(new { revisionId = JsonSerializer.Deserialize<JsonElement>(evidence.Value)
+                return Observed(new { revisionId = JsonSerializer.Deserialize<JsonElement>(evidence.Value)
                     .GetProperty("revisionId").GetGuid() });
             }
             var repository = Assert.Single(assignment.Candidate.Repositories);
@@ -441,7 +551,13 @@ public sealed class ArtifactRepositoryInputTests
             Assert.Equal(assignment.Candidate!.Digest, input.Candidate.Digest);
             Assert.Equal(repository.CandidateCommitSha, input.CommitSha);
             Assert.Equal(new byte[] { 1, 2 }, input.Archive);
-            return AgentWorkResult.Success(new { input.Candidate.Digest });
+            return Observed(new { input.Candidate.Digest });
+
+            // This probe observes pickup and reads evidence. It cannot publish a deliverable.
+            AgentWorkResult Observed(object output) => AgentWorkResult.Success(new WorkExecutionOutcomeV1(
+                assignment.StageExecutionId, assignment.AttemptId, WorkExecutionDispositions.Blocked, "blocked",
+                "Input read. No report was authored by this probe.", JsonSerializer.SerializeToElement(output, JsonSerializerOptions.Web),
+                [], ["Report authoring is outside the pickup fixture."]));
         }
     }
 
