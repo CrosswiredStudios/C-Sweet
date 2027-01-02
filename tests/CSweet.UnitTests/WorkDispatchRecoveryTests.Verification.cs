@@ -47,7 +47,8 @@ public sealed partial class WorkDispatchRecoveryTests
         Func<Shared.WorkExecutionAssignment, Shared.WorkItem, Guid, Task<Shared.WorkExecutionOutcomeV1>> respond,
         Shared.WorkItemPlanningSpecification? journey = null, string? candidate = null,
         Guid? repository = null, string source = VerificationSource, string? target = null,
-        JsonElement? retainedMeasurement = null)
+        JsonElement? retainedMeasurement = null,
+        Func<Guid, Guid, Shared.WorkSprintExecutionResponse, Task>? onProcessingHold = null)
     {
         await using var db = CreateDb();
         var state = await Seed(db, 2, "technical-review");
@@ -504,6 +505,23 @@ public sealed partial class WorkDispatchRecoveryTests
         Assert.Empty(await db.SourceControlValidations.ToListAsync());
         Assert.Equal(IntegratedSha, (await db.WorkTaskIntegrationReceipts.SingleAsync()).CandidateCommitSha);
         var final = await Deliver(verifier, "quality");
+        if (onProcessingHold != null)
+        {
+            Assert.Equal("blocked", final.OutcomeCode);
+            await Pulse();
+            await Pulse();
+            var retained = await new WorkOrchestrationService(db, time)
+                .GetExecutionAsync(org, board.Id, run.SprintId, verifier.AgentInstallationId!.Value);
+            var stage = Assert.Single(Assert.Single(retained!.Items).Stages, s => s.Id == final.StageExecutionId);
+            Assert.Equal("Blocked", stage.Status);
+            Assert.Equal(final.AttemptId, stage.LatestOutcome!.AttemptId);
+            Assert.Equal(final.Output.GetRawText(), stage.LatestOutcome.Output.GetRawText());
+            Assert.Single(await db.WorkExecutionAttempts.Where(a => a.StageExecutionId == stage.Id).ToListAsync());
+            Assert.Equal(WorkTaskStatus.Blocked, (await db.CoreWorkTasks.SingleAsync()).Status);
+            Assert.Empty(await db.SourceControlValidations.ToListAsync());
+            await onProcessingHold(org, project, retained);
+            return;
+        }
         Assert.Equal("passed", final.OutcomeCode);
         await Pulse();
         await Pulse();
