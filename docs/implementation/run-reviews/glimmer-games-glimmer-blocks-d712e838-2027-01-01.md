@@ -189,3 +189,62 @@ was performed for this commit, so an accepted assembly result, exact live
 binding records and duplicate-effect counts remain unverified. The company
 continues the original work; no stored-state intervention was made to create
 progress.
+
+## Verified recovery on OmniBook, January 2 UTC
+
+Read-only inspection from 05:51 to 05:58 confirmed delivery on board
+`1f57c392-856c-4472-ad25-058d16ad1f16`, sprint `5ce78b18-4bf9-4bf6-aac2-e9a0533d778e`,
+execution `133b41c4-4022-4f13-aeb0-f29e7eb11f7e`. #32 retained two specialist attempts and one
+quality pass. #33 retained one of each and its January 1 19:55:46 completion. Neither was repeated.
+
+**Original assembly.** #34 `68b25f64-793e-480c-b140-0fe9db80b882` reached revision 19 on
+assignment 1. One `dependency.correction-bound` activity at 05:06:24.348 linked correction
+`09a6a5f6-f6f0-42d7-94d3-e69f11cddaf9` and accepted execution
+`c88dd65c-2021-4547-a53c-23754fe8a32f`. #29 revision `d1129f33-0db9-482f-a1c1-c2f6355d11cd`
+replaced #23 and #30 revision `2c91e899-bc15-43b8-a45c-6d795b84562e` replaced #25.
+The assembly index contains both replacements and unchanged #11, #13, #14, #18, #22, #24, #32
+and #33. Each artifact ID, revision ID and SHA-256 matched its specialist output exactly once
+across four sprint executions. All ten had passed quality.
+
+| Work | Lease and claim UTC | Accepted result UTC | Attempt |
+| --- | --- | --- | --- |
+| Victor Lin, #34 assembly | 05:07:02.643 / .802 | 05:08:15.703 | `daef043d-aeee-4f41-9380-9b3d400ece9b` |
+| Gabriel Reyes, #34 independent review | 05:08:24.407 / .504 | 05:09:33.969 | `63e63eb0-0700-4673-9094-e68c9b808e99` |
+
+Victor submitted one revision `fcf54412-653d-4583-a1b2-be82a210ce0c` of
+`ab21dbde-c2cb-40e6-88c1-4f69789532f5` with SHA-256
+`44ccf3910bb0f10516818631de671654060355eda68fc5b8504f490ac78650f6`.
+Gabriel passed 7/7 on this digest, with an optional section-range clarification. Section 2.6
+still identifies wall kicks as unvalidated. The document read returned Submitted with no
+accepted revision. The quality receipt and delivered plan establish the scope of acceptance.
+
+**Release.** #35 prepared #32–34 and #36 collected that evidence. #37 consumed #36.
+Gabriel handled both aggregate checks independently of Victor. There was one aggregate reviewer.
+The Delivery view showed plan `9c274697-9517-4850-aece-d0544d4e5985` delivered with three of three
+checks and no outstanding finding. The cancelled predecessor and completed correction remained.
+The workflow recorded one completion each for #35–37. About 395 seconds elapsed from binding to
+#37 completion. The sprint closed at 05:13:03.492. The 05:52:22 activity read showed no remaining
+lease for #32–37. Counts cover the retained API records.
+
+**Next sprint.** Sprint `c6e73df4-418a-4be3-8cc0-52a2db54b8d5` started at 05:23:25.
+#39 completed through publication, approval, merge and QA. At 05:52 Adrian and Victor held live
+work on #41 and #42 respectively. At 06:07 both source measurements were complete with negative
+observations. At 06:16:05 both technical reviews had returned work. Adrian was executing #41
+with a lease through 06:19:03. #42 awaited Gabriel's decision on a contradictory evidence header
+and an exact runner failure (`MODULE_NOT_FOUND`). #44, #45 and #47 remained pending.
+A decision belongs to the company. No release or repair was performed on its behalf.
+
+At 06:23:30 #41 had returned to technical review after Adrian's second specialist attempt
+at 06:18:05.867. Victor's review was waiting for capacity. #42 still showed the decision
+wait. A related personal card recorded a rejected standalone compute request. That request
+has no authority to modify a repository. The sprint and activity APIs did not establish a
+successful #42 repair. Office had a fresh heartbeat, two running assignments and no placement
+capacity. Neither a heartbeat nor a personal reminder establishes an execution lease.
+
+**Intervention boundary.** The Debug API and AgentHost files on disk carried product revision
+`0dbce967` and build times around 05:06. The observed binding establishes behavior but cannot
+identify every uncommitted input to that build. Installed versions were Producer 6.50.1, technical
+director 6.30.2, QA 5.20.2 and engineer 4.18.0. OMNIBOOK reported Office 0.20.8 and two active
+assignments at 05:57:57. These observations cannot qualify newer releases. The maintainer read
+the original results without a restart, install, manual retry or business write. All fault injection
+used isolated fixtures. The desktop Office incidents belong to a different run.

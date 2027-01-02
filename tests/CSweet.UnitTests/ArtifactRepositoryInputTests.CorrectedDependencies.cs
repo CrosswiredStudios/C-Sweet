@@ -70,6 +70,7 @@ public sealed partial class ArtifactRepositoryInputTests
     [InlineData("recovery")]
     [InlineData("chain")]
     [InlineData("sequential")]
+    [InlineData("clock-regression")]
     [InlineData("two-inputs")]
     [InlineData("release-only")]
     [InlineData("direct-release")]
@@ -98,7 +99,8 @@ public sealed partial class ArtifactRepositoryInputTests
             f.Task.AccountableOrganizationUserId = f.Manager.Id;
         }
         await f.Db.SaveChangesAsync();
-        if (scenario == "sequential")
+        var sequential = scenario is "sequential" or "clock-regression";
+        if (sequential)
         {
             var sameTime = DateTimeOffset.UtcNow;
             Assert.True(await AcceptedDocumentDependencies.BindAsync(f.Db, plan, consumer.Task, sameTime, default));
@@ -106,7 +108,8 @@ public sealed partial class ArtifactRepositoryInputTests
             last = AcceptedCorrection(f, first.Repair, first.Revision);
             retainedAccepted = last.Plan.ScopesJson;
             await f.Db.SaveChangesAsync();
-            Assert.True(await AcceptedDocumentDependencies.BindAsync(f.Db, plan, consumer.Task, sameTime, default));
+            var later = scenario == "clock-regression" ? sameTime.AddMinutes(-1) : sameTime;
+            Assert.True(await AcceptedDocumentDependencies.BindAsync(f.Db, plan, consumer.Task, later, default));
             await f.Db.SaveChangesAsync();
         }
         if (scenario == "publication")
@@ -136,7 +139,7 @@ public sealed partial class ArtifactRepositoryInputTests
             WorkDeliveryService.Decode<WorkItemPlanningSpecification>(current.PlanningSpecificationJson!), default);
         Assert.Equal(scenario == "direct-release" ? new[] { first.Repair.Id } :
             other is null ? [first.Source.Id] : [first.Source.Id, other.Source.Id], declared!.DependencyItemIds);
-        var bindingCount = scenario == "direct-release" ? 0 : scenario == "sequential" ? 2 : 1;
+        var bindingCount = scenario == "direct-release" ? 0 : sequential ? 2 : 1;
         Assert.Equal(bindingCount,
             await db.WorkItemActivities.CountAsync(a => a.WorkItemId == current.Id && a.EventType == AcceptedDocumentDependencies.Event));
         var keyPrefix = $"{AcceptedDocumentDependencies.Event}:{current.Id:N}:";
@@ -156,7 +159,15 @@ public sealed partial class ArtifactRepositoryInputTests
         Assert.Equal(consumer.Stage.Id, assignment.StageExecutionId);
         Assert.Equal(consumer.Installation.Id, assignment.AgentInstallationId);
         Assert.Equal(1, assignment.Attempt);
-        Assert.Equal(bindingCount > 0, assignment.Evidence.Any(e => e.Kind == "dependency-correction.v1"));
+        var provenance = assignment.Evidence.Where(e => e.Kind == "dependency-correction.v1").ToArray();
+        Assert.Equal(bindingCount, provenance.Length);
+        if (sequential)
+        {
+            var hops = provenance.Select(e => Assert.Single(JsonSerializer.Deserialize<AcceptedDocumentDependencies.Binding[]>(
+                e.Value, JsonSerializerOptions.Web)!)).ToArray();
+            Assert.Equal((first.Source.Id, first.Repair.Id), (hops[0].SourceItemId, hops[0].ReplacementItemId));
+            Assert.Equal((first.Repair.Id, last.Repair.Id), (hops[1].SourceItemId, hops[1].ReplacementItemId));
+        }
         var inputs = assignment.Evidence.Where(e => e.Kind == "dependency-document.v1").ToArray();
         Assert.Equal(expectedInputs.Length, inputs.Length);
         Assert.Contains(inputs, input => JsonSerializer.Deserialize<JsonElement>(input.Value).GetProperty("revisionId").GetGuid() == last.Revision.Id);

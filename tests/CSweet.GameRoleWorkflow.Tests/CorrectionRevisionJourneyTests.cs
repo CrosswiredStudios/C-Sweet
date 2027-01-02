@@ -119,8 +119,11 @@ public sealed partial class FreshTeamSprintJourneyTests
     [InlineData("translated", false)]
     [InlineData("translated", true)]
     [InlineData("stale-approval", false)]
+    [InlineData("stale-approval", true)]
     [InlineData("foreign-owner", false)]
+    [InlineData("foreign-owner", true)]
     [InlineData("cancelled", false)]
+    [InlineData("cancelled", true)]
     public Task C4_return_uses_the_current_review_and_never_the_display_language(string recovery, bool alternate) =>
         RunRevisionJourneyAsync(false,alternate,variant:"editions",returnCase:recovery);
 

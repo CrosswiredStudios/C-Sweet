@@ -735,6 +735,9 @@ public sealed partial class AgentWorkInbox(
             ?? throw new InvalidOperationException("The work attempt does not exist.");
         if (attempt.FinishedAt is not null)
         {
+            // A lost response can arrive after expiry. Authenticate the original
+            // holder before acknowledging its receipt without reopening the work.
+            ValidateLeaseHolder(session, item, attempt, leaseToken);
             if (attempt.CompletionHash == completionHash)
                 return;
             throw new InvalidOperationException("The work attempt was already completed with different content.");
@@ -1297,13 +1300,20 @@ public sealed partial class AgentWorkInbox(
         string leaseToken,
         DateTimeOffset now)
     {
+        ValidateLeaseHolder(session, item, attempt, leaseToken);
+        if (item.Status != AgentWorkStatus.Leased ||
+            attempt.FinishedAt is not null ||
+            attempt.LeaseExpiresAt <= now ||
+            item.DeadlineAt <= now)
+            throw new UnauthorizedAccessException("The work lease is stale, expired, forged, or bound to another runtime.");
+    }
+
+    private static void ValidateLeaseHolder(
+        McpAgentSession session, AgentWorkItem item, AgentWorkAttempt attempt, string leaseToken)
+    {
         if (attempt.RuntimeInstanceId != session.RuntimeInstanceId ||
             item.AgentInstallationId != session.AgentInstallationId ||
             item.OrganizationId != session.OrganizationId ||
-            item.Status != AgentWorkStatus.Leased ||
-            attempt.FinishedAt is not null ||
-            attempt.LeaseExpiresAt <= now ||
-            item.DeadlineAt <= now ||
             !FixedHashEquals(attempt.LeaseTokenHash, Hash(leaseToken)))
             throw new UnauthorizedAccessException("The work lease is stale, expired, forged, or bound to another runtime.");
     }
