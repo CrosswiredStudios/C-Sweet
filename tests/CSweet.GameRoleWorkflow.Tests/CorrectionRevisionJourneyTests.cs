@@ -138,6 +138,19 @@ public sealed partial class FreshTeamSprintJourneyTests
         RunRevisionJourneyAsync(false, alternate, variant:"documents", interruptAfter:after);
 
     [Theory, Trait("Category","AgentHarness")]
+    [InlineData(false, 0)]
+    [InlineData(true, 0)]
+    [InlineData(false, 2)]
+    [InlineData(true, 2)]
+    public Task S4_review_after_full_publication_preserves_the_guide_and_commissions_only_the_omission(
+        bool alternate, int lostCorrectionReceipt) =>
+        RunRevisionJourneyAsync(false, alternate, variant:"s4-omission", interruptAfter:lostCorrectionReceipt);
+
+    [SavedReviewFact, Trait("Category","AgentHarness"), Trait("Category","LiveModel")]
+    public Task Live_S4_reconcile_a_reviewed_omission_without_reopening_the_guide() =>
+        RunRevisionJourneyAsync(true, variant:"s4-omission", interruptAfter:2);
+
+    [Theory, Trait("Category","AgentHarness")]
     [InlineData(false)]
     [InlineData(true)]
     public Task X2_large_return_keeps_the_confirmed_reference_out_of_repair(bool alternate) =>
@@ -248,6 +261,8 @@ public sealed partial class FreshTeamSprintJourneyTests
         bool repair = false, bool liveRepairOnly = false, string? returnCase = null, int interruptAfter = 0)
     {
         var json = JsonSerializerOptions.Web;
+        var reviewedOmission = variant == "s4-omission";
+        if (reviewedOmission) variant = "g2-reuse";
         var offline = variant == "retained-batch";
         if (offline) Assert.False(live || liveRepairOnly || liveCorrectionReview);
         T Load<T>(string name) => JsonSerializer.Deserialize<T>(File.ReadAllText(Path.Combine(
@@ -320,6 +335,27 @@ public sealed partial class FreshTeamSprintJourneyTests
         {
             rows[0].Title="Controls guide";
             rows[0].Description=FreshTeamSprintPlatform.GuideCriterion;
+        }
+        // All keys of the earlier plan exist. The independent guide verdict remains valid.
+        // A later review discovers the missing scoring correction, outside that publication.
+        var originalSession = reviewedOmission ? Guid.NewGuid() : Guid.Empty;
+        var originalDigest = reviewedOmission ? FreshTeamSprintPlatform.Digest(JsonSerializer.Serialize(
+            rows.Select(t => new { t.Identifier,t.Title,t.Description }),json)) : null;
+        var originalAuthor = reviewedOmission ? Guid.NewGuid() : Guid.Empty;
+        if (reviewedOmission)
+        {
+            foreach (var row in rows)
+            {
+                row.ProposalCoordinationSessionId = originalSession;
+                row.ProposalArtifactDigest = originalDigest;
+                row.ProposalItemKey = row.Identifier;
+            }
+            var guide = rows[0];
+            guide.AssignmentRevision = 1;
+            guide.StageAssignments.Add(new() { Id=originalAuthor, OrganizationId=platform.Organization,
+                BoardId=platform.Board, WorkItemId=guide.Id, StageKey="specialist-execution",
+                PrincipalKind=WorkOrchestrationPrincipalKind.AgentInstallation,
+                OrganizationUserId=platform.Engineer.OrganizationUserId, AgentInstallationId=platform.Engineer.AgentInstallationId });
         }
         platform.Db.CoreWorkTasks.AddRange(rows);
         (await platform.Db.Set<WorkBoard>().SingleAsync(b=>b.Id == platform.Board)).NextItemSequence = old.Length + 1;
@@ -423,6 +459,29 @@ public sealed partial class FreshTeamSprintJourneyTests
         Assert.Equal(task.Id,assignment.ItemId);
         Assert.Equal(sprint.Id,assignment.SprintId);
         Assert.Equal(1,lease.Attempt);
+        if (reviewedOmission)
+        {
+            var retained = all.Where(t => t.ProposalCoordinationSessionId == originalSession).ToArray();
+            Assert.Equal(old.Select(t => (t.Id,t.Identifier,originalDigest!)).Order(),
+                retained.Select(t => (t.Id,t.ProposalItemKey!,t.ProposalArtifactDigest!)).Order());
+            var guide = rows[0];
+            var author = await platform.Db.WorkItemStageAssignments.AsNoTracking()
+                .SingleAsync(a => a.WorkItemId == guide.Id && a.StageKey == "specialist-execution");
+            Assert.Equal(originalAuthor,author.Id);
+            Assert.Equal(platform.Engineer.AgentInstallationId,author.AgentInstallationId);
+            Assert.NotNull(retainedProof);
+            Assert.Single(additions);
+            Assert.Equal(3,all.Count(t => !prior.ContainsKey(t.Id) && t.ProposalItemKey != null));
+            Assert.NotEqual(originalSession,task.ProposalCoordinationSessionId);
+            var scope = Assert.IsType<EvidenceWriteScope>(await WorkEvidenceOwnership.ReadAsync(
+                platform.Db,platform.Organization,task.Id,default));
+            Assert.Equal("docs/score.md",Assert.Single(scope.Targets));
+            var rival = new EvidenceWriteScope(scope.Targets,[Guid.NewGuid()]);
+            await Assert.ThrowsAsync<InvalidOperationException>(() => WorkEvidenceOwnership.CheckAsync(
+                platform.Db,platform.Organization,platform.Board,rows[1].Id,rival,default));
+            await WorkEvidenceOwnership.CheckAsync(platform.Db,platform.Organization,platform.Board,rows[1].Id,
+                rival with { Targets=["docs/unrelated.md"] },default);
+        }
         if (variant is "g2-separate" or "g2-copies")
         {
             Assert.Equal(2,additions.Length);
@@ -799,6 +858,16 @@ public sealed partial class FreshTeamSprintJourneyTests
                         var index=Assert.Single(proof.GetProperty("existingIndexes").EnumerateArray()).GetInt32();
                         Assert.Equal("Completed",inventory.GetProperty("existingWork")[index].GetProperty("Status").GetString());
                         Assert.DoesNotContain("zero changes",proof.GetRawText());
+                    }
+                    if (!live && variant=="g2-reuse" && interruptAfter>0 && first.Contains("Review this proposed additive"))
+                    {
+                        var replies = JsonSerializer.Deserialize<string[]>(File.ReadAllText(Path.Combine(
+                            AppContext.BaseDirectory,"Fixtures","glimmer-reviewed-omission.json")))!;
+                        Assert.Equal(items.Count,await platform.Db.CoreWorkTasks.CountAsync(t=>t.BoardId==board,ct));
+                        if (messages.Count==2) return new { text=replies[0] };
+                        Assert.Contains("current independent evidence",messages.Last().content);
+                        reviewCorrections++;
+                        return new { text=replies[1] };
                     }
                     if (withdrawn && first.Contains("Review this proposed additive") && managerReviews==0)
                     {
@@ -1260,7 +1329,8 @@ public sealed partial class FreshTeamSprintJourneyTests
                 Assert.Equal(2,reviewCorrections);
                 Assert.Equal(glimmerEstimate ? 1 : 2,riskChecks);
             }
-            if (recordedReport!=null || conflict!=null || !live && variant is "g2-separate" or "g2-copies")
+            if (recordedReport!=null || conflict!=null || !live && variant=="g2-reuse" && interruptAfter>0 ||
+                !live && variant is "g2-separate" or "g2-copies")
                 Assert.Equal(1,reviewCorrections);
             if (variant=="x2-revised")
             {

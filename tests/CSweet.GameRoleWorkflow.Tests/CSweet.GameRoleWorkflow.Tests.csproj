@@ -34,6 +34,7 @@
     <None Update="Fixtures/glimmer-conflicting-reviews.json" CopyToOutputDirectory="PreserveNewest" />
     <None Update="Fixtures/glimmer-combined-report.json" CopyToOutputDirectory="PreserveNewest" />
     <None Update="Fixtures/glimmer-prior-evidence.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="Fixtures/glimmer-reviewed-omission.json" CopyToOutputDirectory="PreserveNewest" />
     <None Update="Fixtures/glimmer-prior-attribution.json" CopyToOutputDirectory="PreserveNewest" />
     <None Update="Fixtures/qwen-conflicting-corrections.json" CopyToOutputDirectory="PreserveNewest" />
     <None Update="Fixtures/qwen-scoped-files.json" CopyToOutputDirectory="PreserveNewest" />

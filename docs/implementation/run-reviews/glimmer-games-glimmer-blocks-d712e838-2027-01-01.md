@@ -275,3 +275,34 @@ description may authorize or complete work. Retain unlinked cards for owner reco
 
 **Intervention log.** The user authorized updating only Producer when idle. The 06:39 check found
 6.50.5 available and Gabriel starting a runtime. No update was made during startup.
+At 06:41:04 Office released the idle runtime. After confirming no active lease and obtaining the
+user's approval for the displayed workstream read, the maintainer used Installed Agents at
+06:42:12.282. Installation `e716f3a4-cd99-44a9-92be-cd55131e8c35` changed from 6.50.1 to
+6.50.5 and reported Ready at 06:42:17.769. Comparing the granted capabilities before and after
+showed no change. The initial comparison mistakenly used capabilities the agent provides.
+No other agent, Debug process, assignment, personal card or business record was manually changed.
+
+**Autonomous follow-through after the update.** The worker initially remained blocked with
+attempt `3db22e47-80ec-4493-9b98-8736280def19`. Scheduled planning resumed. At 06:47:59.629
+the same project stage dispatched attempt 3, 347 seconds after installation. It reported Running
+at 06:49:04.409. At 06:49:06.478 activity showed Adrian executing work
+`b2f62c57-7b74-4bf7-8e1f-d214d7f92df9`, attempt `966ada8e-28bb-4bfd-8e07-bffebc4bd7cb`,
+on the original installation and assignment revision 2. Lease expiry moved from 06:52:05.728
+to 06:54:41.314 by operation 48. The earlier failed workspace
+command stayed within that attempt. No maintainer wake, task reassignment or manual retry.
+The unlinked personal task and management reviews remained separate attention items.
+
+**Integration conflict.** At 06:52:00.165 the project recorded specialist outcome
+`92267ecf-a8f7-4c26-ba28-5a48c169c746` with commit `29d9061b40a0e91799a4a271405cdf2ea081a367`.
+The activity attempt identifies the worker lease. The outcome identifies the stage attempt.
+The author reported a corrected header, a consistency guard, 11 board and six rotation checks.
+The Story had moved to `5ebd81f0` through #41. Git detected conflicts in the implementation and
+observations. The old review was cancelled before dispatch with zero attempts and no verdict.
+The board advanced to revision 3. Later stage reads project this revision onto the earlier stages.
+
+The new traversal `fdd33e5f-fa6a-4b6a-b52b-c1bc5fb29073` started at 06:52:03.543. Adrian held
+work `ac6e0691-3871-4d49-b57d-ef58c6caab15` at 06:53:03.839. At 06:53:59.802 the worker
+reported 28 checks on combined commit `e4adbb13a54c35a8169adc362abf54e428e139b7`. At 06:55:48.473
+Victor held independent technical review work `b8674e9b-4608-4cb5-96f9-c21a65127971`.
+At 06:58:34.165 Victor approved the combined commit against `5ebd81f069e31b36d6dde475a8708552abd9778d`.
+The integration outcome named `6d0206601e171e93d2fb3949bb9f61a3161915e8` for separate QA.

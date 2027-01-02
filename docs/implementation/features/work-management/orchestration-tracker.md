@@ -11,11 +11,39 @@ edit. Keep Phase 5 closed pending original-ticket recovery and independent quali
 
 ### January 2 · Recovery evidence
 
+**Reviewed omission after publication.** [Producer 6.50.6](https://github.com/CrosswiredStudios/CSweet.Agent.Producer.VideoGame/pull/44)
+merged at `80c7b23f` and [released](https://github.com/CrosswiredStudios/CSweet.Agent.Producer.VideoGame/actions/runs/53263175509).
+OmniBook remains on 6.50.5. A partial amendment changed the board fingerprint used to look up
+an older rejection. Producer could then reconsider the rejected draft, leaving a second publication
+beside the incomplete amendment. `RemainingWorkRefinement` now follows the retained revision before
+reviewing the current inventory. Ownership, findings, correction authority and the revision limit still apply.
+
+`S4_review_after_full_publication_preserves_the_guide_and_commissions_only_the_omission` starts
+from a fully published fixture with an accepted guide and an independent proof. The review requires
+one missing scoring correction. Both controls passed and both interrupted variants failed on 6.50.5
+(`s4review.trx`). On 6.50.6, both developer configurations retained the original publication keys,
+assignment and proof, issued one three-key amendment, refused an overlapping writer and leased
+only the new task. A fresh host replayed the original wake after the second receipt was lost and
+again after reconciliation. The S4 suite passed 10 cases (`s4revision.trx`, then `s4fixture.trx`).
+`revision-matrix.trx` passed 85 overlapping cases. Producer passed 770 tests with seven optional skips
+in `p506local.trx`, both self-tests and Linux x64 bundle verification. An earlier build outside the
+agent repository failed both repository-relative manifest checks.
+
+`Live_S4_reconcile_a_reviewed_omission_without_reopening_the_guide` passed on Glimmer 1.5 in
+24 seconds. Seven synthetic calls under `artifacts/p4/s4glimmer-capture` cover revision, review,
+one correction, estimation, delivery and independent checks. The first mapping reused proof without
+citing its source. The validator rejected it before publication. The model corrected the mapping
+within budget. Both replies are retained in `glimmer-reviewed-omission.json` and replayed under
+both developer configurations. The publication fault and prior proof are fixtures.
+
 **OmniBook #42.** [Producer 6.50.5](https://github.com/CrosswiredStudios/CSweet.Agent.Producer.VideoGame/pull/43)
 merged as `602bed89` and [released](https://github.com/CrosswiredStudios/CSweet.Agent.Producer.VideoGame/actions/runs/53261132719).
 Its package-only Release tests passed 770 with seven opt-in skips. Both self-tests and Linux x64 bundle
 verification passed. The [run review](../../run-reviews/glimmer-games-glimmer-blocks-d712e838-2027-01-01.md#rotation-repair-routed-to-a-personal-card-january-2-utc)
 separates the original decision, unlinked personal work and any installation intervention.
+The user-approved idle update to 6.50.5 preserved Gabriel's grants. The original #42 stage then
+resumed once. A conflict with #41 required a new traversal. Victor approved the combined candidate
+and the platform integrated it at `6d020660`. Exact-commit QA is a separate gate.
 
 `G4_decided_consultation_keeps_repository_work_on_its_assignment` sends a real developer's
 decision-required result through a scripted management decision to the Producer. The original fixture
@@ -41,7 +69,7 @@ Chromium even with a noncanonical root and denies a sibling request.
 | Group | Observed through the public callback | Remaining boundary |
 | --- | --- | --- |
 | G4 | The specialist wait, conditional, unavailable and restored cases exercise both developer configurations. `G4_restored_worker_returns_one_measurement_to_the_original_review` carries the actual QA output to one original technical-review lease. One retry and one measurement survive old failure, wake and completion replay. | Developer staffing varies. The publication is a fixture. A positive source observation grants no merge, validation or final QA. Verify the original desktop #8 after Office recovery. |
-| S4 | Lost publication responses after one, two and six keys in both teams preserve published identities and lease the missing work once. | Retain the separate reviewed omission and competing-writer checks. Losing the last acknowledgment does not establish omission handling. |
+| S4 | Lost responses after one, two and six keys, plus a later reviewed omission on a complete publication. Both teams preserved evidence and leased the missing work once. | The collision check uses the real ownership validator. The prior plan and loss of acknowledgment are synthetic. |
 | R4 | Both reviewers survive offline restoration and reuse evidence until a revision changes. | Access loss and restoration are scripted. |
 | C4 | Translated return, superseded decision, owner change and cancellation use retained references across two teams. | No language-based release or repeated execution. |
 | A4 | Nine scenarios each on SQLite and PostgreSQL. Replacement operator replay preserves one renewal or the scoped unresolved hold. Two live reviewers assessed the confirmed and missing receipt independently. | The provider ledger is synthetic. A deployed gateway without operation lookup must keep the hold for a responsible operator. No real renewal authorized. |
