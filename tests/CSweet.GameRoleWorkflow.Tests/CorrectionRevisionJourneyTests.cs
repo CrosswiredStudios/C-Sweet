@@ -90,6 +90,19 @@ public sealed partial class FreshTeamSprintJourneyTests
     public Task Live_G3_repair_one_of_nineteen_findings() =>
         RunRevisionJourneyAsync(false, variant:"batched", repair:true, liveRepairOnly:true);
 
+    private sealed class LocalHistoryFact : FactAttribute
+    {
+        public LocalHistoryFact()
+        {
+            if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("CSWEET_RETAINED_INPUT")))
+                Skip = "Set CSWEET_RETAINED_INPUT to the local planning handoff snapshot.";
+        }
+    }
+
+    [LocalHistoryFact, Trait("Category","AgentHarness")]
+    public Task G3_repair_retained_history_without_external_inference() =>
+        RunRevisionJourneyAsync(false, variant:"retained-batch", repair:true);
+
     [SavedReviewFact, Trait("Category","LiveModel"), Trait("Category","AgentHarness")]
     public Task Live_C3_repair_a_duplicate_in_reordered_editions() =>
         RunRevisionJourneyAsync(false, variant:"reordered", repair:true, liveRepairOnly:true);
@@ -213,9 +226,11 @@ public sealed partial class FreshTeamSprintJourneyTests
         bool repair = false, bool liveRepairOnly = false)
     {
         var json = JsonSerializerOptions.Web;
+        var offline = variant == "retained-batch";
+        if (offline) Assert.False(live || liveRepairOnly || liveCorrectionReview);
         T Load<T>(string name) => JsonSerializer.Deserialize<T>(File.ReadAllText(Path.Combine(
-            Environment.GetEnvironmentVariable("CSWEET_REVIEW_INPUT")!, name + ".json")), json)!;
-        var historical = live && variant == null;
+            Environment.GetEnvironmentVariable(offline ? "CSWEET_RETAINED_INPUT" : "CSWEET_REVIEW_INPUT")!, name + ".json")), json)!;
+        var historical = offline || live && variant == null;
         var pitch = variant is "documents" or "shared" ? "Publish two separate deliverables for a brick game, each with its own author and review ticket. First, a standalone text guide in docs/controls.md for the arrow keys and space to launch. Second, an independent correction to the incorrect scoring reference in docs/score.md so each brick is worth 10 points. Keep them independently reviewable. Both are required now. No source code changes." :
             historical ? string.Join("\n\n", Load<JsonElement[]>("sources").Select(s => s.GetProperty("content").GetString())) :
             "Deliver a game with a score. Preserve results in the score display when the game ends. Keep earlier evidence intact.";
@@ -304,6 +319,7 @@ public sealed partial class FreshTeamSprintJourneyTests
                 Guid.Parse($"00000000-0000-0000-0000-{i:D12}"),
                 i == 1 ? "Restore the missing game-over score" : $"Check capture sample {i} in the ongoing investigation")).ToArray();
         var feedback = variant == "batched" ? "The retained refinement needs reconciliation with its owner: Preserve the investigation and restore the score." :
+            offline ? Load<string>("feedback") :
             variant != null ? "The retained refinement needs reconciliation with its owner: " +
             (variant == "linked" ? "The proposal duplicates G-2. Link that investigation, do not issue another task." :
                 "Both documents are independently required now. Use a separate increment per document with its own evidence. The controls guide is new work and the scoring reference is a bug.") :
@@ -681,6 +697,18 @@ public sealed partial class FreshTeamSprintJourneyTests
             int plans = 0;
             int fieldRepairs = 0;
             var batches = new List<int[]>();
+            var retainedBatch = variant == "retained-batch";
+            // Scripted dispositions for the frozen incident in finding ID order.
+            // The only new increment handles finding 14. Everything else stays
+            // proposed for its owner. A proposal link is not proof of delivery.
+            int[] proposalByFinding = [2,16,16,9,13,16,3,5,12,10,13,16,12,14,-1,3,5,3,3];
+            if (retainedBatch)
+            {
+                Assert.Equal(24, items.Count);
+                Assert.Equal(18, prior.Items.Count);
+                Assert.Equal(19, findings.Length);
+                Assert.Contains("sweep.ts", findings.OrderBy(f => f.Id).ElementAt(14).Summary);
+            }
             foreach (var actor in platform.SavedParticipants.Where(p=>platforms.ContainsKey(p.OrganizationUserId)))
                 SetModel(actor,live || liveRepairOnly ? Environment.GetEnvironmentVariable("CSWEET_CORRECTION_MODEL")! : "fixture",async (r,ct) => {
                     var messages = r.GetProperty("messages").EnumerateArray().Select(m => new {
@@ -932,6 +960,15 @@ public sealed partial class FreshTeamSprintJourneyTests
                         Assert.Contains("present impediment",messages.Last().content);
                         return new {text="""{"preventsScheduling":false}"""};
                     }
+                    if (retainedBatch && first.Contains("Revise the rejected"))
+                        return new { text = JsonSerializer.Serialize(new {
+                            rationale="Address the collision boundary separately and retain the verification proposals.",
+                            amendments=Array.Empty<object>(),
+                            increments=new[] { new { title="Correct the lower collision boundary",
+                                description="Handle a missed paddle at the lower boundary and test the transition.",
+                                roleKey=platform.Engineer.Role, acceptanceCriteria=new[]{"A missed ball crosses the lower boundary without reflecting."},
+                                plannedEdits=new[]{"src/core/simulation/sweep.ts"}, verifications=Array.Empty<object>(), findingNumbers=new[]{14} } }
+                        }) };
                     if (variant == "batched" && first.Contains("Revise the rejected"))
                         return new { text = JsonSerializer.Serialize(new {
                             rationale="The capture investigation stays with its owner.", amendments = Array.Empty<object>(),
@@ -939,11 +976,19 @@ public sealed partial class FreshTeamSprintJourneyTests
                                 roleKey=platform.Engineer.Role, acceptanceCriteria=new[] { "The final score remains visible at game over." },
                                 plannedEdits=new[] { "src/score.ts" }, verifications=Array.Empty<object>(), findingNumbers = new[] { 0 } } }
                         }) };
-                    if (variant == "batched" && first.Contains("Reconcile just"))
+                    if ((retainedBatch || variant == "batched") && first.Contains("Reconcile just"))
                     {
                         var ids = JsonSerializer.Deserialize<JsonElement>(messages.Last().content).GetProperty("requested")
                             .EnumerateArray().Select(x => x.GetProperty("item").GetInt32()).ToArray();
                         batches.Add(ids);
+                        if (retainedBatch)
+                        {
+                            if (batches.Count == 2) Assert.Contains("p99",messages.Last().content);
+                            return new { text = JsonSerializer.Serialize(new { decisions=ids.Select(item => new {
+                                item, choice=batches.Count == 1 && item == 2 ? "p99" : $"p{proposalByFinding[item]}",
+                                reason="Preserve the corresponding verification proposal for its owner."
+                            }) }) };
+                        }
                         if (liveRepairOnly && batches.Count == 2)
                         {
                             Assert.Equal([2], ids);
@@ -1176,7 +1221,7 @@ public sealed partial class FreshTeamSprintJourneyTests
                 return;
             }
             if (repair && variant == "documents") Assert.Equal(1, fieldRepairs);
-            if (variant == "batched")
+            if (retainedBatch || variant == "batched")
             {
                 Assert.Equal(repair ? 5 : 3,batches.Count);
                 Assert.Equal([2],batches[1]);
@@ -1205,7 +1250,7 @@ public sealed partial class FreshTeamSprintJourneyTests
             var bound = revised.Turns.First().Artifact!.Payload.Deserialize<WorkRefinementRequest>(JsonSerializerOptions.Web)!;
             var approved = await ScopedWorkRefinement.ReadDraftAsync(returned,bound,producer.CreateContext().Platform.Artifacts,default);
             Assert.Equal(findings.OrderBy(f => f.Id).Select(f=>f.Id),approved.Register!.Findings.Select(f=>f.FindingId));
-            if (repair && variant == "documents")
+            if (retainedBatch || repair && variant == "documents")
                 Assert.Equal(JsonSerializer.Serialize(prior.Items), JsonSerializer.Serialize(approved.Register.Retained));
             if (repair && variant is "editions" or "reordered")
             {
@@ -1223,6 +1268,23 @@ public sealed partial class FreshTeamSprintJourneyTests
                 RefinementPublication.Key(returned.Key + ":" + returned.Digest),default);
             Assert.NotNull(manifest);
             Assert.Equal(JsonSerializer.Serialize(approved.Register.Findings),JsonSerializer.Serialize(manifest.Payload.Links));
+            if (retainedBatch)
+            {
+                for (int i = 0; i < proposalByFinding.Length; i++)
+                {
+                    var link = manifest.Payload.Links[i];
+                    if (proposalByFinding[i] < 0)
+                    {
+                        Assert.Equal("next", link.Kind);
+                        Assert.Equal("Correct the lower collision boundary", approved.Items[link.ProposedIndex!.Value].Title);
+                    }
+                    else
+                    {
+                        Assert.Equal("retained", link.Kind);
+                        Assert.Equal(proposalByFinding[i], link.ProposedIndex);
+                    }
+                }
+            }
             Assert.Equal(manager, manifest.Payload.OwnerId);
             Assert.Equal(approved.Items.Count,manifest.Payload.ItemKeys.Count);
             if (request.ConfirmedReferences != null)

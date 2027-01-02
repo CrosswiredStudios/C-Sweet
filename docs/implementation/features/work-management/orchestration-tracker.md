@@ -1,6 +1,6 @@
 # Outcome orchestration implementation tracker
 
-## Phase 3 diagnostics · Repair decisions incrementally
+## Phase 3 · Repair decisions incrementally
 
 **Glimmer MVP scope.** On January 1 the user requested continued work toward Phase 3.
 Develop with Glimmer in isolated fixtures. Keep deployment and live company recovery separate from qualification.
@@ -13,7 +13,7 @@ No pass transfers between builds or substitutes for live evidence.
 | --- | --- | --- | --- |
 | 1. Model the work | G1 S1 R1 C1 A1 O1 P1 X1 | 2, 4, 10 | Candidate 27 passed representation and resource ownership. G1 delivery reopened for unsupported details |
 | 2. Plan and verify | G2 S2 R2 C2 A2 O2 P2 X2 | 1, 3, 4, 7, 10 | Glimmer mvp9 passed 46 live checks and all 33 workflow replays. Separate root-site QA passed on 5.20.3. Paired qualification remains open. |
-| 3. Incremental repairs | G3 S3 R3 C3 A3 O3 P3 X3 | 5, 6, 10 | G3 and S3 validation failures reproduced. No group qualified yet. |
+| 3. Incremental repairs | G3 S3 R3 C3 A3 O3 P3 X3 | 5, 6, 10 | All eight groups exercised. See the January 1 package and replay results and the remaining integration checks below. |
 | 4. Recover active work | G4 S4 R4 C4 A4 O4 P4 X4 | 8, 10 | Pending phase 3 |
 | 5. SDK cooperation | G5 S5 R5 C5 A5 O5 P5 X5 | 9, 10 | Pending phase 4 |
 | 6. Execution comparison | G6 S6 R6 C6 A6 O6 P6 X6 | 8, 10 | Pending phase 5 |
@@ -1928,14 +1928,164 @@ with filter `FullyQualifiedName~ArtifactRepositoryInputTests|FullyQualifiedName~
 The before and after files are `issue32-controlled.trx` and
 `issue32-exact.trx` under `D:/CSweet-TestCache/01a2c867/phase3/operator`.
 
+## January 1 · Field repair and first live journeys
+
+The initial experiments used candidate SDK and Testing 5.85.0. `RefinementField`
+identifies the rejected field in the offered rows. `RefinementRepair`
+reserves a call before inference, saves the provisional response, patches
+one field and runs the full validation again. `DecisionBatches` reads
+old snapshots and retains choices by item, with a shared allowance for
+the occurrence. A restart, reshuffle or smaller batch must not refund
+an interrupted call. Use the accountable owner's state across delegates.
+No judgment grants permission to publish.
+
+Local evidence is in `D:/CSweet-TestCache/01a2c867/phase3`. The first SDK
+run passed 1,313 with four optional skips and the pending 5.85.0 release
+notes check failing. Notes added. 52 focused checks passed before adding
+the parent dependency control. Both candidate nupkg versions checked.
+Cross-agent tests use Release, published work contracts and a separate
+local package feed. Initial filters on the file name and a concurrently
+built stale binary discovered zero tests. Neither counts.
+
+* G3 used the two production developer implementations. The synthetic
+  24-row, 19-finding run reopened only finding 2 after an unoffered link.
+  History remained intact and a new task got the Sprint 3 lease. The actual
+  retained files stayed local. In the two-document variation the first
+  Glimmer capture reached delivery but reassigned an unrelated amendment.
+  That is a semantic failure. With one candidate, ask whether the subjects
+  match and let code bind the target. Glimmer declined the unrelated edit.
+  The retained draft stayed unchanged. `live-g3-02` and its replay passed.
+* S3 exercised role, title, self and cycle failures at the public contributor
+  callback, replay and Producer receipt. The first live repair selected
+  a parent as prerequisite. Exclude containers and assert no such edge.
+* R3 injected May's count into the June citation. Glimmer independently
+  rejected the June note, the developer corrected it to 97, and QA passed.
+  May retained a single revision. Shared-source change still needs a live test.
+* P3 used a read-only personal draft. Glimmer asked once for the period,
+  produced one 45-day label and acknowledged the paraphrase. Redelivery
+  added no work. The original draft stayed unchanged.
+
+`journey/combined03.trx` passed 20 cases in 39 seconds with the container
+check. Filters on `CSweet.GameRoleWorkflow.Tests` were `G3_repair_`,
+`R3_return_only` and `PublicRefinementJourneyTests` except
+`LivePublicRefinement`. `journey/personal03.trx` passed 9 in four seconds
+for `P3_reuse_` and `P2_owner_receives`. Captures under `live-03` and
+`live-p3-01` use muse-glimmer-1.5. The invalid first proposals and R3
+planning were scripted. G3 amendment repair, review and delivery, S3
+field repairs, R3 author correction and reviews, and P3 chat ran live.
+
+## January 1 · Phase 3 package and replay results
+
+The scope is the Glimmer MVP. The user deferred Qwen qualification and
+requested a pause after Phase 3. All evidence below is isolated from the
+running company. No ticket, installed payload, decision or live business
+record was edited. The Omnibook source plan state and actual #8 recovery
+remain unobserved. Keep Office startup churn separate.
+
+| Group | Observation and replay |
+| --- | --- |
+| G3 | `G3_repair_only_the_disputed_reference_before_sprint_three` exercised both developers. In the large synthetic case, only item 2 returned after an invalid w99. The 18 pending choices required 19 answers across five calls. Glimmer selected w0 for the disputed choice. For the two-document case it declined an unrelated edit, preserved the previous proposal and completed independent review of both deliveries. |
+| S3 | `PublicRefinementJourneyTests` exercised the contributor callback, actual Producer receipt, fresh-host replay and four Glimmer field repairs. The cycle and self-reference received distinct feedback. The invalid drafts never reached publication. |
+| R3 | `R3_return_only_the_unsupported_month_to_the_author` retained May. The author corrected June from 82 to 97 after independent rejection. `R3_shared_source_invalidates_only_its_dependent_reviews` replaced the desk log with revision 2 showing 93. Three initial reviews and exactly two more rejected June and reconfirmed May. The unrelated door log needed no second call. |
+| C3 | `C3_repeated_edit_preserves_the_other_edition` checked both orderings and developers. Only the repeated French edit was returned. The English edit and both planned paths survived. Glimmer handled the disputed field on the reordered case. |
+| A3 | Producer `Planning_wait_survives_advice_and_restart_until_execution_changes` and `Live_A3_replace_the_withdrawn_reviewer` exercised refusal after local selection. The sandbox accepted no effect from the refused call. The actual rejection appeared once in the new decision. Two route selections produced one session and one linked card through redelivery. An early fixture gave two people the original planner role, randomly changing the outline owner. A separate controls reviewer keeps the planner stable. |
+| O3 | `O3_interrupted_location_review_and_X3_exhaustion_preserve_other_locations` charged the interrupted call before the replacement saw a revised South record. North and West kept their choices. The replacement used the other production review implementation. |
+| P3 | `P3_reuse_the_supplied_detail_without_reissuing_the_result` exercised a paraphrased reply and redelivery. One clarification, one authorized 45-day result and no draft mutation. |
+| X3 | Repeated South failures exhausted the original three-call limit across a reviewer switch and smaller batch. `X3_exhausted_repair_returns_the_specific_gap_to_the_requesting_owner` verified the owner-facing reason and one blocked response on replay. Neither hold counts as a delivery. |
+
+The R3 shared-source and O3/X3 tests use the SDK owner's retained-state
+fixture with public QA and Software QA callbacks. The fixture supplies
+source revisions and assignment changes. It does not simulate a live
+company recovering by itself. In G3, C3 and S3 the bad proposals are
+scripted. Large-batch and edition routing outside the disputed field
+is scripted. A3 uses a scripted sprint judgment and platform refusal.
+The two recipient selections ran live. O3 and X3 use deterministic
+faults and scripted reviewer answers.
+
+### Neon Breakout #8 · instrument correction
+
+The first restart trial incorrectly accepted a canvas-only run after the
+test script stopped before measuring the framebuffer. The old repair
+list contained only failed checks, so it omitted the unreached one.
+`GameQaInteractionTesting.InterruptedCriteria` retains the affected
+criterion and partial observations. The existing comparison reviews
+actual corrected measurements before allowing a pass. An unavailable
+measurement remains unverified. A genuine candidate change still fails
+the independent input check.
+
+`Instrument_repair_keeps_prior_proof_and_budget_across_restart` passed
+both cases. Four launches including smoke, one result comment and no
+extra launch or comment on redelivery. Glimmer accepted the complete
+run and rejected the fragment even with an injected preflight miss.
+The QA tools and browser reports here are fixtures. This is separate
+from the earlier real Chromium root-site trial. The local logs include
+`qa/restart2.trx` (false pass) and `qa/liveAudit2.trx` (4 passed).
+
+### Releases and reproducibility
+
+* [SDK #48](https://github.com/CrosswiredStudios/CSweet.Agent.Sdk/pull/48)
+  published SDK and Testing 5.85.0 from c29d8fe6. Release tests passed
+  1,322 with four opt-in skips plus two sample checks. Template tests
+  passed nine and its self-test passed. Both restored packages matched
+  the official NuGet downloads byte for byte.
+* [Producer 6.50.3](https://github.com/CrosswiredStudios/CSweet.Agent.Producer.VideoGame/releases/tag/v6.50.3)
+  passed 771 with six opt-in skips including a live routing pass in the
+  executed count. [Technical Director 6.30.3](https://github.com/CrosswiredStudios/CSweet.Agent.TechnicalDirector.VideoGame/releases/tag/v6.30.3)
+  passed 348 with 14 opt-in skips.
+  [QA 5.20.4](https://github.com/CrosswiredStudios/CSweet.Agent.QA.VideoGame/releases/tag/v5.20.4)
+  passed 288 with seven opt-in skips, plus the separate live run above.
+  All three automatic releases include a Linux x64 bundle and checksum.
+  Bundled Personal Assistant 0.3.3 passed seven tests. All four Linux
+  publish directories passed self-test and CSAB packing and verification.
+  The bundles have not been installed into the user's company.
+* [Headquarters #201](https://github.com/CrosswiredStudios/C-Sweet/pull/201)
+  merged as e4798432 with Linux, macOS and MCP checks green.
+  [Headquarters #202](https://github.com/CrosswiredStudios/C-Sweet/pull/202)
+  contains the workflow and package changes. Work contracts stay at 5.35.0.
+* Under `D:/CSweet-TestCache/01a2c867/phase3/journey`,
+  `public-final.trx` passed 60 deterministic cases. `public-live-final.trx`
+  passed seven Glimmer cases in 33 seconds. `public-replay-final.trx`
+  passed the same seven in 20 seconds with 33 captured responses from
+  `public-live-final`. An earlier replay substituting a loopback URL failed
+  the request binding check. Replaying the unchanged endpoint identity
+  passed without modifying the recordings.
+* `history2.trx` passed 61 cases in 68 seconds, including the local-only
+  `G3_repair_retained_history_without_external_inference`. To reproduce
+  that case, set only `CSWEET_RETAINED_INPUT` to the absolute path of
+  `artifacts/planning-handoff`. Run that name as the test filter.
+  With no model endpoint the real handoff snapshot supplied 24 history
+  records, 18 proposed items and 19 findings. The scripted fault p99
+  reopened only finding 2. All 19 published dispositions matched their
+  expected targets, the proposals stayed unchanged, and one new executable
+  item received its first Sprint 3 lease. Original assignments, planning
+  revisions and sprint membership survived. All six fixture hashes matched
+  before and after. A lease does not prove the resulting game was fixed.
+  After adding this offline test, all seven synthetic live cases passed
+  again in 33 seconds and all seven replays in 20 seconds. See
+  `history-live.trx`, `history-replay.trx` and `history-capture`.
+* Run `dotnet test tests/CSweet.GameRoleWorkflow.Tests -c Release` with
+  sibling references disabled and filter
+  `FullyQualifiedName~Live_G3_repair_|FullyQualifiedName~Live_C3_repair_|FullyQualifiedName~Live_R3_return_only|FullyQualifiedName~Live_R3_shared|FullyQualifiedName~Live_S3_correct_individual|FullyQualifiedName~Live_P3_reuse`.
+  Use a fresh empty synthetic input directory, the approved Glimmer endpoint
+  and model for both correction and review. Set `CSWEET_PHASE1_CAPTURE`
+  for the first run and only `CSWEET_PHASE1_REPLAY` for the second.
+  Keep the two endpoint settings identical. Do not point these live tests
+  at a company export.
+* `scripts/Test-OrchestrationReaders.ps1` passed seed, upgrade and rollback
+  with published 5.84.3 and 5.85.0. Both contributions and split bytes
+  survived. The 5.83.0 package was unavailable from NuGet and the combined
+  feed excluded it. An isolated copy of the original P9 baseline passed
+  legacy readback and correctly refused the unsupported split.
+  These are serialized reader checks, separate from a deployment rollback.
+
 ## Next action
 
-Extend `CorrectionRevisionJourneyTests` and `PublicRefinementJourneyTests`
-through the public callback. Inject a single invalid choice into the
-retained 19-finding response and a single invalid amendment into a
-two-document revision. Assert the exact affected field and eligible
-references, retained sibling judgments, unchanged retry budget and
-combined validation. Verify a first lease only on new Sprint 3 work
-with both developers, then replay with a fresh host. Keep the incident
-variations in [the matrix](orchestration-extensibility-tests.md#neon-breakout-8).
-Leave Qwen for paired qualification. Keep the active company intact.
+At the Phase 3 boundary, use [#202](https://github.com/CrosswiredStudios/C-Sweet/pull/202)
+for integration results and release provenance. The local Docker
+client stalled before returning a test container ID. A bounded status read
+also timed out. Stopped only the waiting test client. Use the isolated
+GitHub runner for PostgreSQL coverage. Do not restart the user's Docker
+service. Keep the incident variations in [the matrix](orchestration-extensibility-tests.md#neon-breakout-8).
+Pause before Phase 4 per user direction. Leave Qwen for paired qualification.
+On resumption start with an isolated G4/P4 recovery trial before observing
+the preserved company. Use Installed Agents for any live update.
