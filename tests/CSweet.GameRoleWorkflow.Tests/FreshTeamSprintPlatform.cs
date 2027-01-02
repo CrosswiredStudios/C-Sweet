@@ -34,6 +34,10 @@ internal sealed partial class FreshTeamSprintPlatform(bool useSoftwareDeveloper 
     private readonly McpAgentSessionServiceTests.MutableTimeProvider clock = new(DateTimeOffset.UtcNow);
     public void AdvanceToReviewRetry(DateTimeOffset retryAt) => clock.Advance(retryAt - clock.GetUtcNow() + TimeSpan.FromSeconds(1));
     private McpAgentSession session = null!;
+    // A redelivered result still comes from its original runtime after another employee claims work.
+    private readonly Dictionary<(Guid WorkId, int Attempt), McpAgentSession> holders = [];
+
+    private McpAgentSession Holder(ClaimedAgentWork lease) => holders[(lease.WorkId, lease.Attempt)];
     private readonly EphemeralDataProtectionProvider protection = new();
     private WorkManagementCapabilityHandler work = null!;
     private WorkRecoveryCapabilityHandler recovery = null!;
@@ -501,7 +505,9 @@ internal sealed partial class FreshTeamSprintPlatform(bool useSoftwareDeveloper 
         await Dispatcher(inbox).PulseAsync();
         session = new McpAgentSession { Id = Guid.NewGuid(), OrganizationId = Organization.ToString(),
             AgentInstallationId = worker.AgentInstallationId, RuntimeInstanceId = process.Id, TickId = process.TickId };
-        return await inbox.ClaimAsync(session, default);
+        var lease = await inbox.ClaimAsync(session, default);
+        if (lease != null) holders.Add((lease.WorkId, lease.Attempt), session);
+        return lease;
     }
 
     public async Task<ClaimedAgentWork?> ClaimDeliveryReviewAsync()
@@ -514,7 +520,7 @@ internal sealed partial class FreshTeamSprintPlatform(bool useSoftwareDeveloper 
     public async Task ReportRejectedAsync(ClaimedAgentWork lease, string reason)
     {
         var inbox = new AgentWorkInbox(Db, protection, clock);
-        await inbox.CompleteAsync(session, lease.WorkId, lease.Attempt, lease.LeaseToken,
+        await inbox.CompleteAsync(Holder(lease), lease.WorkId, lease.Attempt, lease.LeaseToken,
             new(false, null, reason, "agent.rejected", false), default);
         await Dispatcher(inbox).PulseAsync();
         clock.Advance(TimeSpan.FromMinutes(2));
@@ -523,8 +529,9 @@ internal sealed partial class FreshTeamSprintPlatform(bool useSoftwareDeveloper 
         var prior = new AgentPackageVersion { Id = Guid.NewGuid(), AgentId = installation.PackageVersion!.AgentId,
             Version = "1.0.0", PackageSourceId = installation.PackageVersion.PackageSourceId };
         Db.AgentPackageVersions.Add(prior);
-        session.PackageVersionId = prior.Id;
-        Db.McpAgentSessions.Add(session);
+        var holder = Holder(lease);
+        holder.PackageVersionId = prior.Id;
+        Db.McpAgentSessions.Add(holder);
         installation.UpdatedAt = clock.GetUtcNow();
         installation.ConfigurationSyncStatus = AgentConfigurationSyncStatus.Current;
         installation.RevisionStatus = PluginRevisionStatus.Active;
@@ -538,7 +545,7 @@ internal sealed partial class FreshTeamSprintPlatform(bool useSoftwareDeveloper 
         var attempt = await Db.AgentWorkAttempts.Include(a => a.RuntimeInstance)
             .SingleAsync(a => a.AgentWorkItemId == lease.WorkId && a.Attempt == lease.Attempt);
         var runtime = attempt.RuntimeInstance!;
-        Assert.Equal(session.RuntimeInstanceId, runtime.Id);
+        Assert.Equal(Holder(lease).RuntimeInstanceId, runtime.Id);
         runtime.TransitionTo(AgentRuntimeStatus.Failed, clock.GetUtcNow(), reason);
         runtime.LogExcerpt = excerpt;
         await Db.SaveChangesAsync();
@@ -556,9 +563,9 @@ internal sealed partial class FreshTeamSprintPlatform(bool useSoftwareDeveloper 
     {
         var inbox = new AgentWorkInbox(Db, protection, clock);
         foreach (var sequence in new[] { 337, 338, 339 })
-            await inbox.AppendProgressAsync(session, lease.WorkId, lease.Attempt, lease.LeaseToken, sequence,
+            await inbox.AppendProgressAsync(Holder(lease), lease.WorkId, lease.Attempt, lease.LeaseToken, sequence,
                 JsonSerializer.SerializeToElement(new { stage = "validation" }), default);
-        await inbox.FailAsync(session, lease.WorkId, lease.Attempt, lease.LeaseToken, failure, default);
+        await inbox.FailAsync(Holder(lease), lease.WorkId, lease.Attempt, lease.LeaseToken, failure, default);
         await Dispatcher(inbox).PulseAsync();
         clock.Advance(TimeSpan.FromMinutes(2));
     }
@@ -567,10 +574,10 @@ internal sealed partial class FreshTeamSprintPlatform(bool useSoftwareDeveloper 
     {
         var inbox = new AgentWorkInbox(Db, protection, clock);
         if (command is not null)
-            await inbox.AppendProgressAsync(session, lease.WorkId, lease.Attempt, lease.LeaseToken, 1,
+            await inbox.AppendProgressAsync(Holder(lease), lease.WorkId, lease.Attempt, lease.LeaseToken, 1,
                 JsonSerializer.SerializeToElement(new { kind = "workspace-tool", phase = "started",
                     commandDigest = Digest(command).ToUpperInvariant(), scriptCommand = command }), default);
-        await inbox.CompleteAsync(session, lease.WorkId, lease.Attempt, lease.LeaseToken,
+        await inbox.CompleteAsync(Holder(lease), lease.WorkId, lease.Attempt, lease.LeaseToken,
             new(false, null, "workspace command exceeded its deadline", "workspace.command.timeout", true), default);
         await Dispatcher(inbox).PulseAsync();
         clock.Advance(TimeSpan.FromMinutes(2));
@@ -591,7 +598,7 @@ internal sealed partial class FreshTeamSprintPlatform(bool useSoftwareDeveloper 
     {
         Assert.True(result.Succeeded, result.Error);
         var inbox = new AgentWorkInbox(Db, protection, clock);
-        await inbox.CompleteAsync(session, lease.WorkId, lease.Attempt, lease.LeaseToken,
+        await inbox.CompleteAsync(Holder(lease), lease.WorkId, lease.Attempt, lease.LeaseToken,
             new(true, result.Value, null), default);
         await Dispatcher(inbox).PulseAsync();
     }

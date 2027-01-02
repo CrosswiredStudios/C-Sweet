@@ -14,6 +14,7 @@ namespace CSweet.Infrastructure.WorkManagement;
 internal static class AcceptedDocumentDependencies
 {
     internal const string Event = "dependency.correction-bound";
+    private const int MaximumHistory = 9;
     internal sealed record Binding(Guid SourceItemId, Guid ReplacementItemId, Guid CorrectionId,
         Guid SourcePlanId, Guid AcceptedExecutionId, WorkDeliveryDocumentCandidate Document);
 
@@ -134,19 +135,39 @@ internal static class AcceptedDocumentDependencies
         return result.Distinct().ToArray();
     }
 
+    // Clock order can differ from commit order. Read the bounded history once per
+    // view and use the writer's item revision in both directions on every provider.
+    private static async Task<JsonElement[]> HistoryAsync(CSweetDbContext db, WorkTask item, CancellationToken ct)
+    {
+        var rows = await db.WorkItemActivities.AsNoTracking().Where(a => a.WorkItemId == item.Id &&
+            a.OrganizationId == item.OrganizationId && a.BoardId == item.BoardId &&
+            a.EventType == Event && a.ActorKind == GrantSubjectKind.AutomationIdentity)
+            .Select(a => a.DataJson).Take(MaximumHistory + 1).ToListAsync(ct);
+        if (rows.Count > MaximumHistory)
+            throw new InvalidOperationException("The retained input correction history requires owner-directed replanning.");
+        if (rows.Count == 0) return [];
+        var history = new SortedDictionary<long, JsonElement>();
+        foreach (var row in rows)
+        {
+            var data = JsonSerializer.Deserialize<JsonElement>(row);
+            if (!data.TryGetProperty("bindings", out var bindings) || bindings.ValueKind != JsonValueKind.Array ||
+                bindings.GetArrayLength() == 0)
+                throw new InvalidOperationException("The retained input correction is missing its bindings.");
+            if (!data.TryGetProperty("boundRevision", out var revision) || !revision.TryGetInt64(out var value) ||
+                !history.TryAdd(value, data))
+                throw new InvalidOperationException("The input correction history has no unique revision order.");
+        }
+        return history.Values.ToArray();
+    }
+
     // Proposal admission still checks the exact reviewed logical assignment. Only this code-owned,
     // fully captured dependency substitution may project it back; changed text/staffing is never excused.
     internal static async Task<WorkItemPlanningSpecification?> DeclaredPlanningAsync(CSweetDbContext db, WorkTask item,
         WorkItemPlanningSpecification? current, CancellationToken ct)
     {
         if (current is null) return null;
-        var records = await db.WorkItemActivities.AsNoTracking().Where(a => a.WorkItemId == item.Id &&
-            a.OrganizationId == item.OrganizationId && a.EventType == Event && a.ActorKind == GrantSubjectKind.AutomationIdentity)
-            .Take(10).ToListAsync(ct);
-        if (records.Count > 9) throw new InvalidOperationException("The retained input correction history requires owner-directed replanning.");
-        foreach (var record in records.OrderByDescending(r => JsonSerializer.Deserialize<JsonElement>(r.DataJson).GetProperty("boundRevision").GetInt64()))
+        foreach (var data in (await HistoryAsync(db, item, ct)).Reverse())
         {
-            var data = JsonSerializer.Deserialize<JsonElement>(record.DataJson);
             var original = WorkDeliveryService.Decode<WorkItemPlanningSpecification>(data.GetProperty("originalPlanning").GetString()!);
             var bindings = data.GetProperty("bindings").Deserialize<Binding[]>(WorkDeliveryService.Json)!;
             Guid[] Expand(Guid id) => bindings.Where(b => b.SourceItemId == id).ToArray() is { Length: > 0 } found
@@ -160,10 +181,9 @@ internal static class AcceptedDocumentDependencies
     }
 
     internal static async Task<IReadOnlyList<WorkExecutionEvidence>> EvidenceAsync(CSweetDbContext db, WorkTask item, CancellationToken ct) =>
-        (await db.WorkItemActivities.AsNoTracking().Where(a => a.WorkItemId == item.Id && a.OrganizationId == item.OrganizationId && a.EventType == Event)
-            .OrderBy(a => a.OccurredAt).Take(9).Select(a => a.DataJson).ToListAsync(ct))
-        .Select(json => new WorkExecutionEvidence("dependency-correction.v1", "Accepted input correction provenance",
-            JsonSerializer.Deserialize<JsonElement>(json).GetProperty("bindings").GetRawText(), "application/json")).ToArray();
+        (await HistoryAsync(db, item, ct))
+        .Select(data => new WorkExecutionEvidence("dependency-correction.v1", "Accepted input correction provenance",
+            data.GetProperty("bindings").GetRawText(), "application/json")).ToArray();
 
     // Caller owns the plan/dispatch transaction and saves the mutation with its notifications.
     internal static async Task<bool> BindAsync(CSweetDbContext db, WorkDeliveryPlan plan, WorkTask item,
@@ -178,7 +198,7 @@ internal static class AcceptedDocumentDependencies
         if (plan.Status is not ("Draft" or "Active") || item.Status is not (WorkTaskStatus.Backlog or WorkTaskStatus.Ready) ||
             !planning.DependencyItemIds.Order().SequenceEqual(delivery.DependencyItemIds.Order()) ||
             await db.WorkItemApprovals.AnyAsync(a => a.WorkItemId == item.Id, ct) ||
-            await db.WorkItemActivities.CountAsync(a => a.WorkItemId == item.Id && a.EventType == Event, ct) >= 9 ||
+            await db.WorkItemActivities.CountAsync(a => a.WorkItemId == item.Id && a.EventType == Event, ct) >= MaximumHistory ||
             await db.WorkExecutionAttempts.AnyAsync(a => a.StageExecution!.ItemExecution!.WorkItemId == item.Id, ct) ||
             await db.WorkDeliveryExecutions.AnyAsync(e => e.PlanId == plan.Id &&
                 (e.CandidateJson != null || e.AcceptanceJson != null || e.Promotions.Any() || e.Stages.Any(s => s.Attempts.Any())), ct))

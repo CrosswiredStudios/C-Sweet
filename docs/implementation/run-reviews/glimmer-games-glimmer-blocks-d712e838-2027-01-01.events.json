@@ -75,12 +75,89 @@
       "source": "Sprint stage 416cb66f-b2ef-458e-9057-95e43e6764b5; board planning/delivery dependencies; Delivery UI resolved finding and completed correction plan 6b40c994-19d2-4120-813e-9a1fab0b6190, read at approximately 04:02 UTC"
     },
     {
+      "id": "assembly-inputs-bound", "utc": "2027-01-02T05:06:24.348Z",
+      "sender": "Orchestrator", "recipient": "Ticket 34",
+      "purpose": "Resolve superseded dependencies",
+      "result": "One activity bound #23 to #29 and #25 to #30 and retained eight inputs.",
+      "nextOwner": "Victor Lin", "source": "dependency.correction-bound on 68b25f64-793e-480c-b140-0fe9db80b882"
+    },
+    {
+      "id": "assembly-lease", "utc": "2027-01-02T05:07:02.643Z",
+      "sender": "Work inbox", "recipient": "Victor Lin",
+      "purpose": "Lease original assembly",
+      "result": "Claimed at 05:07:02.802 on the original stage 416cb66f-b2ef-458e-9057-95e43e6764b5.",
+      "nextOwner": "Victor Lin", "source": "work 4ed7ead5-93d9-4f49-bce8-87291f3a42ae"
+    },
+    {
+      "id": "assembly-submitted", "utc": "2027-01-02T05:08:15.70302Z",
+      "sender": "Victor Lin", "recipient": "Quality stage",
+      "purpose": "Submit assembly",
+      "result": "One revision fcf54412-653d-4583-a1b2-be82a210ce0c matched all ten inputs.",
+      "nextOwner": "Gabriel Reyes", "source": "attempt daef043d-aeee-4f41-9380-9b3d400ece9b"
+    },
+    {
+      "id": "assembly-review-lease", "utc": "2027-01-02T05:08:24.407Z",
+      "sender": "Work inbox", "recipient": "Gabriel Reyes",
+      "purpose": "Lease assembly review",
+      "result": "Claimed at 05:08:24.504 on stage a5af91d9-1222-4531-9dbd-c56472c55c32.",
+      "nextOwner": "Gabriel Reyes", "source": "work 8ed4827c-6cec-47f8-b427-2cafd2d8fc8d"
+    },
+    {
+      "id": "assembly-review", "utc": "2027-01-02T05:09:33.968685Z",
+      "sender": "Gabriel Reyes", "recipient": "Ticket 34",
+      "purpose": "Review exact assembly",
+      "result": "Seven of seven passed on the submitted digest.",
+      "nextOwner": "Ticket 35", "source": "attempt 63e63eb0-0700-4673-9094-e68c9b808e99"
+    },
+    {
+      "id": "release-prepared", "utc": "2027-01-02T05:09:34.572Z",
+      "sender": "Ticket 35", "recipient": "Ticket 36",
+      "purpose": "Prepare sources",
+      "result": "Completed on #32, #33 and #34.",
+      "nextOwner": "Ticket 36", "source": "e3318559-d945-4aff-808b-60a68a50d145"
+    },
+    {
+      "id": "release-evidence", "utc": "2027-01-02T05:09:34.687Z",
+      "sender": "Ticket 36", "recipient": "Ticket 37",
+      "purpose": "Collect evidence",
+      "result": "Completed using #35.",
+      "nextOwner": "Gabriel Reyes", "source": "d5cd979b-6775-4b14-8c11-a825d9d22198"
+    },
+    {
+      "id": "release-quality", "utc": "2027-01-02T05:11:58.657947Z",
+      "sender": "Gabriel Reyes", "recipient": "Ticket 37",
+      "purpose": "Aggregate quality",
+      "result": "Leased at 05:11:04.505 and passed once.",
+      "nextOwner": "Gabriel Reyes", "source": "work d59c5247-916a-441d-8e95-77f8e6da3dba"
+    },
+    {
       "id": "ticket-34-pickup-user-reported", "utc": "2027-01-02T05:12:00Z",
       "sender": "User", "recipient": "Maintainer",
       "purpose": "Confirm recovery and request commit and push",
       "result": "User reports ticket #34 was picked up and is progressing. Timestamp records the report, not the actual claim. Accepted completion and exact live binding/lease records have not been independently rechecked.",
       "nextOwner": "Victor Lin / autonomous company",
       "source": "User confirmation in this session; original ticket 68b25f64-793e-480c-b140-0fe9db80b882"
+    },
+    {
+      "id": "release-manager", "utc": "2027-01-02T05:12:54.930008Z",
+      "sender": "Gabriel Reyes", "recipient": "Ticket 37",
+      "purpose": "Manager review",
+      "result": "Leased at 05:12:12.710 and passed once.",
+      "nextOwner": "Orchestrator", "source": "work b3e323f2-93b6-4cdb-a564-d7d14aacaa6d"
+    },
+    {
+      "id": "release-delivered", "utc": "2027-01-02T05:12:59.649Z",
+      "sender": "Ticket 37", "recipient": "Delivery plan",
+      "purpose": "Accept release evidence",
+      "result": "Completed once on #36. Delivered 3/3.",
+      "nextOwner": "Orchestrator", "source": "cd7f18b9-ff2f-4e5d-a4fe-a3a96ae43673"
+    },
+    {
+      "id": "sprint-closed", "utc": "2027-01-02T05:13:03.492229Z",
+      "sender": "Orchestrator", "recipient": "Glimmer Games",
+      "purpose": "Close sprint",
+      "result": "Sprint 4 completed.",
+      "nextOwner": "Next sprint", "source": "execution 133b41c4-4022-4f13-aeb0-f29e7eb11f7e"
     }
   ]
 }

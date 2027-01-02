@@ -24,6 +24,7 @@ public sealed partial class ReviewVerificationJourneyTests(ITestOutputHelper out
     private bool live;
     private bool contradictoryAdvisory;
     private bool directSite;
+    private RefinementInferenceCapture? recoveredSource;
     private readonly Dictionary<string, string> smokeHashes = [];
 
     [Fact]
@@ -48,6 +49,22 @@ public sealed partial class ReviewVerificationJourneyTests(ITestOutputHelper out
     private int judgments;
     private int comments;
     private int launches;
+
+    internal async Task<WorkExecutionOutcomeV1> ObserveRecoveredSourceAsync(WorkExecutionAssignment assignment,
+        WorkItem item, Guid publication, bool liveInference)
+    {
+        directSite = true;
+        live = liveInference;
+        if (live) recoveredSource = new("g4-measurement", Environment.GetEnvironmentVariable("CSWEET_REVIEW_MODEL_URL"),
+            Environment.GetEnvironmentVariable("CSWEET_REVIEW_MODEL"));
+        Assert.Equal(ReviewVerification.Stage, assignment.StageKey);
+        var observation = await Respond(assignment, item, publication);
+        Assert.True(observation.OutcomeCode == ReviewVerification.Measured, observation.Summary);
+        Assert.Equal(2, launches);
+        Assert.Equal(1, comments);
+        Assert.True(!live || judgments > 0);
+        return observation;
+    }
 
     [Theory]
     [InlineData("lease-expired")]
@@ -410,7 +427,8 @@ public sealed partial class ReviewVerificationJourneyTests(ITestOutputHelper out
             else if (role != "tool") messages.Add(new { role, content = content ?? "" });
         }
         var url = new Uri(Environment.GetEnvironmentVariable("CSWEET_REVIEW_MODEL_URL")!.TrimEnd('/') + "/chat/completions");
-        Assert.True(url.IsLoopback || restart && url.Scheme == "http" && url.Host == Environment.GetEnvironmentVariable("CSWEET_QA_TEST_HOST"));
+        Assert.True(url.IsLoopback || (restart || directSite) && url.Scheme == "http" &&
+            url.Host == Environment.GetEnvironmentVariable("CSWEET_QA_TEST_HOST"));
         var model = Environment.GetEnvironmentVariable("CSWEET_REVIEW_MODEL")!;
         using var client = new HttpClient { Timeout = TimeSpan.FromMinutes(5) };
         var body = new Dictionary<string, object> { ["model"] = model, ["messages"] = messages,
@@ -426,10 +444,17 @@ public sealed partial class ReviewVerificationJourneyTests(ITestOutputHelper out
         else if (request.TryGetProperty("responseSchema", out var schema) && schema.ValueKind == JsonValueKind.Object)
             body["response_format"] = new { type = "json_schema", json_schema = new { name = "Review", schema } };
         else body["response_format"] = new { type = "json_object" };
-        using var response = await client.PostAsJsonAsync(url, body, token);
-        var raw = await response.Content.ReadAsStringAsync(token);
-        Assert.True(response.IsSuccessStatusCode, raw[..Math.Min(1000, raw.Length)]);
-        var reply = JsonSerializer.Deserialize<JsonElement>(raw).GetProperty("choices")[0].GetProperty("message");
+        var result = recoveredSource is null ? await SendAsync() :
+            await recoveredSource.SendAsync(client, report ? "report" : "audit", body, token);
+        var reply = result.GetProperty("choices")[0].GetProperty("message");
+
+        async Task<JsonElement> SendAsync()
+        {
+            using var response = await client.PostAsJsonAsync(url, body, token);
+            var raw = await response.Content.ReadAsStringAsync(token);
+            Assert.True(response.IsSuccessStatusCode, raw[..Math.Min(1000, raw.Length)]);
+            return JsonSerializer.Deserialize<JsonElement>(raw);
+        }
         if (!report)
         {
             var text = reply.GetProperty("content").GetString()!;

@@ -257,6 +257,7 @@ public sealed partial class FreshTeamSprintJourneyTests
             Assert.Empty(result.Evidence);
             return null;
         }
+        Assert.True(result.Disposition != WorkExecutionDispositions.Blocked, result.Summary);
         var verdict=result.Output.Deserialize<WorkArtifactQualityResult>(json)!;
         ArtifactDeliveryReview.Validate(verdict,draft.Id,rev.Id,rev.ContentSha256,plan.AcceptanceCriteria);
         return verdict;

@@ -125,6 +125,9 @@ the affected machine before attributing its rejection to one specific path.
 
 ## Phase 4 tests
 
+[January 2 evidence by group](orchestration-tracker.md#january-2--recovery-evidence) records the
+observed effects and the limits on qualification. Use the controls below for each new build.
+
 [Recover in-flight work](orchestration-extensibility-plan.md#phase-4-recover-in-flight-work) · Interrupt before and after the durable write, lose the acknowledgment, restart the host and deliver both stale and current events. Inspect the authoritative operation and all dependent views.
 
 | ID | Control and variation | Evidence required |

@@ -6,6 +6,7 @@ using CSweet.Domain.WorkManagement;
 using CSweet.Domain.Setup;
 using CSweet.Infrastructure.WorkManagement;
 using CSweet.WorkManagement.Contracts;
+using CSweet.UnitTests;
 using Microsoft.EntityFrameworkCore;
 using Production = Producer::CSweet.Agent.Producer.VideoGame;
 
@@ -47,21 +48,48 @@ public sealed partial class FreshTeamSprintJourneyTests
     public Task Live_tooling_direction_reaches_the_assigned_independent_reviewer() => ReplayLaunchGapAsync("restart", true);
 
     [Theory, Trait("Category", "AgentHarness")]
-    [InlineData("measurement-restored")]
-    [InlineData("measurement-wait")]
-    [InlineData("measurement-unavailable")]
-    public Task G4_retained_measurement_requires_worker_and_specialist(string scenario) => ReplayLaunchGapAsync(scenario, false);
+    [InlineData("measurement-restored", false)]
+    [InlineData("measurement-restored", true)]
+    [InlineData("measurement-wait", false)]
+    [InlineData("measurement-wait", true)]
+    [InlineData("measurement-conditional", false)]
+    [InlineData("measurement-conditional", true)]
+    [InlineData("measurement-unavailable", false)]
+    [InlineData("measurement-unavailable", true)]
+    public Task G4_retained_measurement_requires_worker_and_specialist(string scenario, bool alternateAuthor) =>
+        ReplayLaunchGapAsync(scenario, false, alternateAuthor: alternateAuthor);
 
     [Theory, Trait("Category", "AgentHarness")]
-    [InlineData("measurement-pause")]
-    [InlineData("measurement-cancel-first")]
-    [InlineData("measurement-cancel-last")]
-    [InlineData("measurement-publication")]
-    [InlineData("measurement-revoked")]
-    public Task X4_stop_and_restoration_preserve_committed_measurements(string scenario) => ReplayLaunchGapAsync(scenario, false);
+    [InlineData("measurement-pause", false)]
+    [InlineData("measurement-pause", true)]
+    [InlineData("measurement-cancel-first", false)]
+    [InlineData("measurement-cancel-first", true)]
+    [InlineData("measurement-cancel-last", false)]
+    [InlineData("measurement-cancel-last", true)]
+    [InlineData("measurement-publication", false)]
+    [InlineData("measurement-publication", true)]
+    [InlineData("measurement-revoked", false)]
+    [InlineData("measurement-revoked", true)]
+    [InlineData("measurement-cancel-committed", false)]
+    [InlineData("measurement-cancel-committed", true)]
+    public Task X4_stop_and_restoration_preserve_committed_measurements(string scenario, bool alternateAuthor) =>
+        ReplayLaunchGapAsync(scenario, false, verifySource: scenario == "measurement-cancel-committed", alternateAuthor: alternateAuthor);
 
     [NeonCascadeLiveFact, Trait("Category", "AgentHarness"), Trait("Category", "LiveModel")]
-    public Task Live_G4_independent_source_measurement() => ReplayLaunchGapAsync("measurement-restored", true);
+    public Task Live_G4_independent_source_measurement()
+    {
+        Assert.Null(Environment.GetEnvironmentVariable("CSWEET_PHASE1_REPLAY"));
+        Assert.False(string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("CSWEET_REVIEW_MODEL_URL")));
+        Assert.Equal(Environment.GetEnvironmentVariable("CSWEET_NEON_CHECKPOINT_MODEL"),
+            Environment.GetEnvironmentVariable("CSWEET_REVIEW_MODEL"));
+        return ReplayLaunchGapAsync("measurement-restored", true, verifySource: true);
+    }
+
+    [Theory, Trait("Category", "AgentHarness")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task G4_restored_worker_returns_one_measurement_to_the_original_review(bool alternateAuthor) =>
+        ReplayLaunchGapAsync("measurement-restored", false, verifySource: true, alternateAuthor: alternateAuthor);
 
     [Theory, Trait("Category", "AgentHarness")]
     [InlineData("final-restart")]
@@ -90,10 +118,10 @@ public sealed partial class FreshTeamSprintJourneyTests
     public Task Live_second_checkout_stop_requires_ticket_scope_and_one_final_lease() =>
         ReplayLaunchGapAsync("final-restart", true);
 
-    private async Task ReplayLaunchGapAsync(string scenario, bool live)
+    private async Task ReplayLaunchGapAsync(string scenario, bool live, bool verifySource = false, bool alternateAuthor = false)
     {
         var model = new FirstSprintModel(false);
-        await using var platform = new FreshTeamSprintPlatform();
+        await using var platform = new FreshTeamSprintPlatform(useSoftwareDeveloper: alternateAuthor);
         await platform.OpenAsync(model.Pitch);
         var planning = new PlanningTeam(platform, model);
         await planning.StartHostsAsync();
@@ -146,7 +174,17 @@ public sealed partial class FreshTeamSprintJourneyTests
             spec = spec with { Requirements = ["Display the start screen and score."], Constraints = [],
                 Verifications = [new(WorkItemVerificationKinds.BrowserSmoke)] };
         }
-        ticket.PlanningSpecificationJson = JsonSerializer.Serialize(spec with { AcceptanceCriteria = [criterion, journey] }, JsonSerializerOptions.Web);
+        if (verifySource)
+        {
+            commit = WorkDispatchRecoveryTests.VerificationSource;
+            criterion = WorkDispatchRecoveryTests.VerificationCriterion;
+            ticket.Title = "Lose a life when the ball passes the paddle";
+            spec = spec with { Requirements = ["Implement a single life decrement on a miss."],
+                Verifications = [new(WorkItemVerificationKinds.BrowserSmoke) { RequireCanvas = true },
+                    new(WorkItemVerificationKinds.BrowserInteraction) { CriterionIndexes = [0] }] };
+        }
+        var criteria = verifySource ? new[] { criterion } : [criterion, journey];
+        ticket.PlanningSpecificationJson = JsonSerializer.Serialize(spec with { AcceptanceCriteria = criteria }, JsonSerializerOptions.Web);
         if (final)
         {
             ticket.Title = "Clean-checkout neon-breaker setup";
@@ -182,7 +220,7 @@ public sealed partial class FreshTeamSprintJourneyTests
             CreatedAt = now, UpdatedAt = now };
         var verdict = new WorkExecutionOutcomeV1(stage.Id, Guid.NewGuid(), WorkExecutionDispositions.Blocked, "blocked",
             message, JsonSerializer.SerializeToElement(new { Passed = false, Summary = message, SourceCommitSha = commit, Findings = Array.Empty<string>(),
-                Criteria = new[] { criterion, journey }.Select(Criterion => new { Criterion, Satisfied = false, Unverifiable = true, MissingEvidence = message }) }),
+                Criteria = criteria.Select(Criterion => new { Criterion, Satisfied = false, Unverifiable = true, MissingEvidence = message }) }),
             [new("commit", "Independently tested source", commit)], [WorkExecutionDiagnostics.DecisionRequired]);
         if (permission) verdict = verdict with
         {
@@ -246,6 +284,9 @@ public sealed partial class FreshTeamSprintJourneyTests
             var delivery = await db.WorkDeliveryPlans.SingleAsync();
             var source = JsonSerializer.Deserialize<WorkItemDeliverySpecification>(ticket.DeliverySpecificationJson!, JsonSerializerOptions.Web)!;
             Assert.Equal(delivery.Id, source.DeliveryPlanId);
+            if (verifySource)
+                ticket.DeliverySpecificationJson = JsonSerializer.Serialize(source with
+                    { Requirements = spec.Requirements, AcceptanceCriteria = criteria }, JsonSerializerOptions.Web);
             delivery.ScopesJson = JsonSerializer.Serialize(WorkDeliveryService.Scopes(delivery).Select(s => {
                 if (!s.ChildIds.Contains(ticket.Id)) return s;
                 var pins = s.ChildDeliveryDigests.ToDictionary();
@@ -264,6 +305,8 @@ public sealed partial class FreshTeamSprintJourneyTests
                 OrganizationUserId = review.OrganizationUserId, CreatedAt = now, UpdatedAt = now };
             retainedRequest = new(reviewer.Id, Guid.NewGuid(), publication.Id, repo, commit, new string('d',40), 1,
                 "Requires independent rendering evidence.", criterion);
+            platform.Git.SetHead(repo, publication.TicketBranch, commit);
+            platform.Git.SetHead(repo, publication.TargetBranch, retainedRequest.TargetCommitSha);
             reviewer.Attempts.Add(new() { Id = retainedRequest.ReviewAttemptId, StageExecutionId = reviewer.Id, Attempt = 1,
                 CreatedAt = now, CompletedAt = now, Status = WorkExecutionAttemptStatus.Completed, IdempotencyKey = "requested",
                 ResultJson = JsonSerializer.Serialize(verdict with { StageExecutionId = reviewer.Id, AttemptId = retainedRequest.ReviewAttemptId,
@@ -289,6 +332,7 @@ public sealed partial class FreshTeamSprintJourneyTests
         await AnswerPlanningDecisionAsync(platform, director, model, request, scenario is "hold" or "permission-hold" ? "choice-1" : "choice-0",
             scenario is "hold" or "permission-hold" ? "Pause. Do not investigate or retry without my approval." :
             permission ? "Route the missing exact-commit approval check to Victor Lin. First determine whether he can access or produce the record on the exact integrated commit. Return the exact-commit record and approval source or a clear unavailable finding. Do not substitute parent approval. Keep QA open and retry only after Victor reports. No waiver." :
+            verifySource ? "Ask the technical specialist whether the restored worker can now run Chromium on loopback. The assigned QA worker owns loading and measuring the unpublished root page on the exact source. Preserve every criterion. No waiver." :
             measurement ? "Ask Victor Lin to investigate browser availability for the root page. Only when he confirms readiness, let the assigned QA worker independently measure the same unpublished source again. Preserve every criterion. No waiver." :
             final ? historical.GetProperty("direction").GetString()! :
             "Route the tooling fix to Victor, game-technical-director. Investigate missing access for the Chromium development check, identify tooling versus code, supply the fix or precise blocker and exact commit for retest. If code is needed, Adrian must implement it. QA must independently recheck that exact candidate before closure. No waiver.");
@@ -368,6 +412,9 @@ public sealed partial class FreshTeamSprintJourneyTests
             return;
         }
         var reviewed = 0;
+        var capture = live && verifySource ? new RefinementInferenceCapture("g4-recovery",
+            Environment.GetEnvironmentVariable("CSWEET_NEON_CHECKPOINT_URL"),
+            Environment.GetEnvironmentVariable("CSWEET_NEON_CHECKPOINT_MODEL")) : null;
         foreach (var actor in new[] { platform.Gabriel, platform.Victor })
         {
             var endpoint = live ? await CheckpointModelEndpoint.OpenAsync(platform.Db, actor, platform.Organization, team.ProviderId, "CSWEET_NEON_CHECKPOINT") : null;
@@ -376,7 +423,8 @@ public sealed partial class FreshTeamSprintJourneyTests
                 if (actor == platform.Victor && probing) Assert.Contains("Current assigned worker observation", r.GetRawText());
                 if (endpoint != null)
                 {
-                    var text = await endpoint.GenerateTextAsync(r, ct);
+                    var text = capture is null ? await endpoint.GenerateTextAsync(r, ct) :
+                        await capture.ThroughBrokerAsync(actor == platform.Victor ? "investigation" : "coordination", r, endpoint, ct);
                     if (final || measurement) output.WriteLine("Checkout judgment {0} ({1}): {2}", judgments, actor == platform.Victor ? "investigation" : "coordination", text);
                     return new { text };
                 }
@@ -387,6 +435,10 @@ public sealed partial class FreshTeamSprintJourneyTests
                     {
                         Assert.Contains("pre-integration", r.GetRawText());
                         Assert.Contains("Current assigned worker observation", r.GetRawText());
+                        // Glimmer requested a separate page-load confirmation despite the restored browser.
+                        if (scenario == "measurement-conditional")
+                            return new { text = JsonSerializer.Serialize(new { recommendation = "conditional",
+                                prerequisite = $"Victor must confirm Chromium can load the root page from exact source {commit} via the assigned checkout runner before the independent QA retest starts." }) };
                         return new { text = JsonSerializer.Serialize(new { recommendation = scenario == "measurement-wait" ? "wait" : "proceed",
                             prerequisite = scenario == "measurement-wait" ? "Need browser confirmation." : null }) };
                     }
@@ -490,8 +542,8 @@ public sealed partial class FreshTeamSprintJourneyTests
         else if (scenario == "restart" || final) await team.DeliverStoppedAsync(wake);
         else await team.DeliverReviewDecisionAsync(notice);
         Assert.Empty(await platform.Db.WorkOrchestrationEvents.Where(e => e.EventType == "stage.retry.requested").ToListAsync());
-        var investigate = scenario is "measurement-restored" or "measurement-pause" or "measurement-cancel-last" or
-            "measurement-wait" or "callback" or "restart" or "unresolved" or "reassigned" or
+        var investigate = scenario is "measurement-restored" or "measurement-pause" or "measurement-cancel-last" or "measurement-cancel-committed" or
+            "measurement-wait" or "measurement-conditional" or "callback" or "restart" or "unresolved" or "reassigned" or
             "final-restart" or "final-event" or "final-route-lost" or "final-director-hold" or "final-negative" or "final-reassigned" or
             "final-stale-plan" or "final-no-advice" or "final-conditional" or "final-reconfirmed";
         Assert.Equal(investigate ? 1 : 0, team.CoordinationSessionsTo(platform.Victor));
@@ -515,7 +567,7 @@ public sealed partial class FreshTeamSprintJourneyTests
                 await team.DeliverStoppedAsync(wake with { ReviewId = Guid.NewGuid(), Reason = AgentAttentionReasons.Recovered });
             }
         }
-        if (scenario is "measurement-wait" or "final-negative" or "final-conditional" or "final-reconfirmed")
+        if (scenario is "measurement-wait" or "measurement-conditional" or "final-negative" or "final-conditional" or "final-reconfirmed")
         {
             var service = new CSweet.Infrastructure.WorkManagement.WorkOrchestrationService(platform.Db, TimeProvider.System);
             var key = (await platform.Db.AgentCoordinationSessions.SingleAsync()).IdempotencyKey;
@@ -578,11 +630,11 @@ public sealed partial class FreshTeamSprintJourneyTests
             await team.DeliverReviewDecisionAsync(notice);
         }
         Assert.Equal(scenario == "final-reconfirmed" ? 2 : investigate ? 1 : 0, team.CoordinationSessionsTo(platform.Victor));
-        if (!live && !final) Assert.Equal(scenario is "measurement-wait" or "reassigned" or "unresolved" ? 2 : investigate ? 3 : scenario == "hold" ? 1 : 0, judgments);
+        if (!live && !final) Assert.Equal(scenario is "measurement-wait" or "measurement-conditional" or "reassigned" or "unresolved" ? 2 : investigate ? 3 : scenario == "hold" ? 1 : 0, judgments);
         Assert.Equal(asked ? 2 : 1, await platform.Db.WorkstreamDecisions.CountAsync());
         Assert.Equal((final || measurement) && investigate ? 1 : 0, team.ReopenedTrackers);
         var retries = await platform.Db.WorkOrchestrationEvents.Where(e => e.EventType == "stage.retry.requested").ToListAsync();
-        if (scenario is not ("measurement-restored" or "measurement-pause" or "measurement-cancel-last" or "restart" or "callback" or "final-restart" or "final-event" or "final-reconfirmed"))
+        if (scenario is not ("measurement-restored" or "measurement-pause" or "measurement-cancel-last" or "measurement-cancel-committed" or "restart" or "callback" or "final-restart" or "final-event" or "final-reconfirmed"))
         {
             Assert.Empty(retries);
             Assert.Null(await platform.ClaimAsync(platform.Quality));
@@ -627,6 +679,61 @@ public sealed partial class FreshTeamSprintJourneyTests
         }
         Assert.Equal(ticket.AssignmentRevision, assignment.AssignmentRevision);
         Assert.Contains(assignment.Evidence!, e => e.Kind == "manager-direction" && e.Value.Contains(commit));
+        if (verifySource)
+        {
+            var current = await producer.Platform.Work.ReadItemAsync(new(platform.Board, ticket.Id));
+            var observer = new ReviewVerificationJourneyTests(output);
+            var measured = await observer.ObserveRecoveredSourceAsync(assignment, current, retainedRequest!.PublicationId, live);
+            await platform.ReportExecutionAsync(lease, AgentWorkResult.Success(measured));
+            var db = platform.Db;
+            db.ChangeTracker.Clear();
+            var receipt = await db.WorkOrchestrationEvents.SingleAsync(e => e.StageExecutionId == stage.Id &&
+                e.EventType == "review.verification.measured");
+            Assert.Equal(assignment.AttemptId, receipt.AttemptId);
+            await team.StartHostsAsync();
+            await team.DeliverReviewDecisionAsync(notice);
+            await team.DeliverStoppedAsync(wake);
+            await platform.ReportExecutionAsync(lease, AgentWorkResult.Success(measured));
+            Assert.Null(await platform.ClaimAsync(platform.Quality));
+            Assert.Equal(receipt.Id, (await db.WorkOrchestrationEvents.AsNoTracking().SingleAsync(e =>
+                e.EventType == "review.verification.measured")).Id);
+            Assert.Equal(2, await db.WorkExecutionAttempts.CountAsync(a => a.StageExecutionId == stage.Id));
+            Assert.Single(await db.WorkOrchestrationEvents.Where(e => e.EventType == "stage.retry.requested").ToListAsync());
+            Assert.Equal(commit, (await db.SourceControlPublications.AsNoTracking().SingleAsync()).CommitSha);
+            Assert.Empty(await db.SourceControlValidations.ToListAsync());
+            Assert.Equal("technical-review", (await db.WorkItemExecutions.AsNoTracking().SingleAsync()).CurrentStageKey);
+            var reviewLease = Assert.IsType<CSweet.Infrastructure.Setup.ClaimedAgentWork>(await platform.ClaimAsync(platform.Victor));
+            var review = reviewLease.Payload.Deserialize<WorkExecutionAssignment>(JsonSerializerOptions.Web)!;
+            Assert.Equal(retainedRequest.ReviewStageId, review.StageExecutionId);
+            Assert.Equal(platform.Victor.AgentInstallationId, review.AgentInstallationId);
+            var evidence = Assert.Single(review.Evidence, e => e.Kind == ReviewVerification.EvidenceKind);
+            var received = JsonSerializer.Deserialize<ReviewMeasurement>(evidence.Value, JsonSerializerOptions.Web)!;
+            Assert.Equal(retainedRequest, received.Request);
+            Assert.Equal(measured.AttemptId, received.VerifierAttemptId);
+            // A passing observation is evidence for the pending review. It cannot promote the publication.
+            Assert.True(received.Observation.Approved, received.Observation.Summary);
+            Assert.Empty(received.Observation.Findings);
+            var checkedCriterion = Assert.Single(received.Observation.Criteria);
+            Assert.Equal(criterion, checkedCriterion.Criterion);
+            Assert.True(checkedCriterion.Satisfied, checkedCriterion.Evidence);
+            Assert.NotEmpty(received.Receipts);
+            if (scenario == "measurement-cancel-committed")
+            {
+                await ControlAsync("cancel");
+                db.ChangeTracker.Clear();
+                await team.StartHostsAsync();
+                await team.DeliverReviewDecisionAsync(notice);
+                await team.DeliverStoppedAsync(wake);
+                await platform.ReportExecutionAsync(lease, AgentWorkResult.Success(measured));
+                Assert.Equal(AgentWorkStatus.Cancelled, (await db.AgentWorkItems.AsNoTracking()
+                    .SingleAsync(w => w.Id == reviewLease.WorkId)).Status);
+                Assert.Equal(receipt.Id, (await db.WorkOrchestrationEvents.AsNoTracking().SingleAsync(e =>
+                    e.EventType == "review.verification.measured")).Id);
+                Assert.Single(await db.WorkOrchestrationEvents.Where(e => e.EventType == "stage.retry.requested").ToArrayAsync());
+                Assert.Empty(await db.SourceControlValidations.ToListAsync());
+            }
+            Assert.Null(await platform.ClaimAsync(platform.Victor));
+        }
         if (scenario == "measurement-cancel-last")
         {
             await ControlAsync("cancel");

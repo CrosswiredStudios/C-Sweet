@@ -85,9 +85,9 @@ jobs:
         working-directory: csweet
         run: >
           dotnet test tests/CSweet.UnitTests -m:1
-          --filter 'FullyQualifiedName~ResolutionOwnershipPostgresTests|FullyQualifiedName~WorkEvidencePostgresTests|FullyQualifiedName~WorkOutcomePostgresTests|FullyQualifiedName~ProviderReceiptRecoveryTests'
+          --filter 'FullyQualifiedName~ResolutionOwnershipPostgresTests|FullyQualifiedName~WorkEvidencePostgresTests|FullyQualifiedName~WorkOutcomePostgresTests|FullyQualifiedName~ProviderReceiptRecoveryTests|FullyQualifiedName~Silent_inference_recovers_retained_work_once_after_restart|FullyQualifiedName~O4_missed_period|FullyQualifiedName~P4_remote_resolution|FullyQualifiedName~Relational_dispatch_commits|FullyQualifiedName~Accepted_corrections_bind'
           --logger 'trx;LogFileName=ownership.trx' --results-directory ../harness-results
-      - name: Require executed PostgreSQL cases
+      - name: Require executed recovery and PostgreSQL cases
         shell: pwsh
         env:
           CUSTOM_FILTER: ${{ inputs.filter }}
@@ -104,8 +104,19 @@ jobs:
           Assert-ExecutedCases ownership WorkOutcomePostgresTests 3
           Assert-ExecutedCases ownership A4_postgres_renewal_retains_scoped_operator_evidence 9
           Assert-ExecutedCases ownership A4_renewal_reconciles_exact_provider_commit_or_holds 9
+          Assert-ExecutedCases ownership Silent_inference_recovers_retained_work_once_after_restart 3
+          Assert-ExecutedCases ownership O4_missed_period 2
+          Assert-ExecutedCases ownership P4_remote_resolution 2
+          Assert-ExecutedCases ownership Relational_dispatch_commits 2
+          Assert-ExecutedCases ownership Accepted_corrections_bind 8
           if (!$env:CUSTOM_FILTER -or $env:CUSTOM_FILTER.Contains('FreshTeamSprintJourneyTests')) {
               Assert-ExecutedCases game G1_postgres_delivery_fences_the_former_writer 2
+              Assert-ExecutedCases game G4_retained_measurement_requires_worker_and_specialist 8
+              Assert-ExecutedCases game C4_return_uses_the_current_review 8
+              Assert-ExecutedCases game R4_offline_access_restoration 2
+              Assert-ExecutedCases game S4_lost_group_acknowledgment 6
+              Assert-ExecutedCases game X4_stop_and_restoration 12
+              Assert-ExecutedCases game G4_restored_worker_returns_one_measurement_to_the_original_review 2
           }
       - name: Stop the disposable database
         if: always() && env.HARNESS_DATABASE_ID != ''

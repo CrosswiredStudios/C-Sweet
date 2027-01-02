@@ -141,7 +141,7 @@ public sealed partial class FreshTeamSprintJourneyTests
                 Assert.Contains("Out of scope", input.GetRawText());
                 Assert.Contains("verify a clean dependency restore", input.GetRawText());
             }
-            if (!check) Assert.Contains("Adrian", input.GetRawText());
+            if (!check) Assert.Contains(platform.Engineer.DisplayName, input.GetRawText());
             object reply = check ? new { change = changeScope ? new { acceptedRequirement = requirement, proposedChange = "Remove the distinct catch feedback." } : null }
                 : new { optionId, rationale = changeScope ? "Remove the distinct feedback from the deliverable." : direction };
             return JsonSerializer.SerializeToElement(new { text = JsonSerializer.Serialize(reply) });

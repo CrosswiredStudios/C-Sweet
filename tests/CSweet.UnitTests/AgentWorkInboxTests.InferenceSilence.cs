@@ -81,8 +81,23 @@ public sealed partial class AgentWorkInboxTests
         var replayed = await replay.DeliverEventAsync(first.Name, first.Payload, eventId);
         await Assert.ThrowsAsync<InvalidOperationException>(() => restartedInbox.CompleteAsync(session,
             first.WorkId, first.Attempt, first.LeaseToken, new(true, replayed.Value, null), default));
-        await restartedInbox.CompleteAsync(session, retry.WorkId, retry.Attempt, retry.LeaseToken, completion, default);
-        Assert.Null(await restartedInbox.ClaimAsync(session, default));
+        // A lost acknowledgment may be replayed after expiry, but only by the
+        // original holder. Knowing the accepted result is not a lease.
+        clock.Advance(AgentWorkInbox.LeaseDuration + TimeSpan.FromSeconds(1));
+        await using var receiptDb = CreateDb(database, root);
+        var receiptsInbox = new AgentWorkInbox(receiptDb, protection, clock);
+        await receiptsInbox.CompleteAsync(session, retry.WorkId, retry.Attempt, retry.LeaseToken, completion, default);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => receiptsInbox.CompleteAsync(session,
+            retry.WorkId, retry.Attempt, first.LeaseToken, completion, default));
+        var otherInstallation = Session(worker, runtime);
+        otherInstallation.AgentInstallationId = Guid.NewGuid();
+        var otherBusiness = Session(worker, runtime);
+        otherBusiness.OrganizationId = Guid.NewGuid().ToString();
+        foreach (var other in new[] { Session(worker, Runtime(worker, clock.GetUtcNow())), otherInstallation, otherBusiness })
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() => receiptsInbox.CompleteAsync(other,
+                retry.WorkId, retry.Attempt, retry.LeaseToken, completion, default));
+        Assert.Null(await receiptsInbox.ClaimAsync(session, default));
+        restartedDb.ChangeTracker.Clear();
         var stored = await restartedDb.AgentWorkItems.SingleAsync();
         Assert.Equal(AgentWorkStatus.Completed, stored.Status);
         Assert.Equal(2, stored.AttemptCount);

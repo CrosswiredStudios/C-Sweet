@@ -52,8 +52,11 @@ with the exact source, replacement, correction, accepted execution and artifact
 revision/digest. `DeclaredPlanningAsync` reverses only this captured dependency
 substitution when `WorkOutcomeService.RequireReviewedItemAsync` checks the
 original reviewed logical assignment. Other text changes still fail review
-validation. Causal item revisions order repeated bindings, including equal
-timestamps. `dependency-correction.v1` assignment evidence supplies the known
+validation. `HistoryAsync` scopes both views to automated binding records for the same
+organization, board and item. It orders up to nine changes by unique `boundRevision`.
+Planning walks backward and evidence walks forward even if timestamps tie or regress.
+SQLite dispatch therefore requires no server-side ordering of DateTimeOffset values.
+`dependency-correction.v1` assignment evidence supplies the known
 crosswalk to the worker without asking inference to reconstruct it.
 
 `WorkArtifactRepositoryInput.RequireDocumentAuthorityAsync` recognizes a

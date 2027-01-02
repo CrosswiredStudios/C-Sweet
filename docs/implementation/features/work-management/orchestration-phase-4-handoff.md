@@ -1,7 +1,8 @@
 # Phase 4 handoff for OmniBook
 
 January 1, 2027, Pacific time. The latest recorded OmniBook run is **Glimmer Games / Glimmer Blocks**.
-The user is running tests there. The first task is to verify the existing assembly and its downstream handoffs.
+The [January 2 UTC recheck](../../run-reviews/glimmer-games-glimmer-blocks-d712e838-2027-01-01.md#verified-recovery-on-omnibook-january-2-utc)
+confirmed the original assembly and downstream delivery. Check current assignments before further work.
 The desktop runs **Glimmer Studios / Neon Breakout**, a separate company and project.
 
 ## Continuation prompt
@@ -17,10 +18,10 @@ Start with read-only checks. Identify the active build, installed versions, orig
 current leases and latest accepted results. Compare with main, including c095733f and 2a69f493.
 Do not interrupt active tests or restart Debug. I launch Debug from Visual Studio.
 
-#32 and #33 were completed. Do not replay them. #34 pickup was reported by the user.
-Verify its actual lease, accepted corrective inputs and assembly result, then trace #35–37
-to the next independently verified outcome. If they already progressed, start at the first
-remaining gap. Check for duplicate writes and stale leases. Keep the desktop Neon Breakout
+#32–37 completed. Preserve the submitted #34 assembly, exact 7/7 review and delivered plan.
+Do not replay them. Sprint 5 started and #39 completed. At 06:16 UTC #41 was back with
+its worker and #42 awaited Gabriel's decision. Read current stages, grants, leases and
+dependent work before diagnosing a stall. Keep the desktop Neon Breakout
 #8 incident and its seven Office stops separate. Never clear them from OmniBook.
 
 Complete Phase 4 of the seven-phase outcome-driven orchestration plan. Fix the earliest failed check, recover

@@ -2,13 +2,71 @@
 
 ## Phase 4 · Recover active work
 
-**January 1 handoff.** Start with the [OmniBook continuation prompt](orchestration-phase-4-handoff.md).
-All [eight recovery groups](orchestration-extensibility-tests.md#phase-4-tests) have initial coverage.
-Phase 4 remains open. Verify the original Glimmer Blocks #34 assembly, accepted corrections and #35–37
-handoff on the running OmniBook instance. [The run review](../../run-reviews/glimmer-games-glimmer-blocks-d712e838-2027-01-01.md)
-records completion of #32 and #33 and user-observed pickup of #34. Preserve those results. The desktop
-[Neon Breakout run](../../run-reviews/glimmer-studios-neon-breakout-49eacb28-2026-12-31.md) has separate Office and incident-delivery blockers.
-No Windows elevation, stop override or manual retry was performed.
+**January 2 UTC · Phase 4 remains open.** [OmniBook handoff](orchestration-phase-4-handoff.md)
+and [run review](../../run-reviews/glimmer-games-glimmer-blocks-d712e838-2027-01-01.md#verified-recovery-on-omnibook-january-2-utc).
+Glimmer Blocks #32–37 completed. The original #34 consumed both accepted corrections and eight unchanged
+inputs once. Its independent 7/7 verdict and the delivered release are separate from the document's
+Submitted status. The next sprint advanced to repairs on #41 and #42. No Debug restart or stored-state
+edit. Keep Phase 5 closed pending original-ticket recovery and independent qualification.
+
+### January 2 · Recovery evidence
+
+Headquarters base `d9116bd9`, published SDK dependencies, Producer 6.50.4 and
+[QA 5.20.5](https://github.com/CrosswiredStudios/CSweet.Agent.QA.VideoGame/pull/35) at `185c36ac`.
+The [QA release](https://github.com/CrosswiredStudios/CSweet.Agent.QA.VideoGame/actions/runs/53259014040)
+passed. Local QA passed 288 with seven opt-in skips, self-test and Linux x64 bundle verification.
+The AgentTestHost `local-root-probe` reproduced 404 before the fix. It now serves the same bytes to
+Chromium even with a noncanonical root and denies a sibling request.
+
+| Group | Observed through the public callback | Remaining boundary |
+| --- | --- | --- |
+| G4 | The specialist wait, conditional, unavailable and restored cases exercise both developer configurations. `G4_restored_worker_returns_one_measurement_to_the_original_review` carries the actual QA output to one original technical-review lease. One retry and one measurement survive old failure, wake and completion replay. | Developer staffing varies. The publication is a fixture. A positive source observation grants no merge, validation or final QA. Verify the original desktop #8 after Office recovery. |
+| S4 | Lost publication responses after one, two and six keys in both teams preserve published identities and lease the missing work once. | Retain the separate reviewed omission and competing-writer checks. Losing the last acknowledgment does not establish omission handling. |
+| R4 | Both reviewers survive offline restoration and reuse evidence until a revision changes. | Access loss and restoration are scripted. |
+| C4 | Translated return, superseded decision, owner change and cancellation use retained references across two teams. | No language-based release or repeated execution. |
+| A4 | Nine scenarios each on SQLite and PostgreSQL. Replacement operator replay preserves one renewal or the scoped unresolved hold. Two live reviewers assessed the confirmed and missing receipt independently. | The provider ledger is synthetic. A deployed gateway without operation lookup must keep the hold for a responsible operator. No real renewal authorized. |
+| O4 | Two scheduler variants retained distinct periods and two reports despite late duplicate wakes. | Scripted reports only. |
+| P4 | Two relational runs reconciled the remote wait and card with one completion. | Service observation only. Check the reconnecting desktop UI against #8. |
+| X4 | Both developer configurations cover pause, stale resume, revocation, changed publication and cancellation before claim, after claim and after measurement. | A late stop cancels the reviewer lease and preserves the single measurement. No promotion. |
+
+The first expanded matrix (`cross.trx`) passed 36 of 38. Both late stops rejected a completion
+replayed under the subsequent reviewer's runtime. `FreshTeamSprintPlatform` now retains the session
+per work ID and attempt. Both `measurement-cancel-committed` variants passed in `xheld.trx`.
+This changes the test sender only. The production lease check still rejects a different runtime.
+
+**Ordering and authority.** `Silent_inference_recovers_retained_work_once_after_restart` initially
+accepted a stale holder's replay in all three cases. Matching content now also requires the original
+runtime, installation, organization and lease token even after completion. A lost acknowledgment from
+the actual holder remains safe after expiry. `Relational_dispatch_commits_inbox_attempt_and_grants_together`
+failed twice on SQLite timestamp ordering. The clock regression also reversed two otherwise valid
+bindings. `Accepted_corrections_bind_new_plans_and_recover_the_original_consumer_once` now passes
+eight cases. Planning and worker evidence share the bounded revision order.
+
+**Local reports.** Under `artifacts/p4`, `ufix.trx` passed 26 targeted cases, `ufull.trx` passed 374,
+`queue.trx` passed 30 and `pg4.trx` passed all 49 workflow ownership checks using a disposable
+PostgreSQL 18.3 cluster alongside the relational fixtures. Counts overlap. The original pre-fix
+combined unit invocation logged two failures and did not exit during observation. It was left alone.
+`gverified.trx` passed 60 scripted cases and `retained.trx` passed 76 before widening the staffing matrix.
+
+**Glimmer 1.5.** `captured.trx` passed `Live_G4_independent_source_measurement` (42.9 s) and
+`Live_A4_reconcile_or_return_to_the_responsible_operator` (6.7 s). Six requests and replies are in
+`captured-capture`. G4 used live coordination, specialist assessment, retry judgment and QA report.
+Direction, site, tool choices and probe were scripted. Local Chromium 151 measured one loss and the
+visible counter on one digest. No separate audit request occurred. A4 used live game and software
+QA against sandbox receipts. Use a fresh `CSWEET_PHASE1_CAPTURE` directory, live Neon checkpoint
+settings, the same Glimmer model for review and correction, the approved QA test host, local browser
+and Playwright paths. Never include company records. No Qwen switch.
+
+Keep the earlier failures. `live1` exposed the false 404 and `live2` correctly withheld a lease
+pending extra browser confirmation. Its conditional answer is now a deterministic negative case.
+The positive fixture separates browser readiness from QA's measurement responsibility. `live3`
+lost the investigation and missing-proof responses. A blocked callback now surfaces its reason before
+verdict validation. `live4` caught a test expectation confusing a passing observation with promotion.
+`live5` lost QA transport after the browser returned. No retry budget or release authority changed.
+
+The [desktop review](../../run-reviews/glimmer-studios-neon-breakout-49eacb28-2026-12-31.md)
+tracks seven unresolved Office shutdowns and a separate incident-delivery failure. Live upgrade
+and recovery on that original candidate remain unverified. A source merge cannot resolve them.
 
 ### January 1 · Merged verification
 
@@ -159,7 +217,7 @@ No pass transfers between builds or substitutes for live evidence.
 | 1. Model the work | G1 S1 R1 C1 A1 O1 P1 X1 | 2, 4, 10 | Candidate 27 passed representation and resource ownership. G1 delivery reopened for unsupported details |
 | 2. Plan and verify | G2 S2 R2 C2 A2 O2 P2 X2 | 1, 3, 4, 7, 10 | Glimmer mvp9 passed 46 live checks and all 33 workflow replays. Separate root-site QA passed on 5.20.3. Paired qualification remains open. |
 | 3. Incremental repairs | G3 S3 R3 C3 A3 O3 P3 X3 | 5, 6, 10 | All eight groups exercised. See the January 1 package and replay results and the remaining integration checks below. |
-| 4. Recover active work | G4 S4 R4 C4 A4 O4 P4 X4 | 8, 10 | All eight exercised. Verify live recovery, independent acceptance and duplicate-effect counts before advancing. |
+| 4. Recover active work | G4 S4 R4 C4 A4 O4 P4 X4 | 8, 10 | OmniBook #34–37 verified. Original desktop recovery, deployment and independent qualification remain open. |
 | 5. SDK cooperation | G5 S5 R5 C5 A5 O5 P5 X5 | 9, 10 | Pending phase 4 |
 | 6. Execution comparison | G6 S6 R6 C6 A6 O6 P6 X6 | 8, 10 | Pending phase 5 |
 | 7. Qualification | G7 S7 R7 C7 A7 O7 P7 X7 | All | Pending phase 6 and independent acceptance |

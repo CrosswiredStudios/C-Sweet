@@ -5,7 +5,7 @@ using System.Text.Json;
 namespace CSweet.GameRoleWorkflow.Tests;
 
 // Opt-in for synthetic, isolated cases only. No headers, credentials or ambient application state.
-internal sealed class RefinementInferenceCapture(string scenario)
+internal sealed class RefinementInferenceCapture(string scenario, string? baseUrl = null, string? expectedModel = null)
 {
     private readonly string? capture = Environment.GetEnvironmentVariable("CSWEET_PHASE1_CAPTURE");
     private readonly string? replay = Environment.GetEnvironmentVariable("CSWEET_PHASE1_REPLAY");
@@ -35,7 +35,7 @@ internal sealed class RefinementInferenceCapture(string scenario)
     private async Task<JsonElement> RecordAsync(string actor, object body,
         Func<Uri, byte[], Task<(byte[] Bytes, System.Net.HttpStatusCode Status)>> send, CancellationToken ct)
     {
-        var route = new Uri(Environment.GetEnvironmentVariable("CSWEET_CORRECTION_URL")!.TrimEnd('/')+"/chat/completions");
+        var route = new Uri((baseUrl ?? Environment.GetEnvironmentVariable("CSWEET_CORRECTION_URL"))!.TrimEnd('/')+"/chat/completions");
         if (route.UserInfo.Length + route.Query.Length + route.Fragment.Length != 0 || capture != null && replay != null)
             throw new InvalidOperationException("Use one test mode and an inference route without credentials.");
         var request = JsonSerializer.SerializeToUtf8Bytes(body,JsonSerializerOptions.Web);
@@ -75,7 +75,7 @@ internal sealed class RefinementInferenceCapture(string scenario)
             }
         }
         var result = JsonSerializer.Deserialize<JsonElement>(bytes);
-        Assert.Equal(Environment.GetEnvironmentVariable("CSWEET_CORRECTION_MODEL"),result.GetProperty("model").GetString());
+        Assert.Equal(expectedModel ?? Environment.GetEnvironmentVariable("CSWEET_CORRECTION_MODEL"),result.GetProperty("model").GetString());
         return result;
 
         void Save(string suffix,byte[] value)
