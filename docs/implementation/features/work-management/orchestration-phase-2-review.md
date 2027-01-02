@@ -1364,10 +1364,15 @@ Local records live in diagnostic-q48*diag and qwen-focus-48*diag under
 artifacts/outcome-phase2. Each subsequent diagnostic directory has a
 files.csv identifying the shared base and the retained differences.
 
-Local branch handoff/phase2-review-48 preserves the unqualified prototype
-in C-Sweet (7679faab), SDK (2f6aeee), Producer (cabce8b), QA (6df465d)
-and Technical Director (37e75d6). These experimental pins were never
-released. The integrated MVP uses the previously merged versions.
+### Qwen compatibility archive
+
+The unqualified prototype is preserved on GitHub under `handoff/phase2-review-48` in
+[C-Sweet](https://github.com/CrosswiredStudios/C-Sweet/tree/handoff/phase2-review-48) (`7679faab`),
+[SDK](https://github.com/CrosswiredStudios/CSweet.Agent.Sdk/tree/handoff/phase2-review-48) (`2f6aeee`),
+[Producer](https://github.com/CrosswiredStudios/CSweet.Agent.Producer.VideoGame/tree/handoff/phase2-review-48) (`cabce8b`),
+[QA](https://github.com/CrosswiredStudios/CSweet.Agent.QA.VideoGame/tree/handoff/phase2-review-48) (`6df465d`) and
+[Technical Director](https://github.com/CrosswiredStudios/CSweet.Agent.TechnicalDirector.VideoGame/tree/handoff/phase2-review-48) (`37e75d6`).
+The five remote tips were verified on January 1. These experimental pins remain unreleased and outside the Glimmer baseline.
 
 ## Reproducing the comparison
 

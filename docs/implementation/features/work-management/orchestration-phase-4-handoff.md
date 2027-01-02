@@ -1,0 +1,98 @@
+# Phase 4 handoff for OmniBook
+
+January 1, 2027, Pacific time. The latest recorded OmniBook run is **Glimmer Games / Glimmer Blocks**.
+The user is running tests there. The first task is to verify the existing assembly and its downstream handoffs.
+The desktop runs **Glimmer Studios / Neon Breakout**, a separate company and project.
+
+## Continuation prompt
+
+```text
+Continue C-Sweet Phase 4 on OmniBook in the existing csweet checkout. Keep the running
+Glimmer Games / Glimmer Blocks business, project, tests, assignments and evidence intact.
+Read AGENTS.md and docs/implementation/features/work-management/orchestration-phase-4-handoff.md
+first. Follow the four linked plans, tracker and run reviews. If this file is absent locally,
+read it from origin/main without switching branches or modifying the running checkout.
+
+Start with read-only checks. Identify the active build, installed versions, original work IDs,
+current leases and latest accepted results. Compare with main, including c095733f and 2a69f493.
+Do not interrupt active tests or restart Debug. I launch Debug from Visual Studio.
+
+#32 and #33 were completed. Do not replay them. #34 pickup was reported by the user.
+Verify its actual lease, accepted corrective inputs and assembly result, then trace #35–37
+to the next independently verified outcome. If they already progressed, start at the first
+remaining gap. Check for duplicate writes and stale leases. Keep the desktop Neon Breakout
+#8 incident and its seven Office stops separate. Never clear them from OmniBook.
+
+Complete Phase 4 of the seven-phase outcome-driven orchestration plan. Fix the earliest failed check, recover
+existing work through normal platform paths, add AgentTestHost coverage, and verify restart,
+redelivery, negative controls and agent substitution. Use Glimmer first and synthetic inputs
+only for external tests on the approved endpoint. Defer Qwen compatibility work and notify
+me when a model switch is needed. Preserve the retry budget and independent approvals. Never edit
+business state, forge receipts, patch installed agents or bypass Windows permissions.
+Record live evidence separately from simulations and interventions. Keep the tracker and
+run reviews current. Test, commit, push and merge verified in-scope changes. Report what
+remains blocked and the next safe action. Keep Phase 5 on hold until Phase 4 qualifies.
+```
+
+## Read in order
+
+1. [Outcome-driven orchestration](orchestration-extensibility-plan.md), [acceptance scenarios](orchestration-extensibility-tests.md), [refactoring plan](orchestration-refactoring-plan.md) and [adoption](orchestration-adoption.md).
+2. [Implementation tracker](orchestration-tracker.md) and [agent testing guide](../../agent-testing-framework.md).
+3. [OmniBook run review](../../run-reviews/glimmer-games-glimmer-blocks-d712e838-2027-01-01.md), [accepted corrective inputs](accepted-corrective-inputs.md) and [live run analysis](../../live-run-analysis-playbook.md).
+4. [Desktop run review](../../run-reviews/glimmer-studios-neon-breakout-49eacb28-2026-12-31.md) before any separate desktop work.
+
+## What is on GitHub
+
+| Component | Verified source | Deployment boundary |
+|---|---|---|
+| Headquarters | [PR 203](https://github.com/CrosswiredStudios/C-Sweet/pull/203), merge `c095733f` | [Linux image published](https://github.com/CrosswiredStudios/C-Sweet/actions/runs/53252163367). Check the build actually running on each machine. |
+| OmniBook fixes | [`2a69f493`](https://github.com/CrosswiredStudios/C-Sweet/commit/2a69f493bb01d663a5eac6187eb958e33b599ffe) on Headquarters main | Adds stream silence detection, restart handling and resolution of replaced documents. Verify the running version independently. |
+| Producer | [PR 42](https://github.com/CrosswiredStudios/CSweet.Agent.Producer.VideoGame/pull/42), merge `be3d07a` | [6.50.4 released](https://github.com/CrosswiredStudios/CSweet.Agent.Producer.VideoGame/actions/runs/53242923289). Confirm installation through Installed Agents. |
+| Office | [PR 28](https://github.com/CrosswiredStudios/CSweet.Office/pull/28), merge `4c3470e` | 0.20.9 source verified. An upgrade requires a supported bundle and a drained Office with zero active assignments. |
+
+Use `git status -sb`, `git log -1 --oneline` and `git fetch origin main` before comparing the checkout
+with `origin/main`. If tests are active, read newer documents using `git show origin/main:<path>`.
+Do not assume that a source commit, package release or image publication changed the installed runtime.
+The separate Qwen experiment is archived on [five GitHub branches](orchestration-phase-2-review.md#qwen-compatibility-archive).
+Keep those pins out of the Glimmer baseline.
+
+## What to verify on OmniBook
+
+* Confirm the business ID `d712e838-ca35-4414-ab5a-b61fcb0f0c4f`. Locate #34 by ID
+  `68b25f64-793e-480c-b140-0fe9db80b882`. Use the current platform read, even if the UI still shows an old wait.
+* #32 recovered after a diagnostic capture and a lease-renewal interruption. Its second attempt delivered
+  the art specification with a 5/5 review. The new stream fix was absent during that recovery.
+  #33 was also complete. Preserve both verdicts and verify the silence fix on an isolated run.
+* #34 previously referenced replaced inputs #23 and #25. Verify current binding to accepted corrections
+  #29 and #30, retention of unchanged inputs, owner, revision, attempt IDs and worker lease. Check the
+  actual output and independent verdict. User-observed pickup alone establishes neither acceptance nor
+  the number of effects. Record what #35, #36 and #37 consumed and which work remains eligible.
+* For an interrupted handoff, compare the clean control and the fault case after reconnect and another
+  reconciliation pass. Verify one accepted effect per authorized operation and no commitment from a
+  superseded lease. Use synthetic fixtures for fault injection. Do not interrupt the live project to test.
+* Update the [Phase 4 matrix](orchestration-extensibility-tests.md#phase-4-tests) evidence for G4, S4,
+  R4, C4, A4, O4, P4 and X4. Preserve unverified cases, including external receipt lookup on a deployed
+  gateway, live upgrade recovery and remaining agent substitutions. Evaluate each against the plan.
+  An inconclusive provider result remains a hold with an owner. No automatic resubmission is authorized.
+
+## Remaining qualification
+
+Use the [tracker](orchestration-tracker.md) for each build and case. Record the observed effect, worker
+lease, independent verdict, elapsed time, recovery attempts and any intervention. Retain negative and
+failed results. Keep the original Prism Break and unfamiliar-business cases. The Glimmer-first MVP
+does not waive the eventual Qwen 4 and Muse Glimmer 1.5 comparison on identical frozen inputs and
+builds. Only one model can be loaded at a time. Do not switch during an active company test.
+
+Once recovery qualifies, Phase 5 proves SDK cooperation, Phase 6 compares execution architectures
+and Phase 7 qualifies the release. Preserve all ten recommendations, all 56 scenario groups, the
+P9 comparison, supplemental checks, T11–T15 portfolio, mixed-model handoffs, independent acceptance,
+package-only verification, upgrade rehearsals and rollback proof. Do not mark the overall goal complete
+from a successful lease, a green build or one finished project.
+
+## Separate desktop follow-up
+
+The Windows account could read application events but lacked permission for the privileged Office journals
+and Hyper-V inventory. The user asked to continue without elevation. Leave the seven runtime holds in place.
+A heartbeat proves connectivity only. The desktop review records the two repeated teardown failures,
+the independent incident-delivery exception and the evidence required to resume #8. None of these
+observations establishes the current state of OmniBook.
