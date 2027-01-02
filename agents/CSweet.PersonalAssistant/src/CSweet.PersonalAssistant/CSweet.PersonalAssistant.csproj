@@ -5,6 +5,7 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="CSweet.Agent.SDK" Version="5.85.1" Condition="'$(UseLocalCSweetAgentSdk)' != 'true'" />
+    <PackageReference Include="Microsoft.Extensions.AI" Version="11.1.0" />
     <ProjectReference Include="$(CSweetAgentSdkRepositoryRoot)/src/CSweet.Agent.SDK/CSweet.Agent.SDK.csproj" Condition="'$(UseLocalCSweetAgentSdk)' == 'true'" />
   </ItemGroup>
 </Project>
