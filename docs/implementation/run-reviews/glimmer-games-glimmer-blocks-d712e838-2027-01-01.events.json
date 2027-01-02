@@ -284,6 +284,156 @@
       "purpose": "Review the unsupported personal task",
       "result": "Manager review blocked without a supported continuation.",
       "nextOwner": "Project management", "source": "review 2cdb68f9-70a8-40ed-aa8b-e70893793b0f"
+    },
+    {
+      "id": "idle-qa-update",
+      "utc": "2027-01-02T15:39:26.199Z",
+      "sender": "Operator",
+      "recipient": "Installed Agents",
+      "purpose": "Apply authorized idle QA update",
+      "result": "Rohan updated from 5.20.2 to 5.20.6.",
+      "nextOwner": "Rohan Desai",
+      "source": "Installed Agents"
+    },
+    {
+      "id": "idle-producer-update",
+      "utc": "2027-01-02T15:42:16.832Z",
+      "sender": "Operator",
+      "recipient": "Installed Agents",
+      "purpose": "Apply authorized idle Producer update",
+      "result": "Gabriel updated from 6.50.5 to 6.50.7 with the approved read grant.",
+      "nextOwner": "Gabriel Reyes",
+      "source": "Installed Agents"
+    },
+    {
+      "id": "wall-kick-retry",
+      "utc": "2027-01-02T15:42:32.182820Z",
+      "sender": "Operator",
+      "recipient": "Work board",
+      "purpose": "Authorize one additional run",
+      "result": "Original QA stage dispatched attempt 2 at assignment revision 1.",
+      "nextOwner": "Rohan Desai",
+      "source": "stage 1d95bf4a-b003-4a73-8dcd-5d4b20ab423c"
+    },
+    {
+      "id": "wall-kick-start-1",
+      "utc": "2027-01-02T15:44:02Z",
+      "sender": "Office",
+      "recipient": "Hyper-V",
+      "purpose": "Start QA worker",
+      "result": "4096 MiB allocation failed before session.",
+      "nextOwner": "Office",
+      "source": "diagnostic 5901a3b70390447dad53830793c4ed4a"
+    },
+    {
+      "id": "wall-kick-start-2",
+      "utc": "2027-01-02T15:46:10Z",
+      "sender": "Office",
+      "recipient": "Hyper-V",
+      "purpose": "Start QA worker",
+      "result": "4096 MiB allocation failed before session.",
+      "nextOwner": "Office",
+      "source": "diagnostic 5ea4e7be9aae43bd8049df6961ba84da"
+    },
+    {
+      "id": "wall-kick-retry-lease",
+      "utc": "2027-01-02T15:49:46.026Z",
+      "sender": "Office",
+      "recipient": "Rohan Desai",
+      "purpose": "Resume QA on original stage",
+      "result": "One claim followed by lease renewals.",
+      "nextOwner": "Rohan Desai",
+      "source": "work 4c1e6c03-d8ff-4302-8dcc-ac7d70bfc8cc"
+    },
+    {
+      "id": "wall-kick-plan",
+      "utc": "2027-01-02T15:50:25.900Z",
+      "sender": "Rohan Desai",
+      "recipient": "QA journal",
+      "purpose": "Revise the private test plan",
+      "result": "Saved a different plan after the pinned smoke.",
+      "nextOwner": "Rohan Desai",
+      "source": "test-plan on d1da8268"
+    },
+    {
+      "id": "wall-kick-script",
+      "utc": "2027-01-02T15:51:02.077Z",
+      "sender": "Rohan Desai",
+      "recipient": "QA journal",
+      "purpose": "Prepare a continuous journey",
+      "result": "Script retained without a fifth measurement receipt.",
+      "nextOwner": "Rohan Desai",
+      "source": "browser-test-script on d1da8268"
+    },
+    {
+      "id": "wall-kick-failed",
+      "utc": "2027-01-02T15:52:12.227Z",
+      "sender": "Rohan Desai",
+      "recipient": "Orchestrator",
+      "purpose": "Report independent observations",
+      "result": "Failed 0/2. Both checks were unverifiable. Missing proof also appeared as a finding.",
+      "nextOwner": "Orchestrator",
+      "source": "attempt cfd3721e-16cc-4634-80c4-4a2c20deb83b"
+    },
+    {
+      "id": "wall-kick-return",
+      "utc": "2027-01-02T15:52:12.340647Z",
+      "sender": "Orchestrator",
+      "recipient": "Adrian Silva",
+      "purpose": "Follow the failed outcome",
+      "result": "Queued rework traversal 1.",
+      "nextOwner": "Adrian Silva",
+      "source": "stage 65b16d7f-3598-493c-af0c-ab705e9e4925"
+    },
+    {
+      "id": "wall-kick-escalation",
+      "utc": "2027-01-02T16:02:49.894473Z",
+      "sender": "Specialist consultation",
+      "recipient": "Gabriel Reyes",
+      "purpose": "Resolve proof conditions",
+      "result": "No defect established. Both checks remain open.",
+      "nextOwner": "Gabriel Reyes",
+      "source": "question 0dad61e3-b2b6-474a-a839-ac4ae9629bcd"
+    },
+    {
+      "id": "wall-kick-wait",
+      "utc": "2027-01-02T16:03:53.841345Z",
+      "sender": "Gabriel Reyes",
+      "recipient": "Personal work",
+      "purpose": "Defer staffing recovery pending the new decision",
+      "result": "The card referenced the decision but recorded a null dependency.",
+      "nextOwner": "Project management",
+      "source": "event ae173c1c-e383-4a61-8303-c594f8350b74"
+    },
+    {
+      "id": "wall-kick-conditional",
+      "utc": "2027-01-02T16:06:31.080666Z",
+      "sender": "Management",
+      "recipient": "Gabriel Reyes",
+      "purpose": "Set the duration and independent review requirements",
+      "result": "Selected 35 seconds conditional on recorded budget and a separate runner.",
+      "nextOwner": "Gabriel Reyes",
+      "source": "decision 181c74c6-ad24-4553-9956-84135c6f837b revision 2"
+    },
+    {
+      "id": "wall-kick-repair-held",
+      "utc": "2027-01-02T16:08:03.019036Z",
+      "sender": "Gabriel Reyes",
+      "recipient": "Project management",
+      "purpose": "Check current author repair authority",
+      "result": "Hold saved for assignment 2 and planning revision 1. No additional QA lease.",
+      "nextOwner": "Project management",
+      "source": "event c4fd83d1-da0a-4285-890b-407b8760ad30"
+    },
+    {
+      "id": "wall-kick-wait-reconciled",
+      "utc": "2027-01-02T16:14:19.38558Z",
+      "sender": "Gabriel Reyes",
+      "recipient": "Personal work",
+      "purpose": "Reconcile the original staffing card",
+      "result": "Superseded the stale decision wait before its deadline. The project hold remained.",
+      "nextOwner": "Project management",
+      "source": "event 485b81f7-95d8-42e6-b216-216fb9f88cc7"
     }
   ]
 }

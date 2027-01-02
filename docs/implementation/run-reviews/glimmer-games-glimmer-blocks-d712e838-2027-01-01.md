@@ -359,3 +359,85 @@ QA installation or Debug restart. The only live update in this review remains Pr
 Keep the management hold and personal records. Rohan needs verified authority and capacity for the
 original check before another measurement. Require fresh independent proof on the exact candidate.
 The isolated Chromium experiment demonstrates runner timing only. It supplies no game evidence.
+
+## One authorized retry and a conditional hold, January 2 UTC
+
+**Operator actions.** At 15:38 UTC #42 remained complete. #44
+`a94b395b-bafe-4872-8e08-79b6089a0f4e` was waiting on its original QA attempt
+`b0e4f7c8-cf47-46cd-adb3-4c724b84c6c1`. The owner authorized two idle updates and one
+additional browser run through the normal approval route. Installed Agents updated Rohan
+from 5.20.2 to 5.20.6 at 15:39:26. Gabriel started a background review, so the update
+waited for him to become idle again. At 15:42:16 the previously approved
+`platform.workstream.outcomes.read.v1` access accompanied his 6.50.5 to 6.50.7 update.
+Both installations reported ready. The decisions view had no pending approval.
+One Retry on the original sprint card at 15:42:32.182820 authorized attempt 2 on
+quality stage `1d95bf4a-b003-4a73-8dcd-5d4b20ab423c`, assignment revision 1.
+No reminder was retried. No Debug restart, direct data edit, or second grant.
+
+**Runtime and lease.** Office recorded two failures before a worker session at 15:44:02
+and 15:46:10. Hyper-V could not allocate 4096 MiB (`0x800705AA`). Diagnostics
+`5901a3b70390447dad53830793c4ed4a` and `5ea4e7be9aae43bd8049df6961ba84da`
+are local to OmniBook. A concurrent verification build contributed memory pressure.
+An automatic review refused a compiler-server shutdown because of possible interference
+with active builds. No process was stopped. Memory recovered and subsequent builds were
+bounded. These failures are separate from the desktop shutdown incidents.
+
+Office established a session at 15:49:43.955. QA 5.20.6 claimed work
+`4c1e6c03-d8ff-4302-8dcc-ac7d70bfc8cc` at 15:49:46.026, 7m14s after Retry.
+Worker attempt `f1db41a0-19a7-4fc7-a3c9-8eb5b958ffaf` renewed its lease.
+The work timeline showed one claim. The project attempt ID is different.
+
+**Observed failure.** The retained 27,129-byte root smoke archive was bound to
+`d1da8268066533694efb1afafcd846acc3159a77`, viewport 1280. The earlier QA plan
+(2,622 characters) preceded smoke at 07:11:00.124. On the same source and journal
+`34aef6fe849822ddf237511a1d468a062f522011af334081c7f154d699e09778`,
+QA wrote a different 2,170-character plan at 15:50:25.900 and saved a combined script
+at 15:51:02.077. The working note recorded three failed build calls and two failed
+interaction calls with generic tool errors. The last measured run remained 4.
+No fifth interaction receipt was observed. The script itself proves neither kick.
+
+At 15:52:06.845 the validated report marked both checks unverifiable and repeated the
+missing journey as a finding. The original stage recorded failed 0/2 at 15:52:12.227,
+about 2m26s from claim. Attempt `cfd3721e-16cc-4634-80c4-4a2c20deb83b` triggered
+author rework traversal 1 at 15:52:12.340647. No product failure was demonstrated.
+Isolated reproduction showed two causes consistent with the evidence. Rewriting a private
+plan changed the root archive digest, and any nonempty finding routed a gap to engineering.
+The live generic errors did not expose the underlying exception.
+
+**Autonomous follow-through.** Rework stage `65b16d7f-3598-493c-af0c-ab705e9e4925`
+stopped after two attempts. The consultation `0dad61e3-b2b6-474a-a839-ac4ae9629bcd`
+kept both checks open at 16:02:49.894473. At 16:06:31.080666 revision 2 of decision
+`181c74c6-ad24-4553-9956-84135c6f837b` selected one 35-second normal journey. The
+conditions include recording the restored budget and naming a separate runner before
+starting. Rohan must verify both observations independently on the integrated commit.
+No spending or hiring was approved. Producer 6.50.7 received the decision and saved
+`hold` at 16:08:03.019036 (event `c4fd83d1-da0a-4285-890b-407b8760ad30`).
+An instruction for another owner cannot authorize Adrian to change code.
+
+**Recovery boundary.** Read-only integrated-candidate inspection on ticket revision 30,
+assignment 2, planning 1 confirmed publication `159c15d3-1aa7-40a8-a0e2-dc2d0ea9af76`,
+commit `3aed4f7376d46ae3d9d57ca75dab417253f88e18` and integration
+`3ceb109a-73ef-4ba4-bb9e-f5aab8fc2852` on the same `d1da8268` candidate.
+Retry now targets the specialist. The board's integrated resubmission action creates
+a fresh QA stage. Neither action establishes the required runner or a single remaining
+authorization. Leave both alone until these conditions are enforceable. Preserve the
+unsupported personal card and separate manager reviews, including
+`8f9fb944-f637-49dd-96fd-b4bc29a8f467`. They carry no project authority.
+
+The recovery card `d64debe5-f6a2-4ff6-9da7-92d80ea8597d` still displayed the pending
+decision after its event was handled. `ReconcileWorkflowRecoveryAsync` recorded the ID
+in context but returned a timer without a dependency at 16:03:53.841345. The original
+review was due at 16:23:53.649517. At 16:14:19.38558 an earlier reconciliation by
+6.50.7 replaced that wait on the same card with the remaining blocker and set the next
+review to 16:34:19.257059. This was 7m48s after the decision. The recorded dependency
+was null on both writes. This verifies fallback reconciliation only. Producer 6.50.8
+uses the owned pending decision status for new waits. A wake cannot change a held verdict.
+
+At 16:24:03.230711 UTC there were no active leases. #44 still had two QA attempts and
+the same blocked rework. The follow-up releases were verified in isolation. Neither was
+installed as part of this observation.
+
+**Assembly recheck.** Sprint `5ce78b18-4bf9-4bf6-aac2-e9a0533d778e` remained complete.
+#34 had one author attempt and one independent QA attempt on the identical revision
+`fcf54412-653d-4583-a1b2-be82a210ce0c` and digest. All seven checks passed with zero
+findings. #32–37 and #42 remained complete. #45 and #47 remained pending.
