@@ -7,7 +7,7 @@ param(
     [Parameter(Mandatory)][string]$PreviousFeed,
     [Parameter(Mandatory)][string]$CandidateFeed,
     [string]$Previous = '5.83.0',
-    [string]$Candidate = '5.85.0'
+    [string]$Candidate = '5.85.1'
 )
 $ErrorActionPreference = 'Stop'
 $root = (New-Item -ItemType Directory -Path $Results).FullName

@@ -494,6 +494,36 @@
       "result": "One deferral against revision 88. Next review 17:13:37.7865438 UTC. No project retry.",
       "nextOwner": "Gabriel Reyes",
       "source": "defer_personal_todo event 5c0ac022-e16f-481b-b84f-ca98661c0b4f"
+    },
+    {
+      "id": "producer-6509-idle",
+      "utc": "2027-01-02T17:33:33.535273Z",
+      "sender": "Operator",
+      "recipient": "Gabriel Reyes",
+      "purpose": "Check idle status and apply the published update through Installed Agents",
+      "result": "No lease or queued job at approval. Producer 6.50.9 installed and ready with the authorized outcomes read permission.",
+      "nextOwner": "Gabriel Reyes",
+      "source": "Installed Agents and dashboard activity after attention attempt af4a173a-0174-40bf-acbb-220ef58af887 completed"
+    },
+    {
+      "id": "review-reconsidered",
+      "utc": "2027-01-02T17:37:55.047853Z",
+      "sender": "Gabriel Reyes",
+      "recipient": "Marcus Vale",
+      "purpose": "Check the source of the separate operator condition for #44",
+      "result": "One replacement request with the same author, reviewer, commit and original attempt. Decision 181c74c6 moved to Superseded revision 3.",
+      "nextOwner": "Marcus Vale",
+      "source": "Decision 52c303a3-74e3-4a0e-9239-c59a238c044a revision 1, Producer attempt 67e97033-4bce-4ee7-a8f1-4d701e8d10f9"
+    },
+    {
+      "id": "review-operator-approved",
+      "utc": "2027-01-02T17:40:15.217559Z",
+      "sender": "Marcus Vale",
+      "recipient": "Rohan Desai",
+      "purpose": "Reconsider who may operate the test while keeping independent verification",
+      "result": "Choice 0 allowed Rohan to measure Adrian’s unchanged candidate once within the previous duration. Both criteria remain open.",
+      "nextOwner": "Rohan Desai",
+      "source": "Decision 52c303a3-74e3-4a0e-9239-c59a238c044a revision 2, approver 9d775a90-1959-45ec-8c3b-a722512c9058"
     }
   ]
 }

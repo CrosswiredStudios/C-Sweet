@@ -497,3 +497,28 @@ retained #44's original QA outcome and specialist block. No new measurement was 
 
 [Isolated recovery tests](../features/work-management/orchestration-tracker.md#january-2--interrupted-local-browser-runs)
 use synthetic inputs. They add no evidence to the ticket.
+
+## Reconsidering the extra operator on January 2 UTC
+
+The author’s consultation said the approver must assign a separate operator.
+The approved criteria require observing a valid shift at both boundaries in
+Chromium. Neither criterion requires a second person at the keyboard. The
+original question assumed that separation and the answer repeated it. Adrian
+owns the code. Rohan can independently operate the test and judge Adrian’s work.
+
+**Intervention.** The owner requested reconsideration through normal approvals.
+Gabriel finished his attention review at 17:33:18. At 17:33:33 the activity
+read showed no active or queued Producer work. Installed Agents applied
+6.50.9 with the previously authorized outcomes read grant. Debug stayed up.
+
+**Autonomous recovery.** The original staffing work became ready at 17:35:48.
+Attempt `67e97033` read the decision, board, current execution and scoped
+roster before inference. Gabriel requested a replacement at 17:37:55.
+The retained QA attempt was `cfd3721e`, assignment 2, planning revision 1,
+integrated commit `d1da8268066533694efb1afafcd846acc3159a77`. Decision
+`181c74c6` moved to Superseded revision 3. Marcus Vale selected the first
+option on `52c303a3-74e3-4a0e-9239-c59a238c044a` at 17:40:15, 140.17 seconds
+after the request. He removed the operator restriction, preserved one
+35-second normal-entry run and required both shifts with no invalid cells
+on the same candidate. One replacement was present at 17:41:34. This grants
+neither a QA pass nor another engineering attempt.
