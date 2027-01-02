@@ -412,6 +412,31 @@ internal sealed partial class FreshTeamSprintPlatform(bool useSoftwareDeveloper 
         }
     }
 
+    public async Task RetryBlockedCardAsPersonAsync(Guid ticket)
+    {
+        var account = Guid.NewGuid();
+        var person = new OrganizationUser { Id = Guid.NewGuid(), OrganizationId = Organization, IsActive = true,
+            DisplayName = "Board operator", EmployeeType = EmployeeType.Human, ApplicationUserId = account };
+        Db.CoreOrganizationUsers.Add(person);
+        await Db.SaveChangesAsync();
+        var authorization = new ScopedActionAuthorizationService(Db);
+        var boards = new WorkBoardService(Db, authorization, new TestAuditEventWriter(),
+            new WorkOrchestrationService(Db, clock, authorization, studio.Client));
+        Db.ChangeTracker.Clear();
+        var revision = await Db.CoreWorkTasks.AsNoTracking().Where(t => t.Id == ticket).Select(t => t.Revision).SingleAsync();
+        Task Retry() => boards.RetryItemAsync(Organization, Board, ticket, account, revision);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(Retry);
+        Db.ScopedActionGrants.Add(new() { Id = Guid.NewGuid(), OrganizationId = Organization,
+            SubjectKind = GrantSubjectKind.OrganizationUser, SubjectId = person.Id, ScopeKind = GrantScopeKind.Board,
+            ScopeId = Board, Action = C.WorkOrchestrationActions.Retry, GrantedAt = clock.GetUtcNow() });
+        await Db.SaveChangesAsync();
+        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() =>
+            boards.RetryItemAsync(Organization, Board, ticket, account, revision - 1));
+        await Retry();
+        Db.ChangeTracker.Clear();
+        await Assert.ThrowsAsync<InvalidOperationException>(Retry);
+    }
+
     public async Task<CSweet.Contracts.Core.OverviewIssueDirectory> ReadOverviewAsOwnerAsync()
     {
         var viewer = new OrganizationUser { Id = Guid.NewGuid(), OrganizationId = Organization, DisplayName = "Studio owner",
