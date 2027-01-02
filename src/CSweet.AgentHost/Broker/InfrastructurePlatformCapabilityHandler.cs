@@ -305,19 +305,25 @@ public sealed class InfrastructurePlatformCapabilityHandler(
     private async Task<List<string>> PendingReceiptsAsync(Guid organizationId, Guid installationId,
         Guid environmentId, CancellationToken token)
     {
-        // Legacy receipts use the same proposal prefix and serialized states. Narrow the text
-        // columns in SQL, then match typed identities before disclosing a correlation to an agent.
+        // Legacy receipts use the same proposal prefix and serialized states. Scope the JSON
+        // in SQL, then match typed identities before disclosing a correlation to an agent.
         var environmentKey = environmentId.ToString("D");
+        var proposals = db.ActionProposals.AsNoTracking().Where(p => p.OrganizationId == organizationId &&
+            p.AgentInstallationId == installationId && p.ActionType == InfrastructureChangeExecutionService.ActionType);
+        if (db.Database.IsNpgsql())
+        {
+            var scope = JsonSerializer.Serialize(new { change = new { environmentId } }, JsonOptions);
+            proposals = proposals.Where(p => EF.Functions.JsonContains(p.PayloadJson, scope));
+        }
+        else proposals = proposals.Where(p => p.PayloadJson.Contains(environmentKey));
         const int pageSize = 32;
         var candidates = await (
             from receipt in db.PluginOperationalStates.AsNoTracking()
-            join proposal in db.ActionProposals.AsNoTracking()
+            join proposal in proposals
                 on receipt.ExternalKey.Substring(0, 32) equals proposal.Id.ToString().Replace("-", "").ToLower()
             where receipt.OrganizationId == organizationId && receipt.AgentInstallationId == installationId &&
                 receipt.Kind == "infrastructure-operation-receipt" &&
-                (receipt.PayloadJson.Contains("\"Started\"") || receipt.PayloadJson.Contains("\"ReconciliationRequired\"")) &&
-                proposal.OrganizationId == organizationId && proposal.AgentInstallationId == installationId &&
-                proposal.ActionType == InfrastructureChangeExecutionService.ActionType && proposal.PayloadJson.Contains(environmentKey)
+                (receipt.PayloadJson.Contains("\"Started\"") || receipt.PayloadJson.Contains("\"ReconciliationRequired\""))
             orderby receipt.Id
             select new { receipt.ExternalKey, receipt.PayloadJson, proposal.Id, Envelope = proposal.PayloadJson }
         ).Take(pageSize).ToListAsync(token);

@@ -107,6 +107,24 @@ including the nine A4 journeys. `operator-glimmer` passed A4 and G4 in 35 second
 request through a fresh host. The independent reviewers used live inference. An actual supplier reply,
 a deployed provider with receipt lookup, and recovery of the user's live work remain unverified.
 
+### January 1 · Production database verification
+
+On `ab3b9efe`, 387 runtime, capacity and dispatch cases passed (`fleet-controls`). Two of 992 wider
+checks could not locate source files from the isolated output. The identical binaries under the repository
+passed 986 with six database skips (`wider-local`). Both Docker clients timed out. A disposable loopback
+PostgreSQL 17.12 cluster ran the six skipped cases with 25 claim, renewal and ownership cases. Concurrent
+schema creation hit the default lock table limit in 15 of 31. A larger test lock table passed all 31.
+
+The PostgreSQL A4 probe exposed a missing parent budget in the SQLite setup and a provider-specific
+failure in `InfrastructurePlatformCapabilityHandler.PendingReceiptsAsync`. Text matching cannot query
+the JSONB proposal column. Use JSON containment for that scope and verify the typed envelope and receipt.
+The committed harness now links the budget, enables SQLite foreign keys and exercises both providers.
+`a4-fk` passed 78. `fleet-pg3` passed all 49 in 55 seconds, including nine SQLite cases and all nine
+`A4_postgres_renewal_retains_scoped_operator_evidence` cases. No disposable databases remained in that
+cluster at shutdown. The agent harness workflow requires both sets of nine. Rerun with
+`CSWEET_P2_DATABASE` pointing to a disposable loopback test cluster and filter to
+`ProviderReceiptRecoveryTests`. Keep live installation and project recovery as separate observations.
+
 **Glimmer MVP scope.** On January 1 the user requested continued work toward Phase 3.
 Develop with Glimmer in isolated fixtures. Keep deployment and live company recovery separate from qualification.
 The [plan](orchestration-extensibility-plan.md), [scenario matrix](orchestration-extensibility-tests.md),

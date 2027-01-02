@@ -70,26 +70,34 @@ public sealed class ProviderReceiptRecoveryTests
             throw new NotSupportedException();
     }
 
-    [Theory,Trait("Category","AgentHarness")]
-    [InlineData("clean")]
-    [InlineData("lost")]
-    [InlineData("crash")]
-    [InlineData("lookup-down")]
-    [InlineData("late-proof")]
-    [InlineData("missing")]
-    [InlineData("foreign")]
-    [InlineData("changed")]
-    [InlineData("revoked")]
+    public static TheoryData<string> ReceiptCases => new()
+        { "clean", "lost", "crash", "lookup-down", "late-proof", "missing", "foreign", "changed", "revoked" };
+
+    [Theory,Trait("Category","AgentHarness"),MemberData(nameof(ReceiptCases))]
     public async Task A4_renewal_reconciles_exact_provider_commit_or_holds(string fault) =>
         _ = await ExerciseRenewalAsync(fault);
 
+    [WorkSchedulingPostgresTests.Postgres,Trait("Category","AgentHarness"),MemberData(nameof(ReceiptCases))]
+    public async Task A4_postgres_renewal_retains_scoped_operator_evidence(string fault)
+    {
+        await using var store = new WorkSchedulingPostgresTests.Database();
+        await store.CreateAsync();
+        await ExerciseRenewalAsync(fault,store.Options);
+    }
+
     public static async Task<InfrastructureOperationReceipt> ExerciseRenewalAsync(string fault)
     {
-        await using var connection = new Microsoft.Data.Sqlite.SqliteConnection("Data Source=:memory:;Foreign Keys=False");
+        await using var connection = new Microsoft.Data.Sqlite.SqliteConnection("Data Source=:memory:;Foreign Keys=True");
         await connection.OpenAsync();
         var options = new DbContextOptionsBuilder<CSweetDbContext>().UseSqlite(connection)
             .ReplaceService<Microsoft.EntityFrameworkCore.Infrastructure.IModelCustomizer,PluginAccountUpgradeTests.SqliteModelCustomizer>()
             .AddInterceptors(new SqliteRealtimeSequence()).Options;
+        return await ExerciseRenewalAsync(fault,options);
+    }
+
+    private static async Task<InfrastructureOperationReceipt> ExerciseRenewalAsync(string fault,
+        DbContextOptions<CSweetDbContext> options)
+    {
         var id = Guid.NewGuid();
         var org = Guid.NewGuid();
         var installation = Guid.NewGuid();
@@ -106,7 +114,8 @@ public sealed class ProviderReceiptRecoveryTests
             db.ActionProposals.Add(new() { Id = id,OrganizationId = org,AgentInstallationId = installation,
                 ActionType = envelope.ActionType,PayloadJson = JsonSerializer.Serialize(envelope,Json),
                 Status = ProposalStatus.Approved,RiskClass = "FiscalWrite",CreatedAt = now });
-            db.BudgetReservations.Add(new() { Id = id,OrganizationId = org,Amount = 1,CreatedAt = now,
+            db.Budgets.Add(new() { Id = id,OrganizationId = org,PeriodStart = now,PeriodEnd = now.AddMonths(1) });
+            db.BudgetReservations.Add(new() { Id = id,BudgetId = id,OrganizationId = org,Amount = 1,CreatedAt = now,
                 Status = BudgetReservationStatus.Active,ExpiresAt = change.ExpiresAt });
             await db.SaveChangesAsync();
         }
