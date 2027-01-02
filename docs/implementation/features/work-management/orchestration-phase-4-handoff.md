@@ -19,8 +19,9 @@ current leases and latest accepted results. Compare with main, including c095733
 Do not interrupt active tests or restart Debug. I launch Debug from Visual Studio.
 
 #32–37 completed. Preserve the submitted #34 assembly, exact 7/7 review and delivered plan.
-Do not replay them. Sprint 5 started and #39 completed. At 06:16 UTC #41 was back with
-its worker and #42 awaited Gabriel's decision. Read current stages, grants, leases and
+Do not replay them. In sprint 5, #39 and #41 completed. The user-approved idle update to
+Producer 6.50.5 resumed #42 automatically. At 06:58 UTC Victor had approved the combined
+candidate and QA needed to verify 6d020660. Read current stages, grants, leases and
 dependent work before diagnosing a stall. Keep the desktop Neon Breakout
 #8 incident and its seven Office stops separate. Never clear them from OmniBook.
 
@@ -49,6 +50,8 @@ remains blocked and the next safe action. Keep Phase 5 on hold until Phase 4 qua
 | Headquarters | [PR 203](https://github.com/CrosswiredStudios/C-Sweet/pull/203), merge `c095733f` | [Linux image published](https://github.com/CrosswiredStudios/C-Sweet/actions/runs/53252163367). Check the build actually running on each machine. |
 | OmniBook fixes | [`2a69f493`](https://github.com/CrosswiredStudios/C-Sweet/commit/2a69f493bb01d663a5eac6187eb958e33b599ffe) on Headquarters main | Adds stream silence detection, restart handling and resolution of replaced documents. Verify the running version independently. |
 | Producer | [PR 42](https://github.com/CrosswiredStudios/CSweet.Agent.Producer.VideoGame/pull/42), merge `be3d07a` | [6.50.4 released](https://github.com/CrosswiredStudios/CSweet.Agent.Producer.VideoGame/actions/runs/53242923289). Confirm installation through Installed Agents. |
+| Consultation and revision recovery | [Producer 6.50.5](https://github.com/CrosswiredStudios/CSweet.Agent.Producer.VideoGame/pull/43) and [6.50.6](https://github.com/CrosswiredStudios/CSweet.Agent.Producer.VideoGame/pull/44) | Only 6.50.5 installed. Check original #42 and the separate blocked reminders. Preserve the records. |
+| QA | [5.20.5](https://github.com/CrosswiredStudios/CSweet.Agent.QA.VideoGame/pull/35) | Root handling verified with isolated Chromium. Installed QA remained 5.20.2. |
 | Office | [PR 28](https://github.com/CrosswiredStudios/CSweet.Office/pull/28), merge `4c3470e` | 0.20.9 source verified. An upgrade requires a supported bundle and a drained Office with zero active assignments. |
 
 Use `git status -sb`, `git log -1 --oneline` and `git fetch origin main` before comparing the checkout

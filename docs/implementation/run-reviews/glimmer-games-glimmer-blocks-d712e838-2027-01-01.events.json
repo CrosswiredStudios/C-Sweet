@@ -186,6 +186,48 @@
       "purpose": "Report rejected personal retry",
       "result": "Standalone execution refused. #42 remained blocked.",
       "nextOwner": "Producer", "source": "manager review 8eb05b1f-15ff-4c0d-91a8-52aabfcbd020"
+    },
+    {
+      "id": "producer-install", "utc": "2027-01-02T06:42:12.281517Z",
+      "sender": "Maintainer", "recipient": "Installed Agents",
+      "purpose": "User-approved intervention during idle time",
+      "result": "Updated Producer 6.50.1 to 6.50.5. Granted capability set unchanged.",
+      "nextOwner": "Gabriel Reyes", "source": "installation e716f3a4-cd99-44a9-92be-cd55131e8c35"
+    },
+    {
+      "id": "rotation-dispatched", "utc": "2027-01-02T06:47:59.629229Z",
+      "sender": "Orchestrator", "recipient": "Adrian Silva",
+      "purpose": "Resume the decided repair",
+      "result": "Original stage dispatched attempt 3 on assignment revision 2.",
+      "nextOwner": "Adrian Silva", "source": "stage b0bca0fc-4319-4677-8b89-09fa29aa7984"
+    },
+    {
+      "id": "rotation-lease", "utc": "2027-01-02T06:49:06.477597Z",
+      "sender": "Activity", "recipient": "Adrian Silva",
+      "purpose": "Confirm execution pickup",
+      "result": "Lease observed on work b2f62c57-7b74-4bf7-8e1f-d214d7f92df9 until 06:52:05.728 UTC.",
+      "nextOwner": "Adrian Silva", "source": "attempt 966ada8e-28bb-4bfd-8e07-bffebc4bd7cb"
+    },
+    {
+      "id": "rotation-conflict", "utc": "2027-01-02T06:52:00.165051Z",
+      "sender": "Orchestrator", "recipient": "Adrian Silva",
+      "purpose": "Preserve both candidates",
+      "result": "29d9061b conflicted with Story head 5ebd81f0. Review cancelled before dispatch.",
+      "nextOwner": "Adrian Silva", "source": "task integration 9ad4972b-f2bf-4e9e-bed1-49e0f38953cf"
+    },
+    {
+      "id": "rotation-combined", "utc": "2027-01-02T06:53:59.801605Z",
+      "sender": "Adrian Silva", "recipient": "Victor Lin",
+      "purpose": "Submit combined candidate for technical review",
+      "result": "e4adbb13a54c35a8169adc362abf54e428e139b7 with 28 author-reported checks.",
+      "nextOwner": "Victor Lin", "source": "outcome 214436ff-0078-4fc2-bffb-d86523a6e601"
+    },
+    {
+      "id": "rotation-approved", "utc": "2027-01-02T06:58:34.164815Z",
+      "sender": "Victor Lin", "recipient": "Orchestrator",
+      "purpose": "Review combined candidate",
+      "result": "Approved e4adbb13 against 5ebd81f0. Integrated as 6d020660 for exact-commit QA.",
+      "nextOwner": "Rohan Desai", "source": "review 7c3e9394-7e4e-48c2-8a60-8fa65c3e20e8"
     }
   ]
 }
