@@ -666,7 +666,7 @@ public sealed partial class PlatformLlmCapabilityHandlerTests
         await db.SaveChangesAsync();
     }
 
-    private sealed class StreamingProviderFactory(IChatClient? client = null) : ILlmProviderFactory
+    internal sealed class StreamingProviderFactory(IChatClient? client = null) : ILlmProviderFactory
     {
         private readonly IChatClient _client = client ?? new StreamingChatClient();
 
@@ -799,7 +799,7 @@ public sealed partial class PlatformLlmCapabilityHandlerTests
         }
     }
 
-    private sealed class TestMediaAssetService : IMediaAssetService
+    internal sealed class TestMediaAssetService : IMediaAssetService
     {
         public Task<MediaAssetResponse> SaveUploadAsync(Guid organizationId, string fileName, string contentType,
             Stream content, CancellationToken cancellationToken = default) => throw new NotSupportedException();

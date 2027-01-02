@@ -103,6 +103,7 @@ public sealed partial class WorkOutcomeService
             .OrderByDescending(r => r.Revision).FirstOrDefaultAsync(ct);
         var planning = item.PlanningSpecificationJson == null ? null :
             JsonSerializer.Deserialize<WorkItemPlanningSpecification>(item.PlanningSpecificationJson, Json);
+        planning = await AcceptedDocumentDependencies.DeclaredPlanningAsync(db, item, planning, ct);
         var group = RefinementPublication.ReadGroup(planning);
         if (record == null)
         {

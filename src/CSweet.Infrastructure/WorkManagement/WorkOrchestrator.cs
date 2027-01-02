@@ -876,6 +876,19 @@ public sealed partial class WorkOrchestrator(
         IReadOnlyList<Shared.WorkExecutionEvidence> evidence;
         try
         {
+            if ((stage.StageKey is "specialist-execution" or "development") && item.DeliverySpecificationJson is { } boundJson &&
+                JsonSerializer.Deserialize<Shared.WorkItemDeliverySpecification>(boundJson, JsonOptions)
+                    is { DeliveryPlanId: Guid boundPlan })
+            {
+                var plan = await db.WorkDeliveryPlans.SingleAsync(p => p.Id == boundPlan &&
+                    p.OrganizationId == execution.OrganizationId && p.WorkstreamId == board.WorkstreamId && p.Status == "Active", cancellationToken);
+                if (await AcceptedDocumentDependencies.BindAsync(db, plan, item, now, cancellationToken))
+                {
+                    AddEvent(execution, stage.ItemExecutionId, stage.Id, null, AcceptedDocumentDependencies.Event,
+                        new { planId = plan.Id, workItemId = item.Id, revision = item.Revision });
+                    await WorkOrchestrationBoardState.SaveBoardChangesAsync(db, execution, now, cancellationToken);
+                }
+            }
             planning = string.IsNullOrWhiteSpace(item.PlanningSpecificationJson) ? null :
                 JsonSerializer.Deserialize<Shared.WorkItemPlanningSpecification>(item.PlanningSpecificationJson, JsonOptions);
             deliverySpecification = string.IsNullOrWhiteSpace(item.DeliverySpecificationJson) ? null :
@@ -888,6 +901,7 @@ public sealed partial class WorkOrchestrator(
                 (deliverySpecification?.DeliveryKind ?? planning?.DeliveryKind) == "Artifact")
                 evidence = [.. evidence, .. await new WorkOutcomeService(db,timeProvider,candidates)
                     .ReviewedAssignmentAsync(item,board,cancellationToken)];
+            evidence = [.. evidence, .. await AcceptedDocumentDependencies.EvidenceAsync(db, item, cancellationToken)];
         }
         catch (Exception error) when (error is InvalidOperationException or JsonException or ArgumentException or UnauthorizedAccessException)
         {

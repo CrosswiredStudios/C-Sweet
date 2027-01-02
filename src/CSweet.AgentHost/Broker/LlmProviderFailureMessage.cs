@@ -45,6 +45,7 @@ internal static class LlmProviderFailureMessage
             return "The provider configuration or caller authorization changed before dispatch. Refresh the current work and permissions before retrying.";
         if (exception is CSweet.Infrastructure.Llm.LlmResponseContractException contract)
             return contract.Message;
+        if (exception is ProviderSilenceException silence) return silence.Message;
         if (IsContextLength(exception)) return CSweet.Infrastructure.Setup.AgentWorkFailure.ContextLengthMessage;
         if (IsRefusedConnection(exception))
             return "The model server refused the connection. Check that it is listening at the configured endpoint, then retry the pending work.";

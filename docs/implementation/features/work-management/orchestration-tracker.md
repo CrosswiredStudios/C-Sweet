@@ -2051,6 +2051,41 @@ with filter `FullyQualifiedName~ArtifactRepositoryInputTests|FullyQualifiedName~
 The before and after files are `issue32-controlled.trx` and
 `issue32-exact.trx` under `D:/CSweet-TestCache/01a2c867/phase3/operator`.
 
+**Live observation, January 2 03:14–03:33 UTC (January 1 Pacific).** In
+Glimmer Games (`d712e838-ca35-4414-ab5a-b61fcb0f0c4f`), Glimmer Blocks task
+`54d70495-44c2-423a-8c9c-ed5030c9f98e` (#32) recorded
+`stage.prerequisite.restored` at 03:14:11 and one dispatched attempt. Marcus
+Bennett claimed its `work.execution.run` at 03:14:55. The live lease binds
+the original specialist stage `0de095db-1d4a-45f8-85f5-8d070f702c69` and
+assignment revision 1. This confirms live recovery through worker pickup;
+it does not establish completion of the art specification.
+
+At the 03:32:45 activity snapshot, the same first attempt was `Unconfirmed`.
+Its lease expired at 03:35:43, while last reported task progress remained
+03:15:19. The worker renewed its MCP session at 03:30:56. Basalt model
+`muse-glimmer-1.5` run `d6d52ac1-0e6a-4e01-9cc9-08e0292ef3d2` remained
+Running from 03:14:58 with no recorded response or completion; the live
+stream inspector showed Waiting for model and no output. The employee
+timeline from 03:14 had no next page. The exact provider-versus-platform
+waiting point remains unverified: available console logs did not establish
+it and no structured AgentHost telemetry was available in the dashboard.
+The checked-in `PlatformLlmJobOptions.GenerationTimeoutSeconds` default is
+zero; the live effective override was not inspected. Session renewal proves
+liveness, not task progress. No retry, reassignment, restart or stored-state
+repair was performed. Investigate inference dispatch/first-output liveness
+and preserve the original task and retry budget during recovery.
+
+**Follow-up, January 2 03:55 UTC.** A local AgentHost heap capture located
+the pending HTTP SSE read. The original attempt failed with retryable
+`runtime.lease_renewal` at 03:40:38, contemporaneous with the capture; the
+diagnostic pause may have contributed. The company dispatched a second
+specialist attempt, retained assignment revision 1, submitted the art bible
+at 03:42:10 and completed #32 after a 5/5 quality pass at 03:42:59.
+The new provider-silence/restart fix was not deployed. See the
+[run review](../../run-reviews/glimmer-games-glimmer-blocks-d712e838-2027-01-01.md)
+for evidence, intervention attribution and regression coverage. Do not
+requeue the completed ticket to verify the source fix.
+
 ## January 1 · Field repair and first live journeys
 
 The initial experiments used candidate SDK and Testing 5.85.0. `RefinementField`

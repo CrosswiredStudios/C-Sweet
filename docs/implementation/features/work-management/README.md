@@ -18,6 +18,8 @@ See [workflow coordination](workflow-coordination.md) for prerequisite checks, p
 
 See [document evidence and owned rework recovery](document-evidence-recovery.md) for shared exact sources, inferred dependency decisions, retained artifact revisions, authorized stagnation recovery and bounded coordination.
 
+See [accepted corrective inputs](accepted-corrective-inputs.md) for publication-time dependency resolution, safe recovery of unstarted consumers, exact correction provenance and restart/replay regression coverage.
+
 See the proposed [issue lifecycle and Overview improvements](issue-lifecycle-and-overview-proposal.md)
 for durable issue identity, consolidated agent consultation, current actionability, concise status,
 idempotency fixes and legacy business recovery. This is a proposal, not implemented behavior.

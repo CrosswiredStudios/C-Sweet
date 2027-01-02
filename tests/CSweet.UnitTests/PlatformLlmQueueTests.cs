@@ -15,7 +15,7 @@ using AgentWorkKind = CSweet.Domain.Setup.AgentWorkKind;
 
 namespace CSweet.UnitTests;
 
-public sealed class PlatformLlmQueueTests
+public sealed partial class PlatformLlmQueueTests
 {
     [Fact]
     public async Task RestartClosesOnlyPriorHostRunsAndPreservesUsageWithoutInventingEvidence()
@@ -214,6 +214,26 @@ public sealed class PlatformLlmQueueTests
     }
 
     [Fact]
+    public async Task Infrastructure_allowance_failure_remains_readable_retryable_and_releases_provider()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        fixture.Services.GetRequiredService<Microsoft.Extensions.Options.IOptions<AgentRuntimeManagerOptions>>()
+            .Value.InferenceWaitAllowanceSeconds = 10;
+        var first = await fixture.StartAsync(fixture.First);
+        await fixture.Executor.FirstStarted.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        fixture.Clock.Advance(TimeSpan.FromSeconds(11));
+        var second = await fixture.StartAsync(fixture.Second);
+        var result = await fixture.WaitCompletedAsync(fixture.First, first);
+        Assert.Equal("Failed", result.GetProperty("state").GetString());
+        Assert.True(result.GetProperty("retryable").GetBoolean());
+        Assert.Equal("llm.provider_unavailable", result.GetProperty("failureCode").GetString());
+        Assert.Contains("waiting allowance", result.GetProperty("error").GetString());
+        await fixture.Executor.SecondStarted.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.Equal("Completed", (await fixture.WaitCompletedAsync(fixture.Second, second)).GetProperty("state").GetString());
+        Assert.Equal(1, fixture.Executor.MaximumActive);
+    }
+
+    [Fact]
     public async Task ClaimedTicketDiscussionIsAddedToProviderContext()
     {
         await using var fixture = await Fixture.CreateAsync();
@@ -386,7 +406,8 @@ public sealed class PlatformLlmQueueTests
         public required TestWork Third { get; init; }
         public required JsonElement Arguments { get; init; }
 
-        public static async Task<Fixture> CreateAsync(PlatformLlmJobOptions? options = null)
+        public static async Task<Fixture> CreateAsync(PlatformLlmJobOptions? options = null,
+            Func<IServiceProvider, IPlatformLlmJobExecutor>? executorFactory = null)
         {
             var clock = new ManualClock();
             var executor = new ControlledExecutor();
@@ -396,7 +417,8 @@ public sealed class PlatformLlmQueueTests
             services.AddSingleton<TimeProvider>(clock);
             services.AddSingleton<IDataProtectionProvider>(new EphemeralDataProtectionProvider());
             services.AddScoped<AgentWorkInbox>();
-            services.AddSingleton<IPlatformLlmJobExecutor>(executor);
+            if (executorFactory is null) services.AddSingleton<IPlatformLlmJobExecutor>(executor);
+            else services.AddScoped(executorFactory);
             services.AddOptions<AgentRuntimeManagerOptions>();
             var provider = services.BuildServiceProvider();
             var queue = new PlatformLlmJobService(provider.GetRequiredService<IServiceScopeFactory>(), options ?? new(), clock,
@@ -408,9 +430,10 @@ public sealed class PlatformLlmQueueTests
             {
                 var installation = Guid.NewGuid(); var runtime = Guid.NewGuid(); var work = Guid.NewGuid();
                 db.AgentInstallations.Add(new() { Id = installation, IsEnabled = true, BusinessId = org,
-                    Grant = new() { AgentInstallationId = installation, GrantRevision = 1 } });
+                    Grant = new() { AgentInstallationId = installation, GrantRevision = 1,
+                        RequiredCapabilitiesJson = JsonSerializer.Serialize(new[] { PlatformCapabilities.LlmChatStream }) } });
                 var instance = new AgentRuntimeInstance { Id = runtime, AgentInstallationId = installation,
-                    RuntimeDeadlineAt = clock.GetUtcNow().AddMinutes(2) };
+                    TickId = Guid.NewGuid(), RuntimeDeadlineAt = clock.GetUtcNow().AddMinutes(2) };
                 instance.TransitionTo(AgentRuntimeStatus.Starting, clock.GetUtcNow());
                 instance.TransitionTo(AgentRuntimeStatus.WaitingForMcpSession, clock.GetUtcNow());
                 instance.TransitionTo(AgentRuntimeStatus.Running, clock.GetUtcNow());
@@ -420,11 +443,12 @@ public sealed class PlatformLlmQueueTests
                     Attempts = [new() { Id = Guid.NewGuid(), AgentWorkItemId = work, RuntimeInstanceId = runtime, Attempt = 1,
                         LeaseExpiresAt = clock.GetUtcNow().AddHours(1), LeaseTokenHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes("lease"))) }] });
                 return new(new(Guid.NewGuid().ToString(), "test.agent", installation.ToString(), org, runtime.ToString(),
-                    Guid.NewGuid().ToString(), new(new HashSet<string>(), new HashSet<string>(),
+                    instance.TickId.ToString(), new(new HashSet<string>(), new HashSet<string>(),
                         new HashSet<string> { PlatformCapabilities.LlmChatStream }, 1)), work);
             }
             var first = Seed(); var second = Seed(); var third = Seed();
-            var llmProvider = new LlmProviderProfile { Id = Guid.NewGuid(), MaximumConcurrentRequests = 1, IsEnabled = true };
+            var llmProvider = new LlmProviderProfile { Id = Guid.NewGuid(), MaximumConcurrentRequests = 1, IsEnabled = true,
+                DefaultChatModel = "test-model" };
             db.LlmProviderProfiles.Add(llmProvider);
             await db.SaveChangesAsync();
             await ((Microsoft.Extensions.Hosting.IHostedService)queue).StartAsync(default);

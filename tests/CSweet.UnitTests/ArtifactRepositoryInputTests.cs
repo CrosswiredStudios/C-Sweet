@@ -22,7 +22,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace CSweet.UnitTests;
 
-public sealed class ArtifactRepositoryInputTests
+public sealed partial class ArtifactRepositoryInputTests
 {
     [Theory, Trait("Category", "AgentHarness")]
     [InlineData("fresh")]
@@ -176,7 +176,11 @@ public sealed class ArtifactRepositoryInputTests
         if (!retained && scenario is not ("fresh" or "retained-hold" or "document-only" or "active-source" or "nested-correction"))
         {
             Assert.Equal("prerequisite-unavailable", current.LastOutcomeCode);
-            Assert.Single(await db.WorkOrchestrationEvents.Where(e => e.EventType == "stage.prerequisite.missing").ToArrayAsync());
+            var holds = await db.WorkOrchestrationEvents.Where(e => e.EventType == "stage.prerequisite.missing").ToArrayAsync();
+            // Explicit replacement without an accepted mapped repair changes the diagnostic once;
+            // replay of either unchanged hold must still produce no duplicate event.
+            Assert.Equal(scenario is "retained-replaced" or "retained-source-in-set" ? 2 : 1, holds.Length);
+            Assert.Equal(holds.Length, holds.Select(e => e.DataJson).Distinct().Count());
             Assert.False(await db.WorkExecutionAttempts.AnyAsync(a => a.StageExecutionId == stage.Id));
             Assert.Empty(db.AgentWorkItems);
             Assert.Equal(0, host.Inspections);

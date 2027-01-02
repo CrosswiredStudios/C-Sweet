@@ -69,13 +69,17 @@ public sealed partial class PlatformLlmCapabilityHandler
             throw new ProviderDispatchDeniedException();
     }
 
-    private static async IAsyncEnumerable<ChatResponseUpdate> DispatchUpdatesAsync(IChatClient client, IReadOnlyList<ChatMessage> messages,
+    private async IAsyncEnumerable<ChatResponseUpdate> DispatchUpdatesAsync(IChatClient client, IReadOnlyList<ChatMessage> messages,
         ChatOptions options, Action dispatched, [EnumeratorCancellation] CancellationToken token)
     {
         // Async streams do not dispatch at GetAsyncEnumerator. Check after all pre-call telemetry,
         // at first enumeration; real factory clients also recheck inside every transport attempt.
         await ProviderDispatchScope.AuthorizeCurrentAsync(token);
         if (client.GetService<IProviderDispatchTransport>() is null) dispatched();
-        await foreach (var update in client.GetStreamingResponseAsync(messages, options, token)) yield return update;
+        var silenceLimit = _options.ProviderSilenceTimeoutSeconds > 0
+            ? TimeSpan.FromSeconds(_options.ProviderSilenceTimeoutSeconds) : Timeout.InfiniteTimeSpan;
+        await foreach (var update in ProviderStreamLiveness.ReadAsync(
+            cancellation => client.GetStreamingResponseAsync(messages, options, cancellation), silenceLimit, _clock, token))
+            yield return update;
     }
 }

@@ -72,6 +72,8 @@ public sealed partial class WorkDeliveryService(CSweetDbContext db, IScopedActio
                 resumed = await ReturnReviewCriteriaAsync(plan, actor, request, ct);
                 break;
             case "activate" when plan.Status == "Draft":
+                await BindAcceptedDependenciesAsync(plan, ct);
+                await SaveDeliveryAsync(ct); // Validate the staged canonical inputs inside this transaction.
                 await ValidateCurrentScopeAsync(plan, ct);
                 var ticketIds = Scopes(plan).Select(s => s.TicketWorkflow!.TicketId).ToArray();
                 var otherPlans = await db.WorkDeliveryPlans.AsNoTracking().Where(x => x.OrganizationId == org && x.Id != plan.Id &&

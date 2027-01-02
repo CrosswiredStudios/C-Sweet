@@ -1,0 +1,86 @@
+{
+  "organizationId": "d712e838-ca35-4414-ab5a-b61fcb0f0c4f",
+  "projectId": "b695b1a3-3927-450d-ac52-2143b8f44332",
+  "workItemId": "54d70495-44c2-423a-8c9c-ed5030c9f98e",
+  "events": [
+    {
+      "id": "prerequisite-restored", "utc": "2027-01-02T03:14:11.178575Z",
+      "sender": "Orchestrator", "recipient": "Marcus Bennett",
+      "purpose": "Resume original specialist assignment",
+      "result": "Accepted prerequisite restored; assignment revision 1 retained.",
+      "nextOwner": "Marcus Bennett", "source": "stage.prerequisite.restored; stage 0de095db-1d4a-45f8-85f5-8d070f702c69"
+    },
+    {
+      "id": "original-lease", "utc": "2027-01-02T03:14:55.581111Z",
+      "sender": "Work inbox", "recipient": "Marcus Bennett",
+      "purpose": "Lease work.execution.run",
+      "result": "Original agent work 4dc2e85d-afd7-4108-9627-fc6ee9ebf206 claimed.",
+      "nextOwner": "Marcus Bennett", "source": "AgentWorkAttempt 71e13b64-d4b3-4998-b2f8-fe13cc72a46c"
+    },
+    {
+      "id": "silent-inference", "utc": "2027-01-02T03:14:58.943886Z",
+      "sender": "Marcus Bennett", "recipient": "Basalt muse-glimmer-1.5",
+      "purpose": "Generate art specification from retained prerequisites",
+      "result": "No stream output observed through 03:38; lease/session continued renewing.",
+      "nextOwner": "Provider/platform infrastructure", "source": "model run d6d52ac1-0e6a-4e01-9cc9-08e0292ef3d2"
+    },
+    {
+      "id": "diagnostic-intervention", "utc": "2027-01-02T03:40:38Z",
+      "sender": "Diagnostic operator", "recipient": "Existing AgentHost process",
+      "purpose": "Capture local heap and identify pending operation",
+      "result": "HTTP SSE read awaited provider data. Capture can pause AgentHost; may have contributed to contemporaneous lease failure. No stored-state edits or dump upload.",
+      "nextOwner": "Platform maintainer", "source": "Local ignored diagnostic capture; asynchronous stack types only"
+    },
+    {
+      "id": "original-lease-failed", "utc": "2027-01-02T03:40:38.933318Z",
+      "sender": "Marcus Bennett runtime", "recipient": "Work inbox",
+      "purpose": "Report interrupted original work",
+      "result": "agent-failure:v1;code=runtime.lease_renewal;retryable=true. Installed Art Director 3.3.0.",
+      "nextOwner": "Existing bounded recovery", "source": "employee timeline 7edfe161-3d62-4d03-a3be-1de3765185b2"
+    },
+    {
+      "id": "recovery-dispatch", "utc": "2027-01-02T03:41:15.336042Z",
+      "sender": "Orchestrator", "recipient": "Marcus Bennett",
+      "purpose": "Dispatch next specialist attempt on original stage",
+      "result": "Second stage attempt dispatched; worker claimed at 03:41:15.950882.",
+      "nextOwner": "Marcus Bennett", "source": "attempt.dispatched 364fc8fd-ed41-833b-ee5a-f44469ad5f28; claim c71a56e6-9d56-45d3-8487-a873e1b79d27"
+    },
+    {
+      "id": "artifact-submitted", "utc": "2027-01-02T03:42:10.281929Z",
+      "sender": "Marcus Bennett", "recipient": "Artifact store",
+      "purpose": "Retain completed art specification",
+      "result": "Art bible revision 82a6304d-f871-4c38-9651-f8c02177a118 submitted.",
+      "nextOwner": "Independent quality stage", "source": "artifact.revision.submitted 1506807f-e431-42c1-bc7c-5de2af55ac85"
+    },
+    {
+      "id": "specialist-accepted", "utc": "2027-01-02T03:42:11.281292Z",
+      "sender": "Work inbox", "recipient": "Orchestrator",
+      "purpose": "Accept specialist outcome",
+      "result": "Original specialist stage completed with exact artifact revision; assignment revision 1 retained.",
+      "nextOwner": "Quality stage", "source": "attempt.result.accepted 4b4da940-7e20-7f34-e4f4-6ab83d06e4fd"
+    },
+    {
+      "id": "quality-passed", "utc": "2027-01-02T03:42:59.557458Z",
+      "sender": "Quality reviewer", "recipient": "Ticket 32",
+      "purpose": "Verify acceptance criteria",
+      "result": "Five of five criteria passed. Original item execution completed at done.",
+      "nextOwner": "Remaining sprint delivery", "source": "sprint execution 133b41c4-4022-4f13-aeb0-f29e7eb11f7e; quality stage e8bb0c8b-b1a7-4524-8bbc-aed6f5feba1b"
+    },
+    {
+      "id": "next-dispatch-held", "utc": "2027-01-02T03:43:00.202905Z",
+      "sender": "Orchestrator", "recipient": "Victor Lin / ticket 34",
+      "purpose": "Dispatch integrated definition assembly after art completion",
+      "result": "Ready but no specialist lease. Artifact preflight rejects old dependencies #23 and #25, which the accepted corrective delivery replaced with #29 and #30. Workflow tickets #35-37 wait downstream.",
+      "nextOwner": "Producer dependency handoff / platform maintainer",
+      "source": "Sprint stage 416cb66f-b2ef-458e-9057-95e43e6764b5; board planning/delivery dependencies; Delivery UI resolved finding and completed correction plan 6b40c994-19d2-4120-813e-9a1fab0b6190, read at approximately 04:02 UTC"
+    },
+    {
+      "id": "ticket-34-pickup-user-reported", "utc": "2027-01-02T05:12:00Z",
+      "sender": "User", "recipient": "Maintainer",
+      "purpose": "Confirm recovery and request commit and push",
+      "result": "User reports ticket #34 was picked up and is progressing. Timestamp records the report, not the actual claim. Accepted completion and exact live binding/lease records have not been independently rechecked.",
+      "nextOwner": "Victor Lin / autonomous company",
+      "source": "User confirmation in this session; original ticket 68b25f64-793e-480c-b140-0fe9db80b882"
+    }
+  ]
+}

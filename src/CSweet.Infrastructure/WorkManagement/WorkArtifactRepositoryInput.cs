@@ -116,8 +116,6 @@ internal static partial class WorkArtifactRepositoryInput
             p.OrganizationId == plan.OrganizationId && p.WorkstreamId == plan.WorkstreamId, ct)
             ?? throw new UnauthorizedAccessException("The document requires a delivery in this project.");
         var scopes = await WorkDeliveryTaskAuthorization.RequirePinnedInputsAsync(db, source, dependency, ct);
-        if (!scopes.Any(s => s.Scope == WorkExecutionScopes.Story && s.ItemId == dependency.ParentWorkTaskId))
-            throw new UnauthorizedAccessException("The document is outside its approved Story.");
 
         // Both callers supply current platform reads. The receipt is emitted only when the
         // independent QA attempt matches the author's exact revision and content digest.
@@ -126,6 +124,9 @@ internal static partial class WorkArtifactRepositoryInput
                 .GetProperty("sourceWorkItemId").GetGuid() == dependency.Id;
         var document = inputs.SingleOrDefault(e => Matches(e, "dependency-document.v1"))
             ?? throw new InvalidOperationException("The dependency requires an independently accepted document.");
+        if (!scopes.Any(s => s.Scope == WorkExecutionScopes.Story && s.ItemId == dependency.ParentWorkTaskId) &&
+            !await AcceptedDocumentDependencies.IsCurrentCorrectionDocumentAsync(db, plan, item, dependency, source, document, ct))
+            throw new UnauthorizedAccessException("The document is outside its approved Story or accepted corrective lineage.");
         if (source.Status is not ("Active" or "Completed") &&
             (!inputs.Any(e => Matches(e, "dependency-quality.v1")) ||
              !await RetainedDocumentAuthority.AcceptedAsync(db, source, dependency, document, ct)))

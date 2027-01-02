@@ -18,10 +18,12 @@ public sealed class PlatformLlmJobOptions
     public int MaximumQueuedRequests { get; set; } = 256;
     /// <summary>
     /// Optional wall-clock cap on a single generation. Zero (the default) means no limit: long generations,
-    /// such as large outputs from local models, are legitimate. Liveness comes from the caller instead: an
-    /// unpolled request is cancelled after 60 seconds, and work leases, user cancellation and shutdown still apply.
+    /// such as large outputs from local models, are legitimate. Provider silence is bounded separately;
+    /// an unpolled request is cancelled after 60 seconds, and leases, cancellation and shutdown still apply.
     /// </summary>
     public int GenerationTimeoutSeconds { get; set; }
+    /// <summary>Maximum wait for a provider stream update, including the first. Zero disables the silence limit.</summary>
+    public int ProviderSilenceTimeoutSeconds { get; set; } = 300;
     /// <summary>Maximum serialized inference bytes; zero disables this limit.</summary>
     public int MaximumRequestBytes { get; set; }
     /// <summary>Optional message count limit; zero lets model capacity govern context.</summary>
@@ -51,6 +53,8 @@ public sealed class PlatformLlmJobService(IServiceScopeFactory scopes, PlatformL
     private readonly SemaphoreSlim budgetGate = new(1, 1);
     private readonly Dictionary<Guid, DateTimeOffset> runtimeAccounted = new();
     private CancellationToken shutdown;
+    private const string OrphanedJobMessage = "AgentHost restarted before this inference finished; the owning work retries through its durable lease.";
+    private const string ShutdownJobMessage = "AgentHost stopped before this inference finished; retry the pending work from its retained state.";
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     internal async Task<IDisposable> AcquireProviderAsync(Guid provider, CancellationToken token, bool delivery = false)
@@ -105,6 +109,7 @@ public sealed class PlatformLlmJobService(IServiceScopeFactory scopes, PlatformL
         public bool Retryable { get; set; }
         public PlatformLlmResultBuffer Results { get; } = new();
         public CancellationTokenSource Cancellation { get; } = new();
+        public CancellationTokenSource InfrastructureCancellation { get; } = new();
         public Task? Execution { get; set; }
         public object Sync { get; } = new();
     }
@@ -160,8 +165,9 @@ public sealed class PlatformLlmJobService(IServiceScopeFactory scopes, PlatformL
 
     public async Task<object> ReadAsync(AgentSession session, Guid id, int after, CancellationToken token)
     {
-        var job = Owned(session, id);
         if (after < 0) throw new ArgumentException("Invalid inference cursor.");
+        if (!jobs.TryGetValue(id, out var job)) return await ReadInterruptedAsync(session, id, after, token);
+        RequireOwner(session, job);
         lock (job.Sync) job.LastPoll = clock.GetUtcNow();
         // Buffered transports can drain tiny token pages faster than the session request
         // budget permits. Coalesce output for one second, leaving room for lease/control calls.
@@ -198,17 +204,54 @@ public sealed class PlatformLlmJobService(IServiceScopeFactory scopes, PlatformL
     }
     public void Cancel(AgentSession session, Guid id) => Owned(session, id).Cancellation.Cancel();
 
+    private async Task<object> ReadInterruptedAsync(AgentSession session, Guid id, int after, CancellationToken token)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<CSweetDbContext>();
+        var runtimeId = Guid.Parse(session.RuntimeInstanceId);
+        var installationId = Guid.Parse(session.InstallationId);
+        var now = clock.GetUtcNow();
+        // Startup closes orphaned queue records. Only that durable record and its exact live lease
+        // authorize a recovery response; a missing ID or another runtime's record reveals nothing.
+        var interrupted = await (from run in db.AgentRunLogs.AsNoTracking()
+            join attempt in db.AgentWorkAttempts on run.AgentWorkAttemptId equals attempt.Id
+            join work in db.AgentWorkItems on attempt.AgentWorkItemId equals work.Id
+            join runtime in db.AgentRuntimeInstances on attempt.RuntimeInstanceId equals runtime.Id
+            where run.Id == id && run.InvocationKind == "llm-queue" && run.CompletedAt != null &&
+                run.Status == "Interrupted" &&
+                run.AgentWorkItemId == work.Id && run.AgentInstallationId == installationId &&
+                work.OrganizationId == session.BusinessId && work.AgentInstallationId == installationId &&
+                work.Status == AgentWorkStatus.Leased && work.DeadlineAt > now &&
+                attempt.RuntimeInstanceId == runtimeId && attempt.FinishedAt == null && attempt.LeaseExpiresAt > now &&
+                runtime.Status == AgentRuntimeStatus.Running && runtime.RuntimeDeadlineAt > now &&
+                runtime.AgentInstallation!.IsEnabled && runtime.AgentInstallation.Grant!.GrantRevision == session.Grant.Revision
+            select new { work.Id, work.DeadlineAt }).SingleOrDefaultAsync(token);
+        if (interrupted is null) throw new UnauthorizedAccessException("The inference request is unavailable to this runtime.");
+        return new { jobId = id, state = "Failed", workId = interrupted.Id, workDeadline = interrupted.DeadlineAt,
+            next = after, completed = true, retryable = true, failureCode = "llm.provider_unavailable",
+            error = "AgentHost no longer has this inference response buffer. Retry the pending work from its retained state.",
+            chunks = Array.Empty<object>() };
+    }
+
     private Job Owned(AgentSession session, Guid id)
     {
-        if (!jobs.TryGetValue(id, out var job) || job.Session.RuntimeInstanceId != session.RuntimeInstanceId ||
+        if (!jobs.TryGetValue(id, out var job))
+            throw new UnauthorizedAccessException("The inference request is unavailable to this runtime.");
+        RequireOwner(session, job);
+        return job;
+    }
+
+    private static void RequireOwner(AgentSession session, Job job)
+    {
+        if (job.Session.RuntimeInstanceId != session.RuntimeInstanceId ||
             job.Session.InstallationId != session.InstallationId || job.Session.BusinessId != session.BusinessId)
             throw new UnauthorizedAccessException("The inference request is unavailable to this runtime.");
-        return job;
     }
 
     private async Task RunAsync(Job job)
     {
-        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(job.Cancellation.Token, shutdown);
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(job.Cancellation.Token,
+            job.InfrastructureCancellation.Token, shutdown);
         var token = cancellation.Token;
         try
         {
@@ -259,14 +302,17 @@ public sealed class PlatformLlmJobService(IServiceScopeFactory scopes, PlatformL
         }
         catch (OperationCanceledException)
         {
-            var callerCancelled = job.Cancellation.IsCancellationRequested || shutdown.IsCancellationRequested;
+            var callerCancelled = job.Cancellation.IsCancellationRequested;
             job.Retryable = !callerCancelled;
             job.Error = callerCancelled
                 ? "The inference request was cancelled or its caller disconnected."
+                : shutdown.IsCancellationRequested ? ShutdownJobMessage
+                : job.InfrastructureCancellation.IsCancellationRequested
+                ? "The infrastructure inference waiting allowance was exhausted."
                 : "The provider exceeded its generation time limit.";
             // A provider timeout is a failed attempt eligible for cooldown recovery,
             // not a deliberate cancellation of the caller's work.
-            await SetStateAsync(job, callerCancelled ? "Cancelled" : "Failed", CancellationToken.None);
+            await SetStateAsync(job, callerCancelled ? "Cancelled" : shutdown.IsCancellationRequested ? "Interrupted" : "Failed", CancellationToken.None);
         }
         catch (Exception exception)
         {
@@ -305,7 +351,12 @@ public sealed class PlatformLlmJobService(IServiceScopeFactory scopes, PlatformL
                 var allowance = scope.ServiceProvider.GetRequiredService<Microsoft.Extensions.Options.IOptions<AgentRuntimeManagerOptions>>()
                     .Value.InferenceWaitAllowanceSeconds;
                 if (now - job.CreatedAt > TimeSpan.FromSeconds(Math.Clamp(allowance, 0, 86400)))
-                    throw new InvalidOperationException("The infrastructure inference waiting allowance was exhausted.");
+                {
+                    // Infrastructure waiting is a retryable failure, never caller cancellation.
+                    // Keep polling readable until execution has cancelled and persisted its terminal result.
+                    job.InfrastructureCancellation.Cancel();
+                    return work.DeadlineAt;
+                }
                 work.DeadlineAt = ExtendDeadline(work.DeadlineAt, delta);
                 var previous = runtimeAccounted.GetValueOrDefault(runtimeId, job.AccountedAt);
                 if (previous < job.AccountedAt) previous = job.AccountedAt;
@@ -347,7 +398,7 @@ public sealed class PlatformLlmJobService(IServiceScopeFactory scopes, PlatformL
                 row.Status = state;
                 row.FailureMessage = job.Error;
                 row.DurationMs = (long)(clock.GetUtcNow() - job.CreatedAt).TotalMilliseconds;
-                if (state is "Completed" or "Failed" or "Cancelled") row.CompletedAt = clock.GetUtcNow();
+                if (state is "Completed" or "Failed" or "Cancelled" or "Interrupted") row.CompletedAt = clock.GetUtcNow();
                 await db.SaveChangesAsync(token);
             }, token);
         }
@@ -371,8 +422,8 @@ public sealed class PlatformLlmJobService(IServiceScopeFactory scopes, PlatformL
             if (orphans.Count == 0) return;
             foreach (var row in orphans)
             {
-                row.Status = row.InspectionHostId.HasValue ? "Interrupted" : "Cancelled";
-                row.FailureMessage ??= "AgentHost restarted before this inference finished; the owning work retries through its durable lease.";
+                row.Status = "Interrupted";
+                row.FailureMessage ??= OrphanedJobMessage;
                 row.CompletedAt = startedAt;
             }
             await db.SaveChangesAsync(token);
@@ -404,7 +455,10 @@ public sealed class PlatformLlmJobService(IServiceScopeFactory scopes, PlatformL
                     if (job.FinishedAt is { } finished)
                     {
                         if (now - finished > TimeSpan.FromMinutes(5) && jobs.TryRemove(job.Id, out _))
+                        {
                             job.Cancellation.Dispose();
+                            job.InfrastructureCancellation.Dispose();
+                        }
                         continue;
                     }
                     if (now - job.LastPoll > TimeSpan.FromSeconds(60)) job.Cancellation.Cancel();
@@ -423,7 +477,6 @@ public sealed class PlatformLlmJobService(IServiceScopeFactory scopes, PlatformL
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { }
         finally
         {
-            foreach (var job in jobs.Values) job.Cancellation.Cancel();
             await Task.WhenAll(jobs.Values.Select(x => x.Execution ?? Task.CompletedTask));
         }
     }
