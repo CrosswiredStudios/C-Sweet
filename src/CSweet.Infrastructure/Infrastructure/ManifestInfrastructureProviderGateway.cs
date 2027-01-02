@@ -183,29 +183,50 @@ public sealed class ManifestInfrastructureProviderGateway(
         request.Headers.Accept.ParseAdd("application/json");
         request.Headers.Accept.ParseAdd("text/event-stream");
         request.Headers.TryAddWithoutValidation("MCP-Protocol-Version", server.ProtocolVersions.Last());
+        var requestId = Guid.NewGuid().ToString("N");
         request.Content = JsonContent.Create(new
         {
-            jsonrpc = "2.0", id = Guid.NewGuid().ToString("N"), method = "tools/call",
+            jsonrpc = "2.0", id = requestId, method = "tools/call",
             @params = new { name = tool.RemoteName, arguments = input }
         });
         using var response = await httpClients.CreateClient(nameof(ManifestInfrastructureProviderGateway))
             .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
         if (!response.IsSuccessStatusCode) throw new InvalidOperationException("The Namecheap MCP request failed.");
         var body = await ReadBoundedAsync(response.Content, token);
-        using var document = JsonDocument.Parse(ExtractMcpJson(body));
-        if (document.RootElement.TryGetProperty("error", out _))
-            throw new InvalidOperationException("The Namecheap MCP operation returned an error.");
-        var result = document.RootElement.GetProperty("result");
+        using var document = JsonDocument.Parse(ExtractMcpJson(body), new JsonDocumentOptions { AllowDuplicateProperties = false });
+        var reply = document.RootElement;
+        // Check both the RPC envelope and the tool outcome before consuming any payload
+        // or persisting links. An uncertain write belongs to the existing receipt holder.
+        if (reply.ValueKind != JsonValueKind.Object || !reply.TryGetProperty("jsonrpc", out var version) ||
+            version.ValueKind != JsonValueKind.String || version.GetString() != "2.0" ||
+            !reply.TryGetProperty("id", out var id) || id.ValueKind != JsonValueKind.String || id.GetString() != requestId ||
+            reply.TryGetProperty("error", out _) || !reply.TryGetProperty("result", out var result) ||
+            result.ValueKind != JsonValueKind.Object ||
+            (result.TryGetProperty("isError", out var error) && error.ValueKind != JsonValueKind.False))
+            throw new InvalidOperationException("The MCP provider did not confirm this tool request.");
         if (result.TryGetProperty("structuredContent", out var structured))
-            return await ProtectProviderResultAsync(organizationId, installation.Id, structured, token);
-        if (result.TryGetProperty("content", out var content) && content.ValueKind == JsonValueKind.Array)
         {
-            var text = content.EnumerateArray().Select(x => x.TryGetProperty("text", out var value) ? value.GetString() : null)
-                .FirstOrDefault(x => !string.IsNullOrWhiteSpace(x));
-            if (text is not null)
-                try { using var parsed = JsonDocument.Parse(text); return await ProtectProviderResultAsync(organizationId, installation.Id, parsed.RootElement, token); }
-                catch (JsonException) { }
+            if (structured.ValueKind != JsonValueKind.Object ||
+                (tool.Effect != "read" && !structured.EnumerateObject().Any()))
+                throw new InvalidOperationException("The MCP provider returned invalid structured content.");
+            return await ProtectProviderResultAsync(organizationId, installation.Id, structured, token);
         }
+        if (!result.TryGetProperty("content", out var content) || content.ValueKind != JsonValueKind.Array)
+            throw new InvalidOperationException("The MCP provider returned no tool content.");
+        var text = content.EnumerateArray().Where(x => x.TryGetProperty("type", out var type) && type.GetString() == "text")
+            .Select(x => x.TryGetProperty("text", out var value) ? value.GetString() : null)
+            .FirstOrDefault(x => !string.IsNullOrWhiteSpace(x));
+        if (text is not null)
+        {
+            try
+            {
+                using var parsed = JsonDocument.Parse(text);
+                return await ProtectProviderResultAsync(organizationId, installation.Id, parsed.RootElement, token);
+            }
+            catch (JsonException) { }
+        }
+        else if (tool.Effect != "read")
+            throw new InvalidOperationException("The MCP provider returned no confirmation of the operation.");
         return await ProtectProviderResultAsync(organizationId, installation.Id, result, token);
     }
 
