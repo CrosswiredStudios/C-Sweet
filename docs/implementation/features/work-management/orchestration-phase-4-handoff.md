@@ -14,12 +14,12 @@ Read AGENTS.md and docs/implementation/features/work-management/orchestration-ph
 first. Follow the four linked plans, tracker and run reviews. If this file is absent locally,
 read it from origin/main without switching branches or modifying the running checkout.
 
-Latest OmniBook check, January 2 at 16:50 UTC. Installed Agents verified the owner's
-idle updates to Producer 6.50.8 and QA 5.20.7. QA 5.20.8 was tested separately.
-The board still held #44 on assignment 2. No approval was awaiting a response.
-Recheck the grant and separate runner through authorized current reads. A new
-quality stage can reset the behavioral budget. Do not treat the missing receipt
-or a worker update as permission to run again.
+January 2 at 17:42 UTC. Gabriel updated while idle to Producer 6.50.9. The
+scheduled wake produced one replacement request. Marcus approved Rohan testing
+Adrian’s unchanged implementation under decision 52c303a3 revision 2. The
+earlier operator restriction was superseded. QA 5.20.9 is published. Check
+the installed version, original allowance, assignment and current decision
+before resubmission. A fresh stage must never replenish the allowance.
 
 Start with read-only checks. Identify the active build, installed versions, original work IDs,
 current leases and latest accepted results. Compare with main, including c095733f and 2a69f493.
@@ -30,10 +30,10 @@ Do not replay them. In sprint 5, #39 and #41 completed. The user-approved idle u
 Producer 6.50.5 enabled automatic #42 recovery. Victor approved the combined candidate and
 Rohan passed 6d020660. The owner then approved idle updates to QA 5.20.6 and Producer
 6.50.7 and one browser retry for #44. The original QA stage was retried once.
-No fifth measurement was evidenced. The current stage moved to specialist rework.
-Read the January 2 retry review and current decision before acting. Do not repeat Retry,
-resubmit the candidate or assume another grant. Management requires a recorded budget,
-a separate runner and independent proof of both kicks in one normal 35-second journey
+No fifth measurement was evidenced at the consultation stop. Read the January 2
+review and current decision. Do not repeat Retry or a prior resubmission.
+Use only the normal unchanged-candidate action with the bounded QA reader.
+Require independent proof of both kicks in one normal 35-second journey
 on d1da8268. Keep #45 and #47 gated on actual
 prerequisites. Preserve the #44 personal card and management review, and the three older
 #42 reminders. Do not retry a personal card to run project QA. Keep the desktop Neon Breakout
@@ -61,6 +61,7 @@ remains blocked and the next safe action. Keep Phase 5 on hold until Phase 4 qua
 
 | Component | Verified source | Deployment boundary |
 |---|---|---|
+| Review conditions | [SDK 5.85.1](https://github.com/CrosswiredStudios/CSweet.Agent.Sdk/pull/49), [Producer 6.50.9](https://github.com/CrosswiredStudios/CSweet.Agent.Producer.VideoGame/pull/47), [QA 5.20.9](https://github.com/CrosswiredStudios/CSweet.Agent.QA.VideoGame/pull/39) | [Current review](orchestration-tracker.md#january-2--reconsidering-a-review-condition). A management decision permits measurement only. |
 | Headquarters | [PR 203](https://github.com/CrosswiredStudios/C-Sweet/pull/203), merge `c095733f` | [Linux image published](https://github.com/CrosswiredStudios/C-Sweet/actions/runs/53252163367). Check the build actually running on each machine. |
 | OmniBook fixes | [`2a69f493`](https://github.com/CrosswiredStudios/C-Sweet/commit/2a69f493bb01d663a5eac6187eb958e33b599ffe) on Headquarters main | Adds stream silence detection, restart handling and resolution of replaced documents. Verify the running version independently. |
 | Producer | [PR 42](https://github.com/CrosswiredStudios/CSweet.Agent.Producer.VideoGame/pull/42), merge `be3d07a` | [6.50.4 released](https://github.com/CrosswiredStudios/CSweet.Agent.Producer.VideoGame/actions/runs/53242923289). Confirm installation through Installed Agents. |

@@ -11,6 +11,32 @@ specialist rework stopped with both independent checks open. #45 and #47 are pen
 No Debug restart or stored-state edit. Keep Phase 5
 closed pending original-ticket recovery and independent qualification.
 
+### January 2 · Reconsidering a review condition
+
+[Live observation](../../run-reviews/glimmer-games-glimmer-blocks-d712e838-2027-01-01.md#reconsidering-the-extra-operator-on-january-2-utc).
+The author and independent reviewer already differed. An unsupported requirement
+for a third person entered the consultation and was repeated in the question.
+[SDK 5.85.1](https://github.com/CrosswiredStudios/CSweet.Agent.Sdk/pull/49)
+gives `TicketDialogue` and `RequirementDecisions` the grounds to distinguish
+an approved constraint from a proposed method. [Producer 6.50.9](https://github.com/CrosswiredStudios/CSweet.Agent.Producer.VideoGame/pull/47)
+uses `ReconsiderReviewAsync` to ask the original authority once. Gabriel did
+so on the original staffing wake. Marcus approved Rohan operating the test
+at 17:40:15 UTC. The [QA 5.20.9 release](https://github.com/CrosswiredStudios/CSweet.Agent.QA.VideoGame/pull/39)
+checks the linked decisions and retained allowance through `ReviewAllowance.ReadAsync`.
+The local launch belongs to that approval across stages. No repair exception
+or replay replenishes it. Independent evidence and audit remain mandatory.
+
+Local Release reports under `artifacts/p4` overlap. SDK `s851full` passed 1,324
+with five skips after the sandbox blocked local services and Git. Producer
+`p509full` passed 782 with eight skips. QA `qa509full` passed 308 with 13
+skips. The targeted runs `s851live`, `p509live` and `qa509verify` passed
+7, 9 and 14 cases respectively, including live Glimmer 1.5 judgments.
+SDK and Testing packages verified at 5.85.1. Both agent packages and Linux
+bundles verified. `Test-OrchestrationReaders.ps1` preserved both contributions
+and register bytes through 5.85.0 → 5.85.1 → 5.85.0. The isolated consumer
+`joined509` passed 36/36 and `resubmit509` passed 17/17 after a compiler
+memory limit required more heap and a single worker with analyzers disabled.
+
 ### January 2 · Interrupted local browser runs
 
 [OmniBook observations](../../run-reviews/glimmer-games-glimmer-blocks-d712e838-2027-01-01.md#idle-updates-and-runner-decision-january-2-utc)

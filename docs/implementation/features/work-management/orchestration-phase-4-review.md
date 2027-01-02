@@ -7,13 +7,25 @@ evidence on #44. Keep blocked operations out of delivery totals.
 
 ### January 2 follow-up
 
+At 17:40 UTC [Marcus approved the assigned reviewer operating the test](../../run-reviews/glimmer-games-glimmer-blocks-d712e838-2027-01-01.md#reconsidering-the-extra-operator-on-january-2-utc).
+This supersedes the earlier separate operator condition. Keep the one-run
+limit, exact candidate and proof requirements. [Package and consumer checks](orchestration-tracker.md#january-2--reconsidering-a-review-condition)
+include `Peer_preferences_cannot_add_or_remove_a_required_witness`,
+`Challenge_an_unfounded_review_condition_once` and
+`Reconsidered_review_reuses_only_the_unused_run`. Scripted controls exercise
+authorized substitution, explicit separation, changed authority or inputs,
+exhaustion and fresh-host redelivery. Live Glimmer compared approved scope
+with proposed methods, respected a pause and audited a synthetic Chromium
+measurement. The synthetic site, script, approval records and launch
+selection in the new QA test were fixtures. No Qwen comparison was run.
+
 The [16:50 UTC recheck](../../run-reviews/glimmer-games-glimmer-blocks-d712e838-2027-01-01.md#idle-updates-and-runner-decision-january-2-utc)
 found no further QA attempt after both idle updates. A fresh stage would have a new
 budget. Confirm a named runner, the exact remaining allowance and independent ownership
 before any run. [QA 5.20.8](orchestration-tracker.md#january-2--interrupted-local-browser-runs)
 passed four additional G4 controls and a live synthetic recovery audit. The new evidence
-covers interruptions within the assigned stage. The original business still needs the
-separate runner and verified budget across stages.
+covers interruptions within the assigned stage. At that point the business
+still required a separate runner and a verified budget across stages.
 
 The [original-stage retry](../../run-reviews/glimmer-games-glimmer-blocks-d712e838-2027-01-01.md#one-authorized-retry-and-a-conditional-hold-january-2-utc)
 produced a QA lease after two pre-session failures. No new measurement established
@@ -34,7 +46,7 @@ QA reproduced the old root archive with its historical plan on a synthetic site,
 ran one Chromium interaction and obtained a Glimmer 1.5 audit. A real product change
 prevented reuse. In a second live test Glimmer directed missing evidence to a decision
 and retained a reported product failure for engineering. The uncertainty control and
-Producer wake tests were scripted. The original #44 remains on specialist rework.
+Producer wake tests were scripted. At that observation #44 was on specialist rework.
 
 ## Reproducible checks
 

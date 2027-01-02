@@ -22,9 +22,9 @@
   },
   {
     "repository": "https://github.com/CrosswiredStudios/CSweet.Agent.Sdk.git",
-    "commit": "b96089da3f7806201733e82fc3295c86ee9347c8",
+    "commit": "3d27e314b899326c1d060a14a38ac24ad050ec0d",
     "project": "src/CSweet.Agent.SDK/CSweet.Agent.SDK.csproj",
     "package": "CSweet.Agent.SDK",
-    "version": "5.85.0"
+    "version": "5.85.1"
   }
 ]
