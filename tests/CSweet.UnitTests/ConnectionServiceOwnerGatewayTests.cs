@@ -20,7 +20,10 @@ public sealed class ConnectionServiceOwnerGatewayTests
             await using var db = new CSweetDbContext(new DbContextOptionsBuilder<CSweetDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
             var selection = new ConnectionServiceSelectionStore(db, Options.Create(new PluginConnectionOptions { Managed = new() { Enabled = true, ServiceOrigin = "https://owner.example.test" } }));
             var handler = new Handler(); var path = Path.Combine(directory, "owner.json");
-            var gateway = new ConnectionServiceOwnerGateway(new Factory(handler), new EphemeralDataProtectionProvider(), Options.Create(new ConnectionServiceOwnerOptions { RegistrationPath = path }), selection);
+            var protection = new EphemeralDataProtectionProvider();
+            ConnectionServiceOwnerGateway Gateway() => new(new Factory(handler), protection,
+                Options.Create(new ConnectionServiceOwnerOptions { RegistrationPath = path }), selection);
+            var gateway = Gateway();
             var actor = Guid.NewGuid();
             using (var cancelled = new CancellationTokenSource())
             {
@@ -28,8 +31,10 @@ public sealed class ConnectionServiceOwnerGatewayTests
                 await Assert.ThrowsAnyAsync<OperationCanceledException>(() => gateway.Prepare(actor, cancelled.Token));
                 Assert.False(File.Exists(path)); Assert.Empty(Directory.GetFiles(directory));
             }
-            var parallel = await Task.WhenAll(gateway.Prepare(actor, default), gateway.Prepare(actor, default));
-            var bootstrap = parallel[0]; Assert.Equal(bootstrap.BindingId, parallel[1].BindingId); Assert.Equal(bootstrap.PublicKey, parallel[1].PublicKey);
+            var parallel = await Task.WhenAll(gateway.Prepare(actor, default), gateway.Prepare(actor, default),
+                Gateway().Prepare(actor, default), Gateway().Prepare(actor, default));
+            var bootstrap = parallel[0];
+            Assert.All(parallel, result => Assert.Equal(bootstrap, result));
             Assert.Equal(actor, bootstrap.ActorId); Assert.Equal("bootstrap", bootstrap.Action);
             Assert.DoesNotContain(bootstrap.PublicKey, await File.ReadAllTextAsync(path));
             Assert.Equal(bootstrap, await gateway.Prepare(actor, default));

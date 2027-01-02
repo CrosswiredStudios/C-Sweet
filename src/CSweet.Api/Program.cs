@@ -299,6 +299,7 @@ app.MapApprovalEndpoints();
 app.MapInferenceBudgetEndpoints();
 app.MapResourceFulfillmentEndpoints();
 app.MapWorkstreamInspectionEndpoints();
+app.MapOperatorEndpoints();
 app.MapProjectSetupEndpoints();
 app.MapToolchainCertificationEndpoints();
 app.MapExecutiveBriefingEndpoints();
