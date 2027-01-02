@@ -5,6 +5,29 @@ have passing controls. The separate [OmniBook run](../../run-reviews/glimmer-gam
 reached independent acceptance on #42 after one approved update. It still lacks complete
 evidence on #44. Keep blocked operations out of delivery totals.
 
+### January 2 follow-up
+
+The [original-stage retry](../../run-reviews/glimmer-games-glimmer-blocks-d712e838-2027-01-01.md#one-authorized-retry-and-a-conditional-hold-january-2-utc)
+produced a QA lease after two pre-session failures. No new measurement established
+both kicks. The subsequent consultation and management direction preserved the hold.
+The operator's Retry, agent updates and synthetic Chromium tests do not qualify as
+autonomous completion.
+
+The [combined verification](orchestration-tracker.md#january-2--one-authorized-qa-retry)
+used Producer 6.50.8 and QA 5.20.7. The 36 passing cases include 28 G4 cases
+(seven consultation, nine browser, ten measurement and two authorized card retries),
+four decision wake cases and four stopped review cases. These overlap the earlier
+matrix. The two new retries cover both developer implementations. Stale revision
+and absent grant were refused. Restart and redelivery retained one original QA lease.
+The separate 17 integrated-candidate tests checked branch identity and authorization.
+They did not execute a second live attempt.
+
+QA reproduced the old root archive with its historical plan on a synthetic site,
+ran one Chromium interaction and obtained a Glimmer 1.5 audit. A real product change
+prevented reuse. In a second live test Glimmer directed missing evidence to a decision
+and retained a reported product failure for engineering. The uncertainty control and
+Producer wake tests were scripted. The original #44 remains on specialist rework.
+
 ## Reproducible checks
 
 The [CI run](https://github.com/CrosswiredStudios/C-Sweet/actions/runs/53268766340) tested

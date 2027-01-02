@@ -6,9 +6,66 @@
 and [run review](../../run-reviews/glimmer-games-glimmer-blocks-d712e838-2027-01-01.md#verified-recovery-on-omnibook-january-2-utc).
 Glimmer Blocks #32–37 completed. The original #34 consumed both accepted corrections and eight unchanged
 inputs once. Its independent 7/7 verdict and the delivered release are separate from the document's
-Submitted status. The next sprint completed #41 and #42. At 08:20 UTC #44 remained blocked on
-independent QA, with #45 and #47 pending. No Debug restart or stored-state edit. Keep Phase 5
+Submitted status. The next sprint completed #41 and #42. After one authorized #44 retry,
+specialist rework stopped with both independent checks open. #45 and #47 are pending.
+No Debug restart or stored-state edit. Keep Phase 5
 closed pending original-ticket recovery and independent qualification.
+
+### January 2 · One authorized QA retry
+
+Read the [OmniBook retry and hold](../../run-reviews/glimmer-games-glimmer-blocks-d712e838-2027-01-01.md#one-authorized-retry-and-a-conditional-hold-january-2-utc)
+before acting on #44. The approved idle updates installed QA 5.20.6 and Producer 6.50.7.
+One original-stage retry obtained one lease. No fifth browser observation was found.
+QA recorded both criteria as unverifiable, yet the finding sent the candidate to rework.
+Management specified one 35-second session with a recorded budget, a separate runner
+and independent verification. Producer held the specialist assignment. Keep the two
+management decisions, unsupported personal records and the new consultation separate.
+
+[Headquarters #213](https://github.com/CrosswiredStudios/C-Sweet/pull/213) adds
+`G4_authorized_card_retry_retains_one_blocked_outcome_and_one_QA_lease`.
+After correcting the stale fixture and registering the missing portfolio read,
+`card3.trx` passed both author variants. The tests check grant denial, stale revision,
+duplicate card submission, original QA stage, retained outcome and a single lease across restart.
+The original `--no-restore` attempt lacked sibling assets.
+
+[QA #37](https://github.com/CrosswiredStudios/CSweet.Agent.QA.VideoGame/pull/37)
+merged at `d75070cd` and [released 5.20.7](https://github.com/CrosswiredStudios/CSweet.Agent.QA.VideoGame/actions/runs/53322508068).
+`GameQaBrowserTesting.ReadBuildAsync` excludes private QA documents from a Git root.
+For older smoke checks, `GameQaJournal.ReadSmokePlanAsync` reads the plan before the
+matching observation and both callers still require the original archive hash. The local
+server refuses the private files. `ReviewFindingsAsync` reviews ambiguous evidence-only
+failures once. It cannot issue acceptance. The original report remains intact.
+
+All three original controls failed in `qa507red.trx` and passed in `qa507a.trx`.
+The uncertainty case initially lacked a configured provider after restart. With configuration
+restored, `qa507c.trx` passed 294 with 11 opt-in skips, including controls for a changed
+product file, a historical smoke archive, a revised private plan and three findings cases.
+`qa507live2.trx` passed 2/2 on Glimmer 1.5 using synthetic data. Glimmer distinguished an
+unmeasured journey from an observed deletion, then accepted real Chromium canvas evidence
+on the retained archive. The fixture provided the historical smoke, script and proposed
+report. One interaction and one verdict survived replay. No business evidence was added.
+
+[Producer #46](https://github.com/CrosswiredStudios/CSweet.Agent.Producer.VideoGame/pull/46)
+merged at `53d5e20d` and [released 6.50.8](https://github.com/CrosswiredStudios/CSweet.Agent.Producer.VideoGame/actions/runs/53323575669). `ReconcileWorkflowRecoveryAsync` now defers the existing task
+against its own pending decision status. The platform already validates ownership, checks
+the defer race and queues the wake atomically. Existing timer-only waits keep their bounded
+review. `Delivery_recovery_waits_on_its_own_pending_decision_and_rechecks_once` failed
+on the missing dependency before the change. All four deterministic cases passed in
+`p508full.trx` including foreign, legacy and superseded records. The simulated dependency
+change caused one fresh read across duplicate callbacks. Full suite 774 passed, seven
+opt-in skips. This change requires no model judgment.
+
+Both agent self-tests, NuGet metadata and Linux bundle verification passed. QA packing
+retains warning NU5104 for the preview shell dependency. Release and installation are
+separate. No Qwen switch or Phase 5 work.
+
+Headquarters #213 merged at `fe4b7773`. Its [harness](https://github.com/CrosswiredStudios/C-Sweet/actions/runs/53320488005)
+passed the required case filters, all 63 ownership tests and 648 document tests with
+11 document skips. The combined local rerun initially selected unrestored siblings
+and hit the UI compiler memory limit. Reusing isolated Release references with the
+verified Producer 6.50.8 and QA 5.20.7 assemblies, `joined508.trx` passed 36/36
+in 2m15s. `resubmit44.trx` passed 17/17 integrated-candidate controls. Neither test
+changed the live ticket. See the [review](orchestration-phase-4-review.md) for scope.
 
 ### January 2 · Recovery evidence
 
@@ -27,7 +84,7 @@ Local `pg-latest.trx` passed the same 63 ownership checks with zero skips.
 remain separate. QA 5.20.2 recorded 4/4 ordinary runs and lacked a combined wall-and-floor
 observation. Management required full proof. The original deadline guidance confused separate
 compute with the assigned local runner. A second failure routed the decided gap through a personal
-task that the QA agent could not execute. No retry, upgrade or dismissal was performed for #44.
+task that the QA agent could not execute. No #44 retry or dismissal occurred by 08:20 UTC.
 
 [QA 5.20.6](https://github.com/CrosswiredStudios/CSweet.Agent.QA.VideoGame/pull/36) merged at
 `ee1c97d2` and [released](https://github.com/CrosswiredStudios/CSweet.Agent.QA.VideoGame/actions/runs/53267274851).
@@ -58,7 +115,7 @@ merged at `0c269f12` and [released](https://github.com/CrosswiredStudios/CSweet.
 source and allowance. Missing legacy evidence permits investigation only. A changed source,
 unavailable worker, exhausted budget or pause cannot issue a retry. Producer passed 770 with
 seven opt-in skips in `p507final.trx`. Both agents passed local and Linux self-tests, bundle
-verification and NuGet identity checks. Only Producer 6.50.5 is installed on OmniBook.
+verification and NuGet identity checks. At 08:20 UTC OmniBook still used Producer 6.50.5.
 
 [Cross-agent tests](https://github.com/CrosswiredStudios/C-Sweet/pull/210) first failed seven
 cases in `interaction-red.trx`. `G4_browser_gap_keeps_the_original_QA_stage_and_run_allowance`
