@@ -128,7 +128,7 @@ public sealed partial class FreshTeamSprintJourneyTests
 
     private async Task VerifyContributionsAsync(FreshTeamSprintPlatform platform, PlanningTeam team,
         ClaimedAgentWork lease, WorkTask[] tasks, bool live, string scenario, bool challenge, bool repeatRejected, bool twoObjections,
-        bool linkedPrior = false, bool liveCorrectionReview = false)
+        bool linkedPrior = false, bool liveCorrectionReview = false, string? captureName = null)
     {
         var db = platform.Db;
         var json = JsonSerializerOptions.Web;
@@ -146,7 +146,7 @@ public sealed partial class FreshTeamSprintJourneyTests
         var reviewLive = (unobservedHistory || disputedCitation) && liveCorrectionReview ||
             fabricated && Environment.GetEnvironmentVariable("CSWEET_CORRECTION_MODEL") != null;
         var stream = disputedCitation ? "r3-citation" : unobservedHistory ? "o2-history" : condition ? "condition" : grounding ? "grounding" : fabricated ? "a2-fabricated" : scenario + "-delivery";
-        var capture = new RefinementInferenceCapture(team.BrokerInstructions ? "broker-" + stream : stream);
+        var capture = new RefinementInferenceCapture(captureName ?? (team.BrokerInstructions ? "broker-" + stream : stream));
         var author = platform.Engineer;
         var active = new HashSet<Guid> { author.AgentInstallationId };
         var history = tasks.ToDictionary(t => t.Id,_ => new List<WorkArtifactDelivery>());

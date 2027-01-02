@@ -321,3 +321,39 @@ This verifies open-space rotation only. The ticket completed 1,245 seconds after
 the old personal card and two management reviews still needed attention. No supported reference
 binds the original card to the stage. Preserve all three for their owners. A similar title does
 not prove that their obligations have been met.
+
+## Wall-kick verification hold, January 2 UTC
+
+**Assignment and evidence.** Ticket #44 `a94b395b-bafe-4872-8e08-79b6089a0f4e` reached
+technical approval and integration at 07:10:14.029. Rohan started the quality stage at
+07:10:16.944. At 07:10:32.128 the worker held work `cc59f969-8921-43e7-9430-8b1d580a7ffa`,
+attempt `2c1aa99f-1bb4-4823-9891-512a39be5c90`. At 07:15:07.907 the original quality stage
+`1d95bf4a-b003-4a73-8dcd-5d4b20ab423c` recorded outcome attempt
+`b0e4f7c8-cf47-46cd-adb3-4c724b84c6c1` against integrated commit
+`d1da8268066533694efb1afafcd846acc3159a77`. The report recorded 38/38 scenarios,
+including 10/10 wall-kick checks, and 7/7 in a separate wall observation. Two criteria remained
+unverifiable. No single normal-entry run measured both kicks. QA reported no product defect.
+Do not combine separate checks into a pass or carry over #42's open-space rotation verdict.
+
+**Decision and ownership.** At 07:22:09.031, decision `2c6ef9e7-53e4-434e-ae1f-f81d87e64990`,
+revision 2, required the complete journey and retained sign-off. Obtain the required capacity
+through the authorized route first. No shortcut with drops, change of scope or additional run
+was authorized by the decision itself. At 07:24:30.248 Gabriel created personal task
+`ae1be8ac-661f-420e-8c66-efcf9ab28f5a` for Rohan with the project, board, ticket and decision
+references. The QA agent does not implement personal work. Its callback blocked at 07:25:21.759.
+Gabriel's review `2cdb68f9-70a8-40ed-aa8b-e70893793b0f` blocked at 07:30:39.470.
+The project assignment remained authoritative. This card has explicit links, unlike the #42 reminders.
+
+**Source diagnosis.** The assignment did not require separate compute. In installed QA 5.20.2,
+`GameQaInteractionTesting.Tool` advertised the separate runner's 22 seconds even though
+`LocalQaBrowser.RunAsync` enforced 45 seconds including startup and capture. The natural journey
+was estimated at 28 seconds. QA reported 4/4 ordinary runs spent. The old blocked outcome
+retained only the commit as structured evidence. No remaining correction was established.
+The generic decision follow-through then offered a second path to a worker unable to receive it.
+
+**Interventions and limits.** At 07:40:43.894 #42 was still complete. #44 was blocked on the
+first QA attempt. #45 and #47 were pending. No manual retry, extra budget, requeue, card edit,
+QA installation or Debug restart. The only live update in this review remains Producer 6.50.5.
+Keep the management hold and personal records. Rohan needs verified authority and capacity for the
+original check before another measurement. Require fresh independent proof on the exact candidate.
+The isolated Chromium experiment demonstrates runner timing only. It supplies no game evidence.

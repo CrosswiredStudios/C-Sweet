@@ -242,6 +242,48 @@
       "purpose": "Verify successor pickup",
       "result": "First #44 lease observed while #42 remained completed.",
       "nextOwner": "Adrian Silva", "source": "work c89d39e0-34ff-436b-bd2a-c116eaedbe08"
+    },
+    {
+      "id": "wall-kick-quality-lease", "utc": "2027-01-02T07:10:32.127872Z",
+      "sender": "Orchestrator", "recipient": "Rohan Desai",
+      "purpose": "Verify the integrated wall-kick commit",
+      "result": "Independent QA held the original assignment.",
+      "nextOwner": "Rohan Desai", "source": "work cc59f969-8921-43e7-9430-8b1d580a7ffa"
+    },
+    {
+      "id": "wall-kick-qa-hold", "utc": "2027-01-02T07:15:07.907438Z",
+      "sender": "Rohan Desai", "recipient": "Gabriel Reyes",
+      "purpose": "Report missing combined observation",
+      "result": "Two criteria remain unverifiable on d1da8268 after four ordinary runs.",
+      "nextOwner": "Gabriel Reyes", "source": "quality 1d95bf4a-b003-4a73-8dcd-5d4b20ab423c"
+    },
+    {
+      "id": "wall-kick-direction", "utc": "2027-01-02T07:22:09.031119Z",
+      "sender": "Project management", "recipient": "Gabriel Reyes",
+      "purpose": "Resolve the required proof",
+      "result": "Keep sign-off held. Seek capacity for one normal journey without changing scope.",
+      "nextOwner": "Gabriel Reyes", "source": "decision 2c6ef9e7-53e4-434e-ae1f-f81d87e64990 revision 2"
+    },
+    {
+      "id": "wall-kick-personal-task", "utc": "2027-01-02T07:24:30.247893Z",
+      "sender": "Gabriel Reyes", "recipient": "Rohan Desai",
+      "purpose": "Obtain the longer run and retry",
+      "result": "A personal task was created alongside the blocked quality assignment.",
+      "nextOwner": "Rohan Desai", "source": "personal task ae1be8ac-661f-420e-8c66-efcf9ab28f5a"
+    },
+    {
+      "id": "wall-kick-personal-block", "utc": "2027-01-02T07:25:21.759139Z",
+      "sender": "Rohan Desai", "recipient": "Gabriel Reyes",
+      "purpose": "Check supported work",
+      "result": "QA rejected personal work. No project retry.",
+      "nextOwner": "Gabriel Reyes", "source": "personal task ae1be8ac-661f-420e-8c66-efcf9ab28f5a revision 3"
+    },
+    {
+      "id": "wall-kick-manager-hold", "utc": "2027-01-02T07:30:39.470201Z",
+      "sender": "Gabriel Reyes", "recipient": "Project management",
+      "purpose": "Review the unsupported personal task",
+      "result": "Manager review blocked without a supported continuation.",
+      "nextOwner": "Project management", "source": "review 2cdb68f9-70a8-40ed-aa8b-e70893793b0f"
     }
   ]
 }

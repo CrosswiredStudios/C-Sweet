@@ -127,6 +127,10 @@ public sealed partial class FreshTeamSprintJourneyTests
     public Task C4_return_uses_the_current_review_and_never_the_display_language(string recovery, bool alternate) =>
         RunRevisionJourneyAsync(false,alternate,variant:"editions",returnCase:recovery);
 
+    [SavedReviewFact, Trait("Category","AgentHarness"), Trait("Category","LiveModel")]
+    public Task Live_C4_translated_return_revises_the_current_editions_once() =>
+        RunRevisionJourneyAsync(true, alternate: true, variant: "editions", returnCase: "translated");
+
     [Theory,Trait("Category","AgentHarness")]
     [InlineData(1,false)]
     [InlineData(1,true)]
@@ -571,7 +575,8 @@ public sealed partial class FreshTeamSprintJourneyTests
         output.WriteLine($"P6 outcome retained. {findings.Length} outstanding findings, no new proof from a lease.");
         output.WriteLine($"Sprint {sprint.Sequence} active, {task.Title}, attempt {lease.Attempt}. Preserved {old.Length} records, {findings.Length} findings.");
         if (frozen && DeliversDocuments(variant))
-            await VerifyContributionsAsync(platform,team,lease,additions,live,variant!,challenge,repeatRejected,twoObjections,recordedReport != null,liveCorrectionReview);
+            await VerifyContributionsAsync(platform,team,lease,additions,live,variant!,challenge,repeatRejected,twoObjections,
+                recordedReport != null,liveCorrectionReview, returnCase == null ? null : $"c4-{returnCase}-delivery");
         if (retainedProof != null)
         {
             var current = await platform.ReadOutcomesAsync();
@@ -765,7 +770,7 @@ public sealed partial class FreshTeamSprintJourneyTests
             // Only an inference-backed planning step owns a planning stream.
             // A scripted setup can share a brief with another live scenario.
             var capture = liveRepairOnly || live && (analysis != null || variant is "shared" or "documents" or "decision" or "linked")
-                ? new RefinementInferenceCapture(repair ? "g3-" + variant : variant!) : null;
+                ? new RefinementInferenceCapture(returnCase != null ? "c4-" + returnCase : repair ? "g3-" + variant : variant!) : null;
             int calls = 0;
             // The historical judgment already rejected the initial draft. Exercise the last
             // permitted revision on the alternate team and prove no rejected item was published.
