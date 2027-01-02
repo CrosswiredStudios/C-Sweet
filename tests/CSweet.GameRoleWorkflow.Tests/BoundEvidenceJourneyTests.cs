@@ -34,10 +34,20 @@ public sealed partial class FreshTeamSprintJourneyTests
     public Task R4_offline_access_restoration_resumes_the_retained_review(bool alternate) =>
         ReviewSourcesAsync(false,alternate,interruptAccess:true);
 
+    [SavedReviewFact, Trait("Category","AgentHarness"), Trait("Category","LiveModel")]
+    public Task Live_R4_replacement_reviewer_resumes_only_authorized_observations() =>
+        ReviewSourcesAsync(true, false, interruptAccess: true);
+
+    [SavedReviewFact, Trait("Category","AgentHarness"), Trait("Category","LiveModel")]
+    public Task Live_R4_exchange_reviewers_and_recheck_the_changed_claim() =>
+        ReviewSourcesAsync(true, true, interruptAccess: true);
+
     private static async Task ReviewSourcesAsync(bool live, bool alternate, bool locations=false, bool exhaust=false,
         bool interruptAccess=false)
     {
-        var capture = new RefinementInferenceCapture("r3-shared");
+        var capture = new RefinementInferenceCapture(interruptAccess
+            ? alternate ? "r4-reverse" : "r4-restored"
+            : "r3-shared");
         var states = new Dictionary<string,AgentOperatingStateResponse>();
         var calls = new List<int>();
         var claims = new Dictionary<int,ArtifactDocument> {
@@ -137,6 +147,7 @@ public sealed partial class FreshTeamSprintJourneyTests
             Assert.Equal(changedClaim, await Read(9,7,5));
             Assert.Equal([5,7,9,9], observations.Select(x=>x.Item));
             Assert.Equal(1, denials);
+            if (live) capture.CheckReplay();
             return;
         }
         var original=await Read(7,9,5);

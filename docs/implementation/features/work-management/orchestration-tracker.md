@@ -6,10 +6,69 @@
 and [run review](../../run-reviews/glimmer-games-glimmer-blocks-d712e838-2027-01-01.md#verified-recovery-on-omnibook-january-2-utc).
 Glimmer Blocks #32–37 completed. The original #34 consumed both accepted corrections and eight unchanged
 inputs once. Its independent 7/7 verdict and the delivered release are separate from the document's
-Submitted status. The next sprint completed #41 and #42 and leased #44. No Debug restart or stored-state
-edit. Keep Phase 5 closed pending original-ticket recovery and independent qualification.
+Submitted status. The next sprint completed #41 and #42. At 07:40 UTC #44 remained blocked on
+independent QA, with #45 and #47 pending. No Debug restart or stored-state edit. Keep Phase 5
+closed pending original-ticket recovery and independent qualification.
 
 ### January 2 · Recovery evidence
+
+**OmniBook #44.** [The original stage and the unsupported personal task](../../run-reviews/glimmer-games-glimmer-blocks-d712e838-2027-01-01.md#wall-kick-verification-hold-january-2-utc)
+remain separate. QA 5.20.2 recorded 4/4 ordinary runs and lacked a combined wall-and-floor
+observation. Management required full proof. The original deadline guidance confused separate
+compute with the assigned local runner. A second failure routed the decided gap through a personal
+task that the QA agent could not execute. No retry, upgrade or dismissal was performed for #44.
+
+[QA 5.20.6](https://github.com/CrosswiredStudios/CSweet.Agent.QA.VideoGame/pull/36) merged at
+`ee1c97d2` and [released](https://github.com/CrosswiredStudios/CSweet.Agent.QA.VideoGame/actions/runs/53267274851).
+`GameQaInteractionTesting.RunnerGuidance` now reports the assigned deadline in both ticket and
+delivery tools. `CapacityEvidence` carries local timing and remaining allowances with a blocked report.
+The six local cases failed before the change. They and the six separate-compute controls passed in
+`timing-green.trx`. Earlier live selection asked to inspect the workspace. Allow bounded reads.
+Do not execute arbitrary scripts supplied by a model on the workstation.
+
+**Independent audit.** In `timing-live2.trx` the first reviewer correctly rejected a probe
+that polled for a color and never measured elapsed time. The second assessment accepted the same
+observations. Both replies are preserved in `glimmer-delayed-response-audits.json`.
+`GameQaJournal.AuditPassAsync` retains an objection against the source, planning, observations
+and independent runs. `Rejected_journey_cannot_be_approved_by_resubmitting_the_same_evidence`
+and the clean-checkout replay both exposed a false pass. All seven cases in `audit-green.trx`
+passed, including a fresh host over the blocked evidence. No additional browser run or verdict.
+
+`Live_QA_can_measure_a_delayed_response_in_one_assigned_browser_session` passed on Glimmer 1.5
+in `timing-live3.trx` and again with the objection guard in `timing-live4.trx`. The harness supplied
+a synthetic site, plan, script and report. Glimmer selected the saved test and independently audited
+the actual Chromium observations. One normal session measured green, Enter, then blue after 28,125 ms
+in the first successful run. Replay preserved one verdict. The full QA suite initially caught a null
+tool list in the test adapter. `qa506final.trx` passed 289 with eight live cases skipped.
+
+[Producer 6.50.7](https://github.com/CrosswiredStudios/CSweet.Agent.Producer.VideoGame/pull/45)
+merged at `0c269f12` and [released](https://github.com/CrosswiredStudios/CSweet.Agent.Producer.VideoGame/actions/runs/53268108642).
+`RecoverQaDirectionAsync` keeps the QA assignment. A specialist considers the current skill,
+source and allowance. Missing legacy evidence permits investigation only. A changed source,
+unavailable worker, exhausted budget or pause cannot issue a retry. Producer passed 770 with
+seven opt-in skips in `p507final.trx`. Both agents passed local and Linux self-tests, bundle
+verification and NuGet identity checks. Only Producer 6.50.5 is installed on OmniBook.
+
+[Cross-agent tests](https://github.com/CrosswiredStudios/C-Sweet/pull/210) first failed seven
+cases in `interaction-red.trx`. `G4_browser_gap_keeps_the_original_QA_stage_and_run_allowance`
+now passes nine deterministic scenarios including both developer teams, redelivery of the decision
+and fresh-host pickup. `Live_G4_reassess_the_runner_before_an_independent_interaction_retest`
+and `Live_G4_missing_browser_allowance_stays_on_hold` used Glimmer 1.5 for peer selection and advice.
+The positive case also exercised the retest decision and reached one QA lease. The missing allowance
+returned a prerequisite and zero leases. The report and management direction were fixtures.
+A capture-name collision interrupted the earlier combined run. The two distinct captures and nine
+scripted cases passed together in `interaction-both.trx`. `final-phase4.trx` passed 129 scripted
+workflow tests with zero skips. Counts overlap.
+
+**Published source and recovery controls.** Headquarters
+[#207](https://github.com/CrosswiredStudios/C-Sweet/pull/207) merged at `1517e8ae`,
+[#208](https://github.com/CrosswiredStudios/C-Sweet/pull/208) at `6b3a4abb` and
+[#209](https://github.com/CrosswiredStudios/C-Sweet/pull/209) at `f8b0f361`. Their harnesses
+each passed 506 workflows and 648 document checks with 14 and 11 skips respectively.
+Ownership checks passed 49, 49 and 61. `adopt.trx` passed the synthetic PostgreSQL 18.3
+`Restore_retains_owner_choice_work_and_receipts_and_replay_does_not_publish_twice` rehearsal.
+A supervised deployment, the original desktop incident and a provider supporting trustworthy
+operation lookup remain separate verification boundaries.
 
 **Provider response integrity.** The production `ManifestInfrastructureProviderGateway` accepted
 four invalid responses in `gateway-red.trx`. A refused tool call, a malformed error flag and two
@@ -41,6 +100,25 @@ after all five workflows passed. The [harness](https://github.com/CrosswiredStud
 used Producer `be3d07a` and QA `185c36a`, passed 495 workflows with 14 skips, all 49 ownership and recovery cases, and
 648 document checks with 11 optional skips. This does not change the running Debug instance.
 
+**R4 and C4 live replay.** The two `Live_R4` cases exchanged reviewer implementations in
+both orders. Each ran four Glimmer 1.5 assessments. One authorized check survived a denial.
+After restoration, the replacement checked the other two claims at the retained revision.
+Reordering did not cause a repeat. A changed June count caused one further dispute.
+The grant transition was scripted. No review occurred using the inaccessible source.
+
+`Live_C4_translated_return_revises_the_current_editions_once` exercised revision and delivery
+with Glimmer on the alternate team. The translated return and original review were fixtures.
+Three planning and six delivery calls have separate captures from the earlier editions control.
+`restoration-final.trx` passed four live cases including that control and ten scripted
+R4 and C4 cases. The deterministic negatives retained the stale, cancelled or foreign hold.
+
+**O4 completion recovery.** All four variants of
+`O4_missed_period_and_two_late_wakes_retain_distinct_assignments` retained two period IDs,
+two completion writes and two exact monthly report summaries. In two variants the first
+response was lost after commit. A fresh worker replayed the original event. The alternate
+worker read its assignment through the public directory. Another reconciliation retained
+both results. These are scripted reports without a payment provider.
+
 **P4 reconnect.** Both `P4_remote_resolution_reconnects_activity_and_card_without_repeating_work`
 variants now send their relational service snapshots through the HTTP client and rendered Blazor
 `CurrentActivity` component. Without delivering a change event, the test raises Reconnected and
@@ -49,6 +127,12 @@ reconnect after completion leaves no duplicate. The card and employee checks ret
 one completion and one request. `rendered2.trx` passed 58 and `uireplay.trx` passed 238 including
 both P4 cases. The first build targeted output locked by the earlier test host. The next build
 used separate Release output. No running test was stopped.
+
+The later `p4service.trx` exercised both SDK reads against
+`ResourceChangeService.ReadForInstallationAsync`. The manager used `DecideForUserAsync`
+twice on separate contexts with one decision key. Both cases retained one decision event
+and one completion. `opfull.trx` passed 354 calendar, activity, personal work and resource
+tests, including the four O4 and two P4 cases. The device connection remains simulated.
 
 **Reviewed omission after publication.** [Producer 6.50.6](https://github.com/CrosswiredStudios/CSweet.Agent.Producer.VideoGame/pull/44)
 merged at `80c7b23f` and [released](https://github.com/CrosswiredStudios/CSweet.Agent.Producer.VideoGame/actions/runs/53263175509).
@@ -111,11 +195,11 @@ Chromium even with a noncanonical root and denies a sibling request.
 | --- | --- | --- |
 | G4 | The specialist wait, conditional, unavailable and restored cases exercise both developer configurations. `G4_restored_worker_returns_one_measurement_to_the_original_review` carries the actual QA output to one original technical-review lease. One retry and one measurement survive old failure, wake and completion replay. | Developer staffing varies. The publication is a fixture. A positive source observation grants no merge, validation or final QA. Verify the original desktop #8 after Office recovery. |
 | S4 | Lost responses after one, two and six keys, plus a later reviewed omission on a complete publication. Both teams preserved evidence and leased the missing work once. | The collision check uses the real ownership validator. The prior plan and loss of acknowledgment are synthetic. |
-| R4 | Both reviewers survive offline restoration and reuse evidence until a revision changes. | Access loss and restoration are scripted. |
-| C4 | Translated return, superseded decision, owner change and cancellation use retained references across two teams. | No language-based release or repeated execution. |
+| R4 | Both reviewer orders passed with live judgments and one new check for the changed claim. | Access loss and restoration are scripted. |
+| C4 | The translated return passed live. Supersession, owner change and cancellation used retained references across two teams. | The negative controls were scripted. |
 | A4 | Nine scenarios each on SQLite and PostgreSQL. Replacement operator replay preserves one renewal or the scoped unresolved hold. Two live reviewers assessed the confirmed and missing receipt independently. | The provider ledger is synthetic. A deployed gateway without operation lookup must keep the hold for a responsible operator. No real renewal authorized. |
-| O4 | Two scheduler variants retained distinct periods and two reports despite late duplicate wakes. | Scripted reports only. |
-| P4 | Two relational runs reconciled the remote wait, employee, card and rendered activity list with one completion. | The renderer uses a simulated connection. Check the reconnecting desktop UI against #8. |
+| O4 | Four cases retained separate period receipts after missed wakes, dropped completion responses and late copies. | Scripted reports only. |
+| P4 | Two SDK read paths, a replayed manager decision and the rendered activity list agreed with one completed card. | The renderer uses a simulated connection. Check the reconnecting desktop UI against #8. |
 | X4 | Both developer configurations cover pause, stale resume, revocation, changed publication and cancellation before claim, after claim and after measurement. | A late stop cancels the reviewer lease and preserves the single measurement. No promotion. |
 
 The first expanded matrix (`cross.trx`) passed 36 of 38. Both late stops rejected a completion

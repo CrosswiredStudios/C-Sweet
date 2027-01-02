@@ -21,9 +21,11 @@ Do not interrupt active tests or restart Debug. I launch Debug from Visual Studi
 #32–37 completed. Preserve the submitted #34 assembly, exact 7/7 review and delivered plan.
 Do not replay them. In sprint 5, #39 and #41 completed. The user-approved idle update to
 Producer 6.50.5 enabled automatic #42 recovery. Victor approved the combined candidate and
-Rohan passed 6d020660. Adrian held #44 at 07:04 UTC. Preserve three unlinked personal cards
-for owner reconciliation. Read current stages, grants, leases and
-dependent work before diagnosing a stall. Keep the desktop Neon Breakout
+Rohan passed 6d020660. At 07:40 UTC #44 was held after independent QA on d1da8268.
+Read the January 2 wall-kick review and the current decision before diagnosing this gap.
+Management requires both kicks in one normal journey. Keep #45 and #47 gated on actual
+prerequisites. Preserve the #44 personal card and management review, and the three older
+#42 reminders. Do not retry a personal card to run project QA. Keep the desktop Neon Breakout
 #8 incident and its seven Office stops separate. Never clear them from OmniBook.
 
 Complete Phase 4 of the seven-phase outcome-driven orchestration plan. Fix the earliest failed check, recover
@@ -52,7 +54,9 @@ remains blocked and the next safe action. Keep Phase 5 on hold until Phase 4 qua
 | OmniBook fixes | [`2a69f493`](https://github.com/CrosswiredStudios/C-Sweet/commit/2a69f493bb01d663a5eac6187eb958e33b599ffe) on Headquarters main | Adds stream silence detection, restart handling and resolution of replaced documents. Verify the running version independently. |
 | Producer | [PR 42](https://github.com/CrosswiredStudios/CSweet.Agent.Producer.VideoGame/pull/42), merge `be3d07a` | [6.50.4 released](https://github.com/CrosswiredStudios/CSweet.Agent.Producer.VideoGame/actions/runs/53242923289). Confirm installation through Installed Agents. |
 | Consultation and revision recovery | [Producer 6.50.5](https://github.com/CrosswiredStudios/CSweet.Agent.Producer.VideoGame/pull/43) and [6.50.6](https://github.com/CrosswiredStudios/CSweet.Agent.Producer.VideoGame/pull/44) | Only 6.50.5 installed. Check original #42 and the separate blocked reminders. Preserve the records. |
-| QA | [5.20.5](https://github.com/CrosswiredStudios/CSweet.Agent.QA.VideoGame/pull/35) | Root handling verified with isolated Chromium. Installed QA remained 5.20.2. |
+| QA | [Root handling](https://github.com/CrosswiredStudios/CSweet.Agent.QA.VideoGame/pull/35) and [5.20.6](https://github.com/CrosswiredStudios/CSweet.Agent.QA.VideoGame/pull/36) | Deadline and objection retention verified in isolation. Installed QA remained 5.20.2. |
+| Browser recovery | [Producer 6.50.7](https://github.com/CrosswiredStudios/CSweet.Agent.Producer.VideoGame/pull/45) and [Headquarters journey](https://github.com/CrosswiredStudios/C-Sweet/pull/210) | Only a verified remaining allowance can support retest. No further installation was authorized. |
+| Headquarters recovery | [Lease and input checks](https://github.com/CrosswiredStudios/C-Sweet/pull/205), [consultation](https://github.com/CrosswiredStudios/C-Sweet/pull/206), [reviewed omissions](https://github.com/CrosswiredStudios/C-Sweet/pull/207), [reconnect](https://github.com/CrosswiredStudios/C-Sweet/pull/208), [provider results](https://github.com/CrosswiredStudios/C-Sweet/pull/209) | All merged. Debug was left running on its existing build. |
 | Office | [PR 28](https://github.com/CrosswiredStudios/CSweet.Office/pull/28), merge `4c3470e` | 0.20.9 source verified. An upgrade requires a supported bundle and a drained Office with zero active assignments. |
 
 Use `git status -sb`, `git log -1 --oneline` and `git fetch origin main` before comparing the checkout
@@ -68,10 +72,14 @@ Keep those pins out of the Glimmer baseline.
 * #32 recovered after a diagnostic capture and a lease-renewal interruption. Its second attempt delivered
   the art specification with a 5/5 review. The new stream fix was absent during that recovery.
   #33 was also complete. Preserve both verdicts and verify the silence fix on an isolated run.
-* #34 previously referenced replaced inputs #23 and #25. Verify current binding to accepted corrections
-  #29 and #30, retention of unchanged inputs, owner, revision, attempt IDs and worker lease. Check the
-  actual output and independent verdict. User-observed pickup alone establishes neither acceptance nor
-  the number of effects. Record what #35, #36 and #37 consumed and which work remains eligible.
+* #34 used accepted corrections #29 and #30 in place of #23 and #25, plus eight unchanged inputs.
+  Gabriel passed the exact revision 7/7. The document remained Submitted without an accepted
+  revision. #35–37 completed and delivered the plan. Preserve these distinct records.
+* Read [the #44 hold](../../run-reviews/glimmer-games-glimmer-blocks-d712e838-2027-01-01.md#wall-kick-verification-hold-january-2-utc).
+  QA used 4/4 ordinary runs. The earlier report contains no correction allowance. The assigned
+  local runner allows 45 seconds including startup and capture. The reported 22 seconds applies
+  to separate compute. This timing difference grants no run. Seek an authorized capacity decision
+  and independent measurement on the original assignment. Never reset counters or infer a pass.
 * For an interrupted handoff, compare the clean control and the fault case after reconnect and another
   reconciliation pass. Verify one accepted effect per authorized operation and no commitment from a
   superseded lease. Use synthetic fixtures for fault injection. Do not interrupt the live project to test.

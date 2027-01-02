@@ -15,16 +15,23 @@ namespace CSweet.UnitTests;
 
 public sealed class BusinessCalendarTests
 {
-    private sealed class Reporter(string key, Dictionary<Guid,DateTimeOffset> ledger) : CSweetAgentBase
+    private sealed class Reporter(bool reread, Dictionary<Guid,DateTimeOffset> ledger) : CSweetAgentBase
     {
-        public override string AgentId => key;
+        public override string AgentId => reread ? "reports.peer" : "reports.assigned";
         public override string Version => "1.0.0";
-        public override Task<PersonalTodoResult> HandlePersonalTodoAsync(PersonalTodoItem item,
+        public override async Task<PersonalTodoResult> HandlePersonalTodoAsync(PersonalTodoItem item,
             AgentRuntimeContext context, CancellationToken cancellationToken)
         {
+            if (reread)
+            {
+                var directory = await context.Platform.PersonalTodo.ListAsync(cancellationToken);
+                var retained = Assert.Single(directory.Boards.SelectMany(b => b.Items), t => t.Id == item.Id);
+                Assert.Equal((item.OwnerOrganizationUserId, item.DueDate), (retained.OwnerOrganizationUserId, retained.DueDate));
+                item = retained;
+            }
             // A second execution is a failure even if the platform later deduplicates completion.
             ledger.Add(item.Id,item.DueDate!.Value);
-            return Task.FromResult(PersonalTodoResult.Completed($"Report for {item.DueDate:yyyy-MM}"));
+            return PersonalTodoResult.Completed($"Report for {item.DueDate:yyyy-MM}");
         }
     }
 
@@ -170,9 +177,11 @@ public sealed class BusinessCalendarTests
     }
 
     [Theory, Trait("Category","AgentHarness")]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task O4_missed_period_and_two_late_wakes_retain_distinct_assignments(bool alternate)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task O4_missed_period_and_two_late_wakes_retain_distinct_assignments(bool alternate, bool loseReply)
     {
         await using var connection = new Microsoft.Data.Sqlite.SqliteConnection("Data Source=:memory:;Foreign Keys=False");
         await connection.OpenAsync();
@@ -189,6 +198,8 @@ public sealed class BusinessCalendarTests
         await f.Db.SaveChangesAsync();
         var actor = new PersonalTodoActor(worker.Id,installation.Id);
         var ledger = new Dictionary<Guid,DateTimeOffset>();
+        var committed = new List<Guid>();
+        Guid? lost = null;
         var start = f.Start.AddMonths(1);
         var command = new CreateCalendarEventRequest(Event(start) with {
             Title = "Reconcile the previous period", Recurrence = new("Monthly",Count:2),
@@ -238,21 +249,48 @@ public sealed class BusinessCalendarTests
             {
                 f.Db.ChangeTracker.Clear();
                 var work = new PersonalTodoService(f.Db,f.Clock);
-                var runtime = new AgentTestRuntime()
-                    .RegisterCapability<object,PersonalTodoDirectory>(PersonalTodoCapabilities.Read,(_,ct)=>work.ListAsync(f.Org,actor,false,ct))
-                    .RegisterCapability<ClaimPersonalTodoItemRequest,PersonalTodoClaim>(PersonalTodoCapabilities.Claim,(r,ct)=>work.ClaimAsync(f.Org,actor,r,ct))
-                    .RegisterCapability<CompletePersonalTodoItemRequest,PersonalTodoItem>(PersonalTodoCapabilities.Complete,(r,ct)=>work.CompleteAsync(f.Org,actor,r,ct));
-                var reporter = new Reporter(alternate != (i == 1) ? "reports.peer" : "reports.assigned",ledger);
-                var host = new AgentTestHost(reporter,runtime,installationId:installation.Id.ToString(),businessId:f.Org.ToString());
-                var delivery = await host.DeliverEventAsync(wake.EventType,
-                    JsonSerializer.Deserialize<PersonalTodoAvailableEvent>(wake.DataJson,JsonSerializerOptions.Web)!,wake.Id);
+                AgentTestHost Host(bool peer)
+                {
+                    var runtime = new AgentTestRuntime()
+                        .RegisterCapability<object,PersonalTodoDirectory>(PersonalTodoCapabilities.Read,(_,ct)=>work.ListAsync(f.Org,actor,false,ct))
+                        .RegisterCapability<ClaimPersonalTodoItemRequest,PersonalTodoClaim>(PersonalTodoCapabilities.Claim,(r,ct)=>work.ClaimAsync(f.Org,actor,r,ct))
+                        .RegisterCapability<CompletePersonalTodoItemRequest,PersonalTodoItem>(PersonalTodoCapabilities.Complete,async (r,ct) =>
+                        {
+                            var receipt = await work.CompleteAsync(f.Org, actor, r, ct);
+                            committed.Add(receipt.Id);
+                            if (loseReply && lost is null)
+                            {
+                                lost = receipt.Id;
+                                throw new IOException("Lost the report completion reply.");
+                            }
+                            return receipt;
+                        });
+                    return new AgentTestHost(new Reporter(peer,ledger),runtime,installationId:installation.Id.ToString(),businessId:f.Org.ToString());
+                }
+                var peer = alternate != (i == 1);
+                var data = JsonSerializer.Deserialize<PersonalTodoAvailableEvent>(wake.DataJson,JsonSerializerOptions.Web)!;
+                if (loseReply && lost is null)
+                {
+                    await Assert.ThrowsAsync<IOException>(() => Host(peer).DeliverEventAsync(wake.EventType,data,wake.Id));
+                    f.Db.ChangeTracker.Clear();
+                    var saved = await f.Db.CoreWorkTasks.AsNoTracking().SingleAsync(t => t.Id == lost);
+                    Assert.Equal(WorkTaskStatus.Completed, saved.Status);
+                    Assert.Equal($"Report for {ledger[saved.Id]:yyyy-MM}", saved.ResultSummary);
+                    peer = !peer;
+                }
+                var delivery = await Host(peer).DeliverEventAsync(wake.EventType,data,wake.Id);
                 Assert.True(delivery.Succeeded,delivery.Error);
             }
             Assert.Equal(2,ledger.Count);
+            Assert.Equal(loseReply, lost.HasValue);
+            Assert.Equal(ledger.Keys.Order(), committed.Order());
             foreach (var record in records)
                 Assert.Equal(new DateTimeOffset(record.OccurrenceLocal.AddHours(1),TimeSpan.Zero),ledger[record.WorkItemId!.Value]);
-            Assert.All(await f.Db.CoreWorkTasks.AsNoTracking().ToArrayAsync(),
-                t=>Assert.Equal(WorkTaskStatus.Completed,t.Status));
+            Assert.All(await f.Db.CoreWorkTasks.AsNoTracking().ToArrayAsync(), t =>
+            {
+                Assert.Equal(WorkTaskStatus.Completed,t.Status);
+                Assert.Equal($"Report for {ledger[t.Id]:yyyy-MM}", t.ResultSummary);
+            });
         }
     }
 

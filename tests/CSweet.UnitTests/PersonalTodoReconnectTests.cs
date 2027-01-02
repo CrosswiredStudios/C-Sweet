@@ -14,15 +14,25 @@ namespace CSweet.UnitTests;
 
 public sealed partial class PersonalTodoServiceTests
 {
-    private sealed class WaitingEmployee(string key, PersonalTodoDependency dependency, Guid manager,
-        Func<PersonalTodoItem,Task<bool>> read) : CSweetAgentBase
+    private sealed class WaitingEmployee(bool replacement, PersonalTodoDependency dependency, Guid manager,
+        Action<Guid,bool> observe) : CSweetAgentBase
     {
-        public override string AgentId => key;
+        public override string AgentId => replacement ? "review.peer" : "review.assigned";
         public override string Version => "1.0.0";
         public override async Task<PersonalTodoResult> HandlePersonalTodoAsync(PersonalTodoItem item,
             AgentRuntimeContext context, CancellationToken cancellationToken)
         {
-            if (await read(item)) return PersonalTodoResult.Completed("Revision requested. Retained the original assignment.");
+            var current = replacement
+                ? await context.Platform.ReadResourceChangeContextAsync(cancellationToken)
+                : await context.Platform.ReadResourceChangesAsync(new(RequestId: dependency.ResourceId), cancellationToken);
+            var request = Assert.Single(current.Requests, r => r.Id == dependency.ResourceId);
+            Assert.Equal(item.OwnerOrganizationUserId, request.RequesterOrganizationUserId);
+            Assert.Equal(manager, request.ManagerOrganizationUserId);
+            Assert.Equal(item.WorkContext!.WorkstreamId, request.WorkstreamId);
+            Assert.Contains(request.Status, new[] { "Pending", "RevisionRequested" });
+            var resolved = request.Status == "RevisionRequested";
+            observe(item.Id, resolved);
+            if (resolved) return PersonalTodoResult.Completed("Revision requested. Retained the original assignment.");
             return PersonalTodoResult.WaitingUntil(DateTimeOffset.UtcNow.AddHours(1),"Awaiting review",manager,dependency);
         }
     }
@@ -68,18 +78,21 @@ public sealed partial class PersonalTodoServiceTests
             routed.PublishedAt ??= DateTimeOffset.UtcNow;
             await current.SaveChangesAsync();
             var work = new PersonalTodoService(current,TimeProvider.System);
+            var changes = new ResourceChangeService(current, new TestAuditEventWriter());
             var runtime = new AgentTestRuntime()
+                .RegisterCapability<ResourceChangeReadRequest,ResourceChangeReadResponse>(PlatformCapabilities.ResourceChangeRead, async (r,ct) =>
+                {
+                    var response = await changes.ReadForInstallationAsync(org, setup.Agent.AgentInstallationId!.Value,
+                        new(r.RequestId, r.Statuses), ct);
+                    return JsonSerializer.SerializeToElement(response, JsonSerializerOptions.Web)
+                        .Deserialize<ResourceChangeReadResponse>(JsonSerializerOptions.Web)!;
+                })
                 .RegisterCapability<object,PersonalTodoDirectory>(PersonalTodoCapabilities.Read,(_,ct)=>work.ListAsync(org,actor,false,ct))
                 .RegisterCapability<ClaimPersonalTodoItemRequest,PersonalTodoClaim>(PersonalTodoCapabilities.Claim,(r,ct)=>work.ClaimAsync(org,actor,r,ct))
                 .RegisterCapability<DeferPersonalTodoItemRequest,PersonalTodoItem>(PersonalTodoCapabilities.Defer,(r,ct)=>work.DeferAsync(org,actor,r,ct))
                 .RegisterCapability<CompletePersonalTodoItemRequest,PersonalTodoItem>(PersonalTodoCapabilities.Complete,(r,ct)=>work.CompleteAsync(org,actor,r,ct));
-            var employee = new WaitingEmployee(replacement ? "review.peer" : "review.assigned",dependency,setup.FirstManager.Id,
-                async item => {
-                    var resolved = await current.ResourceChangeRequests.AsNoTracking().AnyAsync(x => x.Id == dependency.ResourceId &&
-                        x.RequesterOrganizationUserId == item.OwnerOrganizationUserId && x.Status == ResourceChangeRequestStatus.RevisionRequested);
-                    calls.Add((item.Id,resolved));
-                    return resolved;
-                });
+            var employee = new WaitingEmployee(replacement, dependency, setup.FirstManager.Id,
+                (item, resolved) => calls.Add((item, resolved)));
             var host = new AgentTestHost(employee,runtime,installationId:setup.Agent.AgentInstallationId.Value.ToString(),businessId:org.ToString());
             Assert.Equal(setup.Agent.AgentInstallationId,wake.TargetInstallationId);
             var delivery = await host.DeliverEventAsync(wake.EventType,
@@ -91,12 +104,19 @@ public sealed partial class PersonalTodoServiceTests
         var before = new CurrentActivityService(db,new CurrentActivityTests.Grants(),new(db,protection),TimeProvider.System);
         var waiting = Assert.Single((await before.ReadAsync(org,user)).Items);
         Assert.Equal((task.Id,setup.Agent.Id,"Waiting",dependency),(waiting.WorkItemId,waiting.EmployeeId,waiting.State,waiting.WaitDependency));
-        await using (var remote = new CSweetDbContext(options))
+        var decision = new CSweet.Contracts.Core.ResourceChangeDecisionRequest(record.Id, "RequestRevision",
+            "Revise the proposal.", "remote-review");
+        for (var delivery = 0; delivery < 2; delivery++)
         {
-            (await remote.ResourceChangeRequests.SingleAsync()).Status = ResourceChangeRequestStatus.RevisionRequested;
-            await remote.SaveChangesAsync();
+            await using var remote = new CSweetDbContext(options);
+            var serviceOnDevice = new ResourceChangeService(remote, new TestAuditEventWriter());
+            var decided = await serviceOnDevice.DecideForUserAsync(org, user, decision);
+            Assert.Equal("RevisionRequested", decided.Status);
+            Assert.Equal(record.Id, decided.Id);
         }
         await using var reconnected = new CSweetDbContext(options);
+        Assert.Single(await reconnected.AgentPlatformEventOutbox.AsNoTracking().Where(e =>
+            e.EventType == CSweet.Contracts.Core.ResourceChangeEvents.Decided).ToListAsync());
         var recovery = new PersonalTodoService(reconnected,TimeProvider.System);
         await recovery.ReconcileAsync();
         var visible = new CurrentActivityService(reconnected,new CurrentActivityTests.Grants(),new(reconnected,protection),TimeProvider.System);
