@@ -681,6 +681,37 @@ public sealed partial class AgentRuntimeManagerTests
     }
 
     [Fact]
+    public async Task Fleet_without_a_slot_preserves_one_queue_record_across_restarts()
+    {
+        var options = new DbContextOptionsBuilder<CSweetDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options;
+        await using var db = new CSweetDbContext(options);
+        var installation = await SeedAsync(db);
+        var pool = new ExecutionPool { Id = Guid.NewGuid(), Name = "waiting" };
+        installation.ExecutionPoolId = pool.Id;
+        db.ExecutionPools.Add(pool);
+        await db.SaveChangesAsync();
+        static AgentRuntimeManager Manager(CSweetDbContext context) => CreateManager(context,
+            new FleetAgentWorkloadRunner(context, new ExecutionWorkloadOrchestrator(context, TimeProvider.System)));
+        await Manager(db).ProcessDueSchedulesAsync();
+        var queued = await db.AgentRuntimeInstances.SingleAsync();
+        for (var replay = 0; replay < 3; replay++)
+        {
+            await using var restarted = new CSweetDbContext(options);
+            await Manager(restarted).ReconcileAsync();
+            var runtime = await restarted.AgentRuntimeInstances.Include(r => r.Events).SingleAsync();
+            Assert.Equal(queued.Id, runtime.Id);
+            Assert.Equal(queued.TickId, runtime.TickId);
+            Assert.Equal(AgentRuntimeStatus.Queued, runtime.Status);
+            Assert.Null(runtime.StartedAt);
+            Assert.True(string.IsNullOrEmpty(runtime.BrokerTokenHash));
+            Assert.All(runtime.Events, e => Assert.Equal(AgentRuntimeStatus.Queued, e.Status));
+            Assert.Single(runtime.Events, e => e.Reason == runtime.Reason);
+            Assert.Contains("certified Office capacity", runtime.Reason);
+            Assert.False(await restarted.ExecutionWorkloadAssignments.AnyAsync());
+        }
+    }
+
+    [Fact]
     public async Task ExhaustedOfficeCapacity_RemainsQueuedWithoutSuppressingAlwaysOnStartup()
     {
         await using var db = CreateDb();
@@ -1200,11 +1231,11 @@ public sealed partial class AgentRuntimeManagerTests
     }
     private static AgentRuntimeManager CreateManager(
         CSweetDbContext db,
-        FakeRunner runner,
+        IAgentWorkloadRunner runner,
         IAgentRuntimeEligibilityService? eligibility = null, bool artifactExists = true, AgentWorkInbox? workInbox = null,
         CSweet.Infrastructure.Compute.ComputeDefaultsService? computeDefaults = null)
     {
-        runner.Db = db;
+        if (runner is FakeRunner fake) fake.Db = db;
         return new(db, runner, new StaticGuestImageRegistry(), new TestAuditEventWriter(), Options.Create(new AgentRuntimeManagerOptions
         {
             RuntimeGuestImageVersion = "1.0",
@@ -1302,6 +1333,14 @@ public sealed partial class AgentRuntimeManagerTests
             IsolationWorkloadState.Running, IsolationTerminationReason.None, null, null, null, null, null);
         public Exception? StartException { get; init; }
         public Func<RuntimeWorkloadSpecification, Task>? BeforeStart { get; init; }
+        public Func<Task<bool>>? HasSlot { get; init; }
+        public async Task<IsolationWorkloadHandle> StartWhenReadyAsync(RuntimeWorkloadSpecification workload,
+            AgentTrustLevel trustLevel, string? preferredProviderId, Func<Task> beginStart, CancellationToken cancellationToken)
+        {
+            if (HasSlot != null && !await HasSlot()) throw new AgentWorkloadCapacityUnavailableException("Office full");
+            await beginStart();
+            return await CreateAndStartAsync(workload, trustLevel, preferredProviderId, cancellationToken);
+        }
         public Func<IsolationWorkloadHandle, Task>? BeforeStop { get; init; }
         public Exception? StopException { get; set; }
         public Exception? DestroyException { get; set; }

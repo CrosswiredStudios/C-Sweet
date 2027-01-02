@@ -13,11 +13,16 @@ public sealed class FleetAgentWorkloadRunner(
     CSweetDbContext dbContext,
     IExecutionWorkloadOrchestrator orchestrator) : IPluginWorkloadRunner
 {
-    public async Task<IsolationWorkloadHandle> CreateAndStartAsync(
+    public Task<IsolationWorkloadHandle> CreateAndStartAsync(
         RuntimeWorkloadSpecification workload,
         AgentTrustLevel trustLevel,
         string? preferredProviderId = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        StartWhenReadyAsync(workload, trustLevel, preferredProviderId, () => Task.CompletedTask, cancellationToken);
+
+    public async Task<IsolationWorkloadHandle> StartWhenReadyAsync(
+        RuntimeWorkloadSpecification workload, AgentTrustLevel trustLevel, string? preferredProviderId,
+        Func<Task> beginStart, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(workload);
         if (trustLevel is not (AgentTrustLevel.UntrustedRepository or AgentTrustLevel.UntrustedMarketplace or
@@ -43,6 +48,8 @@ public sealed class FleetAgentWorkloadRunner(
             throw new AgentWorkloadCapacityUnavailableException(
                 "Waiting for certified Office capacity. The agent will start automatically when a slot is available.");
 
+        cancellationToken.ThrowIfCancellationRequested();
+        await beginStart();
         var reference = await orchestrator.SubmitAsync(request, cancellationToken);
 
         try

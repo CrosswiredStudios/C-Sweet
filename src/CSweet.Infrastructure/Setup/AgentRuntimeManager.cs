@@ -845,11 +845,15 @@ public sealed partial class AgentRuntimeManager(
             return false;
         }
         var token = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
-        instance.BrokerTokenHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(token)));
-        instance.IsolationProviderId = null;
-        instance.ProviderInstanceId = null;
-        Transition(instance, AgentRuntimeStatus.Starting, now, $"Creating a certified hardware-isolated runtime VM with {instance.AllocatedMemoryMb} MiB memory.");
-        await dbContext.SaveChangesAsync(cancellationToken);
+        async Task BeginStartAsync()
+        {
+            instance.BrokerTokenHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(token)));
+            instance.IsolationProviderId = null;
+            instance.ProviderInstanceId = null;
+            Transition(instance, AgentRuntimeStatus.Starting, DateTimeOffset.UtcNow,
+                $"Creating a certified hardware-isolated runtime VM with {instance.AllocatedMemoryMb} MiB memory.");
+            await dbContext.SaveChangesAsync(cancellationToken);
+        }
         try
         {
             using var startTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -908,7 +912,7 @@ public sealed partial class AgentRuntimeManager(
                 WorkloadResourcePolicy.Processes(settings, codingRuntime),
                 checked(settings.DefaultWorkloadLogLimitMb * 1024 * 1024),
                 runtimeLifetime);
-            var handle = await workloads.CreateAndStartAsync(
+            var handle = await workloads.StartWhenReadyAsync(
                 new RuntimeWorkloadSpecification(
                     instance.Id,
                     guestImage,
@@ -932,6 +936,7 @@ public sealed partial class AgentRuntimeManager(
                 },
                 AgentTrustLevel.UntrustedRepository,
                 developmentImage?.ProviderId ?? runtimeOptions.PreferredIsolationProviderId,
+                BeginStartAsync,
                 startTimeout.Token);
             instance.IsolationProviderId = handle.ProviderId;
             instance.ProviderInstanceId = handle.ProviderInstanceId;
@@ -939,6 +944,21 @@ public sealed partial class AgentRuntimeManager(
             Transition(instance, AgentRuntimeStatus.WaitingForMcpSession, DateTimeOffset.UtcNow,
                 $"Hardware-isolated workload {handle.ProviderInstanceId} started with {(internet ? "public internet" : "restricted network")} access; awaiting authenticated broker session.");
             AgentRuntimeMetrics.WorkloadStarted();
+        }
+        catch (AgentWorkloadCapacityUnavailableException exception) when (instance.Status == AgentRuntimeStatus.Queued)
+        {
+            // No submission, broker session or cancellation. Preserve the same
+            // queue entry through repeated reconciliations and host restarts.
+            var changed = instance.Reason != exception.Message;
+            if (changed)
+            {
+                Transition(instance, AgentRuntimeStatus.Queued, DateTimeOffset.UtcNow, exception.Message);
+                await dbContext.SaveChangesAsync(cancellationToken);
+            }
+            if (allowRelease && await ReleaseIdleCapacityAsync(instance, DateTimeOffset.UtcNow,
+                    sameBusiness: false, samePool: true, cancellationToken))
+                return await TryStartAsync(instance, DateTimeOffset.UtcNow, cancellationToken, allowRelease: false);
+            return changed;
         }
         catch (AgentWorkloadCapacityUnavailableException exception)
         {
