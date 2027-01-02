@@ -441,3 +441,48 @@ installed as part of this observation.
 #34 had one author attempt and one independent QA attempt on the identical revision
 `fcf54412-653d-4583-a1b2-be82a210ce0c` and digest. All seven checks passed with zero
 findings. #32–37 and #42 remained complete. #45 and #47 remained pending.
+
+## Idle updates and runner decision, January 2 UTC
+
+**Interventions.** The owner requested Producer 6.50.8 and QA 5.20.7. Dashboard activity
+showed Gabriel free at 16:33:43.180449. Installed Agents reported 6.50.8 ready with the
+existing outcomes read permission. Rohan's background review
+`dea7e559-d185-497f-946d-eb88b8290ff5` queued at 16:31:47.978496. He established
+a session at 16:39:32.940515. The review cleared before the 16:39:55.4242078 idle
+check and Installed Agents reported 5.20.7 ready. Debug stayed up. No ticket retry,
+resubmission, personal task edit, spending decision or company browser run followed.
+
+**Autonomous activity.** At 16:43:03 Gabriel had a background review lease and
+personal review work `77e29d25-61c7-47e1-9ada-662a06738855` queued. His review
+retained the hold. At 16:44:02 Marcus Vale held personal review work
+`32d50aa0-e948-42db-8206-3723e76d87da`. By 16:44:55 he also required assistance.
+The QA reminder still lacked a supported callback. Neither manager established a
+project retry or a new execution grant. The approval page had no pending request.
+
+**Project check at 16:47 UTC.** No active lease appeared. #44 remained blocked in
+specialist rework at item revision 30, assignment 2 and planning revision 1.
+The original quality stage still showed attempt `cfd3721e-16cc-4634-80c4-4a2c20deb83b`.
+Publication `159c15d3-1aa7-40a8-a0e2-dc2d0ea9af76` and integration receipt
+`3ceb109a-73ef-4ba4-bb9e-f5aab8fc2852` still bound `3aed4f73` to `d1da8268`.
+#45 and #47 remained Ready on the board and Pending in the sprint. #32–37 and
+#42 remained complete. Both #34 outputs still had revision `fcf54412-653d-4583-a1b2-be82a210ce0c`
+and digest `44ccf3910bb0f10516818631de671654060355eda68fc5b8504f490ac78650f6`.
+Distinct author and reviewer each took one attempt. All seven assessments passed.
+
+**Approval boundary.** The current Retry targets specialist rework.
+`IntegratedCandidateResubmission.QueueQaAsync` would keep the integration and create
+a new quality stage. `GameQaBehavioralPolicy.For` derives four ordinary runs for
+the two interaction criteria. The stage and assignment revision change the checkpoint
+key. A reason in `ResubmitIntegratedCandidateRequest` cannot enforce a single run
+or assign an independent runner. The missing earlier receipt cannot prove a spare
+allowance. Keep decision `181c74c6-ad24-4553-9956-84135c6f837b` open for follow-through.
+Reconcile the earlier grant, record the permitted budget and identify a separately
+authorized runner before execution. Keep Rohan as independent verifier. No substitute
+runner or one-run grant was established by the updates.
+
+At 16:50:49.3807943 the dashboard showed Rohan queued for
+`com.csweet.agent.attention.review-due.v1` without a ticket or lease. The sprint
+and both decision revisions were unchanged. No approval or decision awaited a response.
+
+[Isolated recovery tests](../features/work-management/orchestration-tracker.md#january-2--interrupted-local-browser-runs)
+use synthetic inputs. They add no evidence to the ticket.

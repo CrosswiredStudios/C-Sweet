@@ -434,6 +434,46 @@
       "result": "Superseded the stale decision wait before its deadline. The project hold remained.",
       "nextOwner": "Project management",
       "source": "event 485b81f7-95d8-42e6-b216-216fb9f88cc7"
+    },
+    {
+      "id": "idle-producer-6508",
+      "utc": "2027-01-02T16:33:43.180449Z",
+      "sender": "Operator",
+      "recipient": "Installed Agents",
+      "purpose": "Apply the approved Producer update after an idle check",
+      "result": "Gabriel moved from 6.50.7 to 6.50.8 with the existing outcomes read grant.",
+      "nextOwner": "Gabriel Reyes",
+      "source": "Dashboard activity and Installed Agents ready status"
+    },
+    {
+      "id": "idle-qa-5207",
+      "utc": "2027-01-02T16:39:55.4242078Z",
+      "sender": "Operator",
+      "recipient": "Installed Agents",
+      "purpose": "Wait for the background review to clear before updating QA",
+      "result": "Rohan moved from 5.20.6 to 5.20.7. No project retry requested.",
+      "nextOwner": "Rohan Desai",
+      "source": "Dashboard activity and Installed Agents ready status"
+    },
+    {
+      "id": "personal-review-still-held",
+      "utc": "2027-01-02T16:44:02.9900009Z",
+      "sender": "Gabriel Reyes",
+      "recipient": "Marcus Vale",
+      "purpose": "Reassess the unsupported personal follow-up",
+      "result": "Gabriel held for assistance. Marcus had a lease on the management review only.",
+      "nextOwner": "Marcus Vale",
+      "source": "Dashboard activity, personal item b91e72ed-4dbe-484e-b4ac-6bc06dc6e20b, work 32d50aa0-e948-42db-8206-3723e76d87da"
+    },
+    {
+      "id": "candidate-held-after-idle-updates",
+      "utc": "2027-01-02T16:47:14.4837567Z",
+      "sender": "Observer",
+      "recipient": "Run review",
+      "purpose": "Compare the sprint, approval, candidate and lease records",
+      "result": "No new QA lease or outcome. Both manager reviews held. The original integration and specialist block remained on revision 30.",
+      "nextOwner": "Project management",
+      "source": "Decision 181c74c6-ad24-4553-9956-84135c6f837b revision 2 and integration receipt 3ceb109a-73ef-4ba4-bb9e-f5aab8fc2852"
     }
   ]
 }
