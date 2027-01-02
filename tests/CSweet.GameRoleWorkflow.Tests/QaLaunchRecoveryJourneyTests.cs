@@ -149,7 +149,10 @@ public sealed partial class FreshTeamSprintJourneyTests
         bool humanRetry = false)
     {
         var model = new FirstSprintModel(false);
-        await using var platform = new FreshTeamSprintPlatform(useSoftwareDeveloper: alternateAuthor);
+        // The live prompt orders investigator choices by employee ID. Keep their indexes
+        // reproducible for strict playback. Scripted controls still vary the directory order.
+        await using var platform = new FreshTeamSprintPlatform(useSoftwareDeveloper: alternateAuthor)
+            { StableEmployeeIds = live };
         await platform.OpenAsync(model.Pitch);
         var planning = new PlanningTeam(platform, model);
         await planning.StartHostsAsync();
@@ -166,7 +169,10 @@ public sealed partial class FreshTeamSprintJourneyTests
             "Recover stopped tickets", "Existing delivery recovery", "Critical", null, "recovery",
             CorrelationId: $"producer-workflow-recovery:{platform.Board:N}:existing") {
                 WorkContext = new(platform.Project, platform.Team, platform.Board, SourceFingerprint: "existing") });
-        var team = new PlanningTeam(platform, model, handoff, recovery, director.OrganizationUserId, includeQuality: true);
+        // The broker includes its provider profile in the captured request. Keep the synthetic
+        // profile stable across fresh databases without rewriting a recorded request or digest.
+        var team = new PlanningTeam(platform, model, handoff, recovery, director.OrganizationUserId, includeQuality: true,
+            providerId: Guid.Parse("14500000-0000-0000-0004-000000001010"));
         var producer = team.ConnectPlanningDecisions();
         if (scenario is "old-tool" or "interaction-old-worker") team.WithoutDevelopmentBrowser();
         var run = await platform.Db.WorkSprintExecutions.Include(x => x.Items).SingleAsync();
@@ -687,6 +693,7 @@ public sealed partial class FreshTeamSprintJourneyTests
             await team.StartHostsAsync();
             await team.DeliverReviewDecisionAsync(notice);
         }
+        capture?.CheckReplay();
         Assert.Equal(scenario == "final-reconfirmed" ? 2 : investigate ? 1 : 0, team.CoordinationSessionsTo(platform.Victor));
         if (!live && !final) Assert.Equal(scenario is "interaction-legacy" or "interaction-legacy-advice" or "measurement-wait" or
             "measurement-conditional" or "reassigned" or "unresolved" ? 2 : investigate ? 3 : scenario is "hold" or "interaction-hold" ? 1 : 0, judgments);

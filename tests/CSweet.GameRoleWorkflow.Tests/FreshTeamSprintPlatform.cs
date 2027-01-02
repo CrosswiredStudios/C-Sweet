@@ -46,6 +46,7 @@ internal sealed partial class FreshTeamSprintPlatform(bool useSoftwareDeveloper 
     public Guid PitchId { get; init; } = Guid.NewGuid();
     public Guid RevisionId { get; init; } = Guid.NewGuid();
     public Guid PackageId { get; init; } = Guid.NewGuid();
+    public bool StableEmployeeIds { get; init; }
     public bool IntegrateTasks { get; set; }
     public HierarchicalDeliveryServiceTests.HostProxy Git => studio.Host;
     private WorkOrchestrator Dispatcher(AgentWorkInbox inbox) => new(studio.Db, inbox, new AgentAttentionInvalidationService(Db, clock),
@@ -120,7 +121,7 @@ internal sealed partial class FreshTeamSprintPlatform(bool useSoftwareDeveloper 
     {
         var employeeNumber = 0;
         await studio.Seed(includeWorkItems: false, firstRepositoryId: repositoryId,managerId:managerId,
-            employeeId: AllocateDocumentId == null ? null : () => Guid.Parse($"14500000-0000-0000-0002-{++employeeNumber:D12}"));
+            employeeId: !StableEmployeeIds && AllocateDocumentId == null ? null : () => Guid.Parse($"14500000-0000-0000-0002-{++employeeNumber:D12}"));
         using var stream = typeof(FreshTeamSprintPlatform).Assembly.GetManifestResourceStream("first-sprint-profile.json")!;
         using var reader = new StreamReader(stream);
         var definition = await reader.ReadToEndAsync();
