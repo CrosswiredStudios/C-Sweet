@@ -19,7 +19,7 @@ on:
       filter:
         description: 'dotnet test filter'
         required: false
-        default: 'FullyQualifiedName~FreshTeamSprintJourneyTests|FullyQualifiedName~PipelineWaitJourneyTests'
+        default: 'FullyQualifiedName~FreshTeamSprintJourneyTests|FullyQualifiedName~PipelineWaitJourneyTests|FullyQualifiedName~PublicRefinementJourneyTests|FullyQualifiedName~P3_reuse_'
 
 permissions:
   contents: read
@@ -52,7 +52,7 @@ jobs:
           for repo in CSweet.Agent.Sdk CSweet.Memory CSweet.WorkManagement.Contracts \
             CSweet.Agent.GameDesigner CSweet.Agent.ChiefOfStaff CSweet.Agent.UiUxAccessibilityDesigner.VideoGame \
             CSweet.Agent.Producer.VideoGame CSweet.Agent.TechnicalDirector.VideoGame CSweet.Agent.Engineer.VideoGame \
-            CSweet.Agent.SoftwareDeveloper CSweet.Agent.Director.VideoGame CSweet.Agent.CreativeDirector.VideoGame CSweet.Agent.QA.VideoGame; do
+            CSweet.Agent.SoftwareDeveloper CSweet.Agent.SoftwareQA CSweet.Agent.Director.VideoGame CSweet.Agent.CreativeDirector.VideoGame CSweet.Agent.QA.VideoGame; do
             url="https://github.com/CrosswiredStudios/${repo}.git"
             if git ls-remote --exit-code --heads "$url" "$branch" >/dev/null 2>&1; then ref="$branch"; else ref=main; fi
             git clone --quiet --depth 1 --branch "$ref" "$url" "$repo"
@@ -76,7 +76,7 @@ jobs:
       - name: Run the harness
         working-directory: csweet
         env:
-          TEST_FILTER: ${{ inputs.filter || 'FullyQualifiedName~FreshTeamSprintJourneyTests|FullyQualifiedName~PipelineWaitJourneyTests' }}
+          TEST_FILTER: ${{ inputs.filter || 'FullyQualifiedName~FreshTeamSprintJourneyTests|FullyQualifiedName~PipelineWaitJourneyTests|FullyQualifiedName~PublicRefinementJourneyTests|FullyQualifiedName~P3_reuse_' }}
         run: >
           dotnet test tests/CSweet.GameRoleWorkflow.Tests -m:1
           --filter "Category!=LiveModel&($TEST_FILTER)"

@@ -13,6 +13,16 @@ public sealed partial class FreshTeamSprintJourneyTests
     [Theory,Trait("Category","AgentHarness")]
     [InlineData(false)]
     [InlineData(true)]
+    public Task R3_return_only_the_unsupported_month_to_the_author(bool alternate) =>
+        RunRevisionJourneyAsync(false, alternate, variant:"period", challenge:true);
+
+    [SavedReviewFact,Trait("Category","AgentHarness"),Trait("Category","LiveModel")]
+    public Task Live_R3_return_only_the_unsupported_month_to_the_author() =>
+        RunRevisionJourneyAsync(false, variant:"period", challenge:true, liveCorrectionReview:true);
+
+    [Theory,Trait("Category","AgentHarness")]
+    [InlineData(false)]
+    [InlineData(true)]
     public Task X2_changed_research_brief_invalidates_the_first_verdict(bool alternate) =>
         RunRevisionJourneyAsync(false,alternate,variant:"x2-revised");
 

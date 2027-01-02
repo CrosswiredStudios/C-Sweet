@@ -142,9 +142,10 @@ public sealed partial class FreshTeamSprintJourneyTests
         var fabricated = challenge && scenario=="a2-three";
         var integration = scenario=="s2-price" ? new PriceBuild() : null;
         var unobservedHistory = challenge && scenario=="o2-missing";
-        var reviewLive = unobservedHistory && liveCorrectionReview ||
+        var disputedCitation = challenge && scenario=="period";
+        var reviewLive = (unobservedHistory || disputedCitation) && liveCorrectionReview ||
             fabricated && Environment.GetEnvironmentVariable("CSWEET_CORRECTION_MODEL") != null;
-        var stream = unobservedHistory ? "o2-history" : condition ? "condition" : grounding ? "grounding" : fabricated ? "a2-fabricated" : scenario + "-delivery";
+        var stream = disputedCitation ? "r3-citation" : unobservedHistory ? "o2-history" : condition ? "condition" : grounding ? "grounding" : fabricated ? "a2-fabricated" : scenario + "-delivery";
         var capture = new RefinementInferenceCapture(team.BrokerInstructions ? "broker-" + stream : stream);
         var author = platform.Engineer;
         var active = new HashSet<Guid> { author.AgentInstallationId };
@@ -221,7 +222,8 @@ public sealed partial class FreshTeamSprintJourneyTests
             }
             output.WriteLine($"Author {author.Role} lease {lease.WorkId} stage {work.StageExecutionId} task {task.Id} target {target}");
             var inspect = inspectGuide && target == faultTarget || reviewLive;
-            var incomplete = grounding ? target==faultTarget && disputed == null : challenge && index < (twoObjections ? 2 : 1);
+            var incomplete = disputedCitation ? target=="records/june.md" && disputed == null :
+                grounding ? target==faultTarget && disputed == null : challenge && index < (twoObjections ? 2 : 1);
             if (disputed != null)
             {
                 Assert.Contains(work.PriorOutcomes,o => o.OutcomeCode == "changes_requested");
@@ -330,6 +332,7 @@ public sealed partial class FreshTeamSprintJourneyTests
             }
             output.WriteLine($"Replayed both completions for {task.Id}. Current revision {receipt.RevisionId}, versions {versions.Length}.");
             if (incomplete) Assert.False(quality.Passed);
+            if(disputedCitation && !incomplete) Assert.True(quality.Passed,quality.Summary);
             if (!quality.Passed)
             {
                 Assert.Equal("changes_requested",verdict.OutcomeCode);
@@ -342,7 +345,8 @@ public sealed partial class FreshTeamSprintJourneyTests
         }
         Assert.False(repeatRejected);
         if (integration!=null) Assert.Equal(challenge?2:1,integration.Attempts);
-        if (grounding) Assert.Single(history.Values,v => v.Count > 1);
+        if (disputedCitation) Assert.Equal([1,2], history.Values.Select(v => v.Count).Order());
+        else if (grounding) Assert.Single(history.Values,v => v.Count > 1);
         else if (challenge) Assert.Equal(twoObjections ? 3 : 2,Assert.Single(history).Value.Count);
         Assert.Equal(expected.Keys.Order(),accepted.Keys.Order());
         Assert.Equal(tasks.Length,accepted.Values.Select(x => x.RevisionId).Distinct().Count());
@@ -1012,6 +1016,7 @@ public sealed partial class FreshTeamSprintJourneyTests
                         "docs/score.md" => "# Scoring\nEach brick is worth 10 points. Three bricks are worth 30 points.",
                         "records/may.md" => "The library desk log records 82 loans in May.",
                         "records/loans.md" => "The desk log shows May had 82 loans and June had 97. The increase was 15 loans.",
+                        "records/june.md" when incomplete => "The library desk log records 82 loans in June.",
                         "records/june.md" => "The library desk log records 97 loans in June.",
                         "guide/both.md" when incomplete => "Stay on the marked trail.",
                         "guide/both.md" => "# Field Guide\nStay on the marked trail.\nRestez sur le sentier balisé.",
@@ -1066,6 +1071,14 @@ public sealed partial class FreshTeamSprintJourneyTests
                         sourceReview=new[]{new {claim=content,basis="observed",reason=measured.Value}},
                         criteria=input.GetProperty("acceptanceCriteria").EnumerateArray().Select(_=>new {satisfied=!failed,evidence=measured.Value}),
                         blockingDefects=failed?new[]{defect}:Array.Empty<string>()})};
+                }
+                if (incomplete && target=="records/june.md")
+                {
+                    Assert.Contains("82 loans in June",content);
+                    const string gap="The desk log places 82 loans in May. Recheck the count cited for June.";
+                    return new {text=JsonSerializer.Serialize(new {summary=gap,
+                        criteria=input.GetProperty("acceptanceCriteria").EnumerateArray().Select(_=>new {satisfied=false,evidence=gap}),
+                        blockingDefects=new[]{gap}})};
                 }
                 if (incomplete && target=="a2-three")
                 {
