@@ -6,10 +6,24 @@
 and [run review](../../run-reviews/glimmer-games-glimmer-blocks-d712e838-2027-01-01.md#verified-recovery-on-omnibook-january-2-utc).
 Glimmer Blocks #32–37 completed. The original #34 consumed both accepted corrections and eight unchanged
 inputs once. Its independent 7/7 verdict and the delivered release are separate from the document's
-Submitted status. The next sprint advanced to repairs on #41 and #42. No Debug restart or stored-state
+Submitted status. The next sprint completed #41 and #42 and leased #44. No Debug restart or stored-state
 edit. Keep Phase 5 closed pending original-ticket recovery and independent qualification.
 
 ### January 2 · Recovery evidence
+
+[Headquarters #205](https://github.com/CrosswiredStudios/C-Sweet/pull/205) merged at `6f90a672`
+after all five workflows passed. The [harness](https://github.com/CrosswiredStudios/C-Sweet/actions/runs/53260012296)
+used Producer `be3d07a` and QA `185c36a`, passed all 49 ownership and recovery cases, and passed
+648 document checks with 11 optional skips. This does not change the running Debug instance.
+
+**P4 reconnect.** Both `P4_remote_resolution_reconnects_activity_and_card_without_repeating_work`
+variants now send their relational service snapshots through the HTTP client and rendered Blazor
+`CurrentActivity` component. Without delivering a change event, the test raises Reconnected and
+advances the refresh timer. The original wait disappears, each reconnect reads once, and a second
+reconnect after completion leaves no duplicate. The card and employee checks retain two callbacks,
+one completion and one request. `rendered2.trx` passed 58 and `uireplay.trx` passed 238 including
+both P4 cases. The first build targeted output locked by the earlier test host. The next build
+used separate Release output. No running test was stopped.
 
 **Reviewed omission after publication.** [Producer 6.50.6](https://github.com/CrosswiredStudios/CSweet.Agent.Producer.VideoGame/pull/44)
 merged at `80c7b23f` and [released](https://github.com/CrosswiredStudios/CSweet.Agent.Producer.VideoGame/actions/runs/53263175509).
@@ -43,7 +57,9 @@ verification passed. The [run review](../../run-reviews/glimmer-games-glimmer-bl
 separates the original decision, unlinked personal work and any installation intervention.
 The user-approved idle update to 6.50.5 preserved Gabriel's grants. The original #42 stage then
 resumed once. A conflict with #41 required a new traversal. Victor approved the combined candidate
-and the platform integrated it at `6d020660`. Exact-commit QA is a separate gate.
+and the platform integrated it at `6d020660`. Rohan passed that exact commit in Chromium
+at 07:02:57 UTC, 1/1 with no findings. Adrian picked up #44. Three unlinked personal reminders
+still need owner reconciliation. Keep the independent result and the old cards separate.
 
 `G4_decided_consultation_keeps_repository_work_on_its_assignment` sends a real developer's
 decision-required result through a scripted management decision to the Producer. The original fixture
@@ -74,7 +90,7 @@ Chromium even with a noncanonical root and denies a sibling request.
 | C4 | Translated return, superseded decision, owner change and cancellation use retained references across two teams. | No language-based release or repeated execution. |
 | A4 | Nine scenarios each on SQLite and PostgreSQL. Replacement operator replay preserves one renewal or the scoped unresolved hold. Two live reviewers assessed the confirmed and missing receipt independently. | The provider ledger is synthetic. A deployed gateway without operation lookup must keep the hold for a responsible operator. No real renewal authorized. |
 | O4 | Two scheduler variants retained distinct periods and two reports despite late duplicate wakes. | Scripted reports only. |
-| P4 | Two relational runs reconciled the remote wait and card with one completion. | Service observation only. Check the reconnecting desktop UI against #8. |
+| P4 | Two relational runs reconciled the remote wait, employee, card and rendered activity list with one completion. | The renderer uses a simulated connection. Check the reconnecting desktop UI against #8. |
 | X4 | Both developer configurations cover pause, stale resume, revocation, changed publication and cancellation before claim, after claim and after measurement. | A late stop cancels the reviewer lease and preserves the single measurement. No promotion. |
 
 The first expanded matrix (`cross.trx`) passed 36 of 38. Both late stops rejected a completion

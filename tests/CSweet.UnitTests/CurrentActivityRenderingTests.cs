@@ -18,6 +18,27 @@ namespace CSweet.UnitTests;
 
 public sealed class CurrentActivityRenderingTests
 {
+    // Feed the actual service snapshots through the HTTP client, reconnect subscription
+    // and renderer. There is no activity-change event or user refresh on this device.
+    internal static async Task VerifyReconnectAsync(Guid organization, CurrentActivityItem waiting,
+        IReadOnlyList<CurrentActivityItem> resumed, IReadOnlyList<CurrentActivityItem> finished)
+    {
+        await using var f = new Fixture(organization: organization);
+        f.Handler.Items = [waiting];
+        Assert.Contains(waiting.CurrentAction, await f.RenderAsync());
+        foreach (var snapshot in new[] { resumed, finished, finished })
+        {
+            await f.DisconnectAsync();
+            f.Handler.Items = snapshot;
+            var reads = f.Handler.ListOffsets.Count;
+            await f.ReconnectAsync();
+            var html = await f.HtmlAsync();
+            Assert.Equal(reads + 1, f.Handler.ListOffsets.Count);
+            Assert.DoesNotContain(waiting.CurrentAction, html);
+            Assert.Equal(snapshot.Count, html.Split("data-activity-kind=").Length - 1);
+        }
+    }
+
     [Fact]
     public async Task PipelineApprovalReplacesOnlyTheMatchingWaitEvenWhenAttentionLoadsLast()
     {
@@ -693,7 +714,8 @@ public sealed class CurrentActivityRenderingTests
         private readonly TestConnection realtime = new();
         public Handler Handler { get; } = new();
 
-        public Fixture(bool interactive = false)
+        private readonly TestClock clock = new();
+        public Fixture(bool interactive = false, Guid? organization = null)
         {
             var registrations = new ServiceCollection().AddLogging();
             registrations.AddMudServices();
@@ -704,9 +726,9 @@ public sealed class CurrentActivityRenderingTests
             registrations.AddScoped<IModelInspectionClient, ModelInspectionClient>();
             registrations.AddScoped<ICurrentActivityClient, CurrentActivityClient>();
             registrations.AddSingleton<IActivityRealtime>(realtime);
-            registrations.AddSingleton<TimeProvider>(new TestClock());
+            registrations.AddSingleton<TimeProvider>(clock);
             services = registrations.BuildServiceProvider();
-            renderer = new(services, services.GetRequiredService<ILoggerFactory>(), interactive);
+            renderer = new(services, services.GetRequiredService<ILoggerFactory>(), interactive, organization ?? Guid.NewGuid());
         }
 
         public Task<string> RenderAsync() => renderer.Dispatcher.InvokeAsync(renderer.RenderAsync);
@@ -717,15 +739,30 @@ public sealed class CurrentActivityRenderingTests
             renderer.Dispatcher.InvokeAsync(() => renderer.ClickAsync(attribute, value));
         public Task<string> HtmlAsync() => renderer.Dispatcher.InvokeAsync(renderer.Html);
         public Task DisconnectAsync() => renderer.Dispatcher.InvokeAsync(realtime.Disconnect);
+        public Task ReconnectAsync() => renderer.Dispatcher.InvokeAsync(() =>
+        {
+            realtime.Reconnect();
+            clock.FireRefresh();
+        });
         public Task SetLanguageAsync(string code) => services.GetRequiredService<AppCulture>().SetLanguageAsync(code);
         public async ValueTask DisposeAsync() { await ((IAsyncDisposable)renderer).DisposeAsync(); await services.DisposeAsync(); }
     }
 
     private sealed class TestClock : TimeProvider
     {
+        private Action? refresh;
         public override DateTimeOffset GetUtcNow() => Now;
-        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period) =>
-            new Timer(callback, state, Timeout.Infinite, Timeout.Infinite);
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            if (period == Timeout.InfiniteTimeSpan) refresh = () => callback(state);
+            return new Timer(callback, state, Timeout.Infinite, Timeout.Infinite);
+        }
+        public void FireRefresh()
+        {
+            var pending = Interlocked.Exchange(ref refresh, null);
+            Assert.NotNull(pending);
+            pending();
+        }
     }
 
     private static readonly DateTimeOffset Now = new(2026, 12, 12, 12, 0, 0, TimeSpan.Zero);
@@ -735,13 +772,14 @@ public sealed class CurrentActivityRenderingTests
         public bool IsConnected { get; private set; } = true;
         public event Action<AppRealtimeEventEnvelope>? EventReceived { add { } remove { } }
         public event Action? Connected { add { } remove { } }
-        public event Action? Reconnected { add { } remove { } }
+        public event Action? Reconnected;
+        public void Reconnect() { IsConnected = true; Reconnected?.Invoke(); }
         public event Action? Disconnected;
         public void Disconnect() { IsConnected = false; Disconnected?.Invoke(); }
     }
 
 #pragma warning disable BL0006 // Dispatch the actual button handlers in the rendered Blazor tree.
-    private sealed class ActivityRenderer(IServiceProvider services, ILoggerFactory logs, bool interactive) : StaticHtmlRenderer(services, logs)
+    private sealed class ActivityRenderer(IServiceProvider services, ILoggerFactory logs, bool interactive, Guid organization) : StaticHtmlRenderer(services, logs)
     {
         protected override RendererInfo RendererInfo { get; } = new("ActivityTest", interactive);
         private int _root;
@@ -759,7 +797,7 @@ public sealed class CurrentActivityRenderingTests
             _root = AssignRootComponentId(InstantiateComponent(typeof(CurrentActivity)));
             await RenderRootComponentAsync(_root, ParameterView.FromDictionary(new Dictionary<string, object?>
             {
-                [nameof(CurrentActivity.OrganizationId)] = Guid.NewGuid()
+                [nameof(CurrentActivity.OrganizationId)] = organization
             }));
             return Html();
         }
