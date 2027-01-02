@@ -1,5 +1,8 @@
 # C-Sweet Implementation Plans
 
+Current orchestration work is in [Phase 4, recover active work](features/work-management/orchestration-phase-4-handoff.md).
+Use the machine-specific run reviews to distinguish the OmniBook assembly trial from desktop Office recovery.
+
 > **Historical planning set:** Several phase documents in this folder describe the original
 > Docker-first distribution and Docker agent-runner design. They remain useful as implementation
 > history, but they are not current setup or security instructions. Use the repository
@@ -8,7 +11,7 @@
 > for the current architecture. Docker is still required for trusted development infrastructure;
 > it is no longer an untrusted-agent isolation mechanism.
 
-Last updated: 2026-12-31
+Last updated: 2027-01-01
 
 - [C-Sweet Operator](csweet-operator.md) — local observer access, workflow diagnosis, recovery and verification roadmap.
 

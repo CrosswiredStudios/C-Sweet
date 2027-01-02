@@ -2,9 +2,31 @@
 
 ## Phase 4 · Recover active work
 
-January 1 · Started on the Phase 3 baseline. The [eight recovery scenarios](orchestration-extensibility-tests.md#phase-4-tests)
-are open. Start with C4 returned drafts and G4 interrupted verification. Preserve live assignments and measure recovery separately
-from synthetic replays. The first C4 replay failed four of five cases after changing display text, including an
+**January 1 handoff.** Start with the [OmniBook continuation prompt](orchestration-phase-4-handoff.md).
+All [eight recovery groups](orchestration-extensibility-tests.md#phase-4-tests) have initial coverage.
+Phase 4 remains open. Verify the original Glimmer Blocks #34 assembly, accepted corrections and #35–37
+handoff on the running OmniBook instance. [The run review](../../run-reviews/glimmer-games-glimmer-blocks-d712e838-2027-01-01.md)
+records completion of #32 and #33 and user-observed pickup of #34. Preserve those results. The desktop
+[Neon Breakout run](../../run-reviews/glimmer-studios-neon-breakout-49eacb28-2026-12-31.md) has separate Office and incident-delivery blockers.
+No Windows elevation, stop override or manual retry was performed.
+
+### January 1 · Merged verification
+
+[PR 203](https://github.com/CrosswiredStudios/C-Sweet/pull/203) merged as `c095733f` after all four jobs
+passed on `e08c6f5f`. The [harness](https://github.com/CrosswiredStudios/C-Sweet/actions/runs/53249258969)
+passed 478 workflow cases with 14 skips, 32 ownership and receipt cases without skips, and 622 document
+checks with 11 skips. The [main image published](https://github.com/CrosswiredStudios/C-Sweet/actions/runs/53252163367).
+Local reports under `D:/CSweet-TestCache/01a2c867/phase4/journey` include `final73` (73 scripted),
+`phase4-glimmer-final` (G4 and A4), `live-paired-controls` (R3, independent QA pickup and management hold),
+`a4-fk` (78) and `fleet-pg3` (49). All five live tests used Glimmer 1.5 with synthetic inputs.
+`retained-local-final` passed the offline G3 replay with all 21 handoff JSON files unchanged. Counts overlap.
+The temporary builds and test clusters were removed. Raw reports remain local. The later
+[`2a69f493`](https://github.com/CrosswiredStudios/C-Sweet/commit/2a69f493bb01d663a5eac6187eb958e33b599ffe)
+adds OmniBook fixes with separate regression evidence. Recheck the running build before attributing recovery.
+
+### January 1 · Starting conditions
+
+The first C4 replay failed four of five cases after changing display text, including an
 attempt to reopen a return with a superseded decision or changed owner.
 
 ### January 1 · First recovery build
@@ -125,7 +147,7 @@ cluster at shutdown. The agent harness workflow requires both sets of nine. Reru
 `CSWEET_P2_DATABASE` pointing to a disposable loopback test cluster and filter to
 `ProviderReceiptRecoveryTests`. Keep live installation and project recovery as separate observations.
 
-**Glimmer MVP scope.** On January 1 the user requested continued work toward Phase 3.
+**Glimmer MVP scope.** On January 1 the user requested continued work through Phase 4.
 Develop with Glimmer in isolated fixtures. Keep deployment and live company recovery separate from qualification.
 The [plan](orchestration-extensibility-plan.md), [scenario matrix](orchestration-extensibility-tests.md),
 [release gates](orchestration-refactoring-plan.md#124-proposed-release-gates) and [adoption procedure](orchestration-adoption.md)
@@ -137,7 +159,7 @@ No pass transfers between builds or substitutes for live evidence.
 | 1. Model the work | G1 S1 R1 C1 A1 O1 P1 X1 | 2, 4, 10 | Candidate 27 passed representation and resource ownership. G1 delivery reopened for unsupported details |
 | 2. Plan and verify | G2 S2 R2 C2 A2 O2 P2 X2 | 1, 3, 4, 7, 10 | Glimmer mvp9 passed 46 live checks and all 33 workflow replays. Separate root-site QA passed on 5.20.3. Paired qualification remains open. |
 | 3. Incremental repairs | G3 S3 R3 C3 A3 O3 P3 X3 | 5, 6, 10 | All eight groups exercised. See the January 1 package and replay results and the remaining integration checks below. |
-| 4. Recover active work | G4 S4 R4 C4 A4 O4 P4 X4 | 8, 10 | In progress. Initial G4, C4, R4, O4 and X4 replays recorded above. |
+| 4. Recover active work | G4 S4 R4 C4 A4 O4 P4 X4 | 8, 10 | All eight exercised. Verify live recovery, independent acceptance and duplicate-effect counts before advancing. |
 | 5. SDK cooperation | G5 S5 R5 C5 A5 O5 P5 X5 | 9, 10 | Pending phase 4 |
 | 6. Execution comparison | G6 S6 R6 C6 A6 O6 P6 X6 | 8, 10 | Pending phase 5 |
 | 7. Qualification | G7 S7 R7 C7 A7 O7 P7 X7 | All | Pending phase 6 and independent acceptance |
@@ -1962,7 +1984,7 @@ redelivered pairs and no repeated revision content. All 131 focused
 checks passed. The package-only PostgreSQL baseline passed all 1,621
 cases, including 129 of those focused checks. The integrated agents used SDK and
 Testing 5.84.0 and WorkManagement.Contracts 5.36.0. The unqualified
-5.84.1 experiment remains on separate local branches. See the
+5.84.1 experiment remains on [separate archive branches](orchestration-phase-2-review.md#qwen-compatibility-archive). See the
 [merged results](orchestration-phase-2-review.md#glimmer-verification-on-mvp1).
 
 ## December 31 · Root-site trial

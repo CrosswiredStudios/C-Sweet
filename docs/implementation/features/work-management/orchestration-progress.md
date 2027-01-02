@@ -1,6 +1,14 @@
 # C-Sweet orchestration progress
 
-December 31, 2026 · Phase 2 in progress · Plan and verify the outcome
+January 1, 2027 · Phase 4 in progress · Recover active work
+
+The [OmniBook handoff](orchestration-phase-4-handoff.md) contains the continuation prompt, verified changes
+and next actions. [All eight recovery groups](orchestration-tracker.md) have
+initial coverage. The Glimmer Blocks run recorded completion of #32 and #33. Verify #34 assembly and
+downstream delivery on OmniBook. Desktop Neon Breakout #8 remains blocked with separate Office failures.
+Phase 4 has not passed the live recovery gate. Qwen compatibility remains deferred.
+
+## December 31 · Phase 2 trial
 
 **The first local trial exposed a root-site verification defect.** The
 [Neon Breakout #8 regression](orchestration-phase-2-review.md#root-site-verification)
@@ -11,7 +19,7 @@ Qwen inferred movement from the name of a key. The Glimmer rerun
 demonstrated safe publication, independent review and reuse of accepted
 proof. Replaying a delivery does not count as a new successful delivery.
 
-## Current checkpoint
+### December 31 checkpoint
 
 QA 5.20.2 and Technical Director 6.30.2 passed the targeted Glimmer
 checks. QA passed 285 cases. The Technical Director passed 348 offline

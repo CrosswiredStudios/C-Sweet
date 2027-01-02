@@ -1,5 +1,8 @@
 # Universal work management
 
+For the active recovery trial, start with the [Phase 4 OmniBook handoff and continuation prompt](orchestration-phase-4-handoff.md).
+The [tracker](orchestration-tracker.md) records the scenario results and remaining verification.
+
 The [orchestration and work management refactoring plan](orchestration-refactoring-plan.md)
 covers outcome tracking, failure isolation, safe recovery, scheduling, human decisions, migration
 and end-to-end acceptance. See [orchestration verification](orchestration-baseline.md) for implementation

@@ -74,3 +74,38 @@ Verify the installed provider's stop evidence through the Office administrator b
 After a supported upgrade, check the original assignment, remaining budget, provider acknowledgment and
 single QA pickup through another reconciliation cycle. Record any installation or operator intervention
 separately. No business, ticket, grant, release installation or running service was changed during this check.
+
+## January 1 at 21:36–21:39 Pacific · Desktop investigation
+
+The original `review-verification` stage `bd33a242-3ee1-461a-8b10-1d92fc501285` remained blocked.
+The Office heartbeat was current. Each of the seven Hyper-V attempts still lacked a `StoppedAt` receipt.
+All were fencing epoch 2. The assignment prefixes below identify the observed rows for an authorized
+lookup. Resolve full identities, node, provider and epoch from current records before taking any action.
+
+| Assignment prefixes | Headquarters observation | RuntimeHost observation |
+|---|---|---|
+| `62bba813`, `1cd4168c` | Failed, no recorded provider instance | Repeated `DestroyWithAttemptAsync` helper failures |
+| `7887f942` | Failed, no recorded provider instance | No corresponding attempt observed in the recent sample |
+| `fbb9e524`, `68767348`, `c2d4fa5d`, `be518de9` | Cancelled with recorded provider instances | No corresponding attempt observed in the recent sample |
+
+The 1,200 most recent Office Node and RuntimeHost application events included 93 unconfirmed teardowns
+for each of the first two attempts, 93 failed reconciliation replies and 93 client cancellations.
+The helper returned `helper-failure` and a server reply encountered a broken pipe. The sample is consistent
+with the shared timeout starving later entries. It does not establish the internal cause of the helper
+failure or the physical state of any VM. Office 0.20.9 separates the time allowances. Its source change
+alone cannot prove shutdown. The installed services were running the December 24 development build.
+
+**Separate delivery failure.** The application log showed `ProjectHealthWorker` repeatedly failing in
+`ProjectHealthService.DeliverAsync` at the required incident lookup. A read-only join found 40 of 41 pending
+deliveries had no matching incident. The remaining open escalation belonged to this project. Its link to
+#8 was not confirmed. Across all delivery states, 1,216 rows lacked an incident. The origin of those rows
+is unverified. Check incident retention and deletion paths. Test orphaned deliveries ahead of eligible
+ones, including a full page, then prove that a current authorized recipient receives exactly one notice
+after restart. An alert cannot confirm a provider stop or grant a worker lease.
+
+**Intervention boundary.** Windows denied access to the protected Node and Hyper-V journals, VM inventory
+and VMMS administrator log. The user requested no elevation and switched testing to OmniBook. Only existing
+logs and read-only platform queries were used for the live investigation. No service, data, approval,
+assignment or VM was changed. Preserve all receipts. An authorized desktop operator still needs to inspect
+the exact provider failure, confirm each stop through the supported provider path and check for one QA
+lease on the retained submission. Keep this separate from [OmniBook Glimmer Blocks](glimmer-games-glimmer-blocks-d712e838-2027-01-01.md).
