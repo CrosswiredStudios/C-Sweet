@@ -351,8 +351,10 @@ was estimated at 28 seconds. QA reported 4/4 ordinary runs spent. The old blocke
 retained only the commit as structured evidence. No remaining correction was established.
 The generic decision follow-through then offered a second path to a worker unable to receive it.
 
-**Interventions and limits.** At 07:40:43.894 #42 was still complete. #44 was blocked on the
-first QA attempt. #45 and #47 were pending. No manual retry, extra budget, requeue, card edit,
+**Interventions and limits.** At 07:40:43.894 and 08:20:39.091 #42 was still complete. #44
+retained the same blocked QA attempt. At the second read the dashboard showed no active
+lease, Rohan's activity still required a decision and the decided revision 2 had no successor.
+#45 and #47 were pending. No manual retry, extra budget, requeue, card edit,
 QA installation or Debug restart. The only live update in this review remains Producer 6.50.5.
 Keep the management hold and personal records. Rohan needs verified authority and capacity for the
 original check before another measurement. Require fresh independent proof on the exact candidate.
