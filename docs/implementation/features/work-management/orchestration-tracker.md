@@ -11,6 +11,26 @@ edit. Keep Phase 5 closed pending original-ticket recovery and independent quali
 
 ### January 2 · Recovery evidence
 
+**OmniBook #42.** [Producer 6.50.5](https://github.com/CrosswiredStudios/CSweet.Agent.Producer.VideoGame/pull/43)
+merged as `602bed89` and [released](https://github.com/CrosswiredStudios/CSweet.Agent.Producer.VideoGame/actions/runs/53261132719).
+Its package-only Release tests passed 770 with seven opt-in skips. Both self-tests and Linux x64 bundle
+verification passed. The [run review](../../run-reviews/glimmer-games-glimmer-blocks-d712e838-2027-01-01.md#rotation-repair-routed-to-a-personal-card-january-2-utc)
+separates the original decision, unlinked personal work and any installation intervention.
+
+`G4_decided_consultation_keeps_repository_work_on_its_assignment` sends a real developer's
+decision-required result through a scripted management decision to the Producer. The original fixture
+hit generic tools in four cases. A first fix rejudged a reassigned ticket on redelivery. The retained
+receipt now preserves the initial assignment and planning basis. Two supersession runs exposed missing
+portfolio and incident reads in the test host. The final `producer-matrix.trx` passed 45 scripted cases
+(G4 17, S4 6, R4 2, C4 8, X4 12). Seven consultation cases cover one original-stage worker lease in
+each developer team and zero for pause, changed assignment, supersession, exhaustion and cancellation.
+The existing `phase4final.trx` passed 38 before this extension. Counts overlap.
+
+`Live_G4_distinguishes_repair_from_permission_to_integrate` passed with Glimmer 1.5 on both
+synthetic branches in `decision-check.trx` and `decision-guards.trx`. The Producer selected repair
+for an integration hold requiring correction, and hold for a work pause. All consultation replies,
+management directions and developer judgments in this comparison were scripted.
+
 Headquarters base `d9116bd9`, published SDK dependencies, Producer 6.50.4 and
 [QA 5.20.5](https://github.com/CrosswiredStudios/CSweet.Agent.QA.VideoGame/pull/35) at `185c36ac`.
 The [QA release](https://github.com/CrosswiredStudios/CSweet.Agent.QA.VideoGame/actions/runs/53259014040)

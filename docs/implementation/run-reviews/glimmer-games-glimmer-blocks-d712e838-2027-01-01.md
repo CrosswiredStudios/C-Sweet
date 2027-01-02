@@ -248,3 +248,30 @@ director 6.30.2, QA 5.20.2 and engineer 4.18.0. OMNIBOOK reported Office 0.20.8 
 assignments at 05:57:57. These observations cannot qualify newer releases. The maintainer read
 the original results without a restart, install, manual retry or business write. All fault injection
 used isolated fixtures. The desktop Office incidents belong to a different run.
+
+## Rotation repair routed to a personal card, January 2 UTC
+
+#41 completed at 06:30:01 after a second specialist attempt, review, integration and quality.
+#42 `c57c0512-30fe-46fc-bcc3-c14ccd982f02` remained blocked at 06:36:02 on stage
+`b0bca0fc-4319-4677-8b89-09fa29aa7984`. The second attempt on assignment revision 2 retained
+`decision-required:v1` and consultation `9e1f6830-f584-404f-8ad1-990d6f42505d`.
+The decision read corrected the earlier impression from the stage text. Management had answered
+`cbd7fb4e-211b-4fd6-a73a-cafde8d2093d` at 06:20:12.319. It held integration and required the
+assigned specialist to repair the report and exact runner on one revision with independent checks.
+
+Gabriel created Adrian's personal card `6dfcbbe1-6e0f-4f10-a73a-e26326786dfb` at 06:22:05.401.
+Its description cited the decision but its work context and correlation were null. The specialist's
+repository authority resides in the project lease. The personal handler correctly declined. Gabriel's
+review `8eb05b1f-15ff-4c0d-91a8-52aabfcbd020` referenced that personal card and recorded one
+diagnostic retry. The personal task was blocked again at 06:23:18. Neither card changed #42.
+
+**Prevention and recovery.** Producer `FollowStoppedWorkDecisionAsync` previously exposed general
+tools after a consultation decision. [Producer 6.50.5](https://github.com/CrosswiredStudios/CSweet.Agent.Producer.VideoGame/pull/43)
+handles that typed outcome before generic follow-through, including on a later delivery. The agent
+judges only whether repair by the existing worker can proceed. Code binds that judgment to the
+decision, blocked attempt, worker and revisions, rereads authority, and passes the actual rationale
+to the existing bounded stage retry. A permission hold remains a hold. Neither a reminder nor its
+description may authorize or complete work. Retain unlinked cards for owner reconciliation.
+
+**Intervention log.** The user authorized updating only Producer when idle. The 06:39 check found
+6.50.5 available and Gabriel starting a runtime. No update was made during startup.

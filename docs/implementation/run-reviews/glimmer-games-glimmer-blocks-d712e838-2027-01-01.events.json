@@ -158,6 +158,34 @@
       "purpose": "Close sprint",
       "result": "Sprint 4 completed.",
       "nextOwner": "Next sprint", "source": "execution 133b41c4-4022-4f13-aeb0-f29e7eb11f7e"
+    },
+    {
+      "id": "rotation-stopped", "utc": "2027-01-02T06:15:30.860965Z",
+      "sender": "Specialist", "recipient": "Producer",
+      "purpose": "Resolve conflicting independent evidence",
+      "result": "Blocked after consultation on assignment 2.",
+      "nextOwner": "Management", "source": "stage b0bca0fc-4319-4677-8b89-09fa29aa7984"
+    },
+    {
+      "id": "rotation-decided", "utc": "2027-01-02T06:20:12.31896Z",
+      "sender": "Management", "recipient": "Producer",
+      "purpose": "Decide repair scope",
+      "result": "Repair on one revision before integration and independent verification.",
+      "nextOwner": "Producer", "source": "decision cbd7fb4e-211b-4fd6-a73a-cafde8d2093d"
+    },
+    {
+      "id": "rotation-personal", "utc": "2027-01-02T06:22:05.401397Z",
+      "sender": "Gabriel Reyes", "recipient": "Adrian Silva",
+      "purpose": "Commission repair",
+      "result": "Personal task without work context. No repository lease.",
+      "nextOwner": "Producer", "source": "personal item 6dfcbbe1-6e0f-4f10-a73a-e26326786dfb"
+    },
+    {
+      "id": "rotation-repeat", "utc": "2027-01-02T06:23:18.168025Z",
+      "sender": "Adrian Silva", "recipient": "Gabriel Reyes",
+      "purpose": "Report rejected personal retry",
+      "result": "Standalone execution refused. #42 remained blocked.",
+      "nextOwner": "Producer", "source": "manager review 8eb05b1f-15ff-4c0d-91a8-52aabfcbd020"
     }
   ]
 }
