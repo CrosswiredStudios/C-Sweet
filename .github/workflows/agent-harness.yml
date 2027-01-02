@@ -85,7 +85,7 @@ jobs:
         working-directory: csweet
         run: >
           dotnet test tests/CSweet.UnitTests -m:1
-          --filter 'FullyQualifiedName~ResolutionOwnershipPostgresTests|FullyQualifiedName~WorkEvidencePostgresTests|FullyQualifiedName~WorkOutcomePostgresTests|FullyQualifiedName~ProviderReceiptRecoveryTests|FullyQualifiedName~Silent_inference_recovers_retained_work_once_after_restart|FullyQualifiedName~O4_missed_period|FullyQualifiedName~P4_remote_resolution|FullyQualifiedName~Relational_dispatch_commits|FullyQualifiedName~Accepted_corrections_bind'
+          --filter 'FullyQualifiedName~ResolutionOwnershipPostgresTests|FullyQualifiedName~WorkEvidencePostgresTests|FullyQualifiedName~WorkOutcomePostgresTests|FullyQualifiedName~ProviderReceiptRecoveryTests|FullyQualifiedName~Silent_inference_recovers_retained_work_once_after_restart|FullyQualifiedName~O4_missed_period|FullyQualifiedName~P4_remote_resolution|FullyQualifiedName~Relational_dispatch_commits|FullyQualifiedName~Accepted_corrections_bind|FullyQualifiedName~AgentRuntimeManagerTests|FullyQualifiedName~ExecutionWorkloadStopTests|FullyQualifiedName~ExecutionRuntimeReplacementTests'
           --logger 'trx;LogFileName=ownership.trx' --results-directory ../harness-results
       - name: Require executed recovery and PostgreSQL cases
         shell: pwsh
@@ -110,6 +110,9 @@ jobs:
           Assert-ExecutedCases ownership P4_remote_resolution 2
           Assert-ExecutedCases ownership Relational_dispatch_commits 2
           Assert-ExecutedCases ownership Accepted_corrections_bind 8
+          Assert-ExecutedCases ownership Fleet_without_a_slot_preserves_one_queue_record 1
+          Assert-ExecutedCases ownership Coordination_handoff_claims_the_released_slot 4
+          Assert-ExecutedCases ownership FailedStartupRetainsSlotUntilEveryFleetAttemptIsStopped 3
           if (!$env:CUSTOM_FILTER -or $env:CUSTOM_FILTER.Contains('FreshTeamSprintJourneyTests')) {
               Assert-ExecutedCases game G1_postgres_delivery_fences_the_former_writer 2
               Assert-ExecutedCases game G4_retained_measurement_requires_worker_and_specialist 8

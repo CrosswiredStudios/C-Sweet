@@ -60,6 +60,13 @@ public sealed partial class AgentRuntimeManagerTests
         var turn = await Enqueue(inbox);
         var runner = SingleSlotRunner(db, donor.Id, !delayedStop);
         await CreateManager(db, runner).ReconcileAsync();
+        if (limit == "office")
+        {
+            Assert.DoesNotContain(waiting.Events, e => e.Status == AgentRuntimeStatus.Stopping);
+            Assert.Equal(delayedStop ? 0 : 1, waiting.Events.Count(e => e.Status == AgentRuntimeStatus.Starting));
+            Assert.False(await db.AgentRuntimeEvents.AnyAsync(e => e.AgentRuntimeInstanceId == competitor.Id &&
+                (e.Status == AgentRuntimeStatus.Starting || e.Status == AgentRuntimeStatus.Stopping)));
+        }
         if (delayedStop)
         {
             Assert.Empty(runner.Starts);
@@ -210,11 +217,12 @@ public sealed partial class AgentRuntimeManagerTests
     private static FakeRunner SingleSlotRunner(CSweetDbContext db, Guid donorId, bool confirmStop)
     {
         var admitted = false;
-        return new FakeRunner { ConfirmStop = confirmStop, BeforeStart = async _ =>
+        return new FakeRunner { ConfirmStop = confirmStop, HasSlot = async () =>
         {
             if (admitted || !await db.AgentRuntimeInstances.AnyAsync(r => r.Id == donorId && r.Status == AgentRuntimeStatus.Cancelled))
-                throw new AgentWorkloadCapacityUnavailableException("Full");
+                return false;
             admitted = true;
+            return true;
         }};
     }
 

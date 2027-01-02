@@ -4,6 +4,17 @@ namespace CSweet.Application.Setup;
 
 public interface IAgentWorkloadRunner
 {
+    // Runners that can check placement first call beginStart only after that
+    // check, immediately before submission. A capacity refusal before the
+    // callback leaves the runtime queued and has no workload to tear down.
+    async Task<IsolationWorkloadHandle> StartWhenReadyAsync(
+        RuntimeWorkloadSpecification workload, AgentTrustLevel trustLevel, string? preferredProviderId,
+        Func<Task> beginStart, CancellationToken cancellationToken)
+    {
+        await beginStart();
+        return await CreateAndStartAsync(workload, trustLevel, preferredProviderId, cancellationToken);
+    }
+
     Task<IsolationWorkloadHandle> CreateAndStartAsync(
         RuntimeWorkloadSpecification workload,
         AgentTrustLevel trustLevel,
