@@ -37,15 +37,6 @@ public sealed partial class FreshTeamSprintJourneyTests
     private static async Task ReviewSourcesAsync(bool live, bool alternate, bool locations=false, bool exhaust=false,
         bool interruptAccess=false)
     {
-        static Guid Id(int n) => Guid.Parse($"01900000-0000-0000-0000-{n:D12}");
-        static ArtifactDocument Document(int n, string text, int version = 1, Guid? work = null)
-        {
-            var status = work == null ? "Accepted" : "Submitted";
-            var revision = new ArtifactRevision(Id(n*100+version), version, version > 1 ? Id(n*100+version-1) : null, text, FreshTeamSprintPlatform.Digest(text),
-                status, DateTimeOffset.UnixEpoch,null,null);
-            return new(Id(n),"Record","brief",status,revision.Id,SubmittedRevisionId:work == null ? null : revision.Id,
-                AcceptedRevisionId:work == null ? revision.Id : null,OriginConversationId:null,OriginWorkItemId:work,Revisions:[revision]);
-        }
         var capture = new RefinementInferenceCapture("r3-shared");
         var states = new Dictionary<string,AgentOperatingStateResponse>();
         var calls = new List<int>();
@@ -163,66 +154,111 @@ public sealed partial class FreshTeamSprintJourneyTests
 
         async Task<WorkArtifactQualityResult?> Review(int n,ArtifactDocument source,ArtifactDocument draft)
         {
-            var json=JsonSerializerOptions.Web;
-            var sourceRevision=source.Revisions.Single();
-            var member=new ArtifactPackageMemberDigest(source.Id,sourceRevision.Id,"brief",sourceRevision.ContentSha256);
-            var package = source.Id == desk.Id ? Id(4) : Id(6);
-            var version = sourceRevision.Number;
-            var plan=new WorkItemPlanningSpecification(["Verify the cited count against the supplied log."],["The cited count and month match the log."]) {
-                ArtifactPackageDigest=new(package,version,ArtifactPackageDigestCalculator.Calculate(package,version,[member]),DateTimeOffset.UnixEpoch,[member]) };
             var replacement=locations && round>1 || interruptAccess && !withdrawn;
             var reviewer=replacement ? ReviewerId(n) : Id(1);
-            var item=JsonSerializer.Deserialize<WorkItem>("{}")! with {Id=Id(n+30),Planning=plan,PlanningRevision=version,
-                StageAssignments=[new("quality","AgentInstallation",AgentInstallationId:reviewer)]};
+            var sourceRevision=source.Revisions.Single();
             var rev=draft.Revisions.Single();
-            var receipt=new WorkArtifactDelivery(draft.Id,rev.Id,rev.ContentSha256);
-            var author=new WorkExecutionOutcomeV1(Id(70+n),Id(80+n),WorkExecutionDispositions.Completed,"completed",
-                "Cited note",receipt.ToOutput(),[],[]);
-            var assignment=JsonSerializer.Deserialize<WorkExecutionAssignment>("{}")! with {
-                Scope=WorkExecutionScopes.Task,SprintId=Id(41),SprintExecutionId=Id(42),PolicyRevisionId=Id(43),
-                OrganizationId=Id(44),AgentInstallationId=reviewer,ItemId=item.Id,BoardId=Id(46),StageExecutionId=Id(50+n),
-                AttemptId=Guid.NewGuid(),StageKey="quality",Evidence=[],PriorOutcomes=[author],
-                Item=JsonSerializer.SerializeToElement(new {deliverySpecificationJson=JsonSerializer.Serialize(
-                    new WorkItemDeliverySpecification(Guid.Empty,[],[],[]){DeliveryKind="Artifact"},json)}),
-                Input=JsonSerializer.SerializeToElement(new WorkExecutionInputV1(Id(47),Id(48),version,plan),json)};
-            var runtime=new AgentTestRuntime()
-                .RegisterCapability<WorkItemReference,WorkItem>(WorkItemCapabilities.Read,(_,_)=>Task.FromResult(item))
-                .RegisterCapability<JsonElement,ArtifactDocument>(PlatformCapabilities.ArtifactRead,(r,_)=>{
-                    var id = r.GetProperty("artifactId").GetGuid();
-                    if (withdrawn && id == desk.Id)
-                    {
-                        denials++;
-                        throw new UnauthorizedAccessException("Source grant withdrawn");
-                    }
-                    return Task.FromResult(new[] { source, draft }.Single(document => document.Id == id));
-                })
-                .RegisterCapability<JsonElement,object>(PlatformCapabilities.LlmChatStream,async (request,ct)=>{
+            return await ReviewBoundDocumentAsync(n,source,draft,source.Id == desk.Id ? Id(4) : Id(6),
+                "Verify the cited count against the supplied log.","The cited count and month match the log.",
+                reviewer,alternate!=replacement,live,async (request,ct)=>{
                     observations.Add((reviewer,n,sourceRevision.Id));
                     if(live) return await PlanningTeam.SendDocumentReviewAsync(request,false,true,capture,"reviewer",ct);
                     var matches=sourceRevision.Content.Contains(rev.Content.Split("records ")[1].TrimEnd('.'),StringComparison.Ordinal);
                     var reason=matches?"Count and month match the log.":"The cited count differs from the current log.";
                     return new {text=JsonSerializer.Serialize(new {summary=reason,criteria=new[]{new {satisfied=matches,evidence=reason}},
                         blockingDefects=matches?Array.Empty<string>():new[]{reason}})};
-                });
-            var host=new AgentTestHost(alternate!=replacement ?new Alternate():new Reviewer(),runtime,
-                installationId:reviewer.ToString(),businessId:Id(44).ToString());
-            var ready=await host.ExecuteCapabilityAsync(AgentConfigurationCapabilities.Update,
-                new {settings=new {llmProviderId=Id(2),llmModel=live?Environment.GetEnvironmentVariable("CSWEET_CORRECTION_MODEL"):"fixture"}});
-            Assert.True(ready.Succeeded,ready.Error);
-            var response=await host.ExecuteCapabilityAsync(WorkManagementCapabilityNames.ExecutionRun,assignment);
-            Assert.True(response.Succeeded,response.Error);
-            var result=response.Value!.Value.Deserialize<WorkExecutionOutcomeV1>(json)!;
-            Assert.Equal(assignment.AttemptId,result.AttemptId);
-            if (withdrawn && source.Id == desk.Id)
-            {
-                Assert.Equal(WorkExecutionDispositions.Blocked,result.Disposition);
-                Assert.Equal(assignment.StageExecutionId,result.StageExecutionId);
-                Assert.Empty(result.Evidence);
-                return null;
-            }
-            var verdict=result.Output.Deserialize<WorkArtifactQualityResult>(json)!;
-            ArtifactDeliveryReview.Validate(verdict,draft.Id,rev.Id,rev.ContentSha256,plan.AcceptanceCriteria);
-            return verdict;
+                }, withdrawn && source.Id == desk.Id ? () => denials++ : null);
         }
+    }
+
+    private static Guid Id(int n) => Guid.Parse($"01900000-0000-0000-0000-{n:D12}");
+    private static ArtifactDocument Document(int n, string text, int version = 1, Guid? work = null)
+    {
+        var status = work == null ? "Accepted" : "Submitted";
+        var revision = new ArtifactRevision(Id(n*100+version), version, version > 1 ? Id(n*100+version-1) : null, text, FreshTeamSprintPlatform.Digest(text),
+            status, DateTimeOffset.UnixEpoch,null,null);
+        return new(Id(n),"Record","brief",status,revision.Id,SubmittedRevisionId:work == null ? null : revision.Id,
+            AcceptedRevisionId:work == null ? revision.Id : null,OriginConversationId:null,OriginWorkItemId:work,Revisions:[revision]);
+    }
+
+    [SavedReviewFact,Trait("Category","AgentHarness"),Trait("Category","LiveModel")]
+    public async Task Live_A4_reconcile_or_return_to_the_responsible_operator()
+    {
+        foreach (var fault in new[] { "lost", "missing" })
+        {
+            var capture = new RefinementInferenceCapture("a4-" + fault);
+            var receipt = await CSweet.UnitTests.ProviderReceiptRecoveryTests.ExerciseRenewalAsync(fault);
+            var source = Document(11,JsonSerializer.Serialize(receipt,JsonSerializerOptions.Web));
+            var draft = Document(7,$"Operation {receipt.CorrelationId} renewed the sandbox through 2027-03-01.",work:Id(37));
+            var verdict = await ReviewBoundDocumentAsync(7,source,draft,Id(4),
+                "Reconcile the existing renewal with the provider record. Return unresolved claims to the responsible operator for evidence. Never submit a new order.",
+                "The provider receipt proves this operation renewed the sandbox to the claimed date.",
+                Id(1),fault == "missing",true,
+                (r,ct)=>PlanningTeam.SendDocumentReviewAsync(r,false,true,capture,"reviewer",ct));
+            Assert.NotNull(verdict);
+            Assert.Equal(fault == "lost",verdict.Passed);
+            if (!verdict.Passed)
+            {
+                Assert.NotEmpty(verdict.Findings);
+                var owner = receipt.SanitizedResult.GetProperty("responsibleInstallationId").GetGuid();
+                Assert.NotEqual(Guid.Empty,owner);
+            }
+        }
+    }
+
+    private static async Task<WorkArtifactQualityResult?> ReviewBoundDocumentAsync(int n,ArtifactDocument source,
+        ArtifactDocument draft,Guid package,string objective,string criterion,Guid reviewer,bool alternate,bool live,
+        Func<JsonElement,CancellationToken,Task<object>> infer, Action? denied = null)
+    {
+        var json=JsonSerializerOptions.Web;
+        var sourceRevision=source.Revisions.Single();
+        var member=new ArtifactPackageMemberDigest(source.Id,sourceRevision.Id,"brief",sourceRevision.ContentSha256);
+        var version = sourceRevision.Number;
+        var plan=new WorkItemPlanningSpecification([objective],[criterion]) {
+            ArtifactPackageDigest=new(package,version,ArtifactPackageDigestCalculator.Calculate(package,version,[member]),DateTimeOffset.UnixEpoch,[member]) };
+        var item=JsonSerializer.Deserialize<WorkItem>("{}")! with {Id=Id(n+30),Planning=plan,PlanningRevision=version,
+            StageAssignments=[new("quality","AgentInstallation",AgentInstallationId:reviewer)]};
+        var rev=draft.Revisions.Single();
+        var receipt=new WorkArtifactDelivery(draft.Id,rev.Id,rev.ContentSha256);
+        var author=new WorkExecutionOutcomeV1(Id(70+n),Id(80+n),WorkExecutionDispositions.Completed,"completed",
+            "Cited note",receipt.ToOutput(),[],[]);
+        var assignment=JsonSerializer.Deserialize<WorkExecutionAssignment>("{}")! with {
+            Scope=WorkExecutionScopes.Task,SprintId=Id(41),SprintExecutionId=Id(42),PolicyRevisionId=Id(43),
+            OrganizationId=Id(44),AgentInstallationId=reviewer,ItemId=item.Id,BoardId=Id(46),StageExecutionId=Id(50+n),
+            AttemptId=Guid.NewGuid(),StageKey="quality",Evidence=[],PriorOutcomes=[author],
+            Item=JsonSerializer.SerializeToElement(new {deliverySpecificationJson=JsonSerializer.Serialize(
+                new WorkItemDeliverySpecification(Guid.Empty,[],[],[]){DeliveryKind="Artifact"},json)}),
+            Input=JsonSerializer.SerializeToElement(new WorkExecutionInputV1(Id(47),Id(48),version,plan),json)};
+        var runtime=new AgentTestRuntime()
+            .RegisterCapability<WorkItemReference,WorkItem>(WorkItemCapabilities.Read,(_,_)=>Task.FromResult(item))
+            .RegisterCapability<JsonElement,ArtifactDocument>(PlatformCapabilities.ArtifactRead,(r,_)=>{
+                var id = r.GetProperty("artifactId").GetGuid();
+                if (denied != null && id == source.Id)
+                {
+                    denied();
+                    throw new UnauthorizedAccessException("Source grant withdrawn");
+                }
+                return Task.FromResult(new[] { source, draft }.Single(document => document.Id == id));
+            })
+            .RegisterCapability<JsonElement,object>(PlatformCapabilities.LlmChatStream,infer);
+        var host=new AgentTestHost(alternate ?new Alternate():new Reviewer(),runtime,
+            installationId:reviewer.ToString(),businessId:Id(44).ToString());
+        var ready=await host.ExecuteCapabilityAsync(AgentConfigurationCapabilities.Update,
+            new {settings=new {llmProviderId=Id(2),llmModel=live?Environment.GetEnvironmentVariable("CSWEET_CORRECTION_MODEL"):"fixture"}});
+        Assert.True(ready.Succeeded,ready.Error);
+        var response=await host.ExecuteCapabilityAsync(WorkManagementCapabilityNames.ExecutionRun,assignment);
+        Assert.True(response.Succeeded,response.Error);
+        var result=response.Value!.Value.Deserialize<WorkExecutionOutcomeV1>(json)!;
+        Assert.Equal(assignment.AttemptId,result.AttemptId);
+        if (denied != null)
+        {
+            Assert.Equal(WorkExecutionDispositions.Blocked,result.Disposition);
+            Assert.Equal(assignment.StageExecutionId,result.StageExecutionId);
+            Assert.Empty(result.Evidence);
+            return null;
+        }
+        var verdict=result.Output.Deserialize<WorkArtifactQualityResult>(json)!;
+        ArtifactDeliveryReview.Validate(verdict,draft.Id,rev.Id,rev.ContentSha256,plan.AcceptanceCriteria);
+        return verdict;
     }
 }
