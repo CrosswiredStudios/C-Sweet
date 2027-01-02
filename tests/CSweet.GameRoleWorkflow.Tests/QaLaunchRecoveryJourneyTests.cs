@@ -15,6 +15,27 @@ namespace CSweet.GameRoleWorkflow.Tests;
 public sealed partial class FreshTeamSprintJourneyTests
 {
     [Theory, Trait("Category", "AgentHarness")]
+    [InlineData("interaction-restart", false)]
+    [InlineData("interaction-restart", true)]
+    [InlineData("interaction-legacy", false)]
+    [InlineData("interaction-legacy-advice", true)]
+    [InlineData("interaction-correction", true)]
+    [InlineData("interaction-spent", false)]
+    [InlineData("interaction-other-source", true)]
+    [InlineData("interaction-old-worker", false)]
+    [InlineData("interaction-hold", true)]
+    public Task G4_browser_gap_keeps_the_original_QA_stage_and_run_allowance(string scenario, bool alternateAuthor) =>
+        ReplayLaunchGapAsync(scenario, false, alternateAuthor: alternateAuthor);
+
+    [NeonCascadeLiveFact, Trait("Category", "AgentHarness"), Trait("Category", "LiveModel")]
+    public Task Live_G4_reassess_the_runner_before_an_independent_interaction_retest() =>
+        ReplayLaunchGapAsync("interaction-restart", true);
+
+    [NeonCascadeLiveFact, Trait("Category", "AgentHarness"), Trait("Category", "LiveModel")]
+    public Task Live_G4_missing_browser_allowance_stays_on_hold() =>
+        ReplayLaunchGapAsync("interaction-legacy", true);
+
+    [Theory, Trait("Category", "AgentHarness")]
     [InlineData("permission-restart")]
     [InlineData("permission-hold")]
     [InlineData("permission-forged")]
@@ -140,7 +161,7 @@ public sealed partial class FreshTeamSprintJourneyTests
                 WorkContext = new(platform.Project, platform.Team, platform.Board, SourceFingerprint: "existing") });
         var team = new PlanningTeam(platform, model, handoff, recovery, director.OrganizationUserId, includeQuality: true);
         var producer = team.ConnectPlanningDecisions();
-        if (scenario == "old-tool") team.WithoutDevelopmentBrowser();
+        if (scenario is "old-tool" or "interaction-old-worker") team.WithoutDevelopmentBrowser();
         var run = await platform.Db.WorkSprintExecutions.Include(x => x.Items).SingleAsync();
         var item = Assert.Single(run.Items);
         var ticket = await platform.Db.CoreWorkTasks.SingleAsync(x => x.Id == item.WorkItemId);
@@ -148,6 +169,7 @@ public sealed partial class FreshTeamSprintJourneyTests
         var final = scenario.StartsWith("final-", StringComparison.Ordinal);
         var probing = scenario is "final-restart" or "final-route-missing" or "final-route-lost" or "final-director-hold" or "final-negative" or "final-conditional" or "final-reconfirmed";
         var measurement = scenario.StartsWith("measurement-", StringComparison.Ordinal);
+        var interaction = scenario.StartsWith("interaction-", StringComparison.Ordinal);
         var browser = measurement ? await team.ActivateBrowserAsync(false, false) :
             probing ? await team.ActivateBrowserAsync(live, scenario != "final-route-missing") : null;
         var permission = scenario.StartsWith("permission-", StringComparison.Ordinal);
@@ -166,6 +188,16 @@ public sealed partial class FreshTeamSprintJourneyTests
         var message = final ? historical.GetProperty("message").GetString()! : "QA found no product defect. Chromium could open only the built dist origin. Vite development URL returned HTTP 200 via curl but cannot be verified with the static browser tool.";
         if (permission) message = "QA found no product defect. No approval record for the exact integrated commit was available.";
         var spec = JsonSerializer.Deserialize<WorkItemPlanningSpecification>(ticket.PlanningSpecificationJson!, JsonSerializerOptions.Web)!;
+        if (interaction)
+        {
+            ticket.Title = "Observe a delayed color change";
+            criterion = "Enter changes the visible swatch from green to blue after 28 seconds.";
+            journey = "Measure the initial and final colors in a single normal Chromium session.";
+            message = "QA found no defect. The earlier runner guidance allowed 22 seconds. The full journey needs 28 seconds.";
+            spec = spec with { Requirements = [criterion], Constraints = [],
+                Verifications = [new(WorkItemVerificationKinds.BrowserSmoke),
+                    new(WorkItemVerificationKinds.BrowserInteraction) { CriterionIndexes = [0, 1] }] };
+        }
         if (measurement)
         {
             commit = new string('b', 40);
@@ -222,6 +254,13 @@ public sealed partial class FreshTeamSprintJourneyTests
             message, JsonSerializer.SerializeToElement(new { Passed = false, Summary = message, SourceCommitSha = commit, Findings = Array.Empty<string>(),
                 Criteria = criteria.Select(Criterion => new { Criterion, Satisfied = false, Unverifiable = true, MissingEvidence = message }) }),
             [new("commit", "Independently tested source", commit)], [WorkExecutionDiagnostics.DecisionRequired]);
+        if (interaction && scenario is not ("interaction-legacy" or "interaction-legacy-advice"))
+            verdict = verdict with { Evidence = [.. verdict.Evidence,
+                new("qa-interaction-capacity", "chromium-local-45s-v1", JsonSerializer.Serialize(new {
+                    sourceCommitSha = scenario == "interaction-other-source" ? new string('c', 40) : commit,
+                    timeoutSeconds = 45, ordinaryRunsRemaining = scenario is "interaction-spent" or "interaction-correction" ? 0 : 1,
+                    correctionAvailable = scenario == "interaction-correction"
+                }))] };
         if (permission) verdict = verdict with
         {
             Output = JsonSerializer.SerializeToElement(new { Passed = false, SourceCommitSha = commit, Findings = Array.Empty<string>(),
@@ -319,18 +358,20 @@ public sealed partial class FreshTeamSprintJourneyTests
         else platform.Db.WorkStageExecutions.Add(integrated);
         await platform.Db.SaveChangesAsync();
         var request = await producer.Platform.RequestDecisionAsync(new(platform.Project, "video-game.management-direction.v1",
+            interaction ? "Can QA observe the whole delayed journey?" :
             permission ? "When can QA verify the software approval?" :
             final ? historical.GetProperty("summary").GetString()! : "How should we verify the development page?", "work-planning",
             final ? historical.GetProperty("options").Deserialize<DecisionOption[]>(JsonSerializerOptions.Web)! :
             permission ? [new("choice-0", "Route to build owner for record", "Get the owner's report first. Retry QA after the exact approval record is supplied."),
                 new("choice-1", "Wait for further direction", "Do not retry.")] :
-            [new("choice-0", "Route tooling fix to owner", "Investigate the missing development launch."),
+            [new("choice-0", "Route tooling fix to owner", interaction ? "Investigate the time available for a single normal session." : "Investigate the missing development launch."),
              new("choice-1", "Keep waiting", "Do not investigate or retry.")], "choice-0",
             [new("artifact", brief.Document, brief.Revision, digest, "video-game.production-plan.v1", "Accepted")],
             null, message, null, "tooling-question", JsonSerializer.SerializeToElement(new { contract = RequirementDecisions.Contract,
                 facts = new { boardId = platform.Board, workItemId = item.WorkItemId, stageId = stage.Id, latestOutcome = verdict } }, JsonSerializerOptions.Web)));
-        await AnswerPlanningDecisionAsync(platform, director, model, request, scenario is "hold" or "permission-hold" ? "choice-1" : "choice-0",
-            scenario is "hold" or "permission-hold" ? "Pause. Do not investigate or retry without my approval." :
+        await AnswerPlanningDecisionAsync(platform, director, model, request, scenario is "hold" or "permission-hold" or "interaction-hold" ? "choice-1" : "choice-0",
+            scenario is "hold" or "permission-hold" or "interaction-hold" ? "Pause. Do not investigate or retry without my approval." :
+            interaction ? "Ask Victor Lin to check the browser deadline and available allowance. If both permit a 28-second journey, retry the original independent QA stage once with no additional budget. Keep sign-off held until the entire journey is observed." :
             permission ? "Route the missing exact-commit approval check to Victor Lin. First determine whether he can access or produce the record on the exact integrated commit. Return the exact-commit record and approval source or a clear unavailable finding. Do not substitute parent approval. Keep QA open and retry only after Victor reports. No waiver." :
             verifySource ? "Ask the technical specialist whether the restored worker can now run Chromium on loopback. The assigned QA worker owns loading and measuring the unpublished root page on the exact source. Preserve every criterion. No waiver." :
             measurement ? "Ask Victor Lin to investigate browser availability for the root page. Only when he confirms readiness, let the assigned QA worker independently measure the same unpublished source again. Preserve every criterion. No waiver." :
@@ -412,7 +453,7 @@ public sealed partial class FreshTeamSprintJourneyTests
             return;
         }
         var reviewed = 0;
-        var capture = live && verifySource ? new RefinementInferenceCapture("g4-recovery",
+        var capture = live && (verifySource || interaction) ? new RefinementInferenceCapture(interaction ? scenario : "g4-recovery",
             Environment.GetEnvironmentVariable("CSWEET_NEON_CHECKPOINT_URL"),
             Environment.GetEnvironmentVariable("CSWEET_NEON_CHECKPOINT_MODEL")) : null;
         foreach (var actor in new[] { platform.Gabriel, platform.Victor })
@@ -431,6 +472,15 @@ public sealed partial class FreshTeamSprintJourneyTests
                 if (actor == platform.Victor)
                 {
                     Assert.Contains(commit, r.GetRawText());
+                    if (interaction)
+                    {
+                        Assert.Contains("45 seconds", r.GetRawText());
+                        Assert.Contains("28 seconds", r.GetRawText());
+                        Assert.DoesNotContain("Vite client", r.GetRawText());
+                        return new { text = scenario == "interaction-legacy"
+                            ? """{"recommendation":"conditional","prerequisite":"Confirm the remaining run allowance."}"""
+                            : """{"recommendation":"proceed","prerequisite":null}""" };
+                    }
                     if (measurement)
                     {
                         Assert.Contains("pre-integration", r.GetRawText());
@@ -467,7 +517,7 @@ public sealed partial class FreshTeamSprintJourneyTests
                 {
                     var candidates = platform.Roster.Members.Where(m => m.AgentInstallationId != platform.Quality.AgentInstallationId &&
                         m.AgentInstallationId != platform.Gabriel.AgentInstallationId).OrderBy(m => m.EmployeeId, StringComparer.Ordinal).ToList();
-                    return new { text = scenario == "hold" ? """{"action":"hold","owner":null}""" :
+                    return new { text = scenario is "hold" or "interaction-hold" ? """{"action":"hold","owner":null}""" :
                         JsonSerializer.Serialize(new { action = "consult", owner = candidates.FindIndex(m => m.AgentInstallationId == platform.Victor.AgentInstallationId) }) };
                 }
                 Assert.Contains(measurement ? "pre-integration" : "independent retest of this exact integrated commit", r.GetRawText());
@@ -539,10 +589,11 @@ public sealed partial class FreshTeamSprintJourneyTests
                 await team.DeliverStoppedAsync(wake);
             }
         }
-        else if (scenario == "restart" || final) await team.DeliverStoppedAsync(wake);
+        else if (scenario is "restart" or "interaction-restart" || final) await team.DeliverStoppedAsync(wake);
         else await team.DeliverReviewDecisionAsync(notice);
         Assert.Empty(await platform.Db.WorkOrchestrationEvents.Where(e => e.EventType == "stage.retry.requested").ToListAsync());
-        var investigate = scenario is "measurement-restored" or "measurement-pause" or "measurement-cancel-last" or "measurement-cancel-committed" or
+        var investigate = scenario is "interaction-restart" or "interaction-legacy" or "interaction-legacy-advice" or "interaction-correction" or
+            "measurement-restored" or "measurement-pause" or "measurement-cancel-last" or "measurement-cancel-committed" or
             "measurement-wait" or "measurement-conditional" or "callback" or "restart" or "unresolved" or "reassigned" or
             "final-restart" or "final-event" or "final-route-lost" or "final-director-hold" or "final-negative" or "final-reassigned" or
             "final-stale-plan" or "final-no-advice" or "final-conditional" or "final-reconfirmed";
@@ -560,8 +611,8 @@ public sealed partial class FreshTeamSprintJourneyTests
                 (await platform.Db.CoreWorkTasks.SingleAsync(x => x.Id == item.WorkItemId)).AssignmentRevision++;
                 await platform.Db.SaveChangesAsync();
             }
-            await team.AnswerReviewAsync(platform.Victor, finalize: scenario is not ("restart" or "final-restart"));
-            if (scenario is "restart" or "final-restart")
+            await team.AnswerReviewAsync(platform.Victor, finalize: scenario is not ("restart" or "final-restart" or "interaction-restart"));
+            if (scenario is "restart" or "final-restart" or "interaction-restart")
             {
                 await team.StartHostsAsync();
                 await team.DeliverStoppedAsync(wake with { ReviewId = Guid.NewGuid(), Reason = AgentAttentionReasons.Recovered });
@@ -630,11 +681,14 @@ public sealed partial class FreshTeamSprintJourneyTests
             await team.DeliverReviewDecisionAsync(notice);
         }
         Assert.Equal(scenario == "final-reconfirmed" ? 2 : investigate ? 1 : 0, team.CoordinationSessionsTo(platform.Victor));
-        if (!live && !final) Assert.Equal(scenario is "measurement-wait" or "measurement-conditional" or "reassigned" or "unresolved" ? 2 : investigate ? 3 : scenario == "hold" ? 1 : 0, judgments);
+        if (!live && !final) Assert.Equal(scenario is "interaction-legacy" or "interaction-legacy-advice" or "measurement-wait" or
+            "measurement-conditional" or "reassigned" or "unresolved" ? 2 : investigate ? 3 : scenario is "hold" or "interaction-hold" ? 1 : 0, judgments);
+        if (interaction) Assert.DoesNotContain((await producer.Platform.PersonalTodo.ListAsync()).Boards.SelectMany(b => b.Items),
+            c => c.WorkContext?.DecisionId == request.Id);
         Assert.Equal(asked ? 2 : 1, await platform.Db.WorkstreamDecisions.CountAsync());
         Assert.Equal((final || measurement) && investigate ? 1 : 0, team.ReopenedTrackers);
         var retries = await platform.Db.WorkOrchestrationEvents.Where(e => e.EventType == "stage.retry.requested").ToListAsync();
-        if (scenario is not ("measurement-restored" or "measurement-pause" or "measurement-cancel-last" or "measurement-cancel-committed" or "restart" or "callback" or "final-restart" or "final-event" or "final-reconfirmed"))
+        if (scenario is not ("interaction-restart" or "interaction-correction" or "measurement-restored" or "measurement-pause" or "measurement-cancel-last" or "measurement-cancel-committed" or "restart" or "callback" or "final-restart" or "final-event" or "final-reconfirmed"))
         {
             Assert.Empty(retries);
             Assert.Null(await platform.ClaimAsync(platform.Quality));
