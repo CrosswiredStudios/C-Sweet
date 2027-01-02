@@ -484,5 +484,16 @@ At 16:50:49.3807943 the dashboard showed Rohan queued for
 `com.csweet.agent.attention.review-due.v1` without a ticket or lease. The sprint
 and both decision revisions were unchanged. No approval or decision awaited a response.
 
+**Autonomous reassessment by Producer 6.50.8.** The staffing card
+`d64debe5-f6a2-4ff6-9da7-92d80ea8597d` queued at 16:52:48.25586. Work
+`37bd5cd3-3c94-48cd-a83f-db14bbd1b5ca` received one lease at 16:53:32.084256,
+43.83 seconds later. Gabriel claimed it at 16:53:32.121595. He read current orchestration
+and workstream decisions, then deferred the same card against revision 88 at
+16:53:37.994575. The capability record `5c0ac022-e16f-481b-b84f-ca98661c0b4f`
+confirmed the installed version and next review at 17:13:37.7865438 UTC. Both decisions
+were already decided. The null dependency exercised the timer fallback. The first
+attempt completed at 16:53:38.633711. A separate attention review followed. The sprint
+retained #44's original QA outcome and specialist block. No new measurement was ordered.
+
 [Isolated recovery tests](../features/work-management/orchestration-tracker.md#january-2--interrupted-local-browser-runs)
 use synthetic inputs. They add no evidence to the ticket.
