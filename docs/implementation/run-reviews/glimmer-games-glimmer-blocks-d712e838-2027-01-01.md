@@ -618,3 +618,121 @@ no recent fleet assignment for that QA runtime. The attention work
 `62e88f81-b8b2-4776-ad17-55ebbffaccc3` had no lease. Do not infer
 17 launches or count these waits as project retries. No runtime was stopped
 by the operator.
+
+At 18:40:42.668556 the same runtime obtained an Office assignment.
+Hyper-V rejected the 4,096 MB VM at 18:41:06.428058. RuntimeHost
+request `0e5df95cffcd4faea3468a7290aca78d` reported insufficient
+memory. This attempt overlapped an isolated compiler failure at its
+1 GiB heap cap. A different 4,096 MB VM also failed at 18:41:35 after
+the compiler exited. Windows then reported about 3,813 MiB free.
+The first capacity refusal never established a VM. The later attempt
+reached the provider and required normal cleanup. Neither event authorized
+another browser measurement. The desktop shutdown incident is separate.
+
+Installed Agents offered QA 5.20.11 at 18:43 UTC. Rohan had a queued
+attention review. The operator did not apply the update during that wait,
+restart Debug, change resource settings or retry the ticket.
+
+## Bounded retry on January 2 UTC
+
+**New authority.** After the first grant was spent, the operator received
+explicit user approval for one more normal-entry run, on the same candidate
+by Rohan for at most 35 seconds. No additional launch, waiver or work on
+the game was authorized. A second QA VM allocation failed at 18:49:10
+before any lease. This was runtime `6bb90fe4`, separate from the first
+failure and the earlier desktop incident.
+
+**Interventions.** At 18:51:10.856399 the previous runtime was gone.
+The queued successor had no session, fleet assignment or work attempt.
+Installed Agents updated Rohan to QA 5.20.11. Automatic configuration
+fallback requeued the agent and preserved both waiting attention items.
+The installed version, assigned reviewer, exact integration, original
+blocked outcome and both decision revisions were checked again. One
+Retry on the Production Sprint 5 card dispatched attempt 2 at
+18:52:18.647936 on the same `f59d3ecc` stage. Work
+`d1aad34e-abff-4e70-9598-8eee60a0eb7c` awaited an Office slot.
+No private card, stored decision, candidate or business state was edited.
+
+**Autonomous pickup.** Office established a 4,096 MB session at
+18:54:05.922764 on runtime `1821991a-d3fa-45c3-8198-50a833faf134`.
+Rohan leased the assigned work at 18:54:07.463775, 108.82 seconds
+after dispatch, read the decision records at 18:54:11 and renewed
+work attempt `deafa33b-01b0-4788-a1bb-3f4cf09c9caf` at 18:54:39.
+Headquarters was still running the original Debug process.
+
+**Autonomous measurement.** Glimmer preflight challenged extra navigation
+at 18:56:13. Rohan replaced the draft at 18:56:24. The next review allowed
+the test at 18:57:02. After two decision reads, QA claimed launch
+`00abec69-781f-4f50-ae12-e2cd93604725` at 18:57:11.341873. This spent
+the additional authorization on the original candidate. The test started
+its own 33-second clock inside the 35-second process budget. The next
+model call queued at 18:57:43.498 and began at 18:57:43.680175.
+Invocation 18 belongs to the same work item `d1aad34e`. Just 32.16 seconds
+separated the claim and the queue event. This weighs against a full
+35-second timeout. The timeline omitted model content and the durable
+records contain neither an archive nor a precise process error. Neither
+a timeout nor a validator defect is established. The
+[later QA controls](../features/work-management/orchestration-tracker.md#january-2--evidence-rejected-before-storage)
+show how the same missing result can occur even when a process returns.
+
+Rohan saved a shorter draft and a note. No further launch was observed.
+Attempt `ae55cf07-ada9-4a9f-a5cd-cf38d319a748` blocked at 18:58:35.288542,
+376.64 seconds after dispatch. The owner must reconcile request
+`f4fdf07e-525f-4e29-ae0d-3809779981d9`. Neither shift has qualifying combined
+proof. Do not pool observations across runs or issue another Retry.
+
+**Owner response.** At 19:00:19 Gabriel requested direction. At 19:00:46
+Marcus issued decision `ea17ccf3-9a76-46bc-bb4e-da85c57895e5` revision 2
+to investigate the retry and collect available receipts. The suggestion
+of a validator problem is unverified. At 19:07:25 the board still showed
+quality attempt 2 blocked and #45 and #47 pending. The only subsequent
+QA state write since the hold was a runtime check at 19:05:10.
+There was no late archive or duplicated claim.
+
+**Investigation reminder.** At 19:02:14.798037 Gabriel recorded comment
+`06b69ab9-244c-4973-b540-2606544862f1` on #44 with the earlier partial
+measurement and the current empty result. It correctly preserved the hold.
+The suspected validator fault remains unconfirmed. At 19:02:23.697739
+the generic follow-through tools accepted a self-assignment on the
+Producer’s personal board, including team, project, board, sprint, ticket
+and decision. Its missing correlation became a second failure. At
+19:02:35.480775 Producer rejected card `cd898a51-d949-498a-9ba6-72e2852ae328`.
+At 19:03:05.045721 Gabriel reported incident
+`99fbb380-f6c4-4daf-af44-67533021a43d`. The 19:23:41 dashboard showed
+the reminder and its manager review needing attention. No lease for #44
+or replacement QA decision appeared. Do not retry the unrelated personal
+assignment sent to QA. It cannot run project verification.
+
+**Separate engineering checks.** QA 5.20.12 retained a diagnostic
+after an interrupted synthetic capture. Producer 6.50.10 reconsidered
+the unverified diagnosis in a synthetic investigation. A fresh host
+recovered the linked reminder without another report. These packages
+were released after the incident. Neither test recovers the missing
+archive, changes the installed versions or establishes acceptance.
+
+**Evidence boundary.** In QA 5.20.11 (`bfe990b`), `LocalQaBrowser` used a
+temporary directory in the assigned VM. Its cleanup removed that directory.
+`GameQaInteractionTesting.FinishLocalAsync` required a returned, readable
+and validated report before saving the archive. An incomplete launch
+without that record cannot distinguish a timeout from other failures
+before persistence. The approved run remains spent.
+
+**19:49 UTC read.** The board still showed #44 revision 38, assignment 2,
+blocked since 18:58:35. Both decisions remained Decided at revision 2.
+#45 and #47 were Ready on the board and had no active work in the
+dashboard. #32–37, #39, #41 and #42 remained Completed. The dashboard
+showed no active leases and five background reviews waiting for capacity.
+The latest 50 timeline entries for Gabriel from 19:47:16 to 19:49:24
+included 16 starts, 17 stops in progress and 17 queue events. The final
+stop and queue belonged to runtime `8dd261e2`. The reason was a wait
+for certified Office capacity. Headquarters #219 had yet to load.
+No new board action, installation or restart during this check.
+
+**20:16:57 UTC read.** All 34 dashboard rows returned. No lease expiry
+was present. Five background reviews were waiting for capacity, with
+different participants from the earlier sample. Rohan still had the
+same unconfirmed request. Gabriel's investigation and Marcus's review
+still needed attention. The board still showed #44 blocked at revision
+38 and #45 and #47 Ready. Both decisions remained at revision 2.
+Installed Agents displayed QA 5.20.11 and Producer 6.50.9. This was
+a read-only check. Keep the original stage and spent allowance intact.

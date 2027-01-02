@@ -664,6 +664,196 @@
       "result": "The supervisor chose to request capacity for the unchanged candidate. Both checks remain mandatory. This direction grants no run.",
       "nextOwner": "Authorized board operator",
       "source": "Decision 11ffeb37-9dab-401f-bfb6-2a61970e7cbd revision 2"
+    },
+    {
+      "id": "attention-capacity-requeued",
+      "utc": "2027-01-02T18:36:26.954794Z",
+      "sender": "Headquarters",
+      "recipient": "Office",
+      "purpose": "Wait for placement of Rohan’s attention task",
+      "result": "The same runtime moved from startup cleanup to Queued without a lease or matched fleet submission.",
+      "nextOwner": "Headquarters",
+      "source": "Runtime event df67b63d-bb08-4816-b888-dc115c2f854e"
+    },
+    {
+      "id": "attention-capacity-vm-failed",
+      "utc": "2027-01-02T18:41:06.428058Z",
+      "sender": "Office",
+      "recipient": "Headquarters",
+      "purpose": "Start the attention worker when a slot opens",
+      "result": "The first fleet attempt for runtime 5c1fdd92 did not start. Hyper-V reported insufficient memory for 4096 MB. No project run was used.",
+      "nextOwner": "Office operator",
+      "source": "Assignment 76f00350-35db-4570-9cd9-43cf1fe18ce2 and RuntimeHost request 0e5df95cffcd4faea3468a7290aca78d"
+    },
+    {
+      "id": "attention-second-memory-stop",
+      "utc": "2027-01-02T18:49:10.960205Z",
+      "sender": "Office",
+      "recipient": "Headquarters",
+      "purpose": "Attempt QA worker startup after capacity became available",
+      "result": "Runtime 6bb90fe4 failed to allocate 4096 MB. No agent session or new QA lease.",
+      "nextOwner": "Office operator",
+      "source": "RuntimeHost request 3809421208e94a2688aecac9608a9efa"
+    },
+    {
+      "id": "bounded-review-qa-update",
+      "utc": "2027-01-02T18:51:20.405700Z",
+      "sender": "Operator",
+      "recipient": "Installed Agents",
+      "purpose": "Apply the released deadline and draft controls while unleased",
+      "result": "Installed Agents displayed QA 5.20.11. Configuration fallback requeued the worker. Both attention items remained pending.",
+      "nextOwner": "Headquarters",
+      "source": "Installed Agents and activity for installation cc21a3be-a115-4785-8093-e08281898db9"
+    },
+    {
+      "id": "bounded-review-stage-retry",
+      "utc": "2027-01-02T18:52:18.647936Z",
+      "sender": "Authorized operator",
+      "recipient": "Headquarters",
+      "purpose": "Grant one additional browser run on the same candidate with a 35-second upper bound",
+      "result": "One original sprint card Retry dispatched attempt 2 on stage f59d3ecc. No candidate return, personal task retry or approval waiver.",
+      "nextOwner": "Rohan Desai",
+      "source": "Work item d1aad34e-abff-4e70-9598-8eee60a0eb7c"
+    },
+    {
+      "id": "bounded-review-lease",
+      "utc": "2027-01-02T18:54:07.463775Z",
+      "sender": "Headquarters",
+      "recipient": "Rohan Desai",
+      "purpose": "Resume the original quality stage",
+      "result": "Office established a session at 18:54:05.922764. Rohan claimed work d1aad34e on the same installation 108.82 seconds after dispatch, then read the workstream decisions.",
+      "nextOwner": "Rohan Desai",
+      "source": "Work attempt deafa33b-01b0-4788-a1bb-3f4cf09c9caf on runtime 1821991a-d3fa-45c3-8198-50a833faf134"
+    },
+    {
+      "id": "bounded-review-preflight-revise",
+      "utc": "2027-01-02T18:56:13.602715Z",
+      "sender": "QA preflight",
+      "recipient": "Rohan Desai",
+      "purpose": "Check the proposed measurement before claiming it",
+      "result": "The reviewer flagged an additional navigation and five-second wait beyond the normal-entry journey. No run was claimed.",
+      "nextOwner": "Rohan Desai",
+      "source": "Capability event ca16df2e-2201-49e2-9e16-29ecbc2ba574"
+    },
+    {
+      "id": "bounded-review-preflight-ready",
+      "utc": "2027-01-02T18:57:02.684499Z",
+      "sender": "QA preflight",
+      "recipient": "Rohan Desai",
+      "purpose": "Reassess the corrected test",
+      "result": "After Rohan saved a new draft at 18:56:24, the preflight found one normal-entry journey and ten short checks. This was a draft assessment, not acceptance.",
+      "nextOwner": "Rohan Desai",
+      "source": "Capability event afc6acf5-ec37-4e0b-94e1-04acaa81a00e"
+    },
+    {
+      "id": "bounded-review-launch",
+      "utc": "2027-01-02T18:57:11.341873Z",
+      "sender": "Rohan Desai",
+      "recipient": "QA browser",
+      "purpose": "Measure the original integrated commit independently",
+      "result": "Two current decision reads preceded the launch on the retry counter bound to blocked attempt c3cd7350. The claim consumed the one new authorization.",
+      "nextOwner": "Rohan Desai",
+      "source": "Launch 00abec69-781f-4f50-ae12-e2cd93604725 on QA attempt ae55cf07-ada9-4a9f-a5cd-cf38d319a748"
+    },
+    {
+      "id": "bounded-review-next-call",
+      "utc": "2027-01-02T18:57:43.680175Z",
+      "sender": "Rohan Desai",
+      "recipient": "Inference provider",
+      "purpose": "Continue the assigned review",
+      "result": "The next call queued about 32.16 seconds after the launch claim. The timeline omits call content and gives no precise browser exit reason.",
+      "nextOwner": "Rohan Desai",
+      "source": "Agent work item d1aad34e-abff-4e70-9598-8eee60a0eb7c, model invocation 18"
+    },
+    {
+      "id": "bounded-review-hold",
+      "utc": "2027-01-02T18:58:35.288542Z",
+      "sender": "Rohan Desai",
+      "recipient": "Quality stage f59d3ecc",
+      "purpose": "Reconcile the claimed browser run",
+      "result": "No archive confirmed. The new draft and note do not prove either required shift. Hold the spent launch without another browser test.",
+      "nextOwner": "Responsible owner",
+      "source": "QA attempt ae55cf07-ada9-4a9f-a5cd-cf38d319a748, request f4fdf07e-525f-4e29-ae0d-3809779981d9"
+    },
+    {
+      "id": "bounded-review-reconciliation",
+      "utc": "2027-01-02T19:00:46.484414Z",
+      "sender": "Marcus Vale",
+      "recipient": "Gabriel",
+      "purpose": "Investigate the unconfirmed QA launch",
+      "result": "The reviewer’s owner directed the Producer to investigate and collect any receipts. The record does not establish a validator fault or authorize a retest.",
+      "nextOwner": "Gabriel",
+      "source": "Management direction ea17ccf3-9a76-46bc-bb4e-da85c57895e5 revision 2"
+    },
+    {
+      "id": "bounded-review-comment",
+      "utc": "2027-01-02T19:02:14.798037Z",
+      "sender": "Gabriel Reyes",
+      "recipient": "Original project ticket",
+      "purpose": "Separate old evidence from the unconfirmed attempt",
+      "result": "The comment identifies the spent request, absent archive and prior partial result. Its validator diagnosis is not established by the receipts.",
+      "nextOwner": "Gabriel Reyes",
+      "source": "Comment 06b69ab9-244c-4973-b540-2606544862f1, command e997d268-2c25-4bbd-a622-8f914b7d57c9"
+    },
+    {
+      "id": "bounded-review-self-assignment",
+      "utc": "2027-01-02T19:02:23.697739Z",
+      "sender": "Gabriel Reyes",
+      "recipient": "Producer personal board",
+      "purpose": "Arrange the requested investigation",
+      "result": "The generic decision tools accepted a personal task with decision, item, sprint and board IDs. No correlation identifies an executable operation.",
+      "nextOwner": "Gabriel Reyes",
+      "source": "Command 40ccb976-a343-49f1-9d6a-5a60d051c957"
+    },
+    {
+      "id": "bounded-review-self-block",
+      "utc": "2027-01-02T19:02:35.480775Z",
+      "sender": "Producer personal task handler",
+      "recipient": "Gabriel Reyes",
+      "purpose": "Pick up the linked reconciliation task",
+      "result": "The handler rejected its own agent’s reminder as unsupported. No retest or board change.",
+      "nextOwner": "Gabriel Reyes",
+      "source": "Card cd898a51-d949-498a-9ba6-72e2852ae328, command bd42455b-8d39-47e8-9111-006fe777624c"
+    },
+    {
+      "id": "bounded-review-incident",
+      "utc": "2027-01-02T19:03:05.045721Z",
+      "sender": "Gabriel Reyes",
+      "recipient": "Project health",
+      "purpose": "Report failed personal commitment",
+      "result": "The rejected tracker became a separate incident. Its failure provides no QA verdict.",
+      "nextOwner": "Management",
+      "source": "Incident 99fbb380-f6c4-4daf-af44-67533021a43d"
+    },
+    {
+      "id": "bounded-review-dashboard",
+      "utc": "2027-01-02T19:49:20.6713992Z",
+      "sender": "Headquarters",
+      "recipient": "Operator",
+      "purpose": "Inspect current work and active leases",
+      "result": "The unconfirmed request still blocked #44. Five background reviews waited for capacity. No active work lease appeared in the dashboard.",
+      "nextOwner": "Office scheduler and responsible decision owner",
+      "source": "Dashboard activity d712e838 at 19:49:20.6713992 UTC"
+    },
+    {
+      "id": "bounded-review-slot",
+      "utc": "2027-01-02T19:49:24.3785675Z",
+      "sender": "Office scheduler",
+      "recipient": "Gabriel Reyes",
+      "purpose": "Place the queued review",
+      "result": "The same runtime returned from startup cleanup to the queue for certified capacity. No QA launch or verdict.",
+      "nextOwner": "Office scheduler",
+      "source": "Agent runtime 8dd261e2-fa66-4e3e-a46f-4ee48b15fcf5, event d744368f-1af7-4b8c-a0ee-450e0757035d"
+    },
+    {
+      "id": "bounded-review-recheck",
+      "utc": "2027-01-02T20:16:57.6082263Z",
+      "sender": "Headquarters",
+      "recipient": "Operator",
+      "purpose": "Check for late recovery before handoff",
+      "result": "All 34 dashboard rows had no lease expiry. The same QA request remained unconfirmed and the investigation and manager review still required attention. No board change.",
+      "nextOwner": "Decision owner and operator",
+      "source": "Dashboard activity d712e838 at 20:16:57.6082263 UTC and board 1f57c392, ticket revision 38"
     }
   ]
 }

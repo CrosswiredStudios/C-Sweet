@@ -135,6 +135,17 @@ reconcile that spent launch against the latest stopped attempt. Give the reviewe
 a draft with an impossible wait. Require revision before launch, the shorter
 process deadline, one durable result after restart and zero new launches on
 redelivery. Include stale approval, revoked authority and unknown duration controls.
+Interrupt final capture after a successful observation. Retain only matching
+partial observations for diagnosis. Require one spent launch, no validation
+and the same attempt on replay. Give the current decision owner a suspected
+cause without proof. Check that the agent challenges the assumption, reports
+the evidence gap once when directed, respects a pause and creates no new work.
+On upgrade, reconcile an existing linked reminder once. Reassignment or a
+new attempt during assessment must prevent dispatch for the stale stop.
+Also let the browser return before the deadline. Refuse an oversized
+bundle, invalid archive, malformed JSON or another request’s report.
+Preserve the specific failure on restart without treating rejected data
+as a receipt or a journal write failure.
 
 [January 2 evidence by group](orchestration-tracker.md#january-2--recovery-evidence) records the
 observed effects and the limits on qualification. The [G4 follow-up](orchestration-phase-4-review.md#january-2-follow-up)
