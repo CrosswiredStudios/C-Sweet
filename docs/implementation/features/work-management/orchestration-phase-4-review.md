@@ -1,0 +1,64 @@
+# Phase 4 review · Recover in-flight work
+
+**Hold at Phase 4, January 2 UTC.** All eight [scenario groups](orchestration-extensibility-tests.md#phase-4-tests)
+have passing controls. The separate [OmniBook run](../../run-reviews/glimmer-games-glimmer-blocks-d712e838-2027-01-01.md)
+reached independent acceptance on #42 after one approved update. It still lacks complete
+evidence on #44. Keep blocked operations out of delivery totals.
+
+## Reproducible checks
+
+The [CI run](https://github.com/CrosswiredStudios/C-Sweet/actions/runs/53268766340) tested
+Headquarters `4f08fd25` with Producer `0c269f1` and QA `ee1c97d`. The merge was `b723163b`.
+Use the harness at that revision for test filters and the job log for the other sibling revisions.
+The [tracker](orchestration-tracker.md#january-2--recovery-evidence) separates earlier builds,
+failed controls, interrupted tests, fixes and release versions. Live tests ran during development.
+They were opt-in and are reported separately from CI.
+
+The local reports below are under `artifacts/p4`. Filter the TRX results by method prefix
+and retain the test arguments. The first five rows use `final-phase4.trx` (58 of 129 cases).
+The last three use `pg-latest.trx` (36 of 63). All 94 passed. Other checks and earlier runs
+overlap. Times sum individual test durations and include setup.
+
+| Group | Cases | Seconds | Expected effect observed after interruption and replay |
+|---|---:|---:|---|
+| G4 | 26 | 65.68 | Seven consultation cases preserved the assigned developer or held. Nine browser cases produced one original QA lease only with verified allowance and eligible advice. Ten measurement cases covered missing capacity, conditional advice and restoration. A completed measurement returned once to the original reviewer. |
+| S4 | 10 | 24.70 | Losing acknowledgments after keys 1, 2 or 6 retained accepted work. A reviewed omission on a fully published plan commissioned one amendment. Replaying after two receipts preserved the guide and its proof and refused the conflicting writer. |
+| R4 | 2 | 0.25 | Denial prevented reading the source. Replacement reviewers kept the prior observation, completed the two missing checks and revisited only the changed claim. |
+| C4 | 8 | 7.09 | Both teams followed the translated return once. Cancellation, changed owner and stale approval prevented release. |
+| X4 | 12 | 24.48 | Both teams respected pause, revocation, changed publication and cancellation on either side of claim and after measurement. The late stop retained one measurement and cancelled review. |
+| A4 | 30 | 30.88 | Nine renewal cases on each database distinguished one sandbox commitment from an unresolved hold. Twelve gateway cases accepted two valid replies and withheld ten uncertain or failed effects without resubmission. |
+| O4 | 4 | 12.63 | Two delayed wakes and a lost completion response retained two periods and two reports through the second reconciliation. Both worker read paths agreed. |
+| P4 | 2 | 11.70 | Both SDK paths and the reconnecting component agreed on the original card. Redelivering the manager decision left one event, one request and one completion. |
+
+## Glimmer 1.5 observations
+
+For each report stem use the local `.trx` and corresponding `-capture` directory where available.
+The live tests used synthetic inputs. They did not send company records or contact a supplier.
+Timings cover the named tests, including any scripted portions.
+
+| Report and case | Seconds | Live judgment and resulting action | Scripted boundary |
+|---|---:|---|---|
+| `captured` G4 | 42.85 | Two coordination calls, one specialist investigation and one QA report. The recovered check measured a loss and visible counter in Chromium. | Direction, test site, tool choices and probe. No separate audit request. |
+| `captured` A4 | 6.74 | Game QA accepted a correlated receipt. Software QA disputed the unsupported renewal and the record identified the operator. | Provider ledger, missing response and operator. |
+| `decision-check` G4 | 11.25 | Producer chose repair under an integration hold and stopped under a work pause. See test output for the two replies. | Consultation, direction and developer. |
+| `interaction-both` G4 | 12.86 and 14.71 | Producer and specialist reached one lease with a run available. Missing allowance elicited a prerequisite and zero leases. Three calls and two calls respectively. | Blocked report, direction and run inventory. |
+| `timing-live4` QA | 38.58 | QA selected the saved test and audited Chromium observations. One verdict survived replay. The earlier contradictory assessments in `timing-live2` are a regression fixture. | Synthetic site, plan, script and report. This does not verify wall kicks. |
+| `s4glimmer` S4 | 24.94 | Producer, technical director and engineer used seven calls. The first mapping omitted its evidence reference. Local validation led to one correction within budget and delivery of the missing work. | Prior proof and acknowledgment loss. |
+| `restoration-final` R4 | 2.60 and 2.50 | Game and software QA traded places. Each order used four judgments and disputed the changed June count once. | Access loss and restoration. |
+| `restoration-final` C4 | 12.44 | Technical director, Producer and software developer used three planning and six delivery calls for one revision. The separate editions control passed in 12.66 seconds. | Prior review and translated return. |
+
+O4, P4 and X4 checked deterministic guarantees. Their fixtures simulated monthly reporting,
+device reconnect and stop ordering. No Qwen comparison was attempted.
+
+## Before advancing
+
+* Preserve #44's existing decision, assignment and run accounting. Establish permitted capacity
+  through the responsible owner. Require independent evidence of both kicks in one normal session
+  on the original integrated candidate. Reconcile reminders through their owners.
+* Verify the [desktop incident](../../run-reviews/glimmer-studios-neon-breakout-49eacb28-2026-12-31.md)
+  independently on that machine. Check Office recovery, #8 pickup and the reconnecting UI.
+* Repeat the [adoption procedure](orchestration-adoption.md) against an authorized isolated
+  clone. Keep the synthetic restore result separate from deployment evidence. For a deployed
+  provider without reliable operation lookup retain the operator hold and never repeat the write.
+* Obtain independent review of the original work, substitution coverage and deployment evidence.
+  Keep the deferred paired-model comparison separate from Glimmer development results.

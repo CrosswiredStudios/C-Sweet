@@ -21,7 +21,7 @@ Do not interrupt active tests or restart Debug. I launch Debug from Visual Studi
 #32–37 completed. Preserve the submitted #34 assembly, exact 7/7 review and delivered plan.
 Do not replay them. In sprint 5, #39 and #41 completed. The user-approved idle update to
 Producer 6.50.5 enabled automatic #42 recovery. Victor approved the combined candidate and
-Rohan passed 6d020660. At 07:40 UTC #44 was held after independent QA on d1da8268.
+Rohan passed 6d020660. At 08:20 UTC #44 was held after independent QA on d1da8268.
 Read the January 2 wall-kick review and the current decision before diagnosing this gap.
 Management requires both kicks in one normal journey. Keep #45 and #47 gated on actual
 prerequisites. Preserve the #44 personal card and management review, and the three older
@@ -90,7 +90,8 @@ Keep those pins out of the Glimmer baseline.
 
 ## Remaining qualification
 
-Use the [tracker](orchestration-tracker.md) for each build and case. Record the observed effect, worker
+Start with the [January 2 review](orchestration-phase-4-review.md) and the
+[tracker](orchestration-tracker.md) for each build and case. Record the observed effect, worker
 lease, independent verdict, elapsed time, recovery attempts and any intervention. Retain negative and
 failed results. Keep the original Prism Break and unfamiliar-business cases. The Glimmer-first MVP
 does not waive the eventual Qwen 4 and Muse Glimmer 1.5 comparison on identical frozen inputs and

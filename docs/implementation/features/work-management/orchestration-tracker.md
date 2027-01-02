@@ -6,11 +6,22 @@
 and [run review](../../run-reviews/glimmer-games-glimmer-blocks-d712e838-2027-01-01.md#verified-recovery-on-omnibook-january-2-utc).
 Glimmer Blocks #32–37 completed. The original #34 consumed both accepted corrections and eight unchanged
 inputs once. Its independent 7/7 verdict and the delivered release are separate from the document's
-Submitted status. The next sprint completed #41 and #42. At 07:40 UTC #44 remained blocked on
+Submitted status. The next sprint completed #41 and #42. At 08:20 UTC #44 remained blocked on
 independent QA, with #45 and #47 pending. No Debug restart or stored-state edit. Keep Phase 5
 closed pending original-ticket recovery and independent qualification.
 
 ### January 2 · Recovery evidence
+
+The [Phase 4 review](orchestration-phase-4-review.md) identifies 94 deterministic cases
+across the eight groups, the live judgments and the remaining qualification work.
+[Headquarters #210](https://github.com/CrosswiredStudios/C-Sweet/pull/210) merged at `393e103f`.
+Its [harness](https://github.com/CrosswiredStudios/C-Sweet/actions/runs/53267641671) passed
+515 workflows, 61 ownership checks and 648 document checks.
+[#211](https://github.com/CrosswiredStudios/C-Sweet/pull/211) merged at `b723163b`.
+The [final harness](https://github.com/CrosswiredStudios/C-Sweet/actions/runs/53268766340)
+used Producer `0c269f1` and QA `ee1c97d`. It passed 515 workflows, 63 ownership checks
+and 648 document checks. Both runs skipped 14 workflows and 11 document checks.
+Local `pg-latest.trx` passed the same 63 ownership checks with zero skips.
 
 **OmniBook #44.** [The original stage and the unsupported personal task](../../run-reviews/glimmer-games-glimmer-blocks-d712e838-2027-01-01.md#wall-kick-verification-hold-january-2-utc)
 remain separate. QA 5.20.2 recorded 4/4 ordinary runs and lacked a combined wall-and-floor
