@@ -24,6 +24,7 @@ public sealed partial class ReviewVerificationJourneyTests(ITestOutputHelper out
     private bool live;
     private bool contradictoryAdvisory;
     private bool directSite;
+    private bool interruptCapture;
     private RefinementInferenceCapture? recoveredSource;
     private readonly Dictionary<string, string> smokeHashes = [];
 
@@ -381,6 +382,9 @@ public sealed partial class ReviewVerificationJourneyTests(ITestOutputHelper out
         if (restart) return RestartBrowser(run, ct);
         Assert.Equal(launches <= 2 ? VerificationSource : IntegratedSha, run.Commit);
         if (run.Script != null) Assert.Equal(Probe, run.Script);
+        if (interruptCapture && run.Commit == IntegratedSha && run.Script != null)
+            throw new QA.LocalQaBrowser.Interrupted("Capture deadline expired.",
+                new(run.RequestId, run.ScriptHash!, "capture", [new("one loss", true, Evidence, 0)]));
         if (directSite)
         {
             using var site = new ZipArchive(new MemoryStream(run.Build));

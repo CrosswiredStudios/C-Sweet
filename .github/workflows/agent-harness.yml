@@ -76,7 +76,7 @@ jobs:
       - name: Run the harness
         working-directory: csweet
         env:
-          TEST_FILTER: ${{ inputs.filter || 'FullyQualifiedName~FreshTeamSprintJourneyTests|FullyQualifiedName~PipelineWaitJourneyTests|FullyQualifiedName~PublicRefinementJourneyTests|FullyQualifiedName~P3_reuse_' }}
+          TEST_FILTER: ${{ inputs.filter || 'FullyQualifiedName~FreshTeamSprintJourneyTests|FullyQualifiedName~PipelineWaitJourneyTests|FullyQualifiedName~PublicRefinementJourneyTests|FullyQualifiedName~P3_reuse_|FullyQualifiedName~G4_interrupted_capture_' }}
         run: >
           dotnet test tests/CSweet.GameRoleWorkflow.Tests -m:1
           --filter "Category!=LiveModel&($TEST_FILTER)"
@@ -125,6 +125,7 @@ jobs:
               Assert-ExecutedCases game G4_decided_consultation_keeps_repository_work_on_its_assignment 7
               Assert-ExecutedCases game G4_browser_gap_keeps_the_original_QA_stage_and_run_allowance 9
               Assert-ExecutedCases game G4_authorized_card_retry_retains_one_blocked_outcome_and_one_QA_lease 2
+              Assert-ExecutedCases game G4_interrupted_capture_returns_one_report_to_the_decision_owner 1
           }
       - name: Stop the disposable database
         if: always() && env.HARNESS_DATABASE_ID != ''
