@@ -8,7 +8,9 @@
 > for the current architecture. Docker is still required for trusted development infrastructure;
 > it is no longer an untrusted-agent isolation mechanism.
 
-Last updated: 2026-12-20
+Last updated: 2026-12-31
+
+- [C-Sweet Operator](csweet-operator.md) — local observer access, workflow diagnosis, recovery and verification roadmap.
 
 ## Purpose
 
