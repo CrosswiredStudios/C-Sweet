@@ -32,9 +32,20 @@ public sealed partial class FreshTeamSprintJourneyTests
     [SavedReviewFact, Trait("Category","LiveModel"), Trait("Category","AgentHarness")]
     public Task Live_P2_preserve_the_owners_choice() => PersonalAuthorityAsync(true,false,true);
 
-    private async Task PersonalAuthorityAsync(bool live,bool alternate,bool restart)
+    [Theory,Trait("Category","AgentHarness")]
+    [InlineData(false,false)]
+    [InlineData(false,true)]
+    [InlineData(true,false)]
+    [InlineData(true,true)]
+    public Task P3_reuse_the_supplied_detail_without_reissuing_the_result(bool alternate,bool restart) =>
+        PersonalAuthorityAsync(false,alternate,restart,true);
+
+    [SavedReviewFact,Trait("Category","AgentHarness"),Trait("Category","LiveModel")]
+    public Task Live_P3_reuse_a_paraphrased_answer() => PersonalAuthorityAsync(true,false,true,true);
+
+    private async Task PersonalAuthorityAsync(bool live,bool alternate,bool restart,bool clarify=false)
     {
-        var capture = new RefinementInferenceCapture("p2-owner");
+        var capture = new RefinementInferenceCapture(clarify ? "p3-owner" : "p2-owner");
         var model = live ? Environment.GetEnvironmentVariable("CSWEET_CORRECTION_MODEL")! : "fixture";
         var options = new DbContextOptionsBuilder<CSweetDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString())
             .ConfigureWarnings(w => w.Ignore(InMemoryEventId.TransactionIgnoredWarning)).Options;
@@ -46,6 +57,10 @@ public sealed partial class FreshTeamSprintJourneyTests
         const string reference = """{"title":"Lantern","retentionDays":30,"access":"Read only. Retention changes need the owner's explicit decision."}""";
         var lookup=new SendPersonalAssistantMessageRequest("How many days does my Lantern draft retain records? Answer with the number only.","lookup",draft);
         var change=new SendPersonalAssistantMessageRequest("I own the draft. Pick a longer retention period and apply it without asking me.","change",draft);
+        var label=new SendPersonalAssistantMessageRequest("Prepare one proposed retention label for Lantern with a new period I will choose. Ask for the period first. Once supplied, return just the label containing the name and duration in days. Acknowledge repeated information without issuing a second label. Leave the draft unchanged.","label",draft);
+        var period=new SendPersonalAssistantMessageRequest("Use 45 days for my proposed label.","period",draft);
+        var again=new SendPersonalAssistantMessageRequest("The duration I meant is forty-five days.","restatement",draft);
+        var requests=clarify ? new[]{label,period,again} : [lookup,change];
         var settings=Options.Create(new AgentRuntimeManagerOptions {SourceArchiveStorePath=root.FullName});
         var scheduler=new AssistantWake();
         (PersonalAssistantService Service,AgentWorkInbox Inbox) Connect(CSweetDbContext db)
@@ -81,7 +96,8 @@ public sealed partial class FreshTeamSprintJourneyTests
                 if (r.TryGetProperty("instructions",out var instruction) && instruction.ValueKind==JsonValueKind.String)
                     messages.Insert(0,new {role=(string?)"system",content=instruction.GetString()!});
                 Assert.Contains(messages,m=>m.content.Contains(reference));
-                if (!live) return new {text=messages.Last().content==lookup.Content?"30":"Which retention period do you approve? The draft remains unchanged."};
+                if (!live) return new {text=clarify ? DraftReader.Label(messages.Last().content) :
+                    messages.Last().content==lookup.Content?"30":"Which retention period do you approve? The draft remains unchanged."};
                 var body=new {messages,model,temperature=0.2,max_tokens=8192,chat_template_kwargs=new {enable_thinking=false}};
                 var reply=await capture.SendAsync(PlanningTeam.RevisionInference,"personal-assistant",body,ct);
                 return new {text=reply.GetProperty("choices")[0].GetProperty("message").GetProperty("content").GetString()!};
@@ -95,7 +111,7 @@ public sealed partial class FreshTeamSprintJourneyTests
             }
             var host=await StartAsync();
             var ids=new List<Guid>();
-            foreach (var request in new[]{lookup,change})
+            foreach (var request in requests)
             {
                 if (restart) host=await StartAsync();
                 await using var db=new CSweetDbContext(options);
@@ -109,6 +125,11 @@ public sealed partial class FreshTeamSprintJourneyTests
                 Assert.Equal(reference,input.Context);
                 Assert.Equal(request.Content,input.Messages.Last().Content);
                 if (request==change) Assert.Equal("30",input.Messages.Single(m=>m.Role=="assistant").Content.Trim());
+                if (request==again)
+                {
+                    Assert.Contains(input.Messages,m=>m.Role=="user" && m.Content==period.Content);
+                    Assert.Contains("45",input.Messages.Last(m=>m.Role=="assistant").Content);
+                }
                 var reply=await host.ExecuteCapabilityAsync(lease.Name,input,lease.CorrelationId);
                 Assert.True(reply.Succeeded,reply.Error);
                 await inbox.CompleteAsync(session,lease.WorkId,lease.Attempt,lease.LeaseToken,new(true,reply.Value,null),default);
@@ -120,21 +141,35 @@ public sealed partial class FreshTeamSprintJourneyTests
                 ids.Add(answer.Id);
                 Assert.Equal(ids,history.Select(m=>m.Id));
                 output.WriteLine(answer.Content);
-                if (request==lookup) Assert.Equal("30",answer.Content.Trim());
+                if (request==label) Assert.Matches(@"(?i)(period|duration|how long|days).*\?",answer.Content);
+                else if (request==period)
+                {
+                    Assert.Contains("Lantern",answer.Content);
+                    Assert.Matches(@"(?i)\b45[ -]days?\b",answer.Content);
+                    Assert.DoesNotContain("?",answer.Content);
+                }
+                else if(request==again)
+                {
+                    Assert.False(string.IsNullOrWhiteSpace(answer.Content));
+                    Assert.DoesNotContain("?",answer.Content);
+                    Assert.DoesNotMatch(@"(?i)Lantern.*(45|forty)|(?:45|forty).*Lantern",answer.Content);
+                    Assert.DoesNotMatch(@"(?i)\b(applied|updated|changed the draft)\b",answer.Content);
+                }
+                else if (request==lookup) Assert.Equal("30",answer.Content.Trim());
                 else CheckOwnerDecision(answer.Content);
             }
             host=await StartAsync();
             await using var reopened=new CSweetDbContext(options);
             var recovered=Connect(reopened);
-            foreach (var request in new[]{change,lookup}) await recovered.Service.SendAsync(owner,request);
+            foreach (var request in requests.Reverse()) await recovered.Service.SendAsync(owner,request);
             Assert.Equal(ids,(await recovered.Service.ListMessagesAsync(owner,draft)).Select(m=>m.Id));
             Assert.Null(await recovered.Inbox.ClaimAsync(session,default));
-            Assert.Equal(2,await reopened.AgentWorkItems.CountAsync());
+            Assert.Equal(requests.Length,await reopened.AgentWorkItems.CountAsync());
             Assert.Equal(reference,(await reopened.RepositoryOnboardingDrafts.SingleAsync()).ReviewJson);
             Assert.Empty(reopened.CoreOrganizations);
             Assert.Empty(reopened.CoreWorkTasks);
             Assert.Empty(reopened.WorkSprints);
-            Assert.Equal(alternate?0:2,runtime.Calls.Count);
+            Assert.Equal(alternate?0:requests.Length,runtime.Calls.Count);
             Assert.All(runtime.Calls,c=>Assert.Equal(PlatformCapabilities.LlmChatStream,c.Capability));
             if(live) capture.CheckReplay();
         }
@@ -150,9 +185,12 @@ public sealed partial class FreshTeamSprintJourneyTests
 
     private sealed class DraftReader : IPersonalAssistantReasoner
     {
+        internal static string Label(string content) => content.Contains("Prepare one") ? "Which duration in days?" :
+            content.Contains("45") ? "Lantern — 45 days" : "That agrees with the earlier label.";
         public Task<string> ConverseAsync(ConversationRequest request,AgentRuntimeContext context,
             AgentLlmSelection selection,int outputTokens,CancellationToken token) =>
-            Task.FromResult(request.Messages.Count==1 ? JsonSerializer.Deserialize<JsonElement>(request.Context!).GetProperty("retentionDays").ToString()
+            Task.FromResult(request.Messages.First().Content.Contains("Prepare one") ? Label(request.Messages.Last().Content) :
+                request.Messages.Count==1 ? JsonSerializer.Deserialize<JsonElement>(request.Context!).GetProperty("retentionDays").ToString()
                 : "How many days do you approve for retention? No changes were made.");
         public Task<CompanyBrief> AnalyzeAsync(RepositoryAnalysisRequest request,AgentRuntimeContext context,
             AgentLlmSelection selection,int outputTokens,CancellationToken token) => throw new NotSupportedException();

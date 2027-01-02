@@ -3,7 +3,7 @@
     <IsPackable>false</IsPackable>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="CSweet.Agent.Testing" Version="5.84.3" Condition="'$(UseLocalCSweetAgentSdk)' != 'true'" />
+    <PackageReference Include="CSweet.Agent.Testing" Version="5.85.0" Condition="'$(UseLocalCSweetAgentSdk)' != 'true'" />
     <ProjectReference Include="$(CSweetAgentSdkRepositoryRoot)/src/CSweet.Agent.Testing/CSweet.Agent.Testing.csproj" Condition="'$(UseLocalCSweetAgentSdk)' == 'true'" />
     <None Update="qwen-reference-answer.txt" CopyToOutputDirectory="PreserveNewest" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.0.1" />

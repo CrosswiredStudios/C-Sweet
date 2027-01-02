@@ -84,6 +84,7 @@
     <None Include="../../src/CSweet.Api/first-party-agents.json" Link="Fixtures/first-party-agents.json" CopyToOutputDirectory="PreserveNewest" />
     <ProjectReference Include="$(CSweetSourceRepositoriesRoot)/CSweet.Agent.UiUxAccessibilityDesigner.VideoGame/src/CSweet.Agent.UiUxAccessibilityDesigner.VideoGame/CSweet.Agent.UiUxAccessibilityDesigner.VideoGame.csproj" Aliases="Accessibility" />
     <ProjectReference Include="$(CSweetGameQARepositoryRoot)/src/CSweet.Agent.QA.VideoGame/CSweet.Agent.QA.VideoGame.csproj" Aliases="Quality" />
+    <ProjectReference Include="$(CSweetSourceRepositoriesRoot)/CSweet.Agent.SoftwareQA/src/CSweet.Agents.SoftwareQA/CSweet.Agents.SoftwareQA.csproj" Aliases="SoftwareQuality" />
     <ProjectReference Include="$(CSweetSourceRepositoriesRoot)/CSweet.Agent.Engineer.VideoGame/src/CSweet.Agent.Engineer.VideoGame/CSweet.Agent.Engineer.VideoGame.csproj" Aliases="Engineer" />
     <ProjectReference Include="$(CSweetSourceRepositoriesRoot)/CSweet.Agent.Engineer.VideoGame/tests/CSweet.Agent.Engineer.VideoGame.Tests/CSweet.Agent.Engineer.VideoGame.Tests.csproj" Aliases="EngineerTests" />
     <ProjectReference Include="$(CSweetSourceRepositoriesRoot)/CSweet.Agent.SoftwareDeveloper/src/CSweet.Agents.SoftwareDeveloper/CSweet.Agents.SoftwareDeveloper.csproj" Aliases="Developer" />
