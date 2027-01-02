@@ -106,7 +106,7 @@ jobs:
           Assert-ExecutedCases ownership A4_renewal_reconciles_exact_provider_commit_or_holds 9
           Assert-ExecutedCases ownership A4_manifest_gateway_never_confirms_an_error_or_resubmits_an_uncertain_write 12
           Assert-ExecutedCases ownership Silent_inference_recovers_retained_work_once_after_restart 3
-          Assert-ExecutedCases ownership O4_missed_period 2
+          Assert-ExecutedCases ownership O4_missed_period 4
           Assert-ExecutedCases ownership P4_remote_resolution 2
           Assert-ExecutedCases ownership Relational_dispatch_commits 2
           Assert-ExecutedCases ownership Accepted_corrections_bind 8
@@ -116,9 +116,11 @@ jobs:
               Assert-ExecutedCases game C4_return_uses_the_current_review 8
               Assert-ExecutedCases game R4_offline_access_restoration 2
               Assert-ExecutedCases game S4_lost_group_acknowledgment 6
+              Assert-ExecutedCases game S4_review_after_full_publication_preserves_the_guide 4
               Assert-ExecutedCases game X4_stop_and_restoration 12
               Assert-ExecutedCases game G4_restored_worker_returns_one_measurement_to_the_original_review 2
               Assert-ExecutedCases game G4_decided_consultation_keeps_repository_work_on_its_assignment 7
+              Assert-ExecutedCases game G4_browser_gap_keeps_the_original_QA_stage_and_run_allowance 9
           }
       - name: Stop the disposable database
         if: always() && env.HARNESS_DATABASE_ID != ''
