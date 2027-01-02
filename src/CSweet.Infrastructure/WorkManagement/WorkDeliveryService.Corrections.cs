@@ -180,6 +180,9 @@ public sealed partial class WorkDeliveryService
         plan.CorrectionsJson = Encode(corrections); plan.Revision++; plan.UpdatedAt = clock.GetUtcNow();
         Receipt(plan, actorId, request.IdempotencyKey, "correction", request); Queue(plan, "correction.changed");
         await SaveDeliveryAsync(ct); if (tx is not null) await tx.CommitAsync(ct);
+        // Wake pending consumers only after the durable correction is visible. A missed
+        // hint is covered by the normal bounded sprint scan, with the same authority checks.
+        if (status == "Completed") WorkItemDiscussion.SignalOrchestration();
         return Response(plan);
     }
 }

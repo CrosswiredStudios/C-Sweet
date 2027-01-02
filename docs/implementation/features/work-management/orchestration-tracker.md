@@ -1898,6 +1898,36 @@ and the earlier `mvp9/Observe-Planning.ps1`.
   and two-item cycle. All six returned the same broad message. The cycle
   tripped the earlier-index rule. Combined incremental validation is unproven.
 
+## January 1 · Omnibook #32
+
+The user reported a downstream document failure before the art worker
+received an assignment. The original plan status on that machine has not
+been observed. This is an additional [R3/O3 control](orchestration-extensibility-tests.md#omnibook-32--r3-and-o3).
+The synthetic tests do not establish recovery on the Omnibook.
+
+`WorkArtifactRepositoryInput.RequireDocumentAuthorityAsync` is shared
+between sprint preflight and the current platform read at dispatch.
+`RetainedDocumentAuthority` checks the original rejected candidate, resolved
+findings and completed correction links through an exact accepted successor.
+The original plan remains stopped. No grant, execution or receipt is
+created by the check. A committed correction signals the existing worker.
+The normal sprint scan recovers missed hints and pre-upgrade holds.
+
+The first fixture lacked the executor grant and its reader returned a
+payload without the assigned attempt identity. After fixing both controls,
+`Playthrough_report_keeps_prior_Story_evidence_and_leases_once_after_restart`
+failed 3 of 25 cases on the original code. Each stopped at the active
+plan predicate. The final scripted AgentHarness run passed 34 of 34
+including two successive corrections. Preflight matched pickup. Each
+retained case had one dispatch and one claimed attempt after repeated
+pulses and fresh readers. The probe reads the evidence and issues no
+publication. No model judgment changed. Broader regression results
+were 52 repository inputs, 22 dependency documents, 35 quality and 194
+dispatch recovery, 303 total. Run `dotnet test tests/CSweet.UnitTests`
+with filter `FullyQualifiedName~ArtifactRepositoryInputTests|FullyQualifiedName~WorkDependencyDocumentTests|FullyQualifiedName~WorkDependencyQualityTests|FullyQualifiedName~WorkDispatchRecoveryTests`.
+The before and after files are `issue32-controlled.trx` and
+`issue32-exact.trx` under `D:/CSweet-TestCache/01a2c867/phase3/operator`.
+
 ## Next action
 
 Extend `CorrectionRevisionJourneyTests` and `PublicRefinementJourneyTests`

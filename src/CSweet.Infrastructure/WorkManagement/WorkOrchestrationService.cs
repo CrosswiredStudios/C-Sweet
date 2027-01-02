@@ -710,10 +710,12 @@ public sealed partial class WorkOrchestrationService(
                 if (declared.Except(dependencies.Where(d => d.WorkItemId == item.Id).Select(d => d.DependsOnWorkItemId)).Any() ||
                     planning is { DependencyItemIds: null } || delivery is { DependencyItemIds: null })
                     errors.Add(new("item.dependency_binding", "The published dependency graph omits a planned or delivery input. Reconcile the ticket before starting.", item.Id));
-                await WorkOrchestrator.ReadPrerequisitesAsync(db, board, planning, completedInputs,
+                var evidence = await WorkOrchestrator.ReadPrerequisitesAsync(db, board, planning, completedInputs,
                     (delivery?.DeliveryKind ?? planning?.DeliveryKind) == "Artifact", cancellationToken);
+                if (delivery is { DeliveryKind: "Artifact", DeliveryPlanId: not null })
+                    await WorkArtifactRepositoryInput.PreflightDocumentsAsync(db, item, delivery, completedInputs, evidence, cancellationToken);
             }
-            catch (Exception error) when (error is InvalidOperationException or JsonException or ArgumentException)
+            catch (Exception error) when (error is InvalidOperationException or JsonException or ArgumentException or UnauthorizedAccessException)
             {
                 errors.Add(new("item.prerequisite_evidence", error is InvalidOperationException ? error.Message :
                     "Check the planning and prerequisite records.", item.Id));
