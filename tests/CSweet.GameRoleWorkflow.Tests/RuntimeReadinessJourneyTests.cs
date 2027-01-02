@@ -16,7 +16,7 @@ namespace CSweet.GameRoleWorkflow.Tests;
 public sealed partial class FreshTeamSprintJourneyTests
 {
     // Mount only the packaged runner in the same offline Office image as RunCheckoutAsync.
-    private static async Task<bool> ObserveBrowserAsync(CancellationToken ct)
+    private static Task<bool> ObserveBrowserAsync(CancellationToken ct)
     {
         var start = new ProcessStartInfo("docker") { UseShellExecute = false, CreateNoWindow = true,
             RedirectStandardOutput = true, RedirectStandardError = true };
@@ -26,6 +26,22 @@ public sealed partial class FreshTeamSprintJourneyTests
             "--env", "NODE_PATH=/opt/browser/node_modules", "--entrypoint", "timeout",
             "csweet/ticket-replay-qa:office-24.15.0", "14", "node", "/input/qa-loopback-check.cjs" })
             start.ArgumentList.Add(arg);
+        return RunProbeAsync(start, ct);
+    }
+
+    // For the synthetic source recovery journey only. This tests browser connectivity on
+    // the test host, without loading any checkout or qualifying an Office image.
+    private static Task<bool> ObserveLocalBrowserAsync(CancellationToken ct)
+    {
+        var start = new ProcessStartInfo("node") { UseShellExecute = false, CreateNoWindow = true,
+            RedirectStandardOutput = true, RedirectStandardError = true };
+        start.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "RetainedRunner", "qa-loopback-check.cjs"));
+        start.ArgumentList.Add(Environment.GetEnvironmentVariable("CSWEET_G4_BROWSER")!);
+        return RunProbeAsync(start, ct);
+    }
+
+    private static async Task<bool> RunProbeAsync(ProcessStartInfo start, CancellationToken ct)
+    {
         using var process = Process.Start(start)!;
         var stdout = process.StandardOutput.ReadToEndAsync(ct);
         var stderr = process.StandardError.ReadToEndAsync(ct);
@@ -36,7 +52,7 @@ public sealed partial class FreshTeamSprintJourneyTests
 
     internal sealed partial class PlanningTeam
     {
-        public async Task<AgentRuntimeInstance> ActivateBrowserAsync(bool live, bool expected)
+        public async Task<AgentRuntimeInstance> ActivateBrowserAsync(bool live, bool expected, bool sourceRecovery = false)
         {
             var id = platform.Quality.AgentInstallationId;
             var worker = new AgentRuntimeInstance { Id = Guid.NewGuid(), TickId = Guid.NewGuid(),
@@ -65,7 +81,9 @@ public sealed partial class FreshTeamSprintJourneyTests
                 PlatformCapabilities.AgentOperatingStateRead, (r, ct) => Invoke<AgentOperatingStateReadResponse>(PlatformCapabilities.AgentOperatingStateRead, r, ct));
             runtime.RegisterCapability<AgentOperatingStateWriteRequest, AgentOperatingStateResponse>(
                 PlatformCapabilities.AgentOperatingStateWrite, (r, ct) => Invoke<AgentOperatingStateResponse>(PlatformCapabilities.AgentOperatingStateWrite, r, ct));
-            var qa = new Q.SpecialistAgent { CheckBrowserRoute = live ? ObserveBrowserAsync : _ => Task.FromResult(expected) };
+            var qa = new Q.SpecialistAgent { CheckBrowserRoute = !live ? _ => Task.FromResult(expected) :
+                sourceRecovery && !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("CSWEET_G4_BROWSER"))
+                    ? ObserveLocalBrowserAsync : ObserveBrowserAsync };
             var host = new AgentTestHost(qa, runtime, businessId: platform.Organization.ToString(), installationId: id.ToString());
             await host.ActivateAsync(new(AgentActivationReason.OnDemand, worker.Id.ToString(), worker.TickId.ToString(), DateTimeOffset.UtcNow));
             var members = platform.Roster.Members.ToList();

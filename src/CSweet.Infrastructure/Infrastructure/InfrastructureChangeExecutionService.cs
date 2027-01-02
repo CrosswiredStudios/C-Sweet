@@ -42,6 +42,9 @@ public sealed class InfrastructureChangeExecutionService(
         var hash = Convert.ToHexString(SHA256.HashData(canonical)).ToLowerInvariant();
         if (!FixedEquals(hash, envelope.PayloadHash))
             throw new InvalidOperationException("The approved infrastructure payload hash does not match its operations.");
+        if (envelope.Change.Operations.Any(x => string.IsNullOrWhiteSpace(x.IdempotencyKey)) ||
+            envelope.Change.Operations.Select(x => x.IdempotencyKey).Distinct(StringComparer.Ordinal).Count() != envelope.Change.Operations.Count)
+            throw new InvalidOperationException("Each approved operation needs a distinct identity.");
 
         if (proposal.RiskClass == "FiscalWrite")
         {
@@ -53,6 +56,12 @@ public sealed class InfrastructureChangeExecutionService(
         foreach (var operation in envelope.Change.Operations)
         {
             var externalKey = $"{proposal.Id:N}:{Hash(operation.IdempotencyKey)}";
+            var provider = operation.Capability == InfrastructureCapabilityNames.FileTransfer ? null :
+                gateway as IInfrastructureOperationReceipts;
+            var identity = new ProviderOperation(proposal.OrganizationId, proposal.AgentInstallationId,
+                proposal.Id, hash, operation.Capability, externalKey);
+            if (provider != null && proposal.Status != ProposalStatus.Approved)
+                throw new InvalidOperationException("The provider operation no longer has approval.");
             var record = await db.PluginOperationalStates.SingleOrDefaultAsync(x =>
                 x.OrganizationId == proposal.OrganizationId && x.AgentInstallationId == proposal.AgentInstallationId &&
                 x.Kind == "infrastructure-operation-receipt" && x.ExternalKey == externalKey, cancellationToken);
@@ -60,9 +69,37 @@ public sealed class InfrastructureChangeExecutionService(
             {
                 var stored = JsonSerializer.Deserialize<InfrastructureOperationReceipt>(record.PayloadJson, JsonOptions)
                     ?? throw new InvalidOperationException("The existing infrastructure receipt is invalid.");
-                if (stored.Status == "Succeeded") { receipts.Add(stored); continue; }
-                throw new InvalidOperationException(
-                    "A previous provider attempt has an ambiguous result. Reconcile provider state before retrying.");
+                if (stored.ChangeSetId != proposal.Id || stored.Capability != operation.Capability ||
+                    stored.CorrelationId != externalKey)
+                    throw new InvalidOperationException("The retained receipt belongs to a different operation.");
+                if (stored.Status == "Succeeded")
+                {
+                    using var payload = JsonDocument.Parse(record.PayloadJson);
+                    if (payload.RootElement.TryGetProperty("providerOperation", out var bound) &&
+                        bound.Deserialize<ProviderOperation>(JsonOptions) != identity)
+                        throw Hold(identity);
+                    receipts.Add(stored);
+                    continue;
+                }
+                // Never submit from this branch. Older writes without a provider binding stay on hold.
+                if (provider == null || stored.Status is not ("Started" or "ReconciliationRequired") ||
+                    stored.SanitizedResult.ValueKind != JsonValueKind.Object ||
+                    !stored.SanitizedResult.TryGetProperty("operation", out var original) ||
+                    original.Deserialize<ProviderOperation>(JsonOptions) != identity)
+                    throw Hold(identity);
+                JsonElement confirmed;
+                try
+                {
+                    confirmed = RequireCommit(identity, await provider.FindCommittedAsync(identity, cancellationToken));
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    if (stored.Status == "Started")
+                        await RecordHoldAsync(record, identity, stored.StartedAt, ex, cancellationToken);
+                    throw Hold(identity);
+                }
+                receipts.Add(await CompleteAsync(record, identity, stored.StartedAt, confirmed, true, cancellationToken));
+                continue;
             }
 
             var started = DateTimeOffset.UtcNow;
@@ -71,21 +108,23 @@ public sealed class InfrastructureChangeExecutionService(
                 (envelope.Change.ExpiresAt <= started || !await db.BudgetReservations.AnyAsync(x => x.Id == proposal.Id &&
                     x.OrganizationId == proposal.OrganizationId && x.Status == BudgetReservationStatus.Active && x.CreatedAt >= monthStart, cancellationToken)))
                 throw new InvalidOperationException("This purchase authorization is no longer active. Request a new quote.");
+            var receiptId = Guid.NewGuid();
             record = new PluginOperationalState
             {
-                Id = Guid.NewGuid(), OrganizationId = proposal.OrganizationId,
+                Id = receiptId, OrganizationId = proposal.OrganizationId,
                 AgentInstallationId = proposal.AgentInstallationId, Kind = "infrastructure-operation-receipt",
                 ExternalKey = externalKey, Revision = 1, CreatedAt = started, UpdatedAt = started,
                 PayloadJson = JsonSerializer.Serialize(new InfrastructureOperationReceipt(
-                    Guid.NewGuid(), proposal.Id, operation.Capability, "Started",
-                    JsonSerializer.SerializeToElement(new { }), null, null, externalKey, started, started), JsonOptions)
+                    receiptId, proposal.Id, operation.Capability, "Started",
+                    JsonSerializer.SerializeToElement(new { operation = provider == null ? null : identity }, JsonOptions),
+                    null, null, externalKey, started, started), JsonOptions)
             };
             db.PluginOperationalStates.Add(record);
             await db.SaveChangesAsync(cancellationToken);
 
+            JsonElement result;
             try
             {
-                JsonElement result;
                 if (operation.Capability == InfrastructureCapabilityNames.FileTransfer)
                 {
                     var transfer = operation.Input.Deserialize<InfrastructureFileTransferRequest>(JsonOptions)
@@ -93,44 +132,77 @@ public sealed class InfrastructureChangeExecutionService(
                     result = JsonSerializer.SerializeToElement(await gateway.TransferAsync(
                         proposal.OrganizationId, proposal.AgentInstallationId, transfer, cancellationToken), JsonOptions);
                 }
+                else if (provider != null)
+                {
+                    result = RequireCommit(identity, await provider.SubmitApprovedAsync(identity, operation.Input, cancellationToken));
+                }
                 else
                 {
                     result = await gateway.InvokeApprovedAsync(proposal.OrganizationId,
                         proposal.AgentInstallationId, operation.Capability, operation.Input, cancellationToken);
                 }
-                var completed = DateTimeOffset.UtcNow;
-                var receipt = new InfrastructureOperationReceipt(record.Id, proposal.Id, operation.Capability,
-                    "Succeeded", result, null, Hash(result.GetRawText()), externalKey, started, completed);
-                record.PayloadJson = JsonSerializer.Serialize(receipt, JsonOptions);
-                record.Revision++;
-                record.UpdatedAt = completed;
-                await db.SaveChangesAsync(cancellationToken);
-                await audit.WriteAsync("infrastructure.operation.succeeded", nameof(ActionProposal), proposal.Id,
-                    $"Executed approved infrastructure capability {operation.Capability}.",
-                    JsonSerializer.Serialize(new { proposal.OrganizationId, proposal.AgentInstallationId,
-                        proposalId = proposal.Id, operation.Capability, receipt.CorrelationId }), cancellationToken);
-                receipts.Add(receipt);
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
             {
-                var failed = new InfrastructureOperationReceipt(record.Id, proposal.Id, operation.Capability,
-                    "ReconciliationRequired", JsonSerializer.SerializeToElement(new
-                    {
-                        error = "provider_result_ambiguous",
-                        message = "The provider result must be reconciled before retry."
-                    }), null, null, externalKey, started, DateTimeOffset.UtcNow);
-                record.PayloadJson = JsonSerializer.Serialize(failed, JsonOptions);
-                record.Revision++;
-                record.UpdatedAt = failed.CompletedAt;
-                await db.SaveChangesAsync(cancellationToken);
-                await audit.WriteAsync("infrastructure.operation.reconciliation-required", nameof(ActionProposal), proposal.Id,
-                    "An approved infrastructure operation requires state reconciliation.",
-                    JsonSerializer.Serialize(new { proposal.OrganizationId, proposal.AgentInstallationId,
-                        proposalId = proposal.Id, operation.Capability, errorType = exception.GetType().Name }), cancellationToken);
-                throw new InvalidOperationException("The provider result is ambiguous. Reconcile state before retrying.");
+                await RecordHoldAsync(record, identity, started, exception, cancellationToken);
+                throw Hold(identity);
             }
+            // An audit or response failure after the save must never demote a committed receipt.
+            receipts.Add(await CompleteAsync(record, identity, started, result, false, cancellationToken));
         }
         return receipts;
+    }
+
+    private async Task RecordHoldAsync(PluginOperationalState record, ProviderOperation identity,
+        DateTimeOffset started, Exception exception, CancellationToken token)
+    {
+        var failed = new InfrastructureOperationReceipt(record.Id, identity.ProposalId, identity.Capability,
+            "ReconciliationRequired", JsonSerializer.SerializeToElement(new
+            {
+                error = "provider_result_ambiguous",
+                operation = identity.Capability != InfrastructureCapabilityNames.FileTransfer &&
+                    gateway is IInfrastructureOperationReceipts ? identity : null,
+                responsibleInstallationId = identity.InstallationId,
+                message = "Check the provider receipt for this operation. Do not resubmit."
+            }, JsonOptions), null, null, identity.CorrelationId, started, DateTimeOffset.UtcNow);
+        record.PayloadJson = JsonSerializer.Serialize(failed, JsonOptions);
+        record.Revision++;
+        record.UpdatedAt = failed.CompletedAt;
+        await db.SaveChangesAsync(token);
+        await audit.WriteAsync("infrastructure.operation.reconciliation-required", nameof(ActionProposal), identity.ProposalId,
+            "An approved infrastructure operation requires state reconciliation.",
+            JsonSerializer.Serialize(new { identity.OrganizationId, AgentInstallationId = identity.InstallationId,
+                proposalId = identity.ProposalId, identity.Capability, identity.CorrelationId, errorType = exception.GetType().Name }), token);
+    }
+
+    private static InvalidOperationException Hold(ProviderOperation operation) =>
+        new($"Provider result uncertain. Installation {operation.InstallationId:D} must reconcile operation {operation.CorrelationId}. Do not resubmit.");
+
+    private static JsonElement RequireCommit(ProviderOperation operation, ProviderCommit? proof)
+    {
+        if (proof?.Operation != operation || string.IsNullOrWhiteSpace(proof.ReceiptId) ||
+            proof.SanitizedResult.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null)
+            throw Hold(operation);
+        return JsonSerializer.SerializeToElement(proof, JsonOptions);
+    }
+
+    private async Task<InfrastructureOperationReceipt> CompleteAsync(PluginOperationalState record, ProviderOperation identity,
+        DateTimeOffset started, JsonElement result, bool reconciled, CancellationToken token)
+    {
+        var completed = DateTimeOffset.UtcNow;
+        var receipt = new InfrastructureOperationReceipt(record.Id, identity.ProposalId, identity.Capability,
+            "Succeeded", result, null, Hash(result.GetRawText()), identity.CorrelationId, started, completed);
+        var payload = JsonSerializer.SerializeToNode(receipt, JsonOptions)!;
+        payload["providerOperation"] = JsonSerializer.SerializeToNode(identity, JsonOptions);
+        record.PayloadJson = payload.ToJsonString(JsonOptions);
+        record.Revision++;
+        record.UpdatedAt = completed;
+        await db.SaveChangesAsync(token);
+        await audit.WriteAsync("infrastructure.operation.succeeded", nameof(ActionProposal), identity.ProposalId,
+            $"Confirmed approved infrastructure capability {identity.Capability}.",
+            JsonSerializer.Serialize(new { identity.OrganizationId, AgentInstallationId = identity.InstallationId,
+                proposalId = identity.ProposalId, identity.Capability, receipt.CorrelationId, reconciled }), token);
+        return receipt;
     }
 
     private static string Hash(string value) =>

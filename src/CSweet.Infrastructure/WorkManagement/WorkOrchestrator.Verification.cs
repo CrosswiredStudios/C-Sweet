@@ -3,6 +3,7 @@ using CSweet.Domain.Core;
 using CSweet.Domain.Setup;
 using CSweet.Domain.WorkManagement;
 using CSweet.Infrastructure.Setup;
+using CSweet.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using V = CSweet.WorkManagement.Contracts.ReviewVerification;
@@ -14,7 +15,8 @@ public sealed partial class WorkOrchestrator
 {
     // A measurement uses the quality assignment's limits and authority, but has a separate
     // durable identity. It can never satisfy quality, merge, or change an accepted finding.
-    internal static string PolicyKey(WorkStageExecution stage) => stage.StageKey == V.Stage ? "quality" : stage.StageKey;
+    public static string PolicyKey(string stageKey) => stageKey == V.Stage ? "quality" : stageKey;
+    internal static string PolicyKey(WorkStageExecution stage) => PolicyKey(stage.StageKey);
 
     // Older inboxes looked up the synthetic key as a policy stage while settling an expired
     // lease. Replay only that uncommitted acceptance, under the item lock and the normal budget.
@@ -280,7 +282,7 @@ public sealed partial class WorkOrchestrator
                 var request = new V(review.Id, outcome.AttemptId, publication.Id, publication.RepositoryId,
                     output.SourceCommitSha, output.TargetCommitSha, q.CriterionNumber, q.Reason, q.Check);
                 var binding = new PendingMeasurement(request, prior.PlanningRevision, prior.AssignmentRevision, prior.ScopeRevision);
-                if (!await MeasurementCurrentAsync(run, item, verifier, binding, ct)) continue;
+                if (!await MeasurementCurrentAsync(db, run, item, verifier, binding, ct)) continue;
                 var check = WorkOrchestrationService.CreateStageExecution(item, quality, [new WorkItemStageAssignment
                 {
                     StageKey = "quality", AgentInstallationId = verifier, OrganizationUserId = worker.OrganizationUserId,
@@ -303,7 +305,7 @@ public sealed partial class WorkOrchestrator
         }
     }
 
-    private async Task<bool> MeasurementCurrentAsync(WorkSprintExecution run, WorkItemExecution item,
+    private static async Task<bool> MeasurementCurrentAsync(CSweetDbContext db, WorkSprintExecution run, WorkItemExecution item,
         Guid verifier, PendingMeasurement binding, CancellationToken ct)
     {
         var ticket = item.WorkItem!;
@@ -329,7 +331,11 @@ public sealed partial class WorkOrchestrator
                 p.DisabledAt == null && db.WorkBoards.Any(b => b.Id == run.BoardId && b.TeamId == p.TeamId), ct);
     }
 
-    private async Task<V?> MeasurementAsync(WorkSprintExecution run, WorkStageExecution stage, CancellationToken ct)
+    private Task<V?> MeasurementAsync(WorkSprintExecution run, WorkStageExecution stage, CancellationToken ct) =>
+        ReadMeasurementAsync(db, run, stage, ct, logger);
+
+    internal static async Task<V?> ReadMeasurementAsync(CSweetDbContext db, WorkSprintExecution run,
+        WorkStageExecution stage, CancellationToken ct, ILogger? log = null)
     {
         var json = await db.WorkOrchestrationEvents.AsNoTracking().Where(e => e.StageExecutionId == stage.Id &&
             e.SprintExecutionId == run.Id && e.EventType == "review.verification.requested").Select(e => e.DataJson).SingleOrDefaultAsync(ct);
@@ -337,12 +343,12 @@ public sealed partial class WorkOrchestrator
         try
         {
             var binding = JsonSerializer.Deserialize<PendingMeasurement>(json, JsonOptions);
-            return binding?.Request != null && await MeasurementCurrentAsync(run, stage.ItemExecution!, verifier, binding, ct)
+            return binding?.Request != null && await MeasurementCurrentAsync(db, run, stage.ItemExecution!, verifier, binding, ct)
                 ? binding.Request : null;
         }
         catch (Exception error) when (error is JsonException or InvalidOperationException or UnauthorizedAccessException or ArgumentException)
         {
-            logger.LogWarning(error, "Cannot renew review verification authority on stage {StageId}", stage.Id);
+            log?.LogWarning(error, "Cannot renew review verification authority on stage {StageId}", stage.Id);
             return null;
         }
     }

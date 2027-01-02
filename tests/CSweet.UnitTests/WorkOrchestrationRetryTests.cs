@@ -106,6 +106,29 @@ public sealed class WorkOrchestrationRetryTests
         Assert.Empty(await db.WorkOrchestrationEvents.ToListAsync());
     }
 
+    [Theory]
+    [InlineData(WorkSprintExecutionStatus.Paused, 0)]
+    [InlineData(WorkSprintExecutionStatus.Cancelled, 0)]
+    [InlineData(WorkSprintExecutionStatus.Active, 3)]
+    public async Task AutomatedRetryCannotRestartStoppedOrExhaustedWork(WorkSprintExecutionStatus status, int attempts)
+    {
+        await using var db = new CSweetDbContext(new DbContextOptionsBuilder<CSweetDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString("N")).Options);
+        var seeded = await SeedAsync(db);
+        (await db.WorkSprintExecutions.SingleAsync()).Status = status;
+        for (int number = 1; number <= attempts; number++)
+            db.WorkExecutionAttempts.Add(new() { Id = Guid.NewGuid(), StageExecutionId = seeded.StageId,
+                Attempt = number, Status = WorkExecutionAttemptStatus.Completed,
+                ResultJson = "{}", IdempotencyKey = "failed-" + number, CreatedAt = DateTimeOffset.UtcNow });
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+        await Assert.ThrowsAsync<InvalidOperationException>(() => new WorkOrchestrationService(db, TimeProvider.System)
+            .RetryAsync(seeded.OrganizationId, seeded.BoardId, seeded.StageId, seeded.DeveloperInstallationId,
+                new WorkOrchestrationControlRequest(seeded.AssignmentRevision, "late-retry")));
+        Assert.Equal(WorkStageExecutionStatus.Blocked, (await db.WorkStageExecutions.SingleAsync()).Status);
+        Assert.Empty(await db.WorkOrchestrationEvents.ToArrayAsync());
+    }
+
     [Fact]
     public async Task RelationalRetryLoadsLongCheckpointHistoryOnceAndPreservesEveryAttempt()
     {
@@ -119,7 +142,8 @@ public sealed class WorkOrchestrationRetryTests
         for (var number = 1; number <= 500; number++)
             db.WorkExecutionAttempts.Add(new() { Id = Guid.NewGuid(), StageExecutionId = seeded.StageId,
                 Attempt = number, Status = WorkExecutionAttemptStatus.Completed,
-                ResultJson = "{}", IdempotencyKey = "checkpoint-" + number, CreatedAt = DateTimeOffset.UtcNow });
+                ResultJson = System.Text.Json.JsonSerializer.Serialize(new { outcomeCode = CSweet.Agent.SDK.WorkInputRequest.OutcomeCode }),
+                IdempotencyKey = "checkpoint-" + number, CreatedAt = DateTimeOffset.UtcNow });
         await db.SaveChangesAsync();
         db.ChangeTracker.Clear(); capture.Commands.Clear();
 

@@ -1,6 +1,129 @@
 # Outcome orchestration implementation tracker
 
-## Phase 3 · Repair decisions incrementally
+## Phase 4 · Recover active work
+
+January 1 · Started on the Phase 3 baseline. The [eight recovery scenarios](orchestration-extensibility-tests.md#phase-4-tests)
+are open. Start with C4 returned drafts and G4 interrupted verification. Preserve live assignments and measure recovery separately
+from synthetic replays. The first C4 replay failed four of five cases after changing display text, including an
+attempt to reopen a return with a superseded decision or changed owner.
+
+### January 1 · First recovery build
+
+Headquarters branch `codex/phase4-inflight-recovery` with Producer 6.50.4
+([PR 42](https://github.com/CrosswiredStudios/CSweet.Agent.Producer.VideoGame/pull/42), merge `be3d07a`).
+The Linux bundle verified locally. The [release workflow](https://github.com/CrosswiredStudios/CSweet.Agent.Producer.VideoGame/actions/runs/53242923289)
+succeeded. The isolated test feed used published SDK 5.85.0. No live installation or business state changed.
+
+* C4 · `C4_return_uses_the_current_review_and_never_the_display_language` passed five scripted cases.
+  Two translated returns completed once. A superseded decision, changed owner and cancellation released no work.
+  The Producer binds the rejected review to the board, handoff and stopped card revisions. The older structured
+  model failure tag can schedule a distinct review. A stopped author never receives a fresh attempt from that tag.
+* G4 · `G4_retained_measurement_requires_worker_and_specialist` passed three scripted cases. Before the fix the
+  broker showed zero attempts for a three-attempt policy. Reads, retry responses and column selection now use
+  `WorkOrchestrator.PolicyKey`. Offline and specialist hold controls produced no lease. Restoration produced
+  one second attempt on the exact publication and retired the linked reminder.
+  `Live_G4_independent_source_measurement` passed in 23 seconds with Glimmer 1.5. Manager selection,
+  specialist recommendation and manager assessment ran live on synthetic records. Direction was scripted.
+  The QA loopback probe ran under local Chrome, separate from Office and product verification.
+* X4 · `X4_stop_and_restoration_preserve_committed_measurements` passed five scripted cases. Cancellation before
+  restoration prevented pickup. Cancellation after pickup retired the exact lease. A stale resume failed before
+  a current resume succeeded. Withdrawal of the assignment or replacement of the publication prevented retry.
+* R4 · `R4_offline_access_restoration_resumes_the_retained_review` passed with both reviewer implementations.
+  A denied source reached neither model. After offline restoration the second reviewer retained the prior
+  independent result and checked the remaining claims. Changing one submitted revision caused just one new check.
+  The artifact grant and judgments were scripted.
+* O4 · `O4_missed_period_and_two_late_wakes_retain_distinct_assignments` failed twice with an earlier period
+  marked skipped. Both scheduler variants now retain two distinct work and dispatch identities through two replays.
+  The current period remains eligible while at most 32 previous instruction periods are recovered per pass.
+  Existing recorded skips and backdated work remain untouched. Report completion and external effects are separate checks.
+
+Evidence under `D:/CSweet-TestCache/01a2c867/phase4` in `journey/*.trx` and `verify/CSweet.Agent.Producer.VideoGame`.
+Run `dotnet test tests/CSweet.GameRoleWorkflow.Tests -c Release` filtered to the names above plus the existing
+checkout, correction and shared-source scenarios. `recovery2` passed 61 deterministic cases. `g4-glimmer2` is the
+live case. `dotnet test tests/CSweet.UnitTests -c Release` filtered to WorkDispatchRecoveryTests and
+WorkOrchestrationRetryTests passed 204 (`g4-unit`). BusinessCalendarTests and WorkOrchestrationRetryTests passed 37
+(`o4-green`). Counts overlap. Producer passed 770 with seven optional skips and self-test.
+
+### January 1 · Recovery review, second build
+
+[Headquarters PR 203](https://github.com/CrosswiredStudios/C-Sweet/pull/203) with the same Producer release.
+The first Linux harness at `87bfe2f3` rejected an existing manager diagnostic after three automatic timeouts.
+`Repeated_unnamed_timeout_gets_one_manager_diagnosis_on_original_assignment` now checks both the independent
+manager's single diagnosis of a verified timeout and refusal of another grant under a different key.
+The timeout suite passed six cases. The original automatic budget still applies to assignees.
+
+* S4 · `S4_lost_group_acknowledgment_preserves_published_keys_and_leases_only_missing_work` interrupted
+  publication after 1, 2 and all 6 committed keys in two teams. A fresh host replayed the original delivery.
+  One accepted amendment, one identity per key, preserved earlier assignments and one worker pickup.
+  Losing the last response and discovering a later omission are different cases. Keep the earlier reviewed
+  correction journeys for omissions and independently check competing writers during further amendments.
+* P4 · `P4_remote_resolution_reconnects_activity_and_card_without_repeating_work` passed two SQLite cases.
+  A scripted employee deferred against a pending request. Another context resolved the wait. The card and
+  activity converged without the event, then a fresh employee host completed the original item. A stale wake
+  made no third callback. This checks the activity service, not a browser session.
+* O4 · The first attempt at employee pickup exposed an unsupported in-memory database update. Both cases in
+  `o4-sql` now run the relational claim, SDK employee callback and completion. Independent ledger entries
+  matched both work IDs and monthly deadlines. Reverse delivery and two additional cycles produced two
+  completed cards and exactly two scripted reports. No financial provider was called.
+* A4 · `A4_renewal_reconciles_exact_provider_commit_or_holds` passed nine sandbox cases. Clean, lost response,
+  crash and late proof retained one confirmed receipt. Missing, changed or foreign proof, revoked authority
+  and lookup outage produced no additional write. The ledger advanced one month once in each case.
+  Reuse with a different approved payload was denied. Headquarters owns the binding and durable hold.
+  Only gateways implementing `IInfrastructureOperationReceipts` can reconcile automatically. The existing
+  manifest gateway cannot look up a committed operation and remains on hold for an ambiguous outcome.
+* Live · `live-a4-g4` passed both cases in 26 seconds with Glimmer 1.5. In
+  `Live_A4_reconcile_or_return_to_the_responsible_operator` the game QA reviewer accepted the confirmed
+  date and software QA returned findings for the unproved date. Source records came from the synthetic
+  provider journey. A responsible installation was recorded. Direct delivery and acknowledgment of a
+  help request remain unverified. The G4 team repeated the original measurement recovery on this build.
+  Agent prompts and replies for A4 are under `journey/live-a4-01`. The provider and operator were scripted.
+* Office · [PR 28](https://github.com/CrosswiredStudios/CSweet.Office/pull/28) merged as `4c3470e`.
+  Stop replay now isolates the time allowance of each outstanding cleanup and prevents overlapping passes.
+  `StopReplay_InterruptedCreationCannotStarveCancelledRuntime` covers two provider identities. Targeted tests
+  passed 18 cases. The isolated output path broke repository discovery for 27 installer tests. All 327
+  passed in the normal Windows build location (`office/local-all.trx`). The independent build passed.
+  Office 0.20.9 is source only. Do not infer a live stop from elapsed time, heartbeat or capacity.
+
+Evidence is under the same Phase 4 root. `journey/phase4-replay.trx` passed 67 scripted journeys before the
+diagnostic adjustment. `journey/timeouts.trx` passed six afterward. `journey/final78.trx` covers 78 targeted
+unit and employee cases, including the relational calendar update. Counts overlap. Keep the gate open for
+the combined CI build, operator handoff, production upgrade and retained-work checks. Follow the
+[run review](../../run-reviews/glimmer-studios-neon-breakout-49eacb28-2026-12-31.md) before changing a running instance.
+
+### January 1 · Operator reconciliation
+
+On `842ac928`, `final-combined` passed all 73 scripted workflow cases. Extending A4 through the
+operator's `Infrastructure.ReconcileAsync` call then exposed five false successes in nine cases
+(`a4-stale`). A prior observation of the environment had hidden unresolved provider writes.
+The report now presents the exact outstanding operation to its responsible installation and requests
+provider evidence. The operator can read this report even after execution authority is revoked.
+An unrelated environment gets no finding. The lookup reads up to 32 scoped candidates and does not execute.
+
+All nine passed in memory and on SQLite. Rechecking immediately after a crash or late proof then
+reproduced two report-key collisions (`a4-revisit`). Binding each report to the environment revision
+preserved the hold and the later confirmation separately. `a4-resolved` passed 78 targeted cases
+including the nine A4 journeys. `operator-glimmer` passed A4 and G4 in 35 seconds with Glimmer 1.5
+(`journey/live-a4-02` for the two receipt judgments). A scripted operator received the persisted
+request through a fresh host. The independent reviewers used live inference. An actual supplier reply,
+a deployed provider with receipt lookup, and recovery of the user's live work remain unverified.
+
+### January 1 · Production database verification
+
+On `ab3b9efe`, 387 runtime, capacity and dispatch cases passed (`fleet-controls`). Two of 992 wider
+checks could not locate source files from the isolated output. The identical binaries under the repository
+passed 986 with six database skips (`wider-local`). Both Docker clients timed out. A disposable loopback
+PostgreSQL 17.12 cluster ran the six skipped cases with 25 claim, renewal and ownership cases. Concurrent
+schema creation hit the default lock table limit in 15 of 31. A larger test lock table passed all 31.
+
+The PostgreSQL A4 probe exposed a missing parent budget in the SQLite setup and a provider-specific
+failure in `InfrastructurePlatformCapabilityHandler.PendingReceiptsAsync`. Text matching cannot query
+the JSONB proposal column. Use JSON containment for that scope and verify the typed envelope and receipt.
+The committed harness now links the budget, enables SQLite foreign keys and exercises both providers.
+`a4-fk` passed 78. `fleet-pg3` passed all 49 in 55 seconds, including nine SQLite cases and all nine
+`A4_postgres_renewal_retains_scoped_operator_evidence` cases. No disposable databases remained in that
+cluster at shutdown. The agent harness workflow requires both sets of nine. Rerun with
+`CSWEET_P2_DATABASE` pointing to a disposable loopback test cluster and filter to
+`ProviderReceiptRecoveryTests`. Keep live installation and project recovery as separate observations.
 
 **Glimmer MVP scope.** On January 1 the user requested continued work toward Phase 3.
 Develop with Glimmer in isolated fixtures. Keep deployment and live company recovery separate from qualification.
@@ -14,7 +137,7 @@ No pass transfers between builds or substitutes for live evidence.
 | 1. Model the work | G1 S1 R1 C1 A1 O1 P1 X1 | 2, 4, 10 | Candidate 27 passed representation and resource ownership. G1 delivery reopened for unsupported details |
 | 2. Plan and verify | G2 S2 R2 C2 A2 O2 P2 X2 | 1, 3, 4, 7, 10 | Glimmer mvp9 passed 46 live checks and all 33 workflow replays. Separate root-site QA passed on 5.20.3. Paired qualification remains open. |
 | 3. Incremental repairs | G3 S3 R3 C3 A3 O3 P3 X3 | 5, 6, 10 | All eight groups exercised. See the January 1 package and replay results and the remaining integration checks below. |
-| 4. Recover active work | G4 S4 R4 C4 A4 O4 P4 X4 | 8, 10 | Pending phase 3 |
+| 4. Recover active work | G4 S4 R4 C4 A4 O4 P4 X4 | 8, 10 | In progress. Initial G4, C4, R4, O4 and X4 replays recorded above. |
 | 5. SDK cooperation | G5 S5 R5 C5 A5 O5 P5 X5 | 9, 10 | Pending phase 4 |
 | 6. Execution comparison | G6 S6 R6 C6 A6 O6 P6 X6 | 8, 10 | Pending phase 5 |
 | 7. Qualification | G7 S7 R7 C7 A7 O7 P7 X7 | All | Pending phase 6 and independent acceptance |

@@ -68,7 +68,7 @@ jobs:
           export POSTGRES_PASSWORD="$(openssl rand -hex 24)"
           echo "::add-mask::$POSTGRES_PASSWORD"
           database=$(docker run --rm -d -p 127.0.0.1::5432 --env POSTGRES_PASSWORD \
-            --tmpfs /var/lib/postgresql/data:rw postgres:17)
+            --tmpfs /var/lib/postgresql/data:rw postgres:17 -c max_locks_per_transaction=1024)
           echo "HARNESS_DATABASE_ID=$database" >> "$GITHUB_ENV"
           port=$(docker port "$database" 5432/tcp | cut -d: -f2)
           timeout 60 bash -c 'until docker exec "$1" pg_isready -h 127.0.0.1 -U postgres; do sleep 1; done' _ "$database"
@@ -85,7 +85,7 @@ jobs:
         working-directory: csweet
         run: >
           dotnet test tests/CSweet.UnitTests -m:1
-          --filter 'FullyQualifiedName~ResolutionOwnershipPostgresTests|FullyQualifiedName~WorkEvidencePostgresTests|FullyQualifiedName~WorkOutcomePostgresTests'
+          --filter 'FullyQualifiedName~ResolutionOwnershipPostgresTests|FullyQualifiedName~WorkEvidencePostgresTests|FullyQualifiedName~WorkOutcomePostgresTests|FullyQualifiedName~ProviderReceiptRecoveryTests'
           --logger 'trx;LogFileName=ownership.trx' --results-directory ../harness-results
       - name: Require executed PostgreSQL cases
         shell: pwsh
@@ -102,6 +102,8 @@ jobs:
           Assert-ExecutedCases ownership ResolutionOwnershipPostgresTests 9
           Assert-ExecutedCases ownership WorkEvidencePostgresTests 2
           Assert-ExecutedCases ownership WorkOutcomePostgresTests 3
+          Assert-ExecutedCases ownership A4_postgres_renewal_retains_scoped_operator_evidence 9
+          Assert-ExecutedCases ownership A4_renewal_reconciles_exact_provider_commit_or_holds 9
           if (!$env:CUSTOM_FILTER -or $env:CUSTOM_FILTER.Contains('FreshTeamSprintJourneyTests')) {
               Assert-ExecutedCases game G1_postgres_delivery_fences_the_former_writer 2
           }

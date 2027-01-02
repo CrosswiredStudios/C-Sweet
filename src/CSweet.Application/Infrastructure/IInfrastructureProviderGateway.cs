@@ -30,6 +30,17 @@ public interface IInfrastructureProviderGateway
         CancellationToken cancellationToken = default);
 }
 
+/// <summary>Optional trusted, exact receipt lookup. A missing confirmation never authorizes a new submission.</summary>
+public interface IInfrastructureOperationReceipts
+{
+    Task<ProviderCommit?> SubmitApprovedAsync(ProviderOperation operation, JsonElement input, CancellationToken token);
+    Task<ProviderCommit?> FindCommittedAsync(ProviderOperation operation, CancellationToken token);
+}
+
+public sealed record ProviderOperation(Guid OrganizationId, Guid InstallationId, Guid ProposalId,
+    string PayloadHash, string Capability, string CorrelationId);
+public sealed record ProviderCommit(ProviderOperation Operation, string ReceiptId, JsonElement SanitizedResult);
+
 public interface IInfrastructureChangeExecutionService
 {
     Task<IReadOnlyList<InfrastructureOperationReceipt>> ExecuteAsync(

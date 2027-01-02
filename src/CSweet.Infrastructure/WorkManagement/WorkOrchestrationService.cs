@@ -378,6 +378,30 @@ public sealed partial class WorkOrchestrationService(
                 "The ticket's assignment changed since this blocker was shown. Refresh the board and retry.");
         if (stage.Status is not (WorkStageExecutionStatus.Blocked or WorkStageExecutionStatus.Failed))
             throw new InvalidOperationException("Only blocked or failed stages may be retried.");
+        var execution = stage.ItemExecution.SprintExecution!;
+        if (execution.Status != WorkSprintExecutionStatus.Active || board.ArchivedAt != null || workItem.ArchivedAt != null)
+            throw new InvalidOperationException("Only active work may be retried.");
+        var policyKey = WorkOrchestrator.PolicyKey(stage.StageKey);
+        if (stage.StageKey == Shared.ReviewVerification.Stage &&
+            (stage.ItemExecution.CurrentStageKey != stage.StageKey || stage.ItemExecution.Traversal != stage.Traversal ||
+             await WorkOrchestrator.ReadMeasurementAsync(db, execution, stage, cancellationToken) is not { } measurement ||
+             !stage.ItemExecution.Stages.Any(s => s.Id == measurement.ReviewStageId && s.Traversal == stage.Traversal &&
+                 s.Status == WorkStageExecutionStatus.Backoff && s.StageKey == "technical-review")))
+            throw new InvalidOperationException("The original review or its publication changed. Reconcile the current review.");
+        if (member.EmployeeType != EmployeeType.Human)
+        {
+            var used = WorkOrchestrator.RetryAttemptCount(stage);
+            // DiagnoseTimeoutAsync verified the protected failure for this assignment. Only a
+            // separate manager can grant its single diagnostic once automatic attempts run out.
+            var diagnostic = isManager && !isAssigned && stage.LastError == WorkOrchestrator.TimeoutDiagnosis &&
+                stage.StageType == WorkOrchestrationStageType.AgentExecution &&
+                stage.Status == WorkStageExecutionStatus.Blocked && !string.IsNullOrWhiteSpace(request.Reason);
+            if (!await db.WorkOrchestrationStages.AsNoTracking().AnyAsync(s =>
+                    s.PolicyRevisionId == execution.PolicyRevisionId && s.Key == policyKey &&
+                    (s.MaximumAttempts > used || diagnostic && s.MaximumAttempts == used),
+                    cancellationToken))
+                throw new InvalidOperationException("The automatic retry budget is exhausted or unavailable.");
+        }
         if (isManager && member.EmployeeType != EmployeeType.Human)
             await CheckRetryRecommendationAsync(organizationId, boardId, member.Id, stage, workItem.AssignmentRevision,
                 workItem.PlanningRevision, request.IdempotencyKey, cancellationToken);
@@ -444,14 +468,13 @@ public sealed partial class WorkOrchestrationService(
         workItem.ClaimEventId = null; workItem.ClaimExpiresAt = null; workItem.NextReviewAt = null;
         workItem.WaitingReason = null; workItem.WaitingDependencyJson = null; workItem.WaitingOnOrganizationUserId = null;
         workItem.UpdatedAt = now; workItem.Revision++;
-        var execution = stage.ItemExecution.SprintExecution!;
         var policy = await db.WorkOrchestrationPolicyRevisions.AsNoTracking()
             .Include(x => x.Stages).Include(x => x.Transitions)
             .SingleOrDefaultAsync(x => x.Id == execution.PolicyRevisionId, cancellationToken);
         if (policy is not null) WorkOrchestrationBoardState.SynchronizeAgentCard(policy, stage, now);
         if (await db.WorkBoardColumns.AnyAsync(x => x.Id == workItem.BoardColumnId &&
                 x.Category == WorkBoardColumnCategory.Blocked, cancellationToken))
-            workItem.BoardColumnId = policy?.Stages.SingleOrDefault(x => x.Key == stage.StageKey)?.ColumnId
+            workItem.BoardColumnId = policy?.Stages.SingleOrDefault(x => x.Key == policyKey)?.ColumnId
                 ?? await db.WorkBoardColumns.Where(x => x.BoardId == boardId && x.Category == WorkBoardColumnCategory.ToDo)
                     .OrderByDescending(x => x.Position).Select(x => (Guid?)x.Id).FirstOrDefaultAsync(cancellationToken)
                 ?? workItem.BoardColumnId;

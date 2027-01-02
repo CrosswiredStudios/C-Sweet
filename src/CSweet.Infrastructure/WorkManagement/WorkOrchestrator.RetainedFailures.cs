@@ -10,7 +10,7 @@ namespace CSweet.Infrastructure.WorkManagement;
 
 public sealed partial class WorkOrchestrator
 {
-    private const string TimeoutDiagnosis = AgentTicketFeedback.RepeatedIssueError + ";cause=workspace.command.timeout";
+    internal const string TimeoutDiagnosis = AgentTicketFeedback.RepeatedIssueError + ";cause=workspace.command.timeout";
 
     // A collapsed stop is not itself evidence of a timeout or a validator defect.
     // Check the protected delivery and completion against the current assignment.

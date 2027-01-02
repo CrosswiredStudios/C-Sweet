@@ -429,6 +429,7 @@ internal sealed partial class FreshTeamSprintPlatform(bool useSoftwareDeveloper 
     public List<(string Action, JsonElement Result)> SprintCommands { get; } = [];
 
     public bool LoseNextChangeSetReply { get; set; }
+    public Action<W.WorkItem>? AfterProposalWrite { get; set; }
 
     public async Task<W.WorkOperationFacts> ReadOperationAsync(Guid itemId, Guid stageId)
     {
@@ -470,6 +471,9 @@ internal sealed partial class FreshTeamSprintPlatform(bool useSoftwareDeveloper 
                 throw new IOException("Simulated lost acknowledgment after the planning change set committed.");
             }
             var result = JsonSerializer.Deserialize<JsonElement>(response.Payload.Span);
+            if (action == C.WorkItemActions.Create && AfterProposalWrite != null &&
+                result.Deserialize<W.WorkItem>(JsonSerializerOptions.Web) is { ProposalProvenance: not null } created)
+                AfterProposalWrite(created);
             if (action is C.WorkOrchestrationActions.Preflight or C.WorkOrchestrationActions.Start) SprintCommands.Add((action, result));
             return result;
         }

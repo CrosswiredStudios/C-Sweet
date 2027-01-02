@@ -3,6 +3,8 @@ extern alias Producer;
 using System.Text.Json;
 using CSweet.Agent.SDK;
 using CSweet.Domain.WorkManagement;
+using CSweet.Domain.Setup;
+using CSweet.Infrastructure.WorkManagement;
 using CSweet.WorkManagement.Contracts;
 using Microsoft.EntityFrameworkCore;
 using Production = Producer::CSweet.Agent.Producer.VideoGame;
@@ -43,6 +45,23 @@ public sealed partial class FreshTeamSprintJourneyTests
 
     [NeonCascadeLiveFact, Trait("Category", "AgentHarness"), Trait("Category", "LiveModel")]
     public Task Live_tooling_direction_reaches_the_assigned_independent_reviewer() => ReplayLaunchGapAsync("restart", true);
+
+    [Theory, Trait("Category", "AgentHarness")]
+    [InlineData("measurement-restored")]
+    [InlineData("measurement-wait")]
+    [InlineData("measurement-unavailable")]
+    public Task G4_retained_measurement_requires_worker_and_specialist(string scenario) => ReplayLaunchGapAsync(scenario, false);
+
+    [Theory, Trait("Category", "AgentHarness")]
+    [InlineData("measurement-pause")]
+    [InlineData("measurement-cancel-first")]
+    [InlineData("measurement-cancel-last")]
+    [InlineData("measurement-publication")]
+    [InlineData("measurement-revoked")]
+    public Task X4_stop_and_restoration_preserve_committed_measurements(string scenario) => ReplayLaunchGapAsync(scenario, false);
+
+    [NeonCascadeLiveFact, Trait("Category", "AgentHarness"), Trait("Category", "LiveModel")]
+    public Task Live_G4_independent_source_measurement() => ReplayLaunchGapAsync("measurement-restored", true);
 
     [Theory, Trait("Category", "AgentHarness")]
     [InlineData("final-restart")]
@@ -100,7 +119,9 @@ public sealed partial class FreshTeamSprintJourneyTests
         var now = DateTimeOffset.UtcNow;
         var final = scenario.StartsWith("final-", StringComparison.Ordinal);
         var probing = scenario is "final-restart" or "final-route-missing" or "final-route-lost" or "final-director-hold" or "final-negative" or "final-conditional" or "final-reconfirmed";
-        var browser = probing ? await team.ActivateBrowserAsync(live, scenario != "final-route-missing") : null;
+        var measurement = scenario.StartsWith("measurement-", StringComparison.Ordinal);
+        var browser = measurement ? await team.ActivateBrowserAsync(false, false) :
+            probing ? await team.ActivateBrowserAsync(live, scenario != "final-route-missing") : null;
         var permission = scenario.StartsWith("permission-", StringComparison.Ordinal);
         if (scenario == "final-old-qa") team.WithoutDevelopmentBrowser(legacyOnly: true);
         using var input = GetType().Assembly.GetManifestResourceStream("neon-breaker-16.json")!;
@@ -110,12 +131,21 @@ public sealed partial class FreshTeamSprintJourneyTests
         var historical = retained.RootElement;
         var report = fixture.RootElement.GetProperty("report");
         var commit = report.GetProperty("SourceCommitSha").GetString()!;
-        const string criterion = "npm run dev launches the local URL and the page loads in Chromium.";
+        var criterion = measurement ? "The browser renders the start screen at the site root." :
+            "npm run dev launches the local URL and the page loads in Chromium.";
         var journey = permission ? "Finding is corrected and independently verified: Compute validation failed or its result is unknown: software-approval-required"
             : "From a clean checkout, npm create vite@latest fixture -- --template vanilla-ts, npm install restoring dependencies from package-lock.json, npm run build and npm run preview succeed, and npm run dev launches the local URL in Chromium. Record the runtime, output and launch method.";
         var message = final ? historical.GetProperty("message").GetString()! : "QA found no product defect. Chromium could open only the built dist origin. Vite development URL returned HTTP 200 via curl but cannot be verified with the static browser tool.";
         if (permission) message = "QA found no product defect. No approval record for the exact integrated commit was available.";
         var spec = JsonSerializer.Deserialize<WorkItemPlanningSpecification>(ticket.PlanningSpecificationJson!, JsonSerializerOptions.Web)!;
+        if (measurement)
+        {
+            commit = new string('b', 40);
+            journey = "The initial score is visible on the start screen.";
+            message = "The browser worker went offline before the requested root page observation. No product defect recorded.";
+            spec = spec with { Requirements = ["Display the start screen and score."], Constraints = [],
+                Verifications = [new(WorkItemVerificationKinds.BrowserSmoke)] };
+        }
         ticket.PlanningSpecificationJson = JsonSerializer.Serialize(spec with { AcceptanceCriteria = [criterion, journey] }, JsonSerializerOptions.Web);
         if (final)
         {
@@ -132,11 +162,11 @@ public sealed partial class FreshTeamSprintJourneyTests
         ticket.Status = CSweet.Domain.Core.WorkTaskStatus.Blocked;
         ticket.AssignmentRevision = final ? 1 : 6;
         var pinnedPlanningRevision = ticket.PlanningRevision;
-        ticket.MergeCommitSha = commit;
+        ticket.MergeCommitSha = measurement ? null : commit;
         ticket.BlockReason = item.BlockedReason = message;
-        item.CurrentStageKey = "quality";
+        item.CurrentStageKey = measurement ? ReviewVerification.Stage : "quality";
         item.Status = WorkItemExecutionStatus.Blocked;
-        item.Traversal = 2;
+        item.Traversal = measurement ? 0 : 2;
         var integrated = new WorkStageExecution { Id = Guid.NewGuid(), ItemExecutionId = item.Id, StageKey = "task-integration",
             StageType = WorkOrchestrationStageType.TrustedPlatformAction, Traversal = item.Traversal, Status = WorkStageExecutionStatus.Completed,
             LastOutcomeCode = "merged", CreatedAt = now, UpdatedAt = now, CompletedAt = now };
@@ -191,7 +221,59 @@ public sealed partial class FreshTeamSprintJourneyTests
                     IdempotencyKey = $"exhausted-{number}", ResultJson = JsonSerializer.Serialize(verdict, JsonSerializerOptions.Web) });
             }
         }
-        platform.Db.WorkStageExecutions.AddRange(integrated, stage);
+        platform.Db.WorkStageExecutions.Add(stage);
+        ReviewVerification? retainedRequest = null;
+        if (measurement)
+        {
+            var db = platform.Db;
+            var staffing = await db.WorkItemStageAssignments.Where(x => x.WorkItemId == ticket.Id).ToListAsync();
+            WorkItemStageAssignment Staff(string key, AgentCoordinationParticipant actor)
+            {
+                if (staffing.SingleOrDefault(x => x.StageKey == key) is { } existing) return existing;
+                var assignment = new WorkItemStageAssignment { Id = Guid.NewGuid(), WorkItemId = ticket.Id,
+                    BoardId = platform.Board, OrganizationId = platform.Organization, StageKey = key,
+                    AgentInstallationId = actor.AgentInstallationId, OrganizationUserId = actor.OrganizationUserId,
+                    PrincipalKind = WorkOrchestrationPrincipalKind.AgentInstallation };
+                db.Add(assignment);
+                staffing.Add(assignment);
+                return assignment;
+            }
+            var author = staffing.SingleOrDefault(x => x.StageKey is "development" or "specialist-execution") ??
+                Staff("specialist-execution", platform.Engineer);
+            var review = Staff("technical-review", platform.Victor);
+            Staff("quality", platform.Quality);
+            var repo = platform.Repository;
+            var delivery = await db.WorkDeliveryPlans.SingleAsync();
+            var source = JsonSerializer.Deserialize<WorkItemDeliverySpecification>(ticket.DeliverySpecificationJson!, JsonSerializerOptions.Web)!;
+            Assert.Equal(delivery.Id, source.DeliveryPlanId);
+            delivery.ScopesJson = JsonSerializer.Serialize(WorkDeliveryService.Scopes(delivery).Select(s => {
+                if (!s.ChildIds.Contains(ticket.Id)) return s;
+                var pins = s.ChildDeliveryDigests.ToDictionary();
+                pins[ticket.Id] = WorkDeliveryService.TaskDeliveryDigest(ticket, staffing);
+                return s with { ChildDeliveryDigests = pins };
+            }).ToArray(), JsonSerializerOptions.Web);
+            var workspace = new SourceControlWorkspace { Id = Guid.NewGuid(), OrganizationId = platform.Organization,
+                TeamId = platform.Team, RepositoryId = repo, WorkItemId = ticket.Id, AssignmentRevision = ticket.AssignmentRevision,
+                AgentInstallationId = author.AgentInstallationId!.Value };
+            var publication = new SourceControlPublication { Id = Guid.NewGuid(), OrganizationId = platform.Organization,
+                RepositoryId = repo, WorkspaceId = workspace.Id, Status = SourceControlPublicationStatus.AwaitingValidation,
+                CommitSha = commit, TargetBranch = source.BaseBranch!, TicketBranch = "task" };
+            var reviewer = new WorkStageExecution { Id = Guid.NewGuid(), ItemExecutionId = item.Id, StageKey = review.StageKey,
+                StageType = WorkOrchestrationStageType.AgentExecution, Traversal = item.Traversal, Status = WorkStageExecutionStatus.Backoff,
+                PrincipalKind = WorkOrchestrationPrincipalKind.AgentInstallation, AgentInstallationId = review.AgentInstallationId,
+                OrganizationUserId = review.OrganizationUserId, CreatedAt = now, UpdatedAt = now };
+            retainedRequest = new(reviewer.Id, Guid.NewGuid(), publication.Id, repo, commit, new string('d',40), 1,
+                "Requires independent rendering evidence.", criterion);
+            reviewer.Attempts.Add(new() { Id = retainedRequest.ReviewAttemptId, StageExecutionId = reviewer.Id, Attempt = 1,
+                CreatedAt = now, CompletedAt = now, Status = WorkExecutionAttemptStatus.Completed, IdempotencyKey = "requested",
+                ResultJson = JsonSerializer.Serialize(verdict with { StageExecutionId = reviewer.Id, AttemptId = retainedRequest.ReviewAttemptId,
+                    Summary = retainedRequest.Reason, Diagnostics = [] }, JsonSerializerOptions.Web) });
+            db.AddRange(workspace, publication, reviewer, new WorkOrchestrationEvent {
+                Id = Guid.NewGuid(), OrganizationId = platform.Organization, BoardId = platform.Board, SprintExecutionId = run.Id,
+                ItemExecutionId = item.Id, StageExecutionId = stage.Id, EventType = "review.verification.requested", OccurredAt = now,
+                DataJson = JsonSerializer.Serialize(new { request = retainedRequest, ticket.PlanningRevision, ticket.AssignmentRevision, delivery.ScopeRevision }) });
+        }
+        else platform.Db.WorkStageExecutions.Add(integrated);
         await platform.Db.SaveChangesAsync();
         var request = await producer.Platform.RequestDecisionAsync(new(platform.Project, "video-game.management-direction.v1",
             permission ? "When can QA verify the software approval?" :
@@ -207,11 +289,12 @@ public sealed partial class FreshTeamSprintJourneyTests
         await AnswerPlanningDecisionAsync(platform, director, model, request, scenario is "hold" or "permission-hold" ? "choice-1" : "choice-0",
             scenario is "hold" or "permission-hold" ? "Pause. Do not investigate or retry without my approval." :
             permission ? "Route the missing exact-commit approval check to Victor Lin. First determine whether he can access or produce the record on the exact integrated commit. Return the exact-commit record and approval source or a clear unavailable finding. Do not substitute parent approval. Keep QA open and retry only after Victor reports. No waiver." :
+            measurement ? "Ask Victor Lin to investigate browser availability for the root page. Only when he confirms readiness, let the assigned QA worker independently measure the same unpublished source again. Preserve every criterion. No waiver." :
             final ? historical.GetProperty("direction").GetString()! :
             "Route the tooling fix to Victor, game-technical-director. Investigate missing access for the Chromium development check, identify tooling versus code, supply the fix or precise blocker and exact commit for retest. If code is needed, Adrian must implement it. QA must independently recheck that exact candidate before closure. No waiver.");
         var notice = new GenericResourceEvent(Guid.NewGuid(), now, new(platform.Organization, platform.Project, null, null, null, null, null, Guid.NewGuid(), null, null),
             "Decision", request.Id, request.Revision + 1, request.TypeKey, "decided", JsonSerializer.SerializeToElement(new {}));
-        var legacy = final || permission ? team.RetainLegacyTracker(recovery, request.Id, ticket.Id, permission) : Guid.Empty;
+        var legacy = final || permission || measurement ? team.RetainLegacyTracker(recovery, request.Id, ticket.Id, permission) : Guid.Empty;
         var judgments = 0;
         if (permission)
         {
@@ -294,12 +377,19 @@ public sealed partial class FreshTeamSprintJourneyTests
                 if (endpoint != null)
                 {
                     var text = await endpoint.GenerateTextAsync(r, ct);
-                    if (final) output.WriteLine("Checkout judgment {0} ({1}): {2}", judgments, actor == platform.Victor ? "investigation" : "coordination", text);
+                    if (final || measurement) output.WriteLine("Checkout judgment {0} ({1}): {2}", judgments, actor == platform.Victor ? "investigation" : "coordination", text);
                     return new { text };
                 }
                 if (actor == platform.Victor)
                 {
                     Assert.Contains(commit, r.GetRawText());
+                    if (measurement)
+                    {
+                        Assert.Contains("pre-integration", r.GetRawText());
+                        Assert.Contains("Current assigned worker observation", r.GetRawText());
+                        return new { text = JsonSerializer.Serialize(new { recommendation = scenario == "measurement-wait" ? "wait" : "proceed",
+                            prerequisite = scenario == "measurement-wait" ? "Need browser confirmation." : null }) };
+                    }
                     Assert.Contains("npm run dev", r.GetRawText());
                     if (final)
                     {
@@ -328,7 +418,7 @@ public sealed partial class FreshTeamSprintJourneyTests
                     return new { text = scenario == "hold" ? """{"action":"hold","owner":null}""" :
                         JsonSerializer.Serialize(new { action = "consult", owner = candidates.FindIndex(m => m.AgentInstallationId == platform.Victor.AgentInstallationId) }) };
                 }
-                Assert.Contains("independent retest of this exact integrated commit", r.GetRawText());
+                Assert.Contains(measurement ? "pre-integration" : "independent retest of this exact integrated commit", r.GetRawText());
                 if (final)
                 {
                     Assert.Contains("vite-clean-checkout-v2", r.GetRawText());
@@ -340,15 +430,72 @@ public sealed partial class FreshTeamSprintJourneyTests
             });
         }
         var wake = new AgentAttentionReviewDueEvent(Guid.NewGuid(), now, now.AddMinutes(5), AgentAttentionReasons.Startup);
+        var controls = new WorkOrchestrationService(platform.Db, TimeProvider.System);
+        async Task ControlAsync(string action)
+        {
+            var revision = await platform.Db.WorkSprintExecutions.AsNoTracking().Where(x => x.Id == run.Id)
+                .Select(x => x.Revision).SingleAsync();
+            await controls.ControlAsync(platform.Organization, platform.Board, run.SprintId, platform.Gabriel.AgentInstallationId,
+                action, new(revision, $"control-{action}", "Operator instruction"));
+        }
         await team.StartHostsAsync();
-        if (scenario == "restart" || final) await team.DeliverStoppedAsync(wake);
+        if (measurement)
+        {
+            var execution = await producer.Platform.Work.ReadOrchestrationAsync(new(platform.Board, SprintExecutionId: run.Id));
+            Assert.Equal(3, execution!.Items.Single().Stages.Single(x => x.Id == stage.Id).MaximumAttempts);
+            await team.DeliverStoppedAsync(wake);
+            Assert.Equal(0, judgments);
+            Assert.Equal(0, team.CoordinationSessionsTo(platform.Victor));
+            if (scenario == "measurement-pause") await ControlAsync("pause");
+            if (scenario == "measurement-cancel-first") await ControlAsync("cancel");
+            if (scenario != "measurement-unavailable")
+            {
+                browser!.TransitionTo(AgentRuntimeStatus.CompletionReported, DateTimeOffset.UtcNow);
+                await platform.Db.SaveChangesAsync();
+                await team.ActivateBrowserAsync(live, true, sourceRecovery: true);
+                if (scenario is "measurement-publication" or "measurement-revoked")
+                {
+                    var db = platform.Db;
+                    if (scenario == "measurement-publication")
+                        (await db.Set<SourceControlPublication>().SingleAsync(p => p.Id == retainedRequest!.PublicationId))
+                            .CommitSha = new string('f', 40);
+                    else db.Remove(await db.WorkItemStageAssignments.SingleAsync(a => a.WorkItemId == ticket.Id && a.StageKey == "quality"));
+                    await db.SaveChangesAsync();
+                    db.ChangeTracker.Clear();
+                    await team.StartHostsAsync();
+                    var denied = await Assert.ThrowsAsync<InvalidOperationException>(() => controls.RetryAsync(platform.Organization,
+                        platform.Board, stage.Id, platform.Gabriel.AgentInstallationId, new(ticket.AssignmentRevision, "obsolete")));
+                    Assert.Contains("publication", denied.Message);
+                    Assert.False(await db.WorkOrchestrationEvents.AnyAsync(e => e.EventType == "stage.retry.requested"));
+                    Assert.Null(await platform.ClaimAsync(platform.Quality));
+                    return;
+                }
+                if (scenario is "measurement-pause" or "measurement-cancel-first")
+                {
+                    await team.StartHostsAsync();
+                    await team.DeliverReviewDecisionAsync(notice);
+                    Assert.Null(await platform.ClaimAsync(platform.Quality));
+                    Assert.Equal(0, judgments);
+                    Assert.False(await platform.Db.WorkOrchestrationEvents.AnyAsync(e => e.EventType == "stage.retry.requested"));
+                    if (scenario == "measurement-cancel-first") return;
+                    await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => controls.ControlAsync(platform.Organization,
+                        platform.Board, run.SprintId, platform.Gabriel.AgentInstallationId, "resume", new(-1, "stale-resume")));
+                    Assert.Null(await platform.ClaimAsync(platform.Quality));
+                    await ControlAsync("resume");
+                }
+                await team.StartHostsAsync();
+                await team.DeliverStoppedAsync(wake);
+            }
+        }
+        else if (scenario == "restart" || final) await team.DeliverStoppedAsync(wake);
         else await team.DeliverReviewDecisionAsync(notice);
         Assert.Empty(await platform.Db.WorkOrchestrationEvents.Where(e => e.EventType == "stage.retry.requested").ToListAsync());
-        var investigate = scenario is "callback" or "restart" or "unresolved" or "reassigned" or
+        var investigate = scenario is "measurement-restored" or "measurement-pause" or "measurement-cancel-last" or
+            "measurement-wait" or "callback" or "restart" or "unresolved" or "reassigned" or
             "final-restart" or "final-event" or "final-route-lost" or "final-director-hold" or "final-negative" or "final-reassigned" or
             "final-stale-plan" or "final-no-advice" or "final-conditional" or "final-reconfirmed";
         Assert.Equal(investigate ? 1 : 0, team.CoordinationSessionsTo(platform.Victor));
-        if (final && investigate)
+        if ((final || measurement) && investigate)
         {
             Assert.Equal(1, team.ReopenedTrackers);
             await team.StartHostsAsync();
@@ -368,7 +515,7 @@ public sealed partial class FreshTeamSprintJourneyTests
                 await team.DeliverStoppedAsync(wake with { ReviewId = Guid.NewGuid(), Reason = AgentAttentionReasons.Recovered });
             }
         }
-        if (scenario is "final-negative" or "final-conditional" or "final-reconfirmed")
+        if (scenario is "measurement-wait" or "final-negative" or "final-conditional" or "final-reconfirmed")
         {
             var service = new CSweet.Infrastructure.WorkManagement.WorkOrchestrationService(platform.Db, TimeProvider.System);
             var key = (await platform.Db.AgentCoordinationSessions.SingleAsync()).IdempotencyKey;
@@ -431,11 +578,11 @@ public sealed partial class FreshTeamSprintJourneyTests
             await team.DeliverReviewDecisionAsync(notice);
         }
         Assert.Equal(scenario == "final-reconfirmed" ? 2 : investigate ? 1 : 0, team.CoordinationSessionsTo(platform.Victor));
-        if (!live && !final) Assert.Equal(scenario is "reassigned" or "unresolved" ? 2 : investigate ? 3 : scenario == "hold" ? 1 : 0, judgments);
+        if (!live && !final) Assert.Equal(scenario is "measurement-wait" or "reassigned" or "unresolved" ? 2 : investigate ? 3 : scenario == "hold" ? 1 : 0, judgments);
         Assert.Equal(asked ? 2 : 1, await platform.Db.WorkstreamDecisions.CountAsync());
-        Assert.Equal(final && investigate ? 1 : 0, team.ReopenedTrackers);
+        Assert.Equal((final || measurement) && investigate ? 1 : 0, team.ReopenedTrackers);
         var retries = await platform.Db.WorkOrchestrationEvents.Where(e => e.EventType == "stage.retry.requested").ToListAsync();
-        if (scenario is not ("restart" or "callback" or "final-restart" or "final-event" or "final-reconfirmed"))
+        if (scenario is not ("measurement-restored" or "measurement-pause" or "measurement-cancel-last" or "restart" or "callback" or "final-restart" or "final-event" or "final-reconfirmed"))
         {
             Assert.Empty(retries);
             Assert.Null(await platform.ClaimAsync(platform.Quality));
@@ -466,10 +613,11 @@ public sealed partial class FreshTeamSprintJourneyTests
                 history.Where(o => o.StageExecutionId == stage.Id).Select(o => o.AttemptId).Order());
             Assert.Single(history, o => o.AttemptId == verdict.AttemptId && o.OutcomeCode == "blocked");
         }
-        Assert.Equal("quality", assignment.StageKey);
+        if (measurement) Assert.Equal(retainedRequest, assignment.Verification);
+        Assert.Equal(measurement ? ReviewVerification.Stage : "quality", assignment.StageKey);
         Assert.Equal(stage.Id, assignment.StageExecutionId);
         Assert.Equal(final ? 3 : 2, assignment.Attempt);
-        if (final)
+        if (final || measurement)
         {
             await team.StartHostsAsync();
             await team.DeliverRecoveryAsync(legacy);
@@ -479,6 +627,16 @@ public sealed partial class FreshTeamSprintJourneyTests
         }
         Assert.Equal(ticket.AssignmentRevision, assignment.AssignmentRevision);
         Assert.Contains(assignment.Evidence!, e => e.Kind == "manager-direction" && e.Value.Contains(commit));
+        if (scenario == "measurement-cancel-last")
+        {
+            await ControlAsync("cancel");
+            await team.StartHostsAsync();
+            await team.DeliverReviewDecisionAsync(notice);
+            Assert.Equal(AgentWorkStatus.Cancelled, (await platform.Db.AgentWorkItems.AsNoTracking()
+                .SingleAsync(w => w.Id == lease.WorkId)).Status);
+            Assert.Single(await platform.Db.WorkOrchestrationEvents.Where(e => e.EventType == "stage.retry.requested").ToArrayAsync());
+            Assert.Equal(2, await platform.Db.WorkExecutionAttempts.CountAsync(a => a.StageExecutionId == stage.Id));
+        }
         Assert.Null(await platform.ClaimAsync(platform.Quality));
     }
 
