@@ -306,3 +306,18 @@ reported 28 checks on combined commit `e4adbb13a54c35a8169adc362abf54e428e139b7`
 Victor held independent technical review work `b8674e9b-4608-4cb5-96f9-c21a65127971`.
 At 06:58:34.165 Victor approved the combined commit against `5ebd81f069e31b36d6dde475a8708552abd9778d`.
 The integration outcome named `6d0206601e171e93d2fb3949bb9f61a3161915e8` for separate QA.
+
+**Independent acceptance and successor.** Rohan held QA work
+`5df35bd5-3f12-48c6-9935-c3f0dff2ca5a` at 07:00:56.851. At 07:02:57.743 the commit
+evidence, browser receipt and QA candidate digest all matched the integration commit. Four
+validations exited successfully. QA passed 1/1 with zero findings. The rotation scenario passed
+6/6. Rohan's separate Chromium observation recorded cyan cells in row 1 columns 3–6 moving
+to column 5 rows 0–3 on ArrowUp and the other original cells returning to background.
+This verifies open-space rotation only. The ticket completed 1,245 seconds after the update.
+
+#44 dispatched at 07:02:58.332. At 07:04:41.449 Adrian held the first wall-kick attempt
+`98843512-3129-4401-b92e-dd90d46a3aad` on work `c89d39e0-34ff-436b-bd2a-c116eaedbe08`.
+#42 remained closed with one passing quality result. #45 and #47 were pending. At 07:03:47
+the old personal card and two management reviews still needed attention. No supported reference
+binds the original card to the stage. Preserve all three for their owners. A similar title does
+not prove that their obligations have been met.

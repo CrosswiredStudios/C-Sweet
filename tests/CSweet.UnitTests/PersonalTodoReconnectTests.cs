@@ -105,7 +105,8 @@ public sealed partial class PersonalTodoServiceTests
         Assert.Equal(PersonalTodoStatuses.Ready,ready.Status);
         Assert.Null(ready.Wait);
         Assert.Equal(setup.Agent.Id,ready.OwnerOrganizationUserId);
-        Assert.DoesNotContain((await visible.ReadAsync(org,user)).Items,i => i.WorkItemId == task.Id && i.WaitDependency != null);
+        var resumed = (await visible.ReadAsync(org,user)).Items;
+        Assert.DoesNotContain(resumed,i => i.WorkItemId == task.Id && i.WaitDependency != null);
         var next = await reconnected.AgentPlatformEventOutbox.AsNoTracking().SingleAsync(e =>
             e.EventType == PersonalTodoEvents.Available && e.Id != original.Id);
         await Deliver(next,!alternate);
@@ -115,6 +116,8 @@ public sealed partial class PersonalTodoServiceTests
         Assert.Equal(PersonalTodoStatuses.Completed,(await Card()).Status);
         Assert.Equal([(task.Id,false),(task.Id,true)],calls);
         Assert.Single(await reconnected.ResourceChangeRequests.ToListAsync());
-        Assert.DoesNotContain((await visible.ReadAsync(org,user)).Items,i => i.WorkItemId == task.Id && i.State == "Waiting");
+        var finished = (await visible.ReadAsync(org,user)).Items;
+        Assert.DoesNotContain(finished,i => i.WorkItemId == task.Id && i.State == "Waiting");
+        await CurrentActivityRenderingTests.VerifyReconnectAsync(org,waiting,resumed,finished);
     }
 }

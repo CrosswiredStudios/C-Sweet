@@ -228,6 +228,20 @@
       "purpose": "Review combined candidate",
       "result": "Approved e4adbb13 against 5ebd81f0. Integrated as 6d020660 for exact-commit QA.",
       "nextOwner": "Rohan Desai", "source": "review 7c3e9394-7e4e-48c2-8a60-8fa65c3e20e8"
+    },
+    {
+      "id": "rotation-verified", "utc": "2027-01-02T07:02:57.743384Z",
+      "sender": "Rohan Desai", "recipient": "Orchestrator",
+      "purpose": "Verify exact integrated rotation candidate",
+      "result": "6d020660 passed Chromium QA 1/1 with zero findings. #42 completed.",
+      "nextOwner": "Orchestrator", "source": "quality 5a210361-fc6c-44a6-b0b6-837f6b176f0b"
+    },
+    {
+      "id": "wall-kick-lease", "utc": "2027-01-02T07:04:41.448728Z",
+      "sender": "Orchestrator", "recipient": "Adrian Silva",
+      "purpose": "Verify successor pickup",
+      "result": "First #44 lease observed while #42 remained completed.",
+      "nextOwner": "Adrian Silva", "source": "work c89d39e0-34ff-436b-bd2a-c116eaedbe08"
     }
   ]
 }

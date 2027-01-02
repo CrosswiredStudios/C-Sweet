@@ -20,8 +20,9 @@ Do not interrupt active tests or restart Debug. I launch Debug from Visual Studi
 
 #32–37 completed. Preserve the submitted #34 assembly, exact 7/7 review and delivered plan.
 Do not replay them. In sprint 5, #39 and #41 completed. The user-approved idle update to
-Producer 6.50.5 resumed #42 automatically. At 06:58 UTC Victor had approved the combined
-candidate and QA needed to verify 6d020660. Read current stages, grants, leases and
+Producer 6.50.5 enabled automatic #42 recovery. Victor approved the combined candidate and
+Rohan passed 6d020660. Adrian held #44 at 07:04 UTC. Preserve three unlinked personal cards
+for owner reconciliation. Read current stages, grants, leases and
 dependent work before diagnosing a stall. Keep the desktop Neon Breakout
 #8 incident and its seven Office stops separate. Never clear them from OmniBook.
 
