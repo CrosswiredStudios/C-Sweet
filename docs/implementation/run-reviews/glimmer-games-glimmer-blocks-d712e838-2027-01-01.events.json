@@ -474,6 +474,26 @@
       "result": "No new QA lease or outcome. Both manager reviews held. The original integration and specialist block remained on revision 30.",
       "nextOwner": "Project management",
       "source": "Decision 181c74c6-ad24-4553-9956-84135c6f837b revision 2 and integration receipt 3ceb109a-73ef-4ba4-bb9e-f5aab8fc2852"
+    },
+    {
+      "id": "producer-6508-staffing-lease",
+      "utc": "2027-01-02T16:53:32.084256Z",
+      "sender": "Work inbox",
+      "recipient": "Gabriel Reyes",
+      "purpose": "Review assignments and stopped tickets on the original staffing card",
+      "result": "One personal lease after the Office capacity wait. Claimed at 16:53:32.121595 UTC.",
+      "nextOwner": "Gabriel Reyes",
+      "source": "work 37bd5cd3-3c94-48cd-a83f-db14bbd1b5ca, attempt f00aff2e-774b-403a-ae01-5dcc0f1e3ccb"
+    },
+    {
+      "id": "producer-6508-staffing-defer",
+      "utc": "2027-01-02T16:53:37.994575Z",
+      "sender": "Gabriel Reyes",
+      "recipient": "Personal work",
+      "purpose": "Reconcile current orchestration and decided directions",
+      "result": "One deferral against revision 88. Next review 17:13:37.7865438 UTC. No project retry.",
+      "nextOwner": "Gabriel Reyes",
+      "source": "defer_personal_todo event 5c0ac022-e16f-481b-b84f-ca98661c0b4f"
     }
   ]
 }

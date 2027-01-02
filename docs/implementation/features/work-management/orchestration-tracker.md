@@ -21,6 +21,12 @@ The original integration remained pinned. Reconcile the previous grant before
 acting. The specialist Retry and a fresh QA stage cannot enforce the conditions
 of the current decision.
 
+At 16:53:32 UTC the 6.50.8 worker leased the original staffing follow-up once.
+It read current decisions and orchestration, recorded one timed deferral and
+finished attempt one in 6.55 seconds from lease. The next review was due at
+17:13:37 UTC. Both decisions were settled, so this checks the fallback only.
+#44 remained blocked on the same stage without a new QA lease.
+
 [QA #38](https://github.com/CrosswiredStudios/CSweet.Agent.QA.VideoGame/pull/38)
 merged at `4d3e3cec` and [released 5.20.8](https://github.com/CrosswiredStudios/CSweet.Agent.QA.VideoGame/actions/runs/53327317575)
 separately. `GameQaBrowserTesting.RunLocalInteractionAsync` checks the archive
