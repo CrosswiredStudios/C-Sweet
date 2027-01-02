@@ -14,6 +14,13 @@ Read AGENTS.md and docs/implementation/features/work-management/orchestration-ph
 first. Follow the four linked plans, tracker and run reviews. If this file is absent locally,
 read it from origin/main without switching branches or modifying the running checkout.
 
+Latest OmniBook check, January 2 at 16:50 UTC. Installed Agents verified the owner's
+idle updates to Producer 6.50.8 and QA 5.20.7. QA 5.20.8 was tested separately.
+The board still held #44 on assignment 2. No approval was awaiting a response.
+Recheck the grant and separate runner through authorized current reads. A new
+quality stage can reset the behavioral budget. Do not treat the missing receipt
+or a worker update as permission to run again.
+
 Start with read-only checks. Identify the active build, installed versions, original work IDs,
 current leases and latest accepted results. Compare with main, including c095733f and 2a69f493.
 Do not interrupt active tests or restart Debug. I launch Debug from Visual Studio.
@@ -81,6 +88,9 @@ Keep those pins out of the Glimmer baseline.
   revision. #35–37 completed and delivered the plan. Preserve these distinct records.
 * Read [the #44 hold](../../run-reviews/glimmer-games-glimmer-blocks-d712e838-2027-01-01.md#wall-kick-verification-hold-january-2-utc).
   Then read [the retry and conditional hold](../../run-reviews/glimmer-games-glimmer-blocks-d712e838-2027-01-01.md#one-authorized-retry-and-a-conditional-hold-january-2-utc).
+  The [later idle updates](../../run-reviews/glimmer-games-glimmer-blocks-d712e838-2027-01-01.md#idle-updates-and-runner-decision-january-2-utc)
+  preserved the original integration. [QA 5.20.8](https://github.com/CrosswiredStudios/CSweet.Agent.QA.VideoGame/pull/38)
+  can reconcile a future claimed launch. It cannot reconstruct an older missing receipt.
   The last measured run was 4. A missing receipt alone does not establish an unused grant.
   Check decision `181c74c6-ad24-4553-9956-84135c6f837b` and the current stage.
   The assigned local runner allows 45 seconds including startup and capture, separate compute

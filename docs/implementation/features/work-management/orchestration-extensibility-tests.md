@@ -129,7 +129,10 @@ the affected machine before attributing its rejection to one specific path.
 observed effects and the limits on qualification. The [G4 follow-up](orchestration-phase-4-review.md#january-2-follow-up)
 adds a human-authorized retry and a retained build after the QA plan changes.
 Repeat with an alternate qualified author, an unauthorized caller, redelivery and a
-mutated site. A lease or script alone never meets acceptance. Use the controls below for each new build.
+mutated site. A lease or script alone never meets acceptance. For local QA,
+[interrupt after launch, archive and result](orchestration-tracker.md#january-2--interrupted-local-browser-runs).
+Require one launch across fresh hosts, no verdict for an unconfirmed run and rejection
+of another request's receipt. Use the controls below for each new build.
 
 [Recover in-flight work](orchestration-extensibility-plan.md#phase-4-recover-in-flight-work) · Interrupt before and after the durable write, lose the acknowledgment, restart the host and deliver both stale and current events. Inspect the authoritative operation and all dependent views.
 

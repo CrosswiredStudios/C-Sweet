@@ -11,6 +11,45 @@ specialist rework stopped with both independent checks open. #45 and #47 are pen
 No Debug restart or stored-state edit. Keep Phase 5
 closed pending original-ticket recovery and independent qualification.
 
+### January 2 · Interrupted local browser runs
+
+[OmniBook observations](../../run-reviews/glimmer-games-glimmer-blocks-d712e838-2027-01-01.md#idle-updates-and-runner-decision-january-2-utc)
+confirm Producer 6.50.8 and QA 5.20.7 installed after separate idle checks.
+At 16:50:49 UTC Rohan had an attention review waiting without a lease. There was
+no pending operator decision, new #44 QA outcome or authorized separate runner.
+The original integration remained pinned. Reconcile the previous grant before
+acting. The specialist Retry and a fresh QA stage cannot enforce the conditions
+of the current decision.
+
+[QA #38](https://github.com/CrosswiredStudios/CSweet.Agent.QA.VideoGame/pull/38)
+merged at `4d3e3cec` and [released 5.20.8](https://github.com/CrosswiredStudios/CSweet.Agent.QA.VideoGame/actions/runs/53327317575)
+separately. `GameQaBrowserTesting.RunLocalInteractionAsync` checks the archive
+before `GameQaInteractionTesting` claims a local invocation. `GameQaJournal` binds
+each observation to the launch and can recover an unindexed receipt. A fresh host
+checks the saved bytes, request, source, build and script before finishing review.
+An unknown outcome counts against the allowance and requires a decision. This
+does not change resubmission policy or supply historical evidence.
+
+`Local_interaction_redelivery_reconciles_one_launch_or_holds` used the public
+execution callback. The first fixture read the wrong JSON property casing
+(`qa508red.trx`). With that corrected, all three original controls failed in
+`qa508control.trx`. QA lost the measurement after archive or result persistence
+and did not identify the unknown result as a decision. After the fix all four
+cases passed in `qa508b.trx`. Two new hosts saw one scripted interaction.
+The two recoverable cases kept one artifact and result and one comment each.
+The unknown result and mismatched request produced no verdict. Full suite
+298 passed with 12 opt-in skips. The self-test, NuGet version and Linux bundle
+passed. Packing still reports NU5104 for the preview shell dependency.
+
+`qa508liveb.trx` passed 3/3 with Glimmer 1.5 on synthetic data.
+`Live_recovered_browser_archive_receives_one_independent_audit` interrupted the
+callback after real Chromium evidence reached the store. Replay used one interaction
+and one live audit in 7.92 seconds. The fixture supplied the site, script, tool
+actions and proposed report. The retained private plan and finding classification
+cases also passed. `joinedQa508.trx` passed 36/36 in 1m47s with both developer
+implementations, Producer 6.50.8 and QA 5.20.8. These repeat the earlier
+cross-agent controls. No company observation, new permission or model switch.
+
 ### January 2 · One authorized QA retry
 
 Read the [OmniBook retry and hold](../../run-reviews/glimmer-games-glimmer-blocks-d712e838-2027-01-01.md#one-authorized-retry-and-a-conditional-hold-january-2-utc)

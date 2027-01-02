@@ -7,6 +7,14 @@ evidence on #44. Keep blocked operations out of delivery totals.
 
 ### January 2 follow-up
 
+The [16:50 UTC recheck](../../run-reviews/glimmer-games-glimmer-blocks-d712e838-2027-01-01.md#idle-updates-and-runner-decision-january-2-utc)
+found no further QA attempt after both idle updates. A fresh stage would have a new
+budget. Confirm a named runner, the exact remaining allowance and independent ownership
+before any run. [QA 5.20.8](orchestration-tracker.md#january-2--interrupted-local-browser-runs)
+passed four additional G4 controls and a live synthetic recovery audit. The new evidence
+covers interruptions within the assigned stage. The original business still needs the
+separate runner and verified budget across stages.
+
 The [original-stage retry](../../run-reviews/glimmer-games-glimmer-blocks-d712e838-2027-01-01.md#one-authorized-retry-and-a-conditional-hold-january-2-utc)
 produced a QA lease after two pre-session failures. No new measurement established
 both kicks. The subsequent consultation and management direction preserved the hold.
