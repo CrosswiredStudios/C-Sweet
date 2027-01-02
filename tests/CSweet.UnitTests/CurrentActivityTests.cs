@@ -753,7 +753,7 @@ public sealed partial class CurrentActivityTests
         Assert.Equal(57, first.Items.Concat(second.Items).Select(x => x.Key).Distinct().Count());
     }
 
-    private sealed class Grants : IScopedActionAuthorizationService
+    internal sealed class Grants : IScopedActionAuthorizationService
     {
         public bool Allow { get; set; } = true;
         public Task<ScopedAuthorizationDecision> AuthorizeAsync(Guid org, GrantSubjectKind subjectKind, Guid subject,

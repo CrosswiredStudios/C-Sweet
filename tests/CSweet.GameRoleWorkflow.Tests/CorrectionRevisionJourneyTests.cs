@@ -124,6 +124,16 @@ public sealed partial class FreshTeamSprintJourneyTests
     public Task C4_return_uses_the_current_review_and_never_the_display_language(string recovery, bool alternate) =>
         RunRevisionJourneyAsync(false,alternate,variant:"editions",returnCase:recovery);
 
+    [Theory,Trait("Category","AgentHarness")]
+    [InlineData(1,false)]
+    [InlineData(1,true)]
+    [InlineData(2,false)]
+    [InlineData(2,true)]
+    [InlineData(6,false)]
+    [InlineData(6,true)]
+    public Task S4_lost_group_acknowledgment_preserves_published_keys_and_leases_only_missing_work(int after, bool alternate) =>
+        RunRevisionJourneyAsync(false, alternate, variant:"documents", interruptAfter:after);
+
     [Theory, Trait("Category","AgentHarness")]
     [InlineData(false)]
     [InlineData(true)]
@@ -232,7 +242,7 @@ public sealed partial class FreshTeamSprintJourneyTests
         DbContextOptions<CSweet.Infrastructure.Persistence.CSweetDbContext>? database = null, bool challenge = false,
         bool repeatRejected = false, bool twoObjections = false, bool restoreAccess = false, string? recordedReport = null,
         bool confirmLast = false, bool brokerInstructions = false, bool liveCorrectionReview = false, bool ambiguousHold = false,
-        bool repair = false, bool liveRepairOnly = false, string? returnCase = null)
+        bool repair = false, bool liveRepairOnly = false, string? returnCase = null, int interruptAfter = 0)
     {
         var json = JsonSerializerOptions.Web;
         var offline = variant == "retained-batch";
@@ -377,7 +387,7 @@ public sealed partial class FreshTeamSprintJourneyTests
         if (confirmLast)
             input = input with { ConfirmedReferences=new Dictionary<Guid,Guid> {
                 [findings[^1].Id]=old.Single(t=>t.Identifier=="G-2").Id } };
-        await team.ResumeReviewAsync(input,draft,findings,feedback,model,live,output.WriteLine,directReview ? "decision" : variant,restoreAccess,recordedReport,ambiguousHold,repair,liveRepairOnly,returnCase);
+        await team.ResumeReviewAsync(input,draft,findings,feedback,model,live,output.WriteLine,directReview ? "decision" : variant,restoreAccess,recordedReport,ambiguousHold,repair,liveRepairOnly,returnCase,interruptAfter);
         if (variant is "linked" or "legacy" or "r2-restricted" || returnCase is not (null or "translated"))
         {
             Assert.False(await platform.Db.WorkSprints.AnyAsync(s => s.Status == WorkSprintStatus.Active));
@@ -565,7 +575,7 @@ public sealed partial class FreshTeamSprintJourneyTests
     internal sealed partial class PlanningTeam
     {
         internal async Task ResumeReviewAsync(WorkRefinementRequest request, WorkRefinementDraft prior, RefinementFinding[] findings,
-            string feedback, FirstSprintModel model, bool live, Action<string> log, string? variant, bool restoreAccess, string? recordedReport, bool ambiguousHold, bool repair = false, bool liveRepairOnly = false, string? returnCase = null)
+            string feedback, FirstSprintModel model, bool live, Action<string> log, string? variant, bool restoreAccess, string? recordedReport, bool ambiguousHold, bool repair = false, bool liveRepairOnly = false, string? returnCase = null, int interruptAfter = 0)
         {
             reviewingRelease = true;
             var now = DateTimeOffset.UtcNow;
@@ -1167,7 +1177,29 @@ public sealed partial class FreshTeamSprintJourneyTests
                 capture?.CheckReplay();
                 return;
             }
+            var writes = new Dictionary<string, Guid>();
+            var interrupted = false;
+            if (interruptAfter > 0)
+            {
+                queue.FollowAutomaticRetries = true;
+                platform.AfterProposalWrite = item => {
+                    Assert.True(writes.TryAdd(item.ProposalProvenance!.ProposalItemKey,item.Id), "Reissued a published key");
+                    if (writes.Count != interruptAfter) return;
+                    interrupted = true;
+                    throw new IOException("Lost the proposal item receipt after commit.");
+                };
+            }
             await DeliverStoppedAsync(wake);
+            if (interruptAfter > 0)
+            {
+                if (!interrupted) await PlanAsync(reachedWait: () => interrupted);
+                Assert.True(interrupted);
+                Assert.Equal(interruptAfter,writes.Count);
+                Assert.False(await platform.Db.WorkSprints.AnyAsync(s => s.Status == WorkSprintStatus.Active));
+                await StartHostsAsync();
+                await DeliverStoppedAsync(wake);
+                queue.FollowAutomaticRetries = false;
+            }
             if (returnCase != null)
             {
                 var reopened = queue.Get(blocked.Id);
@@ -1327,6 +1359,12 @@ public sealed partial class FreshTeamSprintJourneyTests
             if (request.ConfirmedReferences != null)
                 Assert.Equal(request.ConfirmedReferences[findings[^1].Id],manifest.Payload.Links.Last().ExistingId);
             Assert.Equal(manifest.Payload.ItemKeys.Order(),published.Select(t=>t.ProposalItemKey).Order());
+            if (interruptAfter > 0)
+            {
+                Assert.Equal(published.Count,writes.Count);
+                Assert.All(published,t=>Assert.Equal(t.Id,writes[t.ProposalItemKey!]));
+                Assert.Single(revisions);
+            }
             if (variant == "legacy")
             {
                 var before = revisions.First();

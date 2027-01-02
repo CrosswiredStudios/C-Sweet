@@ -15,6 +15,19 @@ namespace CSweet.UnitTests;
 
 public sealed class BusinessCalendarTests
 {
+    private sealed class Reporter(string key, Dictionary<Guid,DateTimeOffset> ledger) : CSweetAgentBase
+    {
+        public override string AgentId => key;
+        public override string Version => "1.0.0";
+        public override Task<PersonalTodoResult> HandlePersonalTodoAsync(PersonalTodoItem item,
+            AgentRuntimeContext context, CancellationToken cancellationToken)
+        {
+            // A second execution is a failure even if the platform later deduplicates completion.
+            ledger.Add(item.Id,item.DueDate!.Value);
+            return Task.FromResult(PersonalTodoResult.Completed($"Report for {item.DueDate:yyyy-MM}"));
+        }
+    }
+
     private sealed class Scheduler(string identity) : CSweetAgentBase
     {
         public override string AgentId => identity;
@@ -161,11 +174,25 @@ public sealed class BusinessCalendarTests
     [InlineData(true)]
     public async Task O4_missed_period_and_two_late_wakes_retain_distinct_assignments(bool alternate)
     {
-        await using var f = await Fixture.Create();
+        await using var connection = new Microsoft.Data.Sqlite.SqliteConnection("Data Source=:memory:;Foreign Keys=False");
+        await connection.OpenAsync();
+        await using var f = await Fixture.Create(connection);
+        var installation = new CSweet.Domain.Setup.AgentInstallation {
+            Id = Guid.NewGuid(), BusinessId = f.Org.ToString(), IsEnabled = true,
+            Scope = CSweet.Domain.Setup.PluginInstallationScope.Organization,
+            RevisionStatus = CSweet.Domain.Setup.PluginRevisionStatus.Active };
+        f.Db.AgentInstallations.Add(installation);
+        (await f.Db.CoreOrganizationUsers.SingleAsync()).PermissionLevel = OrganizationPermissionLevel.Manager;
+        var worker = new OrganizationUser { Id = Guid.NewGuid(),OrganizationId = f.Org, DisplayName = "Reporting",
+            EmployeeType = EmployeeType.Agent, AgentInstallationId = installation.Id, ReportsToOrganizationUserId = f.Owner };
+        f.Db.CoreOrganizationUsers.Add(worker);
+        await f.Db.SaveChangesAsync();
+        var actor = new PersonalTodoActor(worker.Id,installation.Id);
+        var ledger = new Dictionary<Guid,DateTimeOffset>();
         var start = f.Start.AddMonths(1);
         var command = new CreateCalendarEventRequest(Event(start) with {
             Title = "Reconcile the previous period", Recurrence = new("Monthly",Count:2),
-            Work = new("Instructions", f.Owner, "Return a separate report for this period.")
+            Work = new("Instructions", worker.Id, "Return a separate report for this period.")
         }, "monthly-report");
         async Task<Guid> Schedule(bool substitute)
         {
@@ -203,6 +230,29 @@ public sealed class BusinessCalendarTests
             Assert.Equal(4,ids.Distinct().Count());
             first ??= ids;
             Assert.Equal(first,ids);
+            var wakes = await f.Db.AgentPlatformEventOutbox.AsNoTracking()
+                .Where(e => e.EventType == PersonalTodoEvents.Available && e.TargetInstallationId == installation.Id)
+                .ToArrayAsync();
+            Assert.NotEmpty(wakes);
+            foreach (var wake in wakes.Reverse())
+            {
+                f.Db.ChangeTracker.Clear();
+                var work = new PersonalTodoService(f.Db,f.Clock);
+                var runtime = new AgentTestRuntime()
+                    .RegisterCapability<object,PersonalTodoDirectory>(PersonalTodoCapabilities.Read,(_,ct)=>work.ListAsync(f.Org,actor,false,ct))
+                    .RegisterCapability<ClaimPersonalTodoItemRequest,PersonalTodoClaim>(PersonalTodoCapabilities.Claim,(r,ct)=>work.ClaimAsync(f.Org,actor,r,ct))
+                    .RegisterCapability<CompletePersonalTodoItemRequest,PersonalTodoItem>(PersonalTodoCapabilities.Complete,(r,ct)=>work.CompleteAsync(f.Org,actor,r,ct));
+                var reporter = new Reporter(alternate != (i == 1) ? "reports.peer" : "reports.assigned",ledger);
+                var host = new AgentTestHost(reporter,runtime,installationId:installation.Id.ToString(),businessId:f.Org.ToString());
+                var delivery = await host.DeliverEventAsync(wake.EventType,
+                    JsonSerializer.Deserialize<PersonalTodoAvailableEvent>(wake.DataJson,JsonSerializerOptions.Web)!,wake.Id);
+                Assert.True(delivery.Succeeded,delivery.Error);
+            }
+            Assert.Equal(2,ledger.Count);
+            foreach (var record in records)
+                Assert.Equal(new DateTimeOffset(record.OccurrenceLocal.AddHours(1),TimeSpan.Zero),ledger[record.WorkItemId!.Value]);
+            Assert.All(await f.Db.CoreWorkTasks.AsNoTracking().ToArrayAsync(),
+                t=>Assert.Equal(WorkTaskStatus.Completed,t.Status));
         }
     }
 
@@ -425,7 +475,7 @@ public sealed class BusinessCalendarTests
     }
     private sealed class Fixture : IAsyncDisposable
     {
-        public CSweetDbContext Db { get; } = new(new DbContextOptionsBuilder<CSweetDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
+        public required CSweetDbContext Db { get; init; }
         public Guid Org { get; } = Guid.NewGuid();
         public Guid Owner { get; } = Guid.NewGuid();
         public DateTime Start => new(2026, 9, 8, 9, 0, 0);
@@ -433,9 +483,15 @@ public sealed class BusinessCalendarTests
         public CalendarQuery Query => new(new DateTimeOffset(Start, TimeSpan.Zero).AddDays(-1), new DateTimeOffset(Start, TimeSpan.Zero).AddDays(7));
         public BusinessCalendarService Service { get; private set; } = null!;
         public FixedClock Clock { get; } = new();
-        public static async Task<Fixture> Create()
+        public static async Task<Fixture> Create(Microsoft.Data.Sqlite.SqliteConnection? connection = null)
         {
-            var f = new Fixture();
+            var builder = new DbContextOptionsBuilder<CSweetDbContext>();
+            if (connection == null) builder.UseInMemoryDatabase(Guid.NewGuid().ToString());
+            else builder.UseSqlite(connection)
+                .ReplaceService<Microsoft.EntityFrameworkCore.Infrastructure.IModelCustomizer,PluginAccountUpgradeTests.SqliteModelCustomizer>()
+                .AddInterceptors(new SqliteRealtimeSequence());
+            var f = new Fixture { Db = new(builder.Options) };
+            if (connection != null) await f.Db.Database.EnsureCreatedAsync();
             f.Db.CoreOrganizations.Add(new Organization { Id = f.Org, Name = "Calendar business" });
             f.Db.CoreOrganizationUsers.Add(new OrganizationUser { Id = f.Owner, OrganizationId = f.Org, DisplayName = "Owner", PermissionLevel = OrganizationPermissionLevel.Contributor });
             foreach (var action in new[] { "work.personal-todo.add.v1", "work.personal-todo.activate.v1" })
