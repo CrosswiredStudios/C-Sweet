@@ -11,9 +11,34 @@ edit. Keep Phase 5 closed pending original-ticket recovery and independent quali
 
 ### January 2 · Recovery evidence
 
+**Provider response integrity.** The production `ManifestInfrastructureProviderGateway` accepted
+four invalid responses in `gateway-red.trx`. A refused tool call, a malformed error flag and two
+uncorrelated replies all returned success to the operator. The gateway now checks the JSON-RPC
+version, exact request identity and both error channels before consuming the result or retaining
+a checkout link. A write without content remains uncertain. The RPC ID correlates a response only.
+The durable operation identity and retry rules are unchanged.
+
+`A4_manifest_gateway_never_confirms_an_error_or_resubmits_an_uncertain_write` uses AgentTestHost,
+SQLite and the manifest gateway with an in-memory HTTP handler. Two successful replies retained
+one receipt each. Ten fault cases kept the original receipt on hold with one provider request,
+no saved checkout links and a scoped operator report after replacement and replay.
+`gateway-check.trx` passed 22 checks before the two empty-result controls. `gateway-final.trx`
+passed 24 including all 12 gateway cases. The complete CI ownership filter passed 61 with zero skips
+in `pg-gateway.trx` using disposable PostgreSQL 18.3 and SQLite. The manifest tests use SQLite.
+This deterministic validation requires no model judgment.
+No supplier was contacted. The manifest gateway has no operation lookup. Previously accepted
+legacy receipts cannot be revalidated from a discarded response envelope. Require independent
+provider evidence before relying on a disputed historical receipt. Never resubmit it to test.
+
+[Headquarters #206](https://github.com/CrosswiredStudios/C-Sweet/pull/206) merged at `cd3c0a90`
+after all five workflows passed. The [harness](https://github.com/CrosswiredStudios/C-Sweet/actions/runs/53261488770)
+used Producer `602bed8` and QA `185c36a`. It passed 502 workflow, 49 ownership and 648 document
+checks with 14 workflow and 11 document skips. The local package checks also matched the merged
+Producer 6.50.6 and QA 5.20.5 NuGet IDs and versions to the agent manifests.
+
 [Headquarters #205](https://github.com/CrosswiredStudios/C-Sweet/pull/205) merged at `6f90a672`
 after all five workflows passed. The [harness](https://github.com/CrosswiredStudios/C-Sweet/actions/runs/53260012296)
-used Producer `be3d07a` and QA `185c36a`, passed all 49 ownership and recovery cases, and passed
+used Producer `be3d07a` and QA `185c36a`, passed 495 workflows with 14 skips, all 49 ownership and recovery cases, and
 648 document checks with 11 optional skips. This does not change the running Debug instance.
 
 **P4 reconnect.** Both `P4_remote_resolution_reconnects_activity_and_card_without_repeating_work`
